@@ -5743,7 +5743,7 @@
     "/api/v1/maintenance/consolidate-preview": {
       "get": {
         "operationId": "previewConsolidateDuplicates",
-        "summary": "Exactly which duplicate pairs the automatic gate would merge now (evidence only; the merge re-checks every pair).",
+        "summary": "Which duplicate pairs the automatic gate would merge, from the completed review snapshot (evidence only; the merge re-checks every pair); pending/stale while a refresh job is queued or runs.",
         "responses": {
           "200": {
             "description": "Success",

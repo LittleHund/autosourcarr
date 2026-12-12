@@ -1615,7 +1615,7 @@
        */
       previewCatalogue(body, options) { return call('POST', '/api/v1/catalog-sharing/preview', body, options); },
       /**
-       * Exactly which duplicate pairs the automatic gate would merge now (evidence only; the merge re-checks every pair).
+       * Which duplicate pairs the automatic gate would merge, from the completed review snapshot (evidence only; the merge re-checks every pair); pending/stale while a refresh job is queued or runs.
        * GET /api/v1/maintenance/consolidate-preview
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}

@@ -299,6 +299,80 @@ public static class DuplicateTests
             Check.Equal(0L, N(f.Duplicates.AutoMergePreview()["pair_count"]));
         });
 
+        suite.Add("duplicates: a scan that finishes after an invalidation is published and stays stale", () =>
+        {
+            var gate = new HookedGate();
+            using var f = new DuplicateFixture(gate);
+            f.Entry(["The Midnight Cartographer"], ["Ito Ren"], 2016);
+            f.Entry(["The Midnight Cartographer"], ["Someone Different"], 2016);
+            gate.Hook = () => f.Duplicates.Invalidate();
+            var groups = f.Duplicates.Groups(force: true);
+            Check.Equal(1, groups.Count);
+            Check.Equal(1, f.Duplicates.GroupsCached()!.Count);
+            var summary = f.Duplicates.SnapshotSummary();
+            Check.True(summary["ready"]!.GetValue<bool>() && summary["stale"]!.GetValue<bool>(), "published, and still stale so a later refresh runs");
+            gate.Hook = null;
+            f.Duplicates.Groups(force: true);
+            Check.True(!f.Duplicates.SnapshotSummary()["stale"]!.GetValue<bool>(), "an undisturbed scan is current");
+        });
+
+        suite.Add("duplicates: a pair reviewed not duplicate during the scan is not published", () =>
+        {
+            var gate = new HookedGate();
+            using var f = new DuplicateFixture(gate);
+            var a = f.Entry(["The Midnight Cartographer"], ["Ito Ren"], 2016);
+            var b = f.Entry(["The Midnight Cartographer"], ["Someone Different"], 2016);
+            var c = f.Entry(["The Paper Lantern Atlas"], ["Abe Rin"], 2011);
+            var d = f.Entry(["The Paper Lantern Atlas"], ["Another Person"], 2011);
+            var once = false;
+            gate.Hook = () => { if (once) return; once = true; f.Duplicates.Review(a, b, "not_duplicate", Person); };
+            var groups = f.Duplicates.Groups(force: true);
+            Check.Equal(1, groups.Count);
+            var cached = f.Duplicates.GroupsCached()!;
+            Check.Equal(1, cached.Count);
+            var ids = cached[0]!["entry_ids"]!.AsArray().Select(N).ToArray();
+            Check.True(ids.SequenceEqual([c, d]), "only the unreviewed pair is listed: " + string.Join(",", ids));
+            Check.True(f.Duplicates.SnapshotSummary()["stale"]!.GetValue<bool>(), "stays stale");
+        });
+
+        suite.Add("duplicates: the sweep merges an eligible pair beyond the first 10,000 entries", () =>
+        {
+            using var f = new DuplicateFixture();
+            f.Database.Write(DatabaseFile.Catalog, c =>
+            {
+                for (var i = 0; i < 10001; i++)
+                    c.Execute("INSERT INTO entries(preferred_title,created_at,updated_at) VALUES($p0,'2026-10-21','2026-10-21')", ("$p0", "Filler " + i.ToString(CultureInfo.InvariantCulture)));
+                return 0;
+            });
+            var a = f.Entry(["The Crimson Lantern Society", "Akai Chouchin no Kai"], ["Mori Takeshi"], 2010);
+            var b = f.Entry(["The Crimson Lantern Society", "Akai Chouchin no Kai"], ["Mori Takeshi"], 2010);
+            Check.True(a > 10000 && b > 10000, "the pair lies beyond the old cap");
+            var result = f.Duplicates.RunAutomaticAsync().GetAwaiter().GetResult();
+            Check.Equal(f.Canonical(a), f.Canonical(b));
+            Check.Equal(1L, N(result["merged"]));
+            Check.True(N(result["checked"]) > 10000, "every entry is covered");
+        });
+
+        suite.Add("duplicates: the consolidate preview answers from the snapshot without rescanning", () =>
+        {
+            var gate = new HookedGate();
+            using var f = new DuplicateFixture(gate);
+            f.Entry(["The Crimson Lantern Society", "Akai Chouchin no Kai"], ["Mori Takeshi"], 2010);
+            f.Entry(["The Crimson Lantern Society", "Akai Chouchin no Kai"], ["Mori Takeshi"], 2010);
+            var empty = f.Duplicates.AutoMergePreview();
+            Check.True(empty["pending"]!.GetValue<bool>() && N(empty["pair_count"]) == 0, "no snapshot yet: pending, nothing listed");
+            Check.Equal(0, gate.Calls);
+            f.Duplicates.Groups(force: true);
+            var calls = gate.Calls;
+            var preview = f.Duplicates.AutoMergePreview();
+            Check.Equal(1L, N(preview["pair_count"]));
+            Check.True(!preview["pending"]!.GetValue<bool>() && !preview["stale"]!.GetValue<bool>(), "a current snapshot is not pending");
+            f.Duplicates.Invalidate();
+            var stale = f.Duplicates.AutoMergePreview();
+            Check.True(stale["pending"]!.GetValue<bool>() && stale["stale"]!.GetValue<bool>() && N(stale["pair_count"]) == 1, "a stale snapshot still answers and says so");
+            Check.Equal(calls, gate.Calls);
+        });
+
         suite.Add("duplicates: automatic merge reasons exclude manual, import and split merges", () =>
         {
             Check.True(DuplicateMatching.AutomaticMergeReason("merge:automatic-safe:2 exact native titles"), "automatic-safe");
@@ -321,6 +395,15 @@ public static class DuplicateTests
             Check.True(!f.Duplicates.Paused, "resumed");
             Check.Equal(0, f.Duplicates.PauseReasons().Count);
         });
+    }
+
+    /// <summary>The stand-in gate with a call count and a hook that runs in the middle of a scan.</summary>
+    private sealed class HookedGate : IAutomaticMatchGate
+    {
+        private readonly TextAutomaticMatchGate _inner = new();
+        public Action? Hook { get; set; }
+        public int Calls { get; private set; }
+        public AutomaticMatchDecision Decide(JsonObject left, JsonObject right) { Calls++; Hook?.Invoke(); return _inner.Decide(left, right); }
     }
 
     private sealed class FailingDecisionLog : IDecisionLog
