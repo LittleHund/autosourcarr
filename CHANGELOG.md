@@ -1,3 +1,7 @@
+## 0.6.0 - YYYY-MM-DD
+
+0.6.0 is in development. This section lists what has changed since 0.5.5 so far.
+
 ## 0.5.5 - 2026-11-23
 
 0.5.5 makes backups, restores, resets and the task list calmer and easier to follow. Update by changing the image tag
