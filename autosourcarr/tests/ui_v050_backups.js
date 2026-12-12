@@ -23,11 +23,13 @@ async function harness(listing){
   function node(id){
     if(!nodes.has(id))nodes.set(id,{id,open:false,disabled:false,textContent:'',innerHTML:'',value:'',files:[],children:[],className:'',href:'',download:'',
       replaceChildren(...children){this.children=children;},append(...children){this.children.push(...children);},
-      get lastChild(){return this.children.at(-1);},addEventListener(){},showModal(){this.open=true;},close(){this.open=false;},focus(){},click(){}});
+      get lastChild(){return this.children.at(-1);},addEventListener(){},showModal(){this.open=true;},close(){this.open=false;},focus(){},click(){},
+      // 0.5.5 progress window: the parts of a dialog it touches.
+      style:{},hidden:false,isConnected:true,classList:{add(){},remove(){},toggle(){}},setAttribute(){},remove(){},querySelector(selector){return node(this.id+' '+selector);}});
     return nodes.get(id);
   }
   const nav=node('nav-tool');nav.dataset={instanceTool:'backups'};
-  const document={activeElement:nav,getElementById:node,createElement:tag=>{const n=node('created-'+(created++));n.tag=tag;return n;},
+  const document={activeElement:nav,body:{append(){}},getElementById:node,createElement:tag=>{const n=node('created-'+(created++));n.tag=tag;return n;},
     querySelectorAll:selector=>selector==='.appNav [data-instance-tool]'?[nav]:[],addEventListener(){}};
   const api=async(url,options={})=>{
     calls.push({url,method:options.method||'GET',body:options.body,headers:options.headers});

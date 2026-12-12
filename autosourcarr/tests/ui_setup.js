@@ -34,9 +34,9 @@ if(require.main===module)(async()=>{
  // SET-1: required steps come first, have no Skip and cannot be bypassed; optional steps follow and can be skipped.
  let h=harness(false);const boot=h.context.AutoSourcarrSetup.initialize();await tick();
  const order=[];for(let i=0;i<11;i++){order.push([h.nodes.get('setupTitle').textContent,h.nodes.get('setupProgress').textContent.split(' · ')[0],h.nodes.get('setupSkip').hidden]);if(i<10)await h.next();}
- assert.deepEqual(order.map(o=>o[0]),['Your AutoSourcarr','Connect your library','Sources and access','Reader extensions','Access and identity','Matching and discovery','Speed and capacity','Translation and tools','Repair and AI','Your other apps','Review and finish']);
- assert.deepEqual(order.map(o=>o[1]),[...Array(5).fill('Required'),...Array(5).fill('Optional'),'Review']);
- assert.deepEqual(order.map(o=>o[2]),[true,true,true,true,true,false,false,false,false,false,true]);
+ assert.deepEqual(order.map(o=>o[0]),['Your AutoSourcarr','Sources and access','Reader extensions','Access and identity','Connect your library','Matching and discovery','Speed and capacity','Translation and tools','Repair and AI','Your other apps','Review and finish']);
+ assert.deepEqual(order.map(o=>o[1]),[...Array(4).fill('Required'),...Array(6).fill('Optional'),'Review']);
+ assert.deepEqual(order.map(o=>o[2]),[true,true,true,true,false,false,false,false,false,false,true]);
  h.context.AutoSourcarrSetup.cancel();assert(!h.nodes.get('setupModal').hidden,'first-run setup cannot be cancelled');
  await h.next();assert.equal(h.nodes.get('setupTitle').textContent,'Setup saved');await h.next();await boot;assert(h.nodes.get('setupModal').hidden);
  // Before the first Finish a shortcut into a later step starts at the beginning instead.
@@ -56,28 +56,30 @@ if(require.main===module)(async()=>{
  await h.next();let post=h.calls.find(c=>c[0].endsWith('/finish'));assert.deepEqual(JSON.parse(post[1].body).changes,{BROWSE_PAGE_SIZE:60});
 
  // SET-2: Cancel keeps the draft on this device, without secrets, and a rerun (or a reload) continues from it.
- h=harness();await h.context.AutoSourcarrSetup.open();await h.next();h.nodes.get('setup-MAIN_SUWAYOMI_URL').value='http://changed:30058';await h.next();
+ h=harness();await h.context.AutoSourcarrSetup.open();
  await h.toStep('Reader extensions');h.nodes.get('setupGenerateKey').events.click();const secret=h.nodes.get('setup-AUTOSOURCARR_READER_API_TOKEN').value;assert.match(secret,/^[a-f0-9]{64}$/);
+ // 0.6.0: the main Suwayomi step is optional and comes after the required steps.
+ await h.toStep('Connect your library');h.nodes.get('setup-MAIN_SUWAYOMI_URL').value='http://changed:30058';h.nodes.get('setup-MAIN_SUWAYOMI_URL').events.input();
  h.context.AutoSourcarrSetup.cancel();await tick();
  assert(h.nodes.get('setupModal').hidden);assert(!h.calls.some(c=>c[1]?.method==='POST'),'Cancel never writes settings');
- const kept=draftOf(h);assert.deepEqual(kept.values,{MAIN_SUWAYOMI_URL:{base:'http://main:30058',value:'http://changed:30058'}});assert.equal(kept.step,'readers');
+ const kept=draftOf(h);assert.deepEqual(kept.values,{MAIN_SUWAYOMI_URL:{base:'http://main:30058',value:'http://changed:30058'}});assert.equal(kept.step,'library');
  assert(!JSON.stringify([...h.local,...h.storage]).includes(secret),'a generated key is never kept in a draft');
  const reloaded=harness(true,h.local);await reloaded.context.AutoSourcarrSetup.open();
- assert.equal(reloaded.nodes.get('setupTitle').textContent,'Reader extensions');assert.match(reloaded.nodes.get('setupDraftNotice').innerHTML||reloaded.nodes.get('setupBody').innerHTML,/draft restored/);
- assert.equal(reloaded.nodes.get('setup-AUTOSOURCARR_READER_API_TOKEN').value,'');
- await reloaded.toStep('Review and finish');assert.match(reloaded.nodes.get('setupBody').innerHTML,/Library<\/strong> <small class="muted">required<\/small>: http:\/\/changed:30058/);
+ assert.equal(reloaded.nodes.get('setupTitle').textContent,'Connect your library');assert.match(reloaded.nodes.get('setupDraftNotice').innerHTML||reloaded.nodes.get('setupBody').innerHTML,/draft restored/);
+ assert.equal(reloaded.nodes.get('setup-MAIN_SUWAYOMI_URL').value,'http://changed:30058');
+ await reloaded.toStep('Review and finish');assert.match(reloaded.nodes.get('setupBody').innerHTML,/Library<\/strong> <small class="muted">optional<\/small>: http:\/\/changed:30058/);
  await reloaded.next();post=reloaded.calls.find(c=>c[0].endsWith('/finish'));
  assert.deepEqual(JSON.parse(post[1].body).changes,{MAIN_SUWAYOMI_URL:'http://changed:30058'},'Finish writes only the changed value');
  assert.equal(reloaded.local.size,0,'Finish clears the kept draft');assert.equal(reloaded.nodes.get('setupTitle').textContent,'Setup saved');
  await reloaded.next();assert(reloaded.nodes.get('setupModal').hidden);
 
  // A kept value whose saved setting changed meanwhile is dropped, not forced over the new value.
- h=harness();await h.context.AutoSourcarrSetup.open();await h.next();h.nodes.get('setup-MAIN_SUWAYOMI_URL').value='http://draft:30058';h.nodes.get('setup-MAIN_SUWAYOMI_URL').events.input();h.context.AutoSourcarrSetup.cancel();await tick();
+ h=harness();await h.context.AutoSourcarrSetup.open();await h.toStep('Connect your library');h.nodes.get('setup-MAIN_SUWAYOMI_URL').value='http://draft:30058';h.nodes.get('setup-MAIN_SUWAYOMI_URL').events.input();h.context.AutoSourcarrSetup.cancel();await tick();
  let stale=harness(true,h.local);stale.data.fields[0].value='http://elsewhere:30058';await stale.context.AutoSourcarrSetup.open();
  assert.match(stale.nodes.get('setupBody').innerHTML,/out of date/);assert.equal(stale.local.size,0);
- await stale.next();assert.equal(stale.nodes.get('setup-MAIN_SUWAYOMI_URL').value,'http://elsewhere:30058');
+ await stale.toStep('Connect your library');assert.equal(stale.nodes.get('setup-MAIN_SUWAYOMI_URL').value,'http://elsewhere:30058');
  // Discard draft returns to the saved values and forgets the draft; an unedited cancel keeps nothing.
- h=harness();await h.context.AutoSourcarrSetup.open();await h.next();h.nodes.get('setup-MAIN_SUWAYOMI_URL').value='http://draft:30058';h.nodes.get('setup-MAIN_SUWAYOMI_URL').events.input();h.context.AutoSourcarrSetup.cancel();await tick();
+ h=harness();await h.context.AutoSourcarrSetup.open();await h.toStep('Connect your library');h.nodes.get('setup-MAIN_SUWAYOMI_URL').value='http://draft:30058';h.nodes.get('setup-MAIN_SUWAYOMI_URL').events.input();h.context.AutoSourcarrSetup.cancel();await tick();
  const again=harness(true,h.local);await again.context.AutoSourcarrSetup.open();assert.equal(again.nodes.get('setup-MAIN_SUWAYOMI_URL').value,'http://draft:30058');
  again.nodes.get('setupDiscardDraft').events.click();assert.equal(again.nodes.get('setup-MAIN_SUWAYOMI_URL').value,'http://main:30058');assert.equal(again.local.size,0);
  again.context.AutoSourcarrSetup.cancel();await tick();assert.equal(again.local.size,0);
@@ -94,7 +96,7 @@ if(require.main===module)(async()=>{
  assert.deepEqual(Object.keys(body.changes).sort(),['AUTOSOURCARR_READER_API_TOKEN','BROWSE_PAGE_SIZE']);assert.equal(body.changes.BROWSE_PAGE_SIZE,77);assert.equal(body.changes.AUTOSOURCARR_READER_API_TOKEN,generated);
  assert(!JSON.stringify([...h.storage,...h.local]).includes(generated));assert.equal(h.nodes.get('setupTitle').textContent,'Setup saved');await h.next();assert(h.nodes.get('setupModal').hidden);
  // UI-5: Escape and a click outside close a rerun like Cancel (draft kept); first-run setup ignores both.
- h=harness();await h.context.AutoSourcarrSetup.open();await h.next();h.nodes.get('setup-MAIN_SUWAYOMI_URL').value='http://esc:30058';h.nodes.get('setup-MAIN_SUWAYOMI_URL').events.input();
+ h=harness();await h.context.AutoSourcarrSetup.open();await h.toStep('Connect your library');h.nodes.get('setup-MAIN_SUWAYOMI_URL').value='http://esc:30058';h.nodes.get('setup-MAIN_SUWAYOMI_URL').events.input();
  const modal=h.nodes.get('setupModal');modal.events.keydown({key:'Escape',defaultPrevented:false,target:h.nodes.get('setupBody'),preventDefault(){}});await tick();
  assert(modal.hidden);assert.equal(draftOf(h).values.MAIN_SUWAYOMI_URL.value,'http://esc:30058');
  await h.context.AutoSourcarrSetup.open();assert(!modal.hidden);modal.events.click({target:h.nodes.get('setupBody')});assert(!modal.hidden,'a click inside keeps it open');

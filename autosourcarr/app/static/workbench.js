@@ -25,9 +25,13 @@ function applyThumbnailSizes(){
   px('entry-column-width',Math.max(240,72*main/100+160));px('matched-column-width',Math.max(205,48*matched/100+135));px('queue-column-width',Math.max(270,60*main/100+200));
   for(const [key,n] of [['thumbnailScale',main],['matchedThumbnailScale',matched]]){const input=document.getElementById(key),output=document.getElementById(key+'Value');if(input)input.value=String(n);if(output)output.textContent=n+'%';}
 }
-function importQueueCover(item){
+// 0.6.0: one filter for every cover address taken from an uploaded backup: only http(s) links and paths of this app.
+function importBackupCover(item){
   const raw=String(item.backup_thumbnail_url||item.reference_thumbnail_url||'').trim();
-  const cover=/^https?:\/\//i.test(raw)||/^\/(?!\/)/.test(raw)?raw:((item.entry_id||item.reference_entry_id)?entryCoverUrl(Number(item.entry_id||item.reference_entry_id)):'');
+  return /^https?:\/\//i.test(raw)||/^\/(?!\/)/.test(raw)?raw:((item.entry_id||item.reference_entry_id)?entryCoverUrl(Number(item.entry_id||item.reference_entry_id)):'');
+}
+function importQueueCover(item){
+  const cover=importBackupCover(item);
   return cover?`<img class="queueCover" src="${esc(cover)}" alt="" loading="lazy" decoding="async">`:'<span class="queueCover coverPlaceholder" aria-label="No cover available">No cover</span>';
 }
 function downloadBlob(blob,filename){
@@ -337,9 +341,8 @@ async function loadApkDownload(){
     const extension=setup.extension||{};const available=!!extension.apk;
     apkDownloadState={...apkDownloadState,available,version:extension.version_name||'',path:extension.apk||''};
     button.textContent='Download APK · v'+apkDownloadState.version;button.disabled=!available;
-    message.textContent=available?`Ready · Android extension ${extension.version_name}${extension.signed_for_release?'':' · not release-signed'}`:(extension.message||'APK not built for this version.');
-    document.querySelector('#apkBuildHelp').hidden=available;
-  }catch(e){apkDownloadState.available=false;message.textContent='Unable to check the APK: '+e.message;document.querySelector('#apkBuildHelp').hidden=false;}
+    message.textContent=available?`Ready · Android extension ${extension.version_name}${extension.signed_for_release?'':' · not release-signed'}`:(extension.message||'This version has no Android extension file.');
+  }catch(e){apkDownloadState.available=false;message.textContent='Unable to check the APK: '+e.message;}
   finally{apkDownloadState.loading=false;}
 }
 async function downloadCurrentApk(){
@@ -527,16 +530,8 @@ async function checkBrowserChallenges(){
   try{const r=await apiV1({timeoutMs:6000,noMutationRefresh:true}).checkSourceChallenges();await loadSourceBrowser();if(!r.queued)toast(r.automatic_challenges?.state==='disabled'?'Automatic handlers are disabled. Enable SOURCE_AUTO_CHALLENGES in Application settings and redeploy.':'The engine is starting or a handler check is already running.');}
   catch(e){toast(e.message);}finally{button.disabled=!!sourceBrowserUi.snapshot?.busy||sourceBrowserUi.snapshot?.engine_state!=='ready';}
 }
-async function openSolverSettings(){
-  setSettingsSubtab('configuration');
-  // Do not replace an application-settings draft to follow a diagnostic shortcut.
-  if(settingsState.dirty){toast('Save or discard your current settings draft before switching to solver settings.');return;}
-  try{
-    if(!settingsState.data)await loadEnvSettings();
-    settingsState.activeFile='source_host';renderEnvSettings();
-    const search=document.querySelector('#settingsSearch');search.value='FLARESOLVERR';filterSettings();search.focus();
-  }catch(e){toast(e.message);}
-}
+// 0.6.0: solvers (FlareSolverr, Byparr) are connections now; the old source_host settings file no longer exists.
+function openSolverSettings(){setSettingsSubtab('connections');globalThis.AutoSourcarrReimagined?.navigated();}
 function initializeSourceBrowser(){
   // UI-13: source engine restarts (topic sources) and connection changes refresh this pane; no timer. The identity
   // draft is never overwritten (renderSourceBrowser keeps it while dirty) and a focused field holds the refresh (UI-12).

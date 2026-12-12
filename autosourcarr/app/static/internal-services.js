@@ -2,44 +2,30 @@
 (()=>{
   const byId=id=>document.getElementById(id);
   const labels={repair:'Source repair',builder:'Reader extension builder',translation:'Title translation',solver:'Challenge handling'};
-  let loading=null,timer=null,mode=null,generation=0,readerReady=false,builderPreflights=[];
-  const visible=()=>!document.hidden&&(byId('about')?.classList.contains('active')||(byId('settings')?.classList.contains('active')&&!byId('settingsServicesPane')?.hidden));
-  function readerBuildStatus(target,value){
-    const valid=value&&typeof value.ready==='boolean'&&Number.isInteger(value.exit_code)&&Array.isArray(value.errors)&&Array.isArray(value.warnings)
-      &&![...value.errors,...value.warnings].some(item=>!item||typeof item.key!=='string'||!Number.isInteger(item.code)||typeof item.message!=='string')
-      &&!value.errors.some(item=>item.code<=0)&&value.ready===(value.errors.length===0)&&value.exit_code===(value.errors[0]?.code??0);
-    const ready=!!(valid&&value.ready&&value.errors.length===0);
-    if(!target)return ready;
+  let loading=null,timer=null,mode=null,generation=0,readerHints=[];
+  // 0.6.0: the app no longer builds a reader extension, so the old build check is not shown. The same answer still
+  // says when no reader key exists (code 12); only that is told, in plain words.
+  function readerKeyHint(target,value){
+    if(!target)return;
     target.replaceChildren();
-    const status=document.createElement('p');status.setAttribute('role','status');
-    status.textContent=!valid?'Reader access check unavailable. Refresh services to check the running settings.':ready?'Reader access is set up.':'Reader access needs attention.';
-    target.append(status);
-    if(valid){
-      const issues=document.createElement('ul');
-      for(const [items,warning] of [[value.errors,false],[value.warnings,true]])for(const item of items){
-        const row=document.createElement('li');row.textContent=(warning?'Warning · ':'')+(item.key?item.key+': ':'')+item.message;issues.append(row);
-      }
-      if(issues.children.length)target.append(issues);
-    }
-    return ready;
+    const missing=Array.isArray(value?.errors)&&value.errors.some(item=>item&&item.key==='AUTOSOURCARR_READER_API_TOKEN'&&item.code===12);
+    if(!missing)return;
+    const hint=document.createElement('p');hint.className='muted';hint.setAttribute('role','status');
+    hint.textContent='No reader key yet. Create one for each phone under Settings → Security → Keys. Until then Mihon cannot read from this server.';
+    target.append(hint);
   }
   function readerSettings(){
     if(window.AutoSourcarrSetup?.openReaders)return window.AutoSourcarrSetup.openReaders();
     toast('Reader setup is still loading. Refresh this page if it stays unavailable.');
   }
-  function readerCheckUnavailable(){
-    readerReady=false;readerBuildStatus(byId('readerBuildPreflight'),null);
-    for(const panel of builderPreflights)readerBuildStatus(panel,null);
-  }
-  // 0.5.0 has no in-app reader build (the prebuilt extension is served from /api/reader/repo/) and no service to start
-  // from this panel: Build and Cancel stay hidden and nothing is ever posted (the 0.4.x /api/admin/services actions are gone).
-  function updateBuilderControls(){
-    for(const id of ['buildReaderExtensions','cancelReaderBuild']){byId(id).disabled=true;byId(id).hidden=true;}
+  function clearReaderHints(){
+    readerKeyHint(byId('readerBuildPreflight'),null);
+    for(const panel of readerHints)readerKeyHint(panel,null);
   }
   function render(data){
     mode=data.mode;const integrated=mode==='integrated';
-    const box=byId('internalServices');box.replaceChildren();builderPreflights=[];
-    readerReady=readerBuildStatus(byId('readerBuildPreflight'),data.reader_build);
+    const box=byId('internalServices');box.replaceChildren();readerHints=[];
+    readerKeyHint(byId('readerBuildPreflight'),data.reader_build);
     if(!integrated){const p=document.createElement('p');p.textContent='External compatibility mode. Rebuild and redeploy the integrated image to use built-in tools.';box.append(p);}
     const names=data.services&&Object.keys(data.services).length?Object.keys(data.services):Object.keys(labels);
     for(const name of names){
@@ -54,13 +40,12 @@
         button.onclick=()=>{switchTab('sources');setSourceSubtab('maintenance');byId('repairSetupPanel').open=true;};card.append(button);
       }
       if(name==='builder'){
-        const preflight=document.createElement('div');builderPreflights.push(preflight);readerBuildStatus(preflight,data.reader_build);card.append(preflight);
+        const hint=document.createElement('div');readerHints.push(hint);readerKeyHint(hint,data.reader_build);card.append(hint);
         const configure=document.createElement('button');configure.type='button';configure.textContent='Review reader settings';configure.onclick=readerSettings;card.append(configure);
       }
       box.append(card);
     }
     byId('readerBuildStatus').textContent=data.services?.builder?.message||'';
-    updateBuilderControls();
     byId('openSolverSettings').hidden=integrated;
   }
   async function load({force=false}={}){
@@ -83,13 +68,12 @@
     loading=request;
     try{await request;}catch(_error){
       if(own!==generation)return;
-      readerCheckUnavailable();updateBuilderControls();
+      clearReaderHints();
       byId('readerBuildStatus').textContent='Service status could not be refreshed. Use Refresh services to check again.';
     }
     finally{if(loading===request)loading=null;}
   }
   byId('refreshInternalServices').onclick=load;
-  updateBuilderControls();
   byId('configureReaderBuild').onclick=readerSettings;
   byId('downloadJar').onclick=async()=>{
     const button=byId('downloadJar');if(button.disabled)return;button.disabled=true;
@@ -104,7 +88,7 @@
   document.addEventListener('visibilitychange',()=>{if(visible())load();else clearTimeout(timer);});
   window.loadInternalServices=load;
   // UI-13: no timer; a build or service change arrives as an event and refreshes this panel once per burst.
-  // Engine and connection state have their own topics; the reader build is a task (no more precise topic).
+  // Engine and connection state have their own topics.
   globalThis.AutoSourcarrLive?.subscribe({name:'internal-services',topics:['sources','connections','tasks'],delayMs:1000,when:visible,refresh:()=>load()});
   window.integratedServiceMode=()=>mode;
 })();

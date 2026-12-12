@@ -401,7 +401,9 @@ window.addEventListener('unhandledrejection', e => {
   rememberClientError(message, { component: 'Browser / UI', detail: String(reason?.stack||'Unhandled promise rejection'),error_type:reason?.name });
   toast('Action failed: ' + message);
 });
-function toast(x) { const t = $('#toast'); t.textContent = x; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 3500); }
+// 0.6.0: one hide timer, so a new message is not hidden early by the timer of the one before it.
+let toastTimer = null;
+function toast(x) { const t = $('#toast'); t.textContent = x; t.style.display = 'block'; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 3500); }
 function esc(x) { return String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c])); }
 function jsq(x) { return esc(String(x ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')); }
 function fmtScore(x) { return x == null ? '—' : Number(x).toFixed(1); }
@@ -822,7 +824,7 @@ function importItemHtml(run,item){
   const originalTitle=cleanImportDisplayTitle(item.title||`Backup item ${item.position}`);
   const english=String(item.english_title||'').trim();
   const showEnglish=english&&english.toLocaleLowerCase()!==originalTitle.toLocaleLowerCase();
-  const backupCover=String(item.backup_thumbnail_url||item.reference_thumbnail_url||'');
+  const backupCover=importBackupCover(item);
   const backupDesc=String(item.backup_description||'').trim();
   const backupAuthor=String(item.backup_author||'').trim();
   const metadataMatches=((item.metadata_identity||{}).matches||[]);
@@ -1743,14 +1745,15 @@ function renderStatus(h){
   const matchedPct=entries?Math.round((Number(cat.matched_entries||0)/entries)*100):0;
   const attention=[];
   if(!sourceOk)attention.push({tone:'bad',title:'Source engine is unavailable',body:'Browsing and chapter refreshes cannot query Mihon extensions until it reconnects.',action:'goUnavailableSources()',label:'Review sources'});
-  if(mainConfigured&&!mainOk)attention.push({tone:'warn',title:'Main Suwayomi is unavailable',body:'The Subbed tab cannot reliably tell which AutoSourcarr entries are in your library.',action:"switchTab('subbed')",label:'Open Subbed'});
+  if(mainConfigured&&!mainOk)attention.push({tone:'warn',title:'Main Suwayomi is unavailable',body:'Its library changes are not synced until it answers again. Your AutoSourcarr library keeps working.',action:"AutoSourcarrReimagined?.navigate('/settings/connections')",label:'Open Connections'});
   if(duplicateReady&&duplicateCount>0)attention.push({tone:'warn',title:`${duplicateCount} entries need duplicate review`,body:`${duplicateGroups||'Multiple'} candidate group(s) remain after automatic merging. Open the review page to see exactly which entries are being compared.`,action:'goDuplicates()',label:'Review duplicates'});
   if(Number(src.unavailable_variants||0)>0)attention.push({tone:'warn',title:`${src.unavailable_variants} source variant(s) unavailable`,body:'Their history is kept, but AutoSourcarr will not query them until they return.',action:'goUnavailableSources()',label:'Show unavailable sources'});
   if(transConfigured&&!transOk)attention.push({tone:'warn',title:'Title translator is configured but unavailable',body:'Normal matching still works, but origin-language/literal-title enrichment is temporarily skipped.'});
   if(unmatched>0)attention.push({tone:'warn',title:`${unmatched} unmatched catalog entries`,body:'These entries have no active source match and may need a manual search.',action:'goUnmatched()',label:'Show unmatched'});
   if(!attention.length)attention.push({tone:'good',title:'No action needed',body:'Connections, matching and cached browsing are currently in a usable state.'});
   $('#statusAttention').innerHTML=attention.map(x=>`<div class="attentionCard ${x.tone} ${x.action?'actionable':''}" ${x.action?`onclick="${x.action}" role="button" tabindex="0"`:''}><strong>${esc(x.title)}</strong><span>${esc(x.body)}</span>${x.action?`<b class="attentionActionLabel">${esc(x.label||'Open')} →</b>`:''}</div>`).join('');
-  const ready=sourceOk&&(!mainConfigured||mainOk);
+  // 0.6.0: the main Suwayomi is optional; it never decides the headline.
+  const ready=sourceOk;
   $('#statusHeadline').textContent=ready?'AutoSourcarr is ready':'AutoSourcarr needs attention';
   if($('#statusVersion'))$('#statusVersion').textContent='v'+String(h.version||'unknown');
   if($('#riSidebarVersion')&&h.version)$('#riSidebarVersion').textContent='v'+String(h.version);
@@ -1758,7 +1761,7 @@ function renderStatus(h){
   $('#statusOverview').innerHTML=[
     connectionRow('AutoSourcarr',true,`v${h.version}`,'Backend and databases loaded'),
     connectionRow('Source engine',unchecked(h.source_host)?null:sourceOk,h.source_host?.url||'',h.source_host?.warning||h.source_host?.error||(h.source_host?.degraded?'Web server reachable · GraphQL busy':'Mihon extension host reachable')),
-    connectionRow('Main Suwayomi',mainConfigured?(unchecked(h.main_suwayomi)?null:mainOk):true,mainConfigured?(h.main_suwayomi?.url||''):'Not configured',mainConfigured?(h.main_suwayomi?.warning||h.main_suwayomi?.error||'Library connection reachable'):'Only needed for the Subbed tab'),
+    connectionRow('Main Suwayomi',mainConfigured?(unchecked(h.main_suwayomi)?null:mainOk):true,mainConfigured?(h.main_suwayomi?.url||''):'Not configured',mainConfigured?(h.main_suwayomi?.warning||h.main_suwayomi?.error||'Library connection reachable'):'Optional. Add one under Settings → Connections to sync its library.'),
     connectionRow('Title translation',!transConfigured?true:unchecked(h.translation)?null:transOk,transConfigured?(h.translation?.url||'Configured'):'Optional / disabled',transConfigured?(h.translation?.warning||h.translation?.error||`${h.translation?.languages||0} languages reported`):'Enable LibreTranslate for origin-language and literal-title searches'),
   ].join('');
   const downloadSize=lib.download_size||{};
@@ -1766,8 +1769,9 @@ function renderStatus(h){
   const downloadSizeNote=downloadSize.available?`${Number(downloadSize.files||0).toLocaleString()} downloaded files counted`:String(downloadSize.error||'Set MAIN_SUWAYOMI_DOWNLOADS_PATH to show real disk usage');
   $('#statusCatalog').innerHTML=[
     simpleMetric('Catalogued entries',entries,'All works currently stored in AutoSourcarr'),
-    simpleMetric('Subbed entries',lib.ok?Number(lib.subbed_entries||0).toLocaleString():'Unavailable',lib.ok?'AutoSourcarr titles in the main Suwayomi library':(lib.error||'Main Suwayomi library unavailable')),
-    simpleMetric('Downloaded chapters',lib.ok?Number(lib.downloaded_chapters||0).toLocaleString():'Unavailable','Count reported by the main Suwayomi library'),
+    // 0.6.0: these two counts come from the main Suwayomi; without one they are left out instead of "Unavailable".
+    ...(mainConfigured||lib.ok===true?[simpleMetric('Subbed entries',lib.ok?Number(lib.subbed_entries||0).toLocaleString():'Unavailable',lib.ok?'AutoSourcarr titles in the main Suwayomi library':(lib.error||'Main Suwayomi library unavailable')),
+    simpleMetric('Downloaded chapters',lib.ok?Number(lib.downloaded_chapters||0).toLocaleString():'Unavailable','Count reported by the main Suwayomi library')]:[]),
     !duplicateReady?simpleMetric('Duplicate review','Preparing…','The duplicate index is building in the background'):duplicateCount?simpleMetricAction('Duplicate candidates',duplicateCount,`${duplicateGroups} group(s) waiting for review`,'goDuplicates()','warn'):simpleMetric('Duplicate candidates',0,'Nothing waiting for review','good'),
     unmatched?simpleMetricAction('Unmatched',unmatched,'Open the matrix filtered to exactly 0 matches','goUnmatched()','warn'):simpleMetric('Unmatched',0,'Every entry has at least one source','good'),
     simpleMetricAction('Multi-record works',cat.entries_with_additional_matches??0,`${cat.alternate_source_records??0} additional source records contribute coverage`,"switchTab('matrix');$('#matrixStatus').value='multiple_records';renderMatrix('matrix')"),
