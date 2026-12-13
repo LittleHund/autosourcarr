@@ -346,7 +346,7 @@ public sealed class JobQueue : IAsyncDisposable
             catch (Exception error)
             {
                 // The dispatcher must never die; record and keep going.
-                _errors?.Record("Jobs", "Job dispatcher error: " + error.Message, key: "jobs-dispatcher");
+                Report("Job dispatcher error: " + ErrorText.Of(error), "jobs-dispatcher", error);
                 try { await Task.Delay(TimeSpan.FromMilliseconds(250), _time, _stop.Token).ConfigureAwait(false); }
                 catch (OperationCanceledException) { return; }
             }
@@ -490,20 +490,35 @@ public sealed class JobQueue : IAsyncDisposable
         }
         else
         {
-            switch (outcome)
+            // 0.6.0: a failing notification (task list, error registry, event stream) never keeps the job's completion open:
+            // a waiter on JobHandle.Completion (a download lane) would otherwise wait for ever.
+            try
             {
-                case JobOutcome.Completed: _tasks.Complete(job.Id, job.ResultMessage is { Length: > 0 } result ? result : "Done", job.ResultDetail); break;
-                case JobOutcome.Cancelled: _tasks.Cancel(job.Id, job.CancelReason is { } stoppedBy ? "Stopped: " + stoppedBy : "Cancelled by user"); break;
-                default:
-                    _tasks.Fail(job.Id, reason);
-                    // A freeze was already recorded when the watchdog saw it; one freeze is one error.
-                    if (outcome == JobOutcome.Failed) _errors?.Record("Jobs", $"{job.Type.Title} failed: {reason}", key: "job-failed:" + job.Type.Name);
-                    break;
+                switch (outcome)
+                {
+                    case JobOutcome.Completed: _tasks.Complete(job.Id, job.ResultMessage is { Length: > 0 } result ? result : "Done", job.ResultDetail); break;
+                    case JobOutcome.Cancelled: _tasks.Cancel(job.Id, job.CancelReason is { } stoppedBy ? "Stopped: " + stoppedBy : "Cancelled by user"); break;
+                    default:
+                        _tasks.Fail(job.Id, reason);
+                        // A freeze was already recorded when the watchdog saw it; one freeze is one error.
+                        // 0.6.0: the error carries the exception type, chain and location, not only the message.
+                        if (outcome == JobOutcome.Failed)
+                            Report($"{job.Type.Title} failed: {(failure is null ? reason : ErrorText.Of(failure))}", "job-failed:" + job.Type.Name, failure);
+                        break;
+                }
+                Publish(outcome.ToString().ToLowerInvariant(), job, reason.Length > 0 ? new JsonObject { ["reason"] = reason } : null);
             }
-            Publish(outcome.ToString().ToLowerInvariant(), job, reason.Length > 0 ? new JsonObject { ["reason"] = reason } : null);
-            job.Finish(outcome);
+            finally { job.Finish(outcome); Signal(); }
+            return;
         }
         Signal();
+    }
+
+    /// <summary>0.6.0: recording an error never throws into the dispatcher, the watchdog or a finishing job.</summary>
+    private void Report(string message, string key, Exception? exception = null)
+    {
+        try { _errors?.Record("Jobs", message, key: key, errorType: exception?.GetType().Name ?? "", exception: exception); }
+        catch (Exception) { }
     }
 
     private void Watch()
@@ -530,7 +545,7 @@ public sealed class JobQueue : IAsyncDisposable
         foreach (var job in frozen)
         {
             // PERF-3: a frozen job is an error the moment it is detected, not when it finally ends.
-            _errors?.Record("Jobs", $"{job.Type.Title}: {job.FrozenReason}", key: "job-frozen:" + job.Type.Name);
+            Report($"{job.Type.Title}: {job.FrozenReason}", "job-frozen:" + job.Type.Name);
             _tasks.Update(job.Id, message: job.FrozenReason);
             Publish("frozen", job, new JsonObject { ["reason"] = job.FrozenReason });
             job.Cancel();
@@ -538,8 +553,8 @@ public sealed class JobQueue : IAsyncDisposable
         foreach (var job in abandoned)
         {
             // The work ignored cancellation; free its slot so the queue keeps moving and keep the evidence.
-            _errors?.Record("Jobs", $"{job.Type.Title} did not stop within {Seconds(_options.CancelGrace)} after it was cancelled; its slot was released",
-                key: "job-abandoned:" + job.Type.Name);
+            Report($"{job.Type.Title} did not stop within {Seconds(_options.CancelGrace)} after it was cancelled; its slot was released",
+                "job-abandoned:" + job.Type.Name);
             Finished(job, new TimeoutException(job.FrozenReason.Length > 0 ? job.FrozenReason : "Stopped by the watchdog"), job.Attempt);
         }
     }

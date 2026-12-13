@@ -35,7 +35,7 @@ public static class CoverEndpointTests
         using (var response = await client.GetAsync("/api/v1/covers/5?v=1&live=2"))
         {
             Check.Equal(HttpStatusCode.OK, response.StatusCode); Check.Equal("image/png", response.Content.Headers.ContentType!.ToString());
-            Check.True((await response.Content.ReadAsByteArrayAsync()).SequenceEqual(Png)); Check.Equal("public, max-age=21600", response.Headers.CacheControl!.ToString());
+            Check.True((await response.Content.ReadAsByteArrayAsync()).SequenceEqual(Png)); Check.Equal("private, max-age=21600", response.Headers.CacheControl!.ToString());
             Check.Equal("nosniff", response.Headers.GetValues("X-Content-Type-Options").Single());
         }
         Check.Equal(1, f.Calls);

@@ -99,7 +99,14 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
     private ApplicationRuntime(AutoSourcarrSettings settings)
     {
         Settings = settings; Identity = RuntimeIdentity.Create(Version);
-        Tasks = new(); Lanes = new(settings, Tasks); Errors = new(Identity, Privacy);
+        Tasks = new(); Lanes = new(settings, Tasks); Errors = new(Identity, Privacy, recordLog: row =>
+        {
+            // 0.6.0: every recorded error also reaches the support log and docker logs with its type and chain. The log store
+            // is created later (after the databases are checked), so it is read at call time; before that the line goes to stdout.
+            var line = ErrorRegistry.LogLine(row);
+            if (_logs is { } logs) logs.Record(line.Source, line.Message);
+            else if (StdoutLogging()) Console.Out.WriteLine(DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture) + " [" + line.Source + "] " + line.Message);
+        });
         // PERF-8: one event stream; task and error changes are coalesced so a busy list does not flood the browser.
         Tasks.Changed += () => Events.Pulse("tasks", TimeSpan.FromMilliseconds(250));
         Errors.Changed += () => Events.Pulse("errors", TimeSpan.FromMilliseconds(500));
@@ -362,7 +369,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             else owner._source = await SourceEngineController.CreateExternalAsync(startup.Settings, launch, environment, owner._admin, owner.Io,
                 owner.Preferences, owner.Privacy, owner.Errors).ConfigureAwait(false);
             // Task history survives restarts (0.4.x task_journal): finished tasks are reloaded, interrupted ones are marked.
-            owner._journal = new TaskJournal(owner.Database, owner.Tasks, owner.Io, owner.Privacy);
+            owner._journal = new TaskJournal(owner.Database, owner.Tasks, owner.Io, owner.Privacy, log: line => owner._logs?.Record("Tasks", line));
             await owner._journal.StartAsync(cancellationToken).ConfigureAwait(false);
             owner.RecordUpgrade();
             owner.RecordSignInNotice();

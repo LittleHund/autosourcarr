@@ -23,6 +23,33 @@ public static class SupportLogTests
             try { Check.Equal(2, restarted.SnapshotAsync().GetAwaiter().GetResult()["entries"]!.AsArray().Count); }
             finally { restarted.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         });
+        suite.Add("support logs: an error recorded in the registry reaches the support log with its type and chain", () =>
+        {
+            using var f = new Fixture(); f.Privacy.Register(new Dictionary<string, string?> { ["password"] = "sentinel-secret" });
+            var mirror = new StringWriter();
+            var store = new SupportLogStore(f.Io, RuntimeIdentity.Create("fixture"), f.Privacy, Path.Combine(f.Temp.Path, "wired")) { Mirror = mirror };
+            try
+            {
+                // Wired as in ApplicationRuntime: the registry exists before the log store.
+                SupportLogStore? late = null;
+                var registry = new ErrorRegistry(RuntimeIdentity.Create("fixture"), f.Privacy, recordLog: row =>
+                { var line = ErrorRegistry.LogLine(row); late?.Record(line.Source, line.Message); });
+                registry.Record("Jobs", "before the log exists");
+                late = store;
+                Exception error;
+                try { try { throw new TimeoutException("database is locked sentinel-secret"); } catch (Exception inner) { throw new InvalidOperationException("Sweep failed", inner); } }
+                catch (Exception outer) { error = outer; }
+                registry.Record("Jobs", "Sweep failed: " + ErrorText.Of(error), key: "job-failed:sweep", errorType: error.GetType().Name, exception: error);
+                var entries = store.SnapshotAsync().GetAwaiter().GetResult()["entries"]!.AsArray();
+                Check.Equal(1, entries.Count);
+                var text = entries[0]!["message"]!.GetValue<string>();
+                Check.Equal("Jobs", entries[0]!["source"]!.GetValue<string>());
+                Check.True(text.Contains("[InvalidOperationException]", StringComparison.Ordinal) && text.Contains("TimeoutException", StringComparison.Ordinal)
+                    && text.Contains("database is locked", StringComparison.Ordinal) && text.Contains("(at ", StringComparison.Ordinal), text);
+                Check.True(!text.Contains("sentinel-secret", StringComparison.Ordinal) && mirror.ToString().Contains("TimeoutException", StringComparison.Ordinal));
+            }
+            finally { store.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        });
         suite.Add("support logs: rotation and overflow remain bounded with an accurate dropped count", () =>
         {
             using var f = new Fixture(maximum: 8192, count: 2, pending: 20);

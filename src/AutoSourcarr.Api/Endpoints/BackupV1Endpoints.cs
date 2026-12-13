@@ -277,7 +277,8 @@ internal static class BackupV1Endpoints
                 if (!Allowed(context)) return Forbidden();
                 var cancelled = backups.Store.Disarm();
                 backups.RestoreArmed?.Invoke(false);
-                services.Jobs?.ResumeBackground();
+                // 0.6.0: the pause flag is shared with resets; with nothing armed this call must not start queued jobs during a running reset.
+                if (cancelled) services.Jobs?.ResumeBackground();
                 Publish("restore-cancelled");
                 return Answer(new JsonObject { ["cancelled"] = cancelled });
             }))

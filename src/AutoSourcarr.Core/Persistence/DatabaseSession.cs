@@ -16,6 +16,9 @@ public sealed class DatabaseSession
     private bool _closed;
     internal SynchronousReturnBoundary Returns { get; }
     internal Exception? Violation => Returns.Failure;
+    /// <summary>0.6.0: the file's writer turn taken by a Write nested in this read session; released when the session ends.</summary>
+    internal SemaphoreSlim? Writer { get; set; }
+    internal bool WriterAsked { get; set; }
 
     internal DatabaseSession(SqliteConnection connection, bool write, int commandTimeout, SynchronousReturnBoundary returns)
     {

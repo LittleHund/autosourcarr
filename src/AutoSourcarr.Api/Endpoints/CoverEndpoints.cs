@@ -148,7 +148,7 @@ public static class CoverEndpoints
         public async Task ExecuteAsync(HttpContext context)
         {
             context.Response.ContentType = cover.ContentType; context.Response.ContentLength = cover.Content.Length;
-            context.Response.Headers.CacheControl = "public, max-age=21600";
+            context.Response.Headers.CacheControl = "private, max-age=21600";
             if (!HttpMethods.IsHead(context.Request.Method)) await context.Response.Body.WriteAsync(cover.Content, context.RequestAborted).ConfigureAwait(false);
         }
     }
