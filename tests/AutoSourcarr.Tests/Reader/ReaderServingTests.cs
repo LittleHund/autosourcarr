@@ -343,6 +343,12 @@ public static class ReaderServingTests
         Check.Equal(HttpStatusCode.Unauthorized, client.GetAsync("/api/reader/v1/chapters/51/pages").GetAwaiter().GetResult().StatusCode);
         var response = setup.Request(HttpMethod.Get, "/api/reader/v1/chapters/51/pages", reader: true); Check.Equal(HttpStatusCode.OK, response.StatusCode);
         Check.Equal("http://localhost/api/v1/pages/61/0", Body(response)["pages"]![0]!.GetValue<string>());
+        // 0.6.0: a chapter without a serving candidate is 409 with the reason, not 503 "source host unavailable".
+        setup.Database.Write(DatabaseFile.Origins, session => session.Execute(
+            "INSERT INTO virtual_chapters(id,entry_id,chapter_key,chapter_number,display_name,created_at,updated_at) VALUES(59,41,'n:9',9,'No candidate','now','now')"));
+        var none = setup.Request(HttpMethod.Get, "/api/reader/v1/chapters/59/pages", reader: true); Check.Equal(HttpStatusCode.Conflict, none.StatusCode);
+        Check.True(none.Content.ReadAsStringAsync().GetAwaiter().GetResult().Contains("No active source candidate", StringComparison.Ordinal), "409 reason");
+        Check.Equal(HttpStatusCode.NotFound, setup.Request(HttpMethod.Get, "/api/reader/v1/chapters/424242/pages", reader: true).StatusCode);
         Check.Equal(HttpStatusCode.OK, setup.Request(HttpMethod.Get, "/api/reader/v1/entries/17/chapters", reader: true).StatusCode);
         var image = setup.Request(HttpMethod.Get, "/api/reader/v1/pages/61/0", reader: true); Check.Equal(HttpStatusCode.OK, image.StatusCode); Check.Equal("image/png", image.Content.Headers.ContentType!.MediaType);
         Check.True(image.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult().SequenceEqual(new byte[] { 1, 2, 3 }));
