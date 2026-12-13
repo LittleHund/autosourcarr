@@ -110,6 +110,7 @@ CatalogueChapterTests.Register(suite);
 GuestArtifactTransferTests.Register(suite);
 GuestServerTests.Register(suite);
 CoverCacheTests.Register(suite);
+CoverEndpointTests.Register(suite);
 SourceRepositoryTests.Register(suite);
 SourceRuntimeContractTests.Register(suite);
 EngineCompatibilityApiTests.Register(suite);

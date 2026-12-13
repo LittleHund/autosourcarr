@@ -70,6 +70,14 @@ internal sealed partial class ApplicationRuntime
         // Phase 10 (10C): decoded thumbnail fingerprints (exact-pixel identity evidence) and remembered source cover hints.
         var thumbnails = new ThumbnailFingerprints(database, () => owner.Settings, new SuwayomiThumbnailSource(owner.SourceRuntime.Client));
         var coverHints = new CoverHints(database, () => owner.Settings, (sourceId, mangaId) => catalogue.Hydration.Schedule(sourceId, mangaId, eager: true));
+        // 0.6.0: GET /api/v1/covers/{id} and /api/v1/source-covers/{id} (never ported in 0.5.x), through the source host only.
+        catalogue.CoverRoutes = new CoverV1Services
+        {
+            Cache = catalogue.Covers, Io = owner.Io, Settings = () => owner.Settings,
+            Thumbnail = (mangaId, timeout, token) => owner.SourceRuntime.Client.FetchMangaThumbnailAsync(mangaId, timeout, token),
+            EntryHints = id => { var canonical = coverHints.RefreshPlan(id).EntryId; return (canonical, coverHints.EntryHints(canonical)); },
+            SourceHint = coverHints.SourceHint, Artwork = catalogue.Display.ArtworkSource, Recover = coverHints.ScheduleRecovery,
+        };
         // MAT-20: machine translations only widen searches (manual source search, additional-record discovery).
         // 0.5.1: a LibreTranslate connection (Connections menu) wins over TRANSLATION_API_URL.
         var translator = new Core.Translation.TranslationClient(database, () => owner.Settings)

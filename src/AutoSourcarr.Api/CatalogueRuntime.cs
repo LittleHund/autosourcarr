@@ -50,6 +50,8 @@ internal sealed class CatalogueRuntime : IAsyncDisposable
     internal DisplayMetadata Display => _display ?? throw new InvalidOperationException("Display metadata is not initialized.");
     /// <summary>Phase 10 reader browse (cached feeds, chapter freshness); set by the app before the endpoints are mapped.</summary>
     internal ReaderBrowse? Browse { get; set; }
+    /// <summary>0.6.0: the cover routes (set with the cover hints by the matching composition before the endpoints are mapped).</summary>
+    internal CoverV1Services? CoverRoutes { get; set; }
     internal GalleryReconciliationResult ReconcileGallery(long entryId, CancellationToken cancellationToken = default)
         => Structure.ReconcileGallery(entryId, _chapters ?? throw new InvalidOperationException("Native chapter writer is not initialized."), cancellationToken);
 
@@ -117,6 +119,7 @@ internal sealed class CatalogueRuntime : IAsyncDisposable
             endpoints.MapReaderCatalogueRead(_catalogue ?? throw new InvalidOperationException("Catalogue is not initialized."));
             endpoints.MapReaderServing(_repository!, _pages!, io);
         }
+        if (CoverRoutes is { } covers) endpoints.MapCovers(covers);
         endpoints.MapServingProfiles(_profiles!, io, settings, admin);
         endpoints.MapDisplayMetadata(_display!, io, settings);
     }
