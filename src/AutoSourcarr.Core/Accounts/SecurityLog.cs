@@ -13,7 +13,7 @@ public sealed class SecurityLog
     public const int Keep = 5000;
     public static readonly IReadOnlyList<string> Kinds =
     [
-        "login", "login-failed", "login-slowed", "logout", "owner-created", "owner-reset", "user-created", "user-deleted",
+        "login", "login-failed", "login-slowed", "logout", "owner-created", "owner-reset", "owner-rebound", "user-created", "user-deleted",
         "password-changed", "key-created", "key-revoked", "admin-token-regenerated", "access-denied"
     ];
 
@@ -86,10 +86,19 @@ public sealed class SecurityLog
 /// without case. A burst (10 failures within 5 minutes across all callers) is reported once per window.
 /// Behind a reverse proxy that is not in AUTH_TRUSTED_PROXIES every caller shares the proxy's address; the refusal
 /// stays (it is the brute-force limit), and the sign-in code tells the admins to set AUTH_TRUSTED_PROXIES.
+/// 0.6.0: the table is bounded. One address is refused once it has tried 50 different names in the window (each
+/// name used to add two entries for ever-new names), names it already tried keep their own limit, and when the
+/// whole table is full new (name, address) pairs are refused until entries expire: refusing is the safe side, the
+/// admin token, API keys and open sessions are not affected. Expired entries are removed at most once a minute,
+/// not in a full pass on every attempt.
 /// </summary>
 public sealed class LoginThrottle(Func<DateTimeOffset>? clock = null)
 {
-    private static readonly TimeSpan Window = TimeSpan.FromMinutes(15);
+    public const int MaxNamesPerAddress = 50, MaxBuckets = 100_000;
+    private static readonly TimeSpan Window = TimeSpan.FromMinutes(15), PruneEvery = TimeSpan.FromMinutes(1);
+    private readonly Dictionary<string, string> _pairAddress = new(StringComparer.Ordinal); // pair bucket -> its address
+    private readonly Dictionary<string, int> _names = new(StringComparer.Ordinal);          // address -> pair buckets it holds
+    private DateTimeOffset _pruned = DateTimeOffset.MinValue;
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
     private readonly Dictionary<string, List<DateTimeOffset>> _attempts = new(StringComparer.Ordinal);
     private readonly List<DateTimeOffset> _failures = [];
@@ -105,14 +114,20 @@ public sealed class LoginThrottle(Func<DateTimeOffset>? clock = null)
         var key = NameKey(name);
         lock (_gate)
         {
-            if (Count("p:" + key + "|" + address) >= 20) return null;
+            if (now - _pruned >= PruneEvery || now < _pruned) { Prune(now); _pruned = now; }
+            var pair = "p:" + key + "|" + address;
+            if (Count(pair) >= 20) return null;
+            if (!_attempts.ContainsKey(pair) && (_names.GetValueOrDefault(address) >= MaxNamesPerAddress || _attempts.Count + 3 > MaxBuckets)) return null;
             var count = Math.Max(Count("a:" + address), Count("n:" + key));
-            foreach (var bucket in new[] { "a:" + address, "n:" + key, "p:" + key + "|" + address })
+            foreach (var bucket in new[] { "a:" + address, "n:" + key, pair })
             {
-                if (!_attempts.TryGetValue(bucket, out var list)) _attempts[bucket] = list = [];
+                if (!_attempts.TryGetValue(bucket, out var list))
+                {
+                    _attempts[bucket] = list = [];
+                    if (ReferenceEquals(bucket, pair)) { _pairAddress[pair] = address; _names[address] = _names.GetValueOrDefault(address) + 1; }
+                }
                 list.Add(now);
             }
-            if (_attempts.Count > 10_000) Prune(now);
             return count < 4 ? TimeSpan.Zero : TimeSpan.FromSeconds(Math.Min(30, Math.Pow(2, count - 3)));
         }
     }
@@ -133,7 +148,7 @@ public sealed class LoginThrottle(Func<DateTimeOffset>? clock = null)
     public void Succeeded(string address, string name)
     {
         var key = NameKey(name);
-        lock (_gate) { _attempts.Remove("a:" + address); _attempts.Remove("n:" + key); _attempts.Remove("p:" + key + "|" + address); }
+        lock (_gate) { _attempts.Remove("a:" + address); _attempts.Remove("n:" + key); Drop("p:" + key + "|" + address); }
     }
 
     private int Count(string key)
@@ -149,7 +164,17 @@ public sealed class LoginThrottle(Func<DateTimeOffset>? clock = null)
         foreach (var key in _attempts.Keys.ToArray())
         {
             _attempts[key].RemoveAll(at => now - at > Window);
-            if (_attempts[key].Count == 0) _attempts.Remove(key);
+            if (_attempts[key].Count == 0) Drop(key);
         }
     }
+
+    private void Drop(string bucket)
+    {
+        _attempts.Remove(bucket);
+        if (!_pairAddress.Remove(bucket, out var address)) return;
+        if (_names.GetValueOrDefault(address) <= 1) _names.Remove(address); else _names[address]--;
+    }
+
+    /// <summary>Entries held (for tests of the bound).</summary>
+    public int Buckets { get { lock (_gate) return _attempts.Count; } }
 }

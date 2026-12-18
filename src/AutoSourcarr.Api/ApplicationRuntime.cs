@@ -243,15 +243,26 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         });
     }
 
-    /// <summary>The external sign-in problem (no or unusable AUTH_TRUSTED_PROXIES), or null.</summary>
-    internal string? SignInProblem => Settings.AuthMethod == "external"
-        ? AutoSourcarr.Core.Settings.TrustedProxies.Problems(Settings.AuthTrustedProxies, external: true).FirstOrDefault() : null;
+    internal const string NoExternalOwnerMessage = "External sign-in has no owner: no account is bound to an external user, so nobody can "
+        + "manage accounts, sign-in settings or the admin token. Set AUTH_OWNER_EXTERNAL_USER to your sign-in name at the provider and restart.";
+
+    /// <summary>The external sign-in problem (no or unusable AUTH_TRUSTED_PROXIES, or 0.6.0: no bound owner), or null.</summary>
+    internal string? SignInProblem => Settings.AuthMethod != "external" ? null
+        : AutoSourcarr.Core.Settings.TrustedProxies.Problems(Settings.AuthTrustedProxies, external: true).FirstOrDefault() ?? ExternalOwnerProblem;
+
+    /// <summary>0.6.0: external sign-in makes an owner only of the bound account; without one the owner-only pages are closed to everyone.</summary>
+    internal string? ExternalOwnerProblem => Settings.AuthMethod == "external" && _access is { } access
+        && !access.Accounts.Accounts().Any(account => account.Role == AutoSourcarr.Core.Accounts.Role.Owner && account.Source == "external")
+            ? NoExternalOwnerMessage : null;
 
     /// <summary>Phase 13 audit: a persistent admin notice while external sign-in cannot trust any proxy.</summary>
     private void RecordSignInNotice()
     {
-        if (SignInProblem is { } problem)
+        if (Settings.AuthMethod != "external") return;
+        if (AutoSourcarr.Core.Settings.TrustedProxies.Problems(Settings.AuthTrustedProxies, external: true).FirstOrDefault() is { } problem)
             Errors.Record("Sign-in", problem, key: "auth-trusted-proxies", pinned: true, statusCode: 503, errorType: "AuthTrustedProxiesMissing");
+        if (ExternalOwnerProblem is { } owner)
+            Errors.Record("Sign-in", owner, key: "auth-external-owner", pinned: true, statusCode: 503, errorType: "AuthExternalOwnerMissing");
     }
 
     /// <summary>Environment keys that load or inject code (dynamic loader, .NET/CLR hooks, JVM option files) or are not plain names.</summary>
@@ -372,7 +383,6 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             owner._journal = new TaskJournal(owner.Database, owner.Tasks, owner.Io, owner.Privacy, log: line => owner._logs?.Record("Tasks", line));
             await owner._journal.StartAsync(cancellationToken).ConfigureAwait(false);
             owner.RecordUpgrade();
-            owner.RecordSignInNotice();
             // PERF-2: cgroups for job processes are named per instance, so two instances never share one.
             AutoSourcarr.Core.Jobs.ProcessResourceLimits.InstanceName = owner.Identity.InstanceId.Length > 12 ? owner.Identity.InstanceId[..12] : owner.Identity.InstanceId;
             owner._attention = new(owner.Database, owner.Io, privacy: owner.Privacy);
@@ -380,6 +390,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             owner._catalogue = await CatalogueRuntime.CreateAsync(owner.Database, owner._catalogueWriteGate,
                 owner._dataDirectory!, () => owner.Settings, owner.Io, owner._source.Client, owner.Tasks, owner.Lanes, owner.Logs, cancellationToken).ConfigureAwait(false);
             owner._access = OpenAccounts(owner, startup);
+            owner.RecordSignInNotice(); // 0.6.0: after the accounts are open, it also reports a missing external owner
             owner._sourceConfiguration = new AutoSourcarr.Core.Sources.Configuration.SourceConfigurationStore(owner.Database, owner._catalogueWriteGate,
                 () => owner.Settings.SourceLanguages.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal),
                 // Discovery and duplicate invalidations are acted on by the matching phase (8); recorded until then.
@@ -924,10 +935,33 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             Console.WriteLine("AutoSourcarr: owner sign-in reset by AUTH_RESET_OWNER. Open the login page and enter setup code " + code
                 + " with a new password, then remove AUTH_RESET_OWNER.");
         }
-        if (settings.AuthMethod == "external" && settings.AuthOwnerExternalUser.Trim().Length > 0 && accounts.SetupRequired)
+        if (settings.AuthMethod == "external" && settings.AuthOwnerExternalUser.Trim().Length > 0)
         {
-            var bound = accounts.BindExternalOwner(settings.AuthOwnerExternalUser);
-            log.Record("owner-created", bound.Name, "", "bound to the external account");
+            if (accounts.SetupRequired)
+            {
+                var bound = accounts.BindExternalOwner(settings.AuthOwnerExternalUser);
+                log.Record("owner-created", bound.Name, "", "bound to the external account");
+            }
+            else
+            {
+                // 0.6.0: the binding used to run only while no owner existed, so an owner made with forms sign-in, or a
+                // corrected AUTH_OWNER_EXTERNAL_USER, left nobody as owner without a word. The name comes from Compose,
+                // config.json or the owner's own settings change (admins cannot set it), so it is followed at every start.
+                try
+                {
+                    if (accounts.RebindExternalOwner(settings.AuthOwnerExternalUser) is { } before)
+                    {
+                        var name = settings.AuthOwnerExternalUser.Trim();
+                        log.Record("owner-rebound", name, "", "AUTH_OWNER_EXTERNAL_USER: the owner account (was " + before.Name + ", "
+                            + (before.Source == "external" ? "external" : "password") + " sign-in) is now bound to this external account.");
+                        Console.WriteLine("AutoSourcarr: the owner account is now bound to the external account named in AUTH_OWNER_EXTERNAL_USER.");
+                    }
+                }
+                catch (AutoSourcarr.Core.Accounts.AccountException error)
+                {
+                    Console.WriteLine("AutoSourcarr: AUTH_OWNER_EXTERNAL_USER was not applied: " + error.Message);
+                }
+            }
         }
         return new AutoSourcarr.Api.Security.AccessControlServices
         {

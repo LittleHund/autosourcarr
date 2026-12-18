@@ -96,6 +96,18 @@ public static class ReleaseUpdatesTests
                 "no instance data in any request");
         });
 
+        suite.Add("update notice: an answer larger than the limit is given up early, not held in memory", () =>
+        {
+            using var sandbox = new Sandbox();
+            var endless = new EndlessStream();
+            using var http = new HttpClient(new StubHandler(request => request.RequestUri!.AbsoluteUri.StartsWith("https://ghcr.io/token", StringComparison.Ordinal)
+                ? Json("""{"token":"anon"}""") : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(endless) }));
+            using var updates = new ReleaseUpdates("0.5.3", Path.Combine(sandbox.Path, "u.json"), http);
+            updates.CheckAsync(CancellationToken.None).GetAwaiter().GetResult();
+            var json = updates.Json(true, "auto");
+            Check.True(!json["available"]!.GetValue<bool>() && json["error"]!.GetValue<string>().Contains("larger than", StringComparison.Ordinal), json.ToJsonString());
+            Check.True(endless.Served < 1024 * 1024, "bytes taken from the endless answer: " + endless.Served);
+        });
         suite.Add("update notice: an unreachable registry is reported, never an update", () =>
         {
             using var sandbox = new Sandbox();
@@ -105,6 +117,22 @@ public static class ReleaseUpdatesTests
             var json = updates.Json(true, "auto");
             Check.True(!json["available"]!.GetValue<bool>() && json["error"]!.GetValue<string>().Contains("ghcr.io", StringComparison.Ordinal), json.ToJsonString());
         });
+    }
+
+    /// <summary>A body that never ends: a buffered request would read it until memory ran out.</summary>
+    private sealed class EndlessStream : Stream
+    {
+        public long Served { get; private set; }
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => Served; set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) { Array.Fill(buffer, (byte)' ', offset, count); Served += count; return count; }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private static HttpResponseMessage Json(string body) =>

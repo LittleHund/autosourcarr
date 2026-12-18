@@ -22,8 +22,17 @@ public static class CrossSiteWritePolicy
     {
         if (method is "GET" or "HEAD" or "OPTIONS" || !ProtectedPrefixes.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
             return false;
-        if (string.Equals(secFetchSite.Trim(), "cross-site", StringComparison.OrdinalIgnoreCase))
+        // 0.6.0: Sec-Fetch-* is a forbidden header name: page scripts cannot set or change it, only the browser
+        // does. "cross-site" is therefore always refused, whatever Origin and Host say.
+        var site = secFetchSite.Trim();
+        if (string.Equals(site, "cross-site", StringComparison.OrdinalIgnoreCase))
             return true;
+        // 0.6.0: "same-origin" is the browser's own statement that scheme, host and port of the calling page equal
+        // those of the address it sent the request to. No other site can produce it, and it does not depend on
+        // what a reverse proxy did to Host (Nginx Proxy Manager's "Host $host" drops the port, which made every
+        // write on a non-default port fail). A non-browser client can send anything, but it has no victim session.
+        if (string.Equals(site, "same-origin", StringComparison.OrdinalIgnoreCase))
+            return false;
         origin = origin.Trim();
         if (origin.Length == 0)
             return false;
@@ -31,12 +40,27 @@ public static class CrossSiteWritePolicy
             return true;
         if (!Uri.TryCreate(origin, UriKind.Absolute, out var parsed) || parsed.Authority.Length == 0)
             return true;
+        var name = parsed.Host.ToLowerInvariant();
         var authority = parsed.IsDefaultPort && !origin.Contains(parsed.Host + ":" + parsed.Port, StringComparison.OrdinalIgnoreCase)
-            ? parsed.Host.ToLowerInvariant()
+            ? name
             : parsed.Authority.ToLowerInvariant();
-        var forwarded = forwardedHost.Split(',')[0].Trim().ToLowerInvariant();
-        var hosts = new HashSet<string>(StringComparer.Ordinal) { host.Trim().ToLowerInvariant(), forwarded };
-        hosts.Remove("");
-        return !hosts.Contains(authority);
+        // 0.6.0: browsers without Sec-Fetch-Site (and "same-site"/"none") fall back to Origin against the address
+        // the request was sent to. A value with a port must match host and port exactly, as before. A value
+        // without a port (a proxy that forwards "Host $host") says nothing about the port, so only the host name
+        // is compared: another host name is still refused, and what is given up is a page on the same host name
+        // at another port, which browsers treat as the same site and already share cookies with. That relaxation
+        // is not applied when the browser itself reports "same-site", because then it has said the origins differ.
+        var nameOnly = !string.Equals(site, "same-site", StringComparison.OrdinalIgnoreCase);
+        foreach (var candidate in new[] { host.Trim().ToLowerInvariant(), forwardedHost.Split(',')[0].Trim().ToLowerInvariant() })
+        {
+            if (candidate.Length == 0) continue;
+            if (candidate == authority) return false;
+            if (nameOnly && !HasPort(candidate) && candidate == name) return false;
+        }
+        return true;
     }
+
+    /// <summary>"name:8443" and "[::1]:8443" carry a port; "name" and "[::1]" do not.</summary>
+    private static bool HasPort(string host) => host.LastIndexOf(':') > host.LastIndexOf(']');
 }
+

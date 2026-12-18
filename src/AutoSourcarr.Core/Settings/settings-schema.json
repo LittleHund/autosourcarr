@@ -749,7 +749,7 @@
     },
     "AUTH_OWNER_EXTERNAL_USER": {
       "group": "Security",
-      "description": "External sign-in: the provider user name bound as owner on first boot. Only this account can become owner; group mappings never can.",
+      "description": "External sign-in: the provider user name that is the owner. It is bound at start, also when an owner account exists already or the name changed (the security log records it). Only this account can become owner; group mappings never can.",
       "compose": "allowed"
     },
     "AUTH_RESET_OWNER": {
@@ -759,7 +759,7 @@
     },
     "AUTH_TRUSTED_PROXIES": {
       "group": "Security",
-      "description": "Addresses of your reverse proxy (comma-separated IPs or CIDR ranges, for example the Authelia or Nginx Proxy Manager container IP or its Docker network such as 172.18.0.0/16). Only requests from them may name the user (Remote-User, Remote-Groups) for external sign-in or give the client address and https (X-Forwarded-For, X-Forwarded-Proto). Required when AUTH_METHOD is external. Empty: nobody is trusted (identity headers are ignored). Loopback and this container's own addresses are never trusted and are refused here, because the source host runs in this container.",
+      "description": "Addresses of your reverse proxy (comma-separated IPs or CIDR ranges). Give the single address of the Authelia or Nginx Proxy Manager container, for example 172.18.0.3; a whole Docker network such as 172.18.0.0/16 trusts every container on it to say who is signed in. Only requests from them may name the user (Remote-User, Remote-Groups) for external sign-in or give the client address and https (X-Forwarded-For, X-Forwarded-Proto). Required when AUTH_METHOD is external. Empty: nobody is trusted (identity headers are ignored). Loopback and this container's own addresses are never trusted and are refused here, because the source host runs in this container.",
       "compose": "allowed"
     }
   }
