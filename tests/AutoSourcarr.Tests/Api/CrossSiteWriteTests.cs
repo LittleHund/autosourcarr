@@ -38,10 +38,10 @@ public static class CrossSiteWriteTests
             // Nginx Proxy Manager's "Host $host" on https://name:8443: the browser's own same-origin statement is enough.
             Check.True(!Blocked("same-origin", "https://manga.example.org:8443", "manga.example.org"));
             Check.True(!Blocked(" Same-Origin ", "https://manga.example.org:8443", "autosourcarr:8282"));
-            // Older browsers without Sec-Fetch-Site: a Host without a port is compared by host name.
-            Check.True(!Blocked("", "https://manga.example.org:8443", "manga.example.org"));
-            Check.True(!Blocked("", "https://MANGA.example.org:8443", "autosourcarr:8282", "manga.example.org"));
-            Check.True(!Blocked("", "http://[::1]:8282", "[::1]"));
+            // Without Sec-Fetch-Site the port comparison is never dropped: a Host without the port does not match.
+            Check.True(Blocked("", "https://manga.example.org:8443", "manga.example.org"), "no Sec-Fetch-Site, port stripped");
+            Check.True(Blocked("", "https://MANGA.example.org:8443", "autosourcarr:8282", "manga.example.org"));
+            Check.True(Blocked("", "http://[::1]:8282", "[::1]"));
             // The recommended X-Forwarded-Host $http_host gives the exact address.
             Check.True(!Blocked("", "https://manga.example.org:8443", "manga.example.org", "manga.example.org:8443"));
             // Attacks that stay refused.

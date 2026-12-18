@@ -40,27 +40,17 @@ public static class CrossSiteWritePolicy
             return true;
         if (!Uri.TryCreate(origin, UriKind.Absolute, out var parsed) || parsed.Authority.Length == 0)
             return true;
-        var name = parsed.Host.ToLowerInvariant();
         var authority = parsed.IsDefaultPort && !origin.Contains(parsed.Host + ":" + parsed.Port, StringComparison.OrdinalIgnoreCase)
-            ? name
+            ? parsed.Host.ToLowerInvariant()
             : parsed.Authority.ToLowerInvariant();
-        // 0.6.0: browsers without Sec-Fetch-Site (and "same-site"/"none") fall back to Origin against the address
-        // the request was sent to. A value with a port must match host and port exactly, as before. A value
-        // without a port (a proxy that forwards "Host $host") says nothing about the port, so only the host name
-        // is compared: another host name is still refused, and what is given up is a page on the same host name
-        // at another port, which browsers treat as the same site and already share cookies with. That relaxation
-        // is not applied when the browser itself reports "same-site", because then it has said the origins differ.
-        var nameOnly = !string.Equals(site, "same-site", StringComparison.OrdinalIgnoreCase);
+        // Browsers without Sec-Fetch-Site (and "same-site"/"none") fall back to Origin against the address the request
+        // was sent to, host and port exactly. A proxy that drops the port from Host is covered by the "same-origin"
+        // branch above in every current browser, or by forwarding X-Forwarded-Host with the port; the port
+        // comparison is never dropped here.
         foreach (var candidate in new[] { host.Trim().ToLowerInvariant(), forwardedHost.Split(',')[0].Trim().ToLowerInvariant() })
-        {
-            if (candidate.Length == 0) continue;
-            if (candidate == authority) return false;
-            if (nameOnly && !HasPort(candidate) && candidate == name) return false;
-        }
+            if (candidate.Length != 0 && candidate == authority) return false;
         return true;
     }
 
-    /// <summary>"name:8443" and "[::1]:8443" carry a port; "name" and "[::1]" do not.</summary>
-    private static bool HasPort(string host) => host.LastIndexOf(':') > host.LastIndexOf(']');
 }
 

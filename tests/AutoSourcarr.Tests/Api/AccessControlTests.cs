@@ -32,7 +32,7 @@ public static class AccessControlTests
             var now = DateTimeOffset.Parse("2026-12-18T20:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
             var throttle = new LoginThrottle(() => now);
             for (var i = 0; i < LoginThrottle.MaxNamesPerAddress; i++) Check.True(throttle.Before("10.0.0.1", "name" + i) is not null);
-            for (var i = 0; i < 500; i++) Check.True(throttle.Before("10.0.0.1", "new" + i) is null, "ever-new names from one address are refused");
+            for (var i = 0; i < 500; i++) Check.Equal(TimeSpan.FromSeconds(30), throttle.Before("10.0.0.1", "new" + i)); // slowed to the longest delay, never locked out, and the table does not grow
             Check.Equal(1 + 2 * LoginThrottle.MaxNamesPerAddress, throttle.Buckets);
             Check.True(throttle.Before("10.0.0.1", "NAME3") is not null, "a name this address already tried keeps its own limit");
             Check.True(throttle.Before("10.0.0.2", "new1") is not null, "another address is not affected");

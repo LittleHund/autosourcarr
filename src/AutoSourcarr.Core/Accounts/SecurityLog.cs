@@ -117,7 +117,13 @@ public sealed class LoginThrottle(Func<DateTimeOffset>? clock = null)
             if (now - _pruned >= PruneEvery || now < _pruned) { Prune(now); _pruned = now; }
             var pair = "p:" + key + "|" + address;
             if (Count(pair) >= 20) return null;
-            if (!_attempts.ContainsKey(pair) && (_names.GetValueOrDefault(address) >= MaxNamesPerAddress || _attempts.Count + 3 > MaxBuckets)) return null;
+            if (!_attempts.ContainsKey(pair) && (_names.GetValueOrDefault(address) >= MaxNamesPerAddress || _attempts.Count + 3 > MaxBuckets))
+            {
+                // At capacity the table does not grow, but nobody is locked out by other people's attempts (a shared proxy
+                // address, a flood): the attempt is still checked, at the longest delay, and counted for its address only.
+                if (_attempts.TryGetValue("a:" + address, out var known)) known.Add(now);
+                return TimeSpan.FromSeconds(30);
+            }
             var count = Math.Max(Count("a:" + address), Count("n:" + key));
             foreach (var bucket in new[] { "a:" + address, "n:" + key, pair })
             {
