@@ -61,10 +61,12 @@ public static class ReaderEndpoints
             catch (Exception error)
             {
                 try { pagesFailed?.Invoke(Identity(context, "chapter_id"), error); } catch (Exception) { /* recording never changes the answer */ }
-                var reason = error.Message.Length > 0 ? error.Message : error.GetType().Name;
+                // The full reason stays in the app's redacted error list (pagesFailed); a reader client only learns the kind
+                // of failure, never a raw exception text that could name internal hosts or paths.
+                var kind = error.GetType().Name;
                 throw SourceResultTracker.IsLocal(error)
-                    ? new ApiProblem(503, "Private source host unavailable while resolving chapter pages: " + reason)
-                    : new ApiProblem(502, "Chapter pages could not be resolved: " + reason);
+                    ? new ApiProblem(503, "Private source host unavailable while resolving chapter pages (" + kind + "); see the error list in AutoSourcarr")
+                    : new ApiProblem(502, "The source could not provide this chapter's pages (" + kind + "); see the error list in AutoSourcarr");
             }
         }));
         group.MapMethods("/pages/{candidate_id}/{page_index}", Reads, (Func<HttpContext, Task<IResult>>)(async context =>
