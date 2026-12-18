@@ -135,6 +135,7 @@ AutoSourcarr.Tests.Matching.DecisionLogTests.Register(suite);
 AutoSourcarr.Tests.Matching.ManualDecisionsTests.Register(suite);
 AutoSourcarr.Tests.Matching.ManualDecisionsMigrationTests.Register(suite);
 AutoSourcarr.Tests.Matching.CatalogueMaintenanceTests.Register(suite);
+AutoSourcarr.Tests.Matching.CatalogueResetTests.Register(suite);
 AutoSourcarr.Tests.Matching.DuplicateTests.Register(suite);
 AutoSourcarr.Tests.Matching.MixedEntriesTests.Register(suite);
 TagSynonymsTests.Register(suite);

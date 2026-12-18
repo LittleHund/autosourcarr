@@ -1897,7 +1897,7 @@
        */
       resetCovers(options) { return call('POST', '/api/v1/maintenance/reset-covers', undefined, options); },
       /**
-       * Database reset as an exclusive job (body {confirm: true, preview_token}): clears entries, automatic matches and titles, merge/split history and caches; keeps subscriptions, manual matches and groups (restored), deleted-record suppression and mixed-entry reviews; re-attaches different-works reviews, separate rules, manual titles, scopes and aliases to the restored works and drops (and counts) those whose work is not back.
+       * Database reset as an exclusive job (body {confirm: true, preview_token}): clears entries, automatic matches and titles, merge/split history and caches; keeps subscriptions, manual matches and groups (restored), deleted-record suppression and mixed-entry reviews; re-attaches different-works reviews, separate rules, manual titles, scopes and aliases to the restored works; those whose work is not back yet stay saved and re-attach when it returns.
        * POST /api/v1/maintenance/reset-database
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`

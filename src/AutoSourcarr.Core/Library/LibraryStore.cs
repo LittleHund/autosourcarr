@@ -262,6 +262,47 @@ public sealed class LibraryStore
     public IReadOnlyDictionary<long, string> Downloaded(long entryId) => database.Read(DatabaseFile.Catalog, c =>
         c.Query("SELECT chapter_id,file FROM library_downloads WHERE entry_id=$entry", ("$entry", entryId)).ToDictionary(row => row.Integer("chapter_id"), row => row.Text("file")));
 
+    /// <summary>Settings row of a database reset: chapter id → chapter key of the chapters downloaded before it.</summary>
+    public const string ResetDownloadKeys = "reset_download_chapters_v1";
+
+    /// <summary>
+    /// 0.6.0: after a database reset the rebuilt chapters have new ids. A download row of this work whose chapter came back
+    /// (same chapter key) is moved to the new chapter id, so its CBZ counts as downloaded and is not fetched a second time.
+    /// Rows whose chapter is not back yet keep waiting; the saved keys go once every row was moved.
+    /// </summary>
+    public int AdoptResetDownloads(long entryId)
+    {
+        if (database.Read(DatabaseFile.Catalog, c => c.Scalar("SELECT 1 FROM settings WHERE key=$key", ("$key", ResetDownloadKeys))) is null) return 0;
+        var chapters = database.Read(DatabaseFile.Origins, o => o.Query("SELECT chapter_key,MIN(id) id FROM virtual_chapters WHERE entry_id=$entry GROUP BY chapter_key", ("$entry", entryId))
+            .ToDictionary(row => row.Text("chapter_key"), row => row.Integer("id"), StringComparer.Ordinal));
+        if (chapters.Count == 0) return 0;
+        return database.Write(DatabaseFile.Catalog, c =>
+        {
+            JsonObject? keys;
+            try { keys = c.Scalar("SELECT value FROM settings WHERE key=$key", ("$key", ResetDownloadKeys)) is string raw ? JsonNode.Parse(raw) as JsonObject : null; }
+            catch (System.Text.Json.JsonException) { keys = null; }
+            if (keys is null) return 0;
+            var moved = 0; var answered = 0;
+            foreach (var old in c.Query("SELECT chapter_id FROM library_downloads WHERE entry_id=$entry", ("$entry", entryId)).Select(row => row.Integer("chapter_id")).ToList())
+            {
+                var name = old.ToString(CultureInfo.InvariantCulture);
+                if (keys[name] is not JsonValue saved || !saved.TryGetValue<string>(out var key) || !chapters.TryGetValue(key, out var fresh)) continue;
+                // A chapter that already has its own download keeps it; the old row stays with its file.
+                if (fresh != old && c.Scalar("SELECT 1 FROM library_downloads WHERE chapter_id=$chapter", ("$chapter", fresh)) is null)
+                {
+                    c.Execute("UPDATE library_downloads SET chapter_id=$fresh WHERE chapter_id=$old", ("$fresh", fresh), ("$old", old));
+                    c.Execute("UPDATE download_history SET chapter_id=$fresh WHERE chapter_id=$old", ("$fresh", fresh), ("$old", old));
+                    moved++;
+                }
+                keys.Remove(name); answered++;
+            }
+            if (answered == 0) return 0;
+            if (keys.Count == 0) c.Execute("DELETE FROM settings WHERE key=$key", ("$key", ResetDownloadKeys));
+            else c.Execute("UPDATE settings SET value=$value WHERE key=$key", ("$value", keys.ToJsonString()), ("$key", ResetDownloadKeys));
+            return moved;
+        });
+    }
+
     /// <summary>The chapter that owns a relative file, if any.</summary>
     public long? FileOwner(string file) => database.Read<long?>(DatabaseFile.Catalog, c =>
         c.Scalar("SELECT chapter_id FROM library_downloads WHERE file=$file", ("$file", file)) is { } value ? Convert.ToInt64(value, CultureInfo.InvariantCulture) : null);

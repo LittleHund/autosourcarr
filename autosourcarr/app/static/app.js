@@ -3865,7 +3865,7 @@ const RESET_TEXT={
   normal:{title:'Reset database',phrase:'RESET DATABASE',route:'/api/v1/maintenance/reset-database',
     deleted:['All entries, automatic matches and their titles','Source records you matched, locked, imported or split (only the saved manual matches below are restored; the rest is matched again automatically)','Completed merges and provider identity links (rebuilt by matching)','Merge and split history and the automatic duplicate state','Chapter origins (rebuilt), queued downloads and the caches (covers, browse results, translations, metadata lookups)'],
     kept:['Manual matches and groups (restored)','Different-works reviews, separate-entry rules, manual titles, title scopes and manual aliases (re-attached to the rebuilt works)','Library membership, monitoring and downloaded chapters (re-attached; the files stay)','Deleted-record suppression, mixed-entry reviews and import history','Settings, connections, accounts and your main Suwayomi subscriptions'],
-    after:'Afterwards "Rebuild library" recreates your subscribed works first; finding new entries starts when it is done. Kept decisions whose work does not come back are dropped and counted in the result (Tasks).'},
+    after:'Afterwards "Rebuild library" recreates your subscribed works first; finding new entries starts when it is done. Kept decisions whose work is not back yet stay saved and are re-attached when its source records are matched again.'},
   full:{title:'Full reset',phrase:'FULL RESET',route:'/api/v1/maintenance/full-reset',
     deleted:['The whole catalogue: entries, matches, titles, merge and split history','Every saved decision: manual matches and groups, manual titles, separate-entry rules, reviews, rejected chapters and import decisions','Library membership and download records, chapter origins and all caches'],
     kept:['Settings, connections, accounts, UI preferences and the database location','Source groups, priorities, languages and search settings','Your main Suwayomi subscriptions (recreated and searched again from scratch)'],
@@ -3881,7 +3881,7 @@ async function runCatalogueReset(kind){
       preview=result;
       const saved=Number(result.total_records)||0;
       const clears=result.clears||{},n=value=>Number(value||0).toLocaleString();
-      return [kind==='full'?`${saved.toLocaleString()} saved manual decision(s) will be forgotten.`:`${saved.toLocaleString()} saved manual decision(s) are kept.`,
+      return [kind==='full'?`${saved.toLocaleString()} saved manual decision(s) will be forgotten.`:`${saved.toLocaleString()} saved manual decision(s) are kept.`+(Number(clears.decision_works_without_records)>0?` Decisions of ${n(clears.decision_works_without_records)} work(s) without any source record are dropped unless the work is a main-library subscription.`:''),
         `${n(clears.entries)} entries with ${n(clears.records)} source records (${n(clears.hand_made_records)} of them matched, imported or split by hand), ${n(clears.merges)} completed merges and ${n(clears.identity_links)} provider identity links are cleared and matched again automatically.`];
     });
     ready.catch(error=>{previewError=error;});

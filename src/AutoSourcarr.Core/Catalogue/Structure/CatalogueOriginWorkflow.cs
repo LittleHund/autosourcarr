@@ -70,6 +70,8 @@ public sealed partial class CatalogueStructure
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         var path = Path.Combine(dataDirectory, ResetHintFile); var temporary = path + ".tmp"; var count = 0;
         var seen = new HashSet<NativeSourceRecord>();
+        // 0.6.0: hints an earlier reset left unanswered are carried over, never overwritten (an unreadable file throws and stays).
+        var unanswered = File.Exists(path) ? ReadResetHints(path) : [];
         using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
         using (var writer = new Utf8JsonWriter(stream))
         {
@@ -91,6 +93,12 @@ public sealed partial class CatalogueStructure
                     }
                     after = page[^1].Integer("id");
                 }
+            }
+            foreach (var hint in unanswered.Where(hint => seen.Add(new(hint.SourceId, hint.MangaId))))
+            {
+                writer.WriteStartObject(); writer.WriteString("source_id", hint.SourceId); writer.WriteNumber("source_manga_id", hint.MangaId);
+                writer.WriteNumber("previous_entry_id", hint.PreviousEntryId); writer.WriteString("source_title", hint.SourceTitle);
+                writer.WriteString("match_type", hint.MatchType); writer.WriteBoolean("locked", hint.Locked); writer.WriteEndObject(); count++;
             }
             writer.WriteEndArray(); writer.WriteEndObject();
         }

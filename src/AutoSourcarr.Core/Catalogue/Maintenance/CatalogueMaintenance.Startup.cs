@@ -213,6 +213,9 @@ public sealed partial class CatalogueMaintenance
             {
                 var type = row.Text("title_type").Trim().ToLowerInvariant();
                 var title = row.Text("title");
+                // 0.6.0: the title kinds written since 0.2.69 are not legacy text: the main-library title of a subscription
+                // (the only trusted title of a work restored by a reset), identity titles and translated titles stay.
+                if (type is "main-library" || type.StartsWith("identity-", StringComparison.Ordinal) || type.StartsWith("translated-", StringComparison.Ordinal)) continue;
                 if (type is not ("description-alias" or "matched-alias" or "manual") || !TextMatcher.IsMeaningfulTitle(title)
                     || type == "description-alias" && TextMatcher.IsAliasFragment(title))
                 {

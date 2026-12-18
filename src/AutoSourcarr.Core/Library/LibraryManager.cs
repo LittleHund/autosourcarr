@@ -241,6 +241,8 @@ public sealed class LibraryManager : IAsyncDisposable
         var present = new HashSet<long>();
         var root = new DirectoryInfo(_options.Root);
         bool Readable(DirectoryInfo folder) { try { folder.Refresh(); return folder.Exists && folder.EnumerateFileSystemInfos().Take(1).Any(); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; } }
+        // 0.6.0: downloads from before a database reset follow their rebuilt chapters before anything counts as missing.
+        _store.AdoptResetDownloads(entryId);
         var recorded = _store.Downloaded(entryId).ToList();
         if (recorded.Count != 0 && !Readable(root))
             throw new IOException("The library folder " + _options.Root + " is missing, empty or cannot be read (not mounted?) while it holds recorded downloads; they are not checked until it is back.");
