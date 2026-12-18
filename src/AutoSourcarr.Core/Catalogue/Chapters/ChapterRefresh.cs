@@ -13,8 +13,11 @@ namespace AutoSourcarr.Core.Catalogue.Chapters;
 /// stored chapters at once while a refresh job brings newer source data.
 /// </summary>
 public sealed class ChapterRefresh(SqliteDatabase database, object sourceWriteGate, NativeChapterWriter writer,
-    Func<long, bool, bool, CancellationToken, Task<JsonObject>> fetch, Func<TimeSpan>? sourceTimeout = null, TimeProvider? clock = null)
+    Func<long, bool, bool, CancellationToken, Task<JsonObject>> fetch, Func<TimeSpan>? sourceTimeout = null, TimeProvider? clock = null,
+    Func<TimeSpan>? overallTimeout = null)
 {
+    /// <summary>0.6.0: records of one work checked at the same time (0.4.5 bounded_map).</summary>
+    private const int RecordConcurrency = 4;
     public static readonly JobType CheckJob = new("chapter-check", "Check chapters", JobPriority.High, RunLimit: 2, StallTimeout: TimeSpan.FromMinutes(5));
     public static readonly JobType EntryJob = new("entry-chapter-refresh", "Refresh chapters", JobPriority.Normal, RunLimit: 2, StallTimeout: TimeSpan.FromMinutes(10))
     { MinimumShare = 1 }; // PERF-2: readers wait on chapter lists; one worker slot stays theirs while one waits
@@ -33,7 +36,7 @@ public sealed class ChapterRefresh(SqliteDatabase database, object sourceWriteGa
     public async Task<JsonObject> RefreshRecordAsync(long entryId, string sourceId, long mangaId, CancellationToken cancellationToken = default)
     {
         var record = Attached(entryId, sourceId, mangaId) ?? throw new KeyNotFoundException("Attached source record not found");
-        var count = await StoreAsync(record, cancellationToken).ConfigureAwait(false);
+        var count = await StoreAsync(record, cancellationToken, cancellationToken).ConfigureAwait(false);
         return new JsonObject
         {
             ["ok"] = true, ["entry_id"] = record.EntryId, ["source_id"] = sourceId, ["source_manga_id"] = mangaId, ["chapters_found"] = count,
@@ -42,31 +45,59 @@ public sealed class ChapterRefresh(SqliteDatabase database, object sourceWriteGa
         };
     }
 
-    /// <summary>Refreshes every chapter-serving record of a work; one failing record does not stop the others.</summary>
-    public async Task<JsonObject> RefreshEntryAsync(long entryId, JobContext? job = null, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Refreshes every chapter-serving record of a work; one failing record does not stop the others. 0.6.0: the records
+    /// are checked concurrently (bounded). With <paramref name="limited"/> (a reader waiting for the answer) the whole
+    /// refresh ends at REFRESH_OVERALL_TIMEOUT and the caller answers from stored chapters. A record that was not
+    /// answered for a local reason (time limit, busy capacity, engine not ready) is listed under "deferred", never under
+    /// "failures": it keeps its last check and stays due (hard rule 3).
+    /// </summary>
+    public async Task<JsonObject> RefreshEntryAsync(long entryId, JobContext? job = null, CancellationToken cancellationToken = default, bool limited = false)
     {
         var records = Records(entryId);
         job?.Report(0, records.Count, "Checking " + records.Count.ToString(CultureInfo.InvariantCulture) + " source record(s)");
-        var failures = new JsonArray(); var done = 0; var found = 0L;
-        foreach (var record in records)
+        var outcomes = new (JsonObject? Item, bool Local)[records.Count]; var done = 0; var found = 0L; var sync = new object();
+        using var overall = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (limited) overall.CancelAfter(Overall());
+        using var slots = new SemaphoreSlim(RecordConcurrency);
+        async Task One(int index)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            try { found += await StoreAsync(record, cancellationToken).ConfigureAwait(false); }
+            var record = records[index];
+            try
+            {
+                await slots.WaitAsync(overall.Token).ConfigureAwait(false);
+                long count;
+                try { count = await StoreAsync(record, overall.Token, cancellationToken).ConfigureAwait(false); }
+                finally { slots.Release(); }
+                lock (sync) found += count;
+            }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception error)
             {
-                var reason = error.Message.Length > 0 ? error.Message : error.GetType().Name;
-                failures.Add(new JsonObject { ["source_id"] = record.SourceId, ["source_name"] = record.SourceName, ["source_manga_id"] = record.MangaId, ["error"] = reason });
-                try { RecordFailed?.Invoke(reason, record, error); } catch (Exception) { /* logging never breaks the refresh */ }
+                var local = Sources.SourceResultTracker.IsLocal(error);
+                var reason = error is OperationCanceledException ? "The refresh time limit ended before this record was answered; nothing was changed."
+                    : error.Message.Length > 0 ? error.Message : error.GetType().Name;
+                outcomes[index] = (new JsonObject { ["source_id"] = record.SourceId, ["source_name"] = record.SourceName, ["source_manga_id"] = record.MangaId, ["error"] = reason }, local);
+                if (!local) try { RecordFailed?.Invoke(reason, record, error); } catch (Exception) { /* logging never breaks the refresh */ }
             }
-            job?.Report(++done, records.Count, record.SourceName);
+            lock (sync) job?.Report(++done, records.Count, record.SourceName);
         }
+        await Task.WhenAll(Enumerable.Range(0, records.Count).Select(index => Task.Run(() => One(index), CancellationToken.None))).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         var canonical = records.Count > 0 ? records[0].EntryId : Canonical(entryId);
         return new JsonObject
         {
-            ["entry_id"] = canonical, ["records"] = records.Count, ["chapters_found"] = found, ["failures"] = failures,
+            ["entry_id"] = canonical, ["records"] = records.Count, ["chapters_found"] = found,
+            ["failures"] = new JsonArray(outcomes.Where(outcome => outcome.Item is not null && !outcome.Local).Select(outcome => (JsonNode)outcome.Item!).ToArray()),
+            ["deferred"] = new JsonArray(outcomes.Where(outcome => outcome.Item is not null && outcome.Local).Select(outcome => (JsonNode)outcome.Item!).ToArray()),
             ["entry_stats"] = Queries.EntryChapterStats([canonical]).GetValueOrDefault(canonical)?.DeepClone() ?? new JsonObject(),
         };
+    }
+
+    private TimeSpan Overall()
+    {
+        var limit = overallTimeout?.Invoke() ?? TimeSpan.FromSeconds(25);
+        return limit <= TimeSpan.Zero ? TimeSpan.FromSeconds(1) : limit > TimeSpan.FromMinutes(5) ? TimeSpan.FromMinutes(5) : limit;
     }
 
     /// <summary>One line per failed record: "Source name (record 123): reason".</summary>
@@ -87,10 +118,16 @@ public sealed class ChapterRefresh(SqliteDatabase database, object sourceWriteGa
         {
             var result = await RefreshEntryAsync(canonical, job, job.CancellationToken).ConfigureAwait(false);
             var failures = result["failures"]!.AsArray().OfType<JsonObject>().ToArray();
+            var deferred = result["deferred"]!.AsArray().OfType<JsonObject>().ToArray();
+            // 0.6.0: a record that was not answered for a local reason is named "deferred", not "failed" (hard rule 3).
             job.Result(result["chapters_found"]!.GetValue<long>().ToString(CultureInfo.InvariantCulture) + " chapter(s) found, "
-                + failures.Length.ToString(CultureInfo.InvariantCulture) + " record(s) failed");
+                + failures.Length.ToString(CultureInfo.InvariantCulture) + " record(s) failed"
+                + (deferred.Length > 0 ? ", " + deferred.Length.ToString(CultureInfo.InvariantCulture) + " record(s) deferred (not checked, will be retried)" : ""));
             // 0.5.5: the reasons are shown under "Technical details" of the finished task.
-            if (failures.Length > 0) job.Detail(FailureText(failures));
+            var lines = new List<string>();
+            if (failures.Length > 0) lines.Add(FailureText(failures));
+            if (deferred.Length > 0) lines.Add("Deferred, no source error:\n" + FailureText(deferred));
+            if (lines.Count > 0) job.Detail(string.Join('\n', lines));
         }, priority, origin, "Refresh chapters", title);
     }
 
@@ -128,23 +165,27 @@ public sealed class ChapterRefresh(SqliteDatabase database, object sourceWriteGa
             """, ("$id", canonical)).Select(row => new Record(canonical, row.Text("source_id"), row.Integer("source_manga_id"), row.Text("source_name"))).ToArray();
     });
 
-    private async Task<long> StoreAsync(Record record, CancellationToken cancellationToken)
+    private async Task<long> StoreAsync(Record record, CancellationToken fetchToken, CancellationToken cancellationToken)
     {
         JsonArray chapters;
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            // 0.6.0: the per-record limit covers only the upstream source call. Local waiting (attention check, engine
+            // availability, shared work slots) has its own allowance and ends as a deferral, never as a source failure.
             var limit = sourceTimeout?.Invoke() ?? TimeSpan.FromSeconds(12);
-            timeout.CancelAfter(limit <= TimeSpan.Zero ? TimeSpan.FromSeconds(1) : limit);
-            var payload = await fetch(record.MangaId, false, true, timeout.Token).ConfigureAwait(false);
+            limit = limit <= TimeSpan.Zero ? TimeSpan.FromSeconds(1) : limit > TimeSpan.FromHours(1) ? TimeSpan.FromHours(1) : limit;
+            JsonObject payload;
+            using (Concurrency.SourceWorkContext.WithBudget(limit, Overall()))
+                payload = await fetch(record.MangaId, false, true, fetchToken).ConfigureAwait(false);
             chapters = payload["chapters"] as JsonArray ?? new JsonArray();
             var batch = new ChapterBatch(record.EntryId, record.SourceId, record.MangaId, chapters.OfType<JsonObject>().Select(NativeChapter.FromJson).ToArray());
             writer.Write(batch, updateScan: true, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        // A local time limit or a capacity deferral says nothing about the source: the record keeps its last check, so
-        // it stays due for the next refresh and is not shown as a source error.
-        catch (Exception error) when (error is OperationCanceledException or Concurrency.WorkDeferredException or Sources.SourceWorkDeferredException) { throw; }
+        // A local time limit, a capacity deferral, an unreachable engine or a busy catalogue database says nothing about
+        // the source (0.6.0: SourceResultTracker.IsLocal): the record keeps its last check, so it stays due for the next
+        // refresh and is not shown as a source error.
+        catch (Exception error) when (Sources.SourceResultTracker.IsLocal(error) || error is Microsoft.Data.Sqlite.SqliteException) { throw; }
         catch (Exception error)
         {
             Failed(record, error.Message);

@@ -27,11 +27,115 @@ public static class AccessControlTests
     {
         suite.Add("accounts: password hashes, owner first boot, sessions end on password change, keys shown once and revocable", Accounts);
         suite.Add("accounts: failed sign-ins slow down, then refuse; a burst is reported once", Throttle);
+        suite.Add("accounts: the failed sign-in table is bounded per address and expires", () =>
+        {
+            var now = DateTimeOffset.Parse("2026-12-18T20:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
+            var throttle = new LoginThrottle(() => now);
+            for (var i = 0; i < LoginThrottle.MaxNamesPerAddress; i++) Check.True(throttle.Before("10.0.0.1", "name" + i) is not null);
+            for (var i = 0; i < 500; i++) Check.Equal(TimeSpan.FromSeconds(30), throttle.Before("10.0.0.1", "new" + i)); // slowed to the longest delay, never locked out, and the table does not grow
+            Check.Equal(1 + 2 * LoginThrottle.MaxNamesPerAddress, throttle.Buckets);
+            Check.True(throttle.Before("10.0.0.1", "NAME3") is not null, "a name this address already tried keeps its own limit");
+            Check.True(throttle.Before("10.0.0.2", "new1") is not null, "another address is not affected");
+            throttle.Succeeded("10.0.0.1", "name3");
+            Check.True(throttle.Before("10.0.0.1", "new1") is not null, "a successful sign-in frees a place");
+            now = now.AddMinutes(16);
+            Check.True(throttle.Before("10.0.0.1", "later") is not null, "expired entries are removed");
+            Check.Equal(3, throttle.Buckets);
+        });
         suite.Add("access: every route of the app refuses anonymous, guest, reader and script-guest callers where the policy says so; admins reach every admin route", () => RouteMatrix().GetAwaiter().GetResult());
         suite.Add("access: forms sign-in, first-boot owner, owner-only routes, external groups and basic sign-in", () => SignIn().GetAwaiter().GetResult());
         suite.Add("access: the reset routes refuse cross-site posts even with the admin token", () => CrossSiteResets().GetAwaiter().GetResult());
         suite.Add("access: only the owner changes the sign-in settings or sees the automatic admin token (re-audit C1, C3)", () => OwnerSettings().GetAwaiter().GetResult());
+        suite.Add("access: the external owner follows AUTH_OWNER_EXTERNAL_USER at every start, and a missing one is reported", () => ExternalOwner().GetAwaiter().GetResult());
+        suite.Add("auth: the public sign-in status hides the proxy list from visitors; the session cookie is Secure behind any https proxy", () => PublicStatusAndCookie().GetAwaiter().GetResult());
         suite.Add("accounts: a damaged accounts.json never reopens owner setup; a missing config.key is not recreated over saved secrets", Damage);
+    }
+
+    private static async Task ExternalOwner()
+    {
+        using var temp = new Sandbox();
+        (string, string)[] From(string user) => [("Remote-User", user), ("Sec-Fetch-Site", "same-origin"), ("X-Test-Peer", "172.18.0.9")];
+        async Task<string> RoleOf(App app, string user)
+        {
+            using var client = app.Client(From(user));
+            var answer = await client.GetAsync("/api/v1/auth/me");
+            return answer.IsSuccessStatusCode ? (await answer.Content.ReadFromJsonAsync<JsonObject>())!["role"]!.GetValue<string>() : ((int)answer.StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        string ownerId;
+        await using (var app = await Start(temp.Path, Settings(temp.Path)))
+            ownerId = app.Runtime.Access!.Accounts.CreateOwner("owner", "owner-password").Id;
+        // The owner was made with forms sign-in; external sign-in without the variable has no owner and says so.
+        await using (var app = await Start(temp.Path, Settings(temp.Path, "external") with { AuthTrustedProxies = "172.18.0.9" }))
+        {
+            Check.True(app.Runtime.SignInProblem is { } problem && problem.Contains("AUTH_OWNER_EXTERNAL_USER", StringComparison.Ordinal), "the Status sign-in problem names the missing owner");
+            Check.True(app.Runtime.Errors.Snapshot(20, includeResolved: false).ToJsonString().Contains("AUTH_OWNER_EXTERNAL_USER", StringComparison.Ordinal), "a persistent admin notice");
+            Check.True(await RoleOf(app, "owner") != "owner", "a forms owner name is not an external owner");
+            Check.Equal("local", app.Runtime.Access!.Accounts.Accounts().Single(account => account.Role == Role.Owner).Source);
+        }
+        // The variable names the owner: the existing account is bound to it, keeps its id, and the security log says so.
+        await using (var app = await Start(temp.Path, Settings(temp.Path, "external") with { AuthTrustedProxies = "172.18.0.9", AuthOwnerExternalUser = "boss" }))
+        {
+            Check.Equal("owner", await RoleOf(app, "boss"));
+            Check.True(await RoleOf(app, "owner") != "owner", "the old name is no longer owner");
+            Check.True(app.Runtime.SignInProblem is null, app.Runtime.SignInProblem ?? "");
+            var owner = app.Runtime.Access!.Accounts.Accounts().Single(account => account.Role == Role.Owner);
+            Check.True(owner.Id == ownerId && owner.Source == "external" && owner.Name == "boss", owner.ToString());
+            var events = app.Runtime.Access.Log.Snapshot("owner-rebound")["items"]!.AsArray();
+            Check.True(events.Count == 1 && events[0]!["user"]!.GetValue<string>() == "boss", events.ToJsonString());
+            // The name counts only from the trusted proxy, as before.
+            using var spoof = app.Client(("Remote-User", "boss"), ("Sec-Fetch-Site", "same-origin"), ("X-Test-Peer", "10.1.2.3"));
+            Check.Equal(HttpStatusCode.Unauthorized, (await spoof.GetAsync("/api/v1/keys")).StatusCode);
+        }
+        // A corrected name moves the binding; an unchanged one writes nothing.
+        await using (var app = await Start(temp.Path, Settings(temp.Path, "external") with { AuthTrustedProxies = "172.18.0.9", AuthOwnerExternalUser = "chief" }))
+        {
+            Check.Equal("owner", await RoleOf(app, "chief"));
+            Check.True(await RoleOf(app, "boss") != "owner", "the earlier name is no longer owner");
+        }
+        await using (var app = await Start(temp.Path, Settings(temp.Path, "external") with { AuthTrustedProxies = "172.18.0.9", AuthOwnerExternalUser = " CHIEF " }))
+        {
+            Check.Equal("owner", await RoleOf(app, "chief"));
+            Check.Equal(2, app.Runtime.Access!.Log.Snapshot("owner-rebound")["items"]!.AsArray().Count);
+        }
+        // With forms sign-in the variable does nothing.
+        using var forms = new Sandbox();
+        await using (var app = await Start(forms.Path, Settings(forms.Path)))
+            app.Runtime.Access!.Accounts.CreateOwner("owner", "owner-password");
+        await using (var app = await Start(forms.Path, Settings(forms.Path) with { AuthOwnerExternalUser = "boss" }))
+        {
+            Check.Equal("owner", app.Runtime.Access!.Accounts.Accounts().Single(account => account.Role == Role.Owner).Name);
+            Check.True(app.Runtime.SignInProblem is null);
+        }
+    }
+
+    private static async Task PublicStatusAndCookie()
+    {
+        using var temp = new Sandbox();
+        await using (var app = await Start(temp.Path, Settings(temp.Path, "external") with { AuthOwnerExternalUser = "boss", AuthTrustedProxies = "10.9.8.7, not-an-address" }))
+        {
+            using var visitor = app.Client(("Sec-Fetch-Site", "same-origin"));
+            var shown = (await visitor.GetFromJsonAsync<JsonObject>("/api/v1/auth/status"))!["notice"]!.GetValue<string>();
+            Check.True(shown.Contains("AUTH_TRUSTED_PROXIES", StringComparison.Ordinal) && !shown.Contains("not-an-address", StringComparison.Ordinal) && !shown.Contains("10.9.8.7", StringComparison.Ordinal), shown);
+            using var admin = app.Client(("X-Admin-Token", "configured-admin-token"), ("Sec-Fetch-Site", "same-origin"));
+            var detail = (await admin.GetFromJsonAsync<JsonObject>("/api/v1/auth/status"))!["notice"]!.GetValue<string>();
+            Check.True(detail.Contains("not-an-address", StringComparison.Ordinal), detail);
+        }
+        using var formsRoot = new Sandbox();
+        await using (var app = await Start(formsRoot.Path, Settings(formsRoot.Path)))
+        {
+            app.Runtime.Access!.Accounts.CreateOwner("owner", "owner-password");
+            async Task<string> Cookie(params (string, string)[] headers)
+            {
+                using var client = app.Client([("Sec-Fetch-Site", "same-origin"), .. headers]);
+                var login = await client.PostAsync("/api/v1/auth/login", Json(new() { ["username"] = "owner", ["password"] = "owner-password" }));
+                Check.Equal(HttpStatusCode.OK, login.StatusCode);
+                return login.Headers.GetValues("Set-Cookie").First();
+            }
+            // No AUTH_TRUSTED_PROXIES: the proxy that ends TLS is not listed, the cookie is Secure all the same.
+            Check.True((await Cookie(("X-Forwarded-Proto", "https"), ("X-Test-Peer", "192.168.1.20"))).Contains("; secure", StringComparison.OrdinalIgnoreCase), "Secure behind an unlisted https proxy");
+            Check.True(!(await Cookie(("X-Forwarded-Proto", "http"), ("X-Test-Peer", "192.168.1.20"))).Contains("; secure", StringComparison.OrdinalIgnoreCase), "plain http keeps a usable cookie");
+            Check.True(!(await Cookie()).Contains("; secure", StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     private static async Task OwnerSettings()

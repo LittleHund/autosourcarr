@@ -156,18 +156,50 @@ public sealed class LibraryStore
 
     // ---- queue -----------------------------------------------------------------------------------------------------
 
-    /// <summary>Queues chapters not queued yet (failed ones go back to queued); returns how many were (re)queued.</summary>
-    public int Enqueue(long entryId, IEnumerable<LibraryChapterInfo> chapters) => database.Write(DatabaseFile.Catalog, c =>
+    /// <summary>A chapter the owner took out of the queue: the row stays (hidden) so monitoring does not queue it again.</summary>
+    public const string RemovedState = "removed";
+    /// <summary>Monitoring gives a failed chapter this many download attempts in all; after that only the owner's Retry or Download does.</summary>
+    public const int AutomaticTries = 5;
+
+    /// <summary>
+    /// 0.6.0: whether monitoring may queue a failed chapter again: 6 hours after its first failed attempt, doubling per
+    /// attempt (12, 24, 48 hours), and never after <see cref="AutomaticTries"/> attempts.
+    /// </summary>
+    private bool RetryDue(DatabaseRow row)
+    {
+        var tries = (int)Math.Max(1, row.Integer("tries"));
+        if (tries >= AutomaticTries) return false;
+        return !DateTimeOffset.TryParse(row.Text("updated_at"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var failed)
+            || failed + TimeSpan.FromHours(6 * (1L << (tries - 1))) <= _time.GetUtcNow();
+    }
+
+    /// <summary>What an automatic (monitoring) request leaves alone: removed by the owner, or failed and not due again.</summary>
+    private bool Held(DatabaseRow row) => row.Text("state") == RemovedState || row.Text("state") == "failed" && !RetryDue(row);
+
+    /// <summary>The chapters of a work that monitoring does not queue (see <see cref="Enqueue"/>).</summary>
+    public IReadOnlySet<long> HeldChapters(long entryId) => database.Read(DatabaseFile.Catalog, c =>
+        c.Query("SELECT chapter_id,state,tries,updated_at FROM download_queue WHERE entry_id=$entry AND state IN ('failed','removed')", ("$entry", entryId))
+            .Where(Held).Select(row => row.Integer("chapter_id")).ToHashSet());
+
+    /// <summary>
+    /// Queues chapters not queued yet; returns how many were (re)queued. The owner's request also queues failed chapters and
+    /// chapters removed from the queue again (tries start over). 0.6.0: an <paramref name="automatic"/> request (monitoring)
+    /// never brings back a chapter the owner removed, and a failed one only with a capped back-off; before, every check
+    /// (6 hours) queued both again, so a permanently broken chapter was fetched for ever and filled the history.
+    /// </summary>
+    public int Enqueue(long entryId, IEnumerable<LibraryChapterInfo> chapters, bool automatic = false) => database.Write(DatabaseFile.Catalog, c =>
     {
         var now = Now(); var count = 0;
         var position = Convert.ToInt64(c.Scalar("SELECT COALESCE(MAX(position),0) FROM download_queue") ?? 0L, CultureInfo.InvariantCulture);
         foreach (var chapter in chapters)
         {
-            var existing = c.Query("SELECT state FROM download_queue WHERE chapter_id=$chapter", ("$chapter", chapter.ChapterId)).FirstOrDefault();
+            var existing = c.Query("SELECT state,tries,updated_at,position FROM download_queue WHERE chapter_id=$chapter", ("$chapter", chapter.ChapterId)).FirstOrDefault();
             if (existing is not null)
             {
-                if (existing.Text("state") != "failed") continue;
-                c.Execute("UPDATE download_queue SET state='queued',error='',tries=0,progress=0,source_id=$source,source_name=$name,chapter_json=$json,updated_at=$now WHERE chapter_id=$chapter",
+                if (existing.Text("state") is not ("failed" or RemovedState) || automatic && Held(existing)) continue;
+                // A removed chapter comes back at the end of the queue; an automatic retry keeps counting its attempts.
+                c.Execute("UPDATE download_queue SET state='queued',error='',tries=$tries,progress=0,position=$position,entry_id=$entry,source_id=$source,source_name=$name,chapter_json=$json,updated_at=$now WHERE chapter_id=$chapter",
+                    ("$tries", automatic ? existing.Integer("tries") : 0), ("$position", existing.Text("state") == RemovedState ? ++position : existing.Integer("position")), ("$entry", entryId),
                     ("$source", chapter.SourceId), ("$name", chapter.SourceName), ("$json", ChapterJson(chapter).ToJsonString()), ("$now", now), ("$chapter", chapter.ChapterId));
                 count++;
                 continue;
@@ -193,10 +225,14 @@ public sealed class LibraryStore
         c.Scalar("SELECT 1 FROM download_queue WHERE source_id=$source AND state='queued' LIMIT 1", ("$source", sourceId)) is not null);
 
     public IReadOnlyList<DownloadItem> Queue() => database.Read(DatabaseFile.Catalog, c =>
-        c.Query("SELECT * FROM download_queue ORDER BY position,id").Select(Item).ToArray());
+        c.Query("SELECT * FROM download_queue WHERE state<>'removed' ORDER BY position,id").Select(Item).ToArray());
 
     public DownloadItem? Queued(long chapterId) => database.Read(DatabaseFile.Catalog, c =>
-        c.Query("SELECT * FROM download_queue WHERE chapter_id=$chapter", ("$chapter", chapterId)).Select(Item).FirstOrDefault());
+        c.Query("SELECT * FROM download_queue WHERE chapter_id=$chapter AND state<>'removed'", ("$chapter", chapterId)).Select(Item).FirstOrDefault());
+
+    /// <summary>The chapters whose staged pages are still needed (queued or downloading).</summary>
+    public IReadOnlySet<long> Pending() => database.Read(DatabaseFile.Catalog, c =>
+        c.Query("SELECT chapter_id FROM download_queue WHERE state IN ('queued','downloading')").Select(row => row.Integer("chapter_id")).ToHashSet());
 
     /// <summary>Marks a queued chapter as downloading; false when it is gone or no longer queued.</summary>
     public bool Start(long chapterId) => database.Write(DatabaseFile.Catalog, c =>
@@ -206,14 +242,17 @@ public sealed class LibraryStore
     public void Progress(long chapterId, double progress) => database.Write(DatabaseFile.Catalog, c =>
         c.Execute("UPDATE download_queue SET progress=$progress WHERE chapter_id=$chapter AND state='downloading'", ("$progress", Math.Clamp(progress, 0, 1)), ("$chapter", chapterId)));
 
-    /// <summary>Puts an interrupted download back in the queue (its staged pages stay, so it resumes).</summary>
+    /// <summary>Puts an interrupted download back in the queue (its staged pages stay, so it resumes). The interrupted
+    /// attempt is not counted: only failed attempts use up the automatic tries.</summary>
     public void Requeue(long chapterId) => database.Write(DatabaseFile.Catalog, c =>
-        c.Execute("UPDATE download_queue SET state='queued',updated_at=$now WHERE chapter_id=$chapter AND state='downloading'", ("$now", Now()), ("$chapter", chapterId)));
+        c.Execute("UPDATE download_queue SET state='queued',tries=MAX(tries-1,0),updated_at=$now WHERE chapter_id=$chapter AND state='downloading'", ("$now", Now()), ("$chapter", chapterId)));
 
-    public void Fail(DownloadItem item, string error) => database.Write(DatabaseFile.Catalog, c =>
+    /// <summary><paramref name="final"/>: monitoring never queues the chapter again (a person stopped it); the owner's Retry does.</summary>
+    public void Fail(DownloadItem item, string error, bool final = false) => database.Write(DatabaseFile.Catalog, c =>
     {
         var text = error.Length > 2000 ? error[..2000] : error;
-        c.Execute("UPDATE download_queue SET state='failed',error=$error,updated_at=$now WHERE chapter_id=$chapter", ("$error", text), ("$now", Now()), ("$chapter", item.ChapterId));
+        c.Execute("UPDATE download_queue SET state='failed',error=$error,tries=CASE WHEN $final=1 THEN MAX(tries,$cap) ELSE tries END,updated_at=$now WHERE chapter_id=$chapter",
+            ("$error", text), ("$final", final ? 1 : 0), ("$cap", AutomaticTries), ("$now", Now()), ("$chapter", item.ChapterId));
         History(c, item.EntryId, item.ChapterId, "failed", text);
         return 0;
     });
@@ -222,17 +261,24 @@ public sealed class LibraryStore
     public int ResetInterrupted() => database.Write(DatabaseFile.Catalog, c =>
         c.Execute("UPDATE download_queue SET state='queued',updated_at=$now WHERE state='downloading'", ("$now", Now())));
 
+    /// <summary>
+    /// The owner takes a chapter out of the queue. 0.6.0: the row is kept as "removed" (not listed), so the next monitoring
+    /// check does not queue the chapter again; the owner's own Download request does. Before, the row was deleted and the
+    /// chapter was back within 6 hours.
+    /// </summary>
     public bool Remove(long chapterId, string reason) => database.Write(DatabaseFile.Catalog, c =>
     {
-        var item = c.Query("SELECT * FROM download_queue WHERE chapter_id=$chapter", ("$chapter", chapterId)).Select(Item).FirstOrDefault();
+        var item = c.Query("SELECT * FROM download_queue WHERE chapter_id=$chapter AND state<>'removed'", ("$chapter", chapterId)).Select(Item).FirstOrDefault();
         if (item is null) return false;
-        c.Execute("DELETE FROM download_queue WHERE chapter_id=$chapter", ("$chapter", chapterId));
+        c.Execute("UPDATE download_queue SET state='removed',error='',tries=0,progress=0,updated_at=$now WHERE chapter_id=$chapter", ("$now", Now()), ("$chapter", chapterId));
         History(c, item.EntryId, chapterId, "removed", reason);
         return true;
     });
 
     public int RemoveEntry(long entryId, string reason) => database.Write(DatabaseFile.Catalog, c =>
     {
+        // A work that leaves the library forgets the removals remembered for it.
+        c.Execute("DELETE FROM download_queue WHERE entry_id=$entry AND state='removed'", ("$entry", entryId));
         var ids = c.Query("SELECT chapter_id FROM download_queue WHERE entry_id=$entry AND state<>'downloading'", ("$entry", entryId)).Select(row => row.Integer("chapter_id")).ToArray();
         foreach (var id in ids)
         {
@@ -248,7 +294,7 @@ public sealed class LibraryStore
     /// <summary>Moves a chapter to queue index <paramref name="to"/> (0 = first) and renumbers the queue.</summary>
     public void Move(long chapterId, int to) => database.Write(DatabaseFile.Catalog, c =>
     {
-        var order = c.Query("SELECT chapter_id FROM download_queue ORDER BY position,id").Select(row => row.Integer("chapter_id")).ToList();
+        var order = c.Query("SELECT chapter_id FROM download_queue WHERE state<>'removed' ORDER BY position,id").Select(row => row.Integer("chapter_id")).ToList();
         if (!order.Remove(chapterId)) throw new LibraryConflictException("Chapter is no longer queued");
         order.Insert(Math.Clamp(to, 0, order.Count), chapterId);
         for (var index = 0; index < order.Count; index++)
@@ -261,6 +307,47 @@ public sealed class LibraryStore
     /// <summary>Downloaded chapters of a work: chapter id → relative file ("Series/Ch.001.cbz").</summary>
     public IReadOnlyDictionary<long, string> Downloaded(long entryId) => database.Read(DatabaseFile.Catalog, c =>
         c.Query("SELECT chapter_id,file FROM library_downloads WHERE entry_id=$entry", ("$entry", entryId)).ToDictionary(row => row.Integer("chapter_id"), row => row.Text("file")));
+
+    /// <summary>Settings row of a database reset: chapter id → chapter key of the chapters downloaded before it.</summary>
+    public const string ResetDownloadKeys = "reset_download_chapters_v1";
+
+    /// <summary>
+    /// 0.6.0: after a database reset the rebuilt chapters have new ids. A download row of this work whose chapter came back
+    /// (same chapter key) is moved to the new chapter id, so its CBZ counts as downloaded and is not fetched a second time.
+    /// Rows whose chapter is not back yet keep waiting; the saved keys go once every row was moved.
+    /// </summary>
+    public int AdoptResetDownloads(long entryId)
+    {
+        if (database.Read(DatabaseFile.Catalog, c => c.Scalar("SELECT 1 FROM settings WHERE key=$key", ("$key", ResetDownloadKeys))) is null) return 0;
+        var chapters = database.Read(DatabaseFile.Origins, o => o.Query("SELECT chapter_key,MIN(id) id FROM virtual_chapters WHERE entry_id=$entry GROUP BY chapter_key", ("$entry", entryId))
+            .ToDictionary(row => row.Text("chapter_key"), row => row.Integer("id"), StringComparer.Ordinal));
+        if (chapters.Count == 0) return 0;
+        return database.Write(DatabaseFile.Catalog, c =>
+        {
+            JsonObject? keys;
+            try { keys = c.Scalar("SELECT value FROM settings WHERE key=$key", ("$key", ResetDownloadKeys)) is string raw ? JsonNode.Parse(raw) as JsonObject : null; }
+            catch (System.Text.Json.JsonException) { keys = null; }
+            if (keys is null) return 0;
+            var moved = 0; var answered = 0;
+            foreach (var old in c.Query("SELECT chapter_id FROM library_downloads WHERE entry_id=$entry", ("$entry", entryId)).Select(row => row.Integer("chapter_id")).ToList())
+            {
+                var name = old.ToString(CultureInfo.InvariantCulture);
+                if (keys[name] is not JsonValue saved || !saved.TryGetValue<string>(out var key) || !chapters.TryGetValue(key, out var fresh)) continue;
+                // A chapter that already has its own download keeps it; the old row stays with its file.
+                if (fresh != old && c.Scalar("SELECT 1 FROM library_downloads WHERE chapter_id=$chapter", ("$chapter", fresh)) is null)
+                {
+                    c.Execute("UPDATE library_downloads SET chapter_id=$fresh WHERE chapter_id=$old", ("$fresh", fresh), ("$old", old));
+                    c.Execute("UPDATE download_history SET chapter_id=$fresh WHERE chapter_id=$old", ("$fresh", fresh), ("$old", old));
+                    moved++;
+                }
+                keys.Remove(name); answered++;
+            }
+            if (answered == 0) return 0;
+            if (keys.Count == 0) c.Execute("DELETE FROM settings WHERE key=$key", ("$key", ResetDownloadKeys));
+            else c.Execute("UPDATE settings SET value=$value WHERE key=$key", ("$value", keys.ToJsonString()), ("$key", ResetDownloadKeys));
+            return moved;
+        });
+    }
 
     /// <summary>The chapter that owns a relative file, if any.</summary>
     public long? FileOwner(string file) => database.Read<long?>(DatabaseFile.Catalog, c =>

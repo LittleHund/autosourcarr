@@ -187,6 +187,29 @@ public sealed class AccountStore
         }
     }
 
+    /// <summary>
+    /// 0.6.0: the owner account exists already (made with forms sign-in, or bound to another external name) and the
+    /// server's own configuration names the external owner. The same account, with its id and data, takes that name.
+    /// A password it had is kept unused, so going back to forms sign-in does not need a reset.
+    /// </summary>
+    /// <returns>The owner as it was before, or null when it is bound to this name already.</returns>
+    public Account? RebindExternalOwner(string name)
+    {
+        name = CleanName(name);
+        lock (_gate)
+        {
+            var owner = Users().FirstOrDefault(user => Roles.Parse(Text(user, "role")) == Role.Owner)
+                ?? throw new AccountException("There is no owner account.");
+            var before = ToAccount(owner);
+            if (before.Source == "external" && string.Equals(before.Name, name, StringComparison.OrdinalIgnoreCase)) return null;
+            if (Users().Any(user => !ReferenceEquals(user, owner) && string.Equals(Text(user, "name"), name, StringComparison.OrdinalIgnoreCase)))
+                throw new AccountException("Another account already has the name " + name + ".");
+            owner["name"] = name; owner["source"] = "external";
+            Save();
+            return before;
+        }
+    }
+
     /// <summary>AUTH-10: the owner keeps their account and all data; only the password goes, so setup asks for a new one.</summary>
     /// <returns>The one-time setup code (for the server log), or null when there is no owner.</returns>
     public string? ResetOwnerLogin()

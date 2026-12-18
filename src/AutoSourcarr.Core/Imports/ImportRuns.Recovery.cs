@@ -25,10 +25,37 @@ public sealed partial class ImportRuns
     public IDecisionLogReader? History { get; init; }
 
     /// <summary>Queues <see cref="RecoverInterrupted"/> as a job (startup).</summary>
-    public string? ScheduleStartupRecovery() =>
-        Launch(RecoveryJob, "startup", "Resume interrupted import work", "automatic", null, progress =>
+    public string? ScheduleStartupRecovery() => ScheduleRecovery(recheck: true);
+
+    /// <summary>
+    /// 0.6.0: the same recovery after background work resumed (JobQueue.BackgroundResumed: a reset or a restore cancelled the
+    /// import jobs but left their rows and runs as they were). The reset rechecks the accepted rows itself once its rebuild
+    /// is done (CatalogueMaintenanceHooks.AfterResetRebuild), so that step is left out here.
+    /// </summary>
+    public void ResumeAfterPause()
+    {
+        try { ScheduleRecovery(recheck: false); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _interruptions = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Recovery for work the watchdog or a stray cancellation stopped: at most three times per item or run in one process
+    /// (work that freezes every time is not restarted for ever; the next start or the owner takes it up). Nothing during a
+    /// pause (ResumeAfterPause follows) or a shutdown (the next start recovers).
+    /// </summary>
+    private void RecoverSoon(string owner)
+    {
+        if (Jobs is not { Paused: false }) return;
+        if (_interruptions.AddOrUpdate(owner, 1, (_, count) => count + 1) > 3) return;
+        ResumeAfterPause();
+    }
+
+    private string? ScheduleRecovery(bool recheck) =>
+        Launch(RecoveryJob, recheck ? "startup" : "resume", "Resume interrupted import work", "automatic", null, progress =>
         {
-            var result = RecoverInterrupted();
+            var result = RecoverInterrupted(recheck);
             progress.Result("Recovered " + Str(result, "recovered_actions") + " interrupted actions; resumed " + Str(result, "resumed_runs")
                 + " imports; rechecked " + Str(result, "rechecked") + " matches after a reset; discovery for " + Str(result, "discovery_runs") + " runs");
             return Task.CompletedTask;
@@ -40,7 +67,7 @@ public sealed partial class ImportRuns
     /// them failed when the upload is gone), rechecks rows after a reset and resumes discovery. No row stays stuck: a
     /// Match whose entry no longer exists stays unresolved with a reason and paused discovery.
     /// </summary>
-    public JsonObject RecoverInterrupted()
+    public JsonObject RecoverInterrupted(bool recheck = true)
     {
         var owned = _running.Where(pair => !pair.Value.IsCompleted).Select(pair => RunningOwner(pair.Key)).ToHashSet(StringComparer.Ordinal);
         var actions = Write(c =>
@@ -84,7 +111,8 @@ public sealed partial class ImportRuns
         }
 
         var resumedRuns = ResumeInterruptedRuns();
-        var recheck = RecheckAfterReset(DecisionActor.Automatic);
+        var rechecked = recheck ? RecheckAfterReset(DecisionActor.Automatic) : new JsonObject { ["rechecked"] = 0 };
+        _recovered = true;
 
         // One-time candidate pipeline upgrade (also after a reset, which clears the settings table): search every unresolved row again.
         var upgrade = Read(c => c.Scalar("SELECT value FROM settings WHERE key=$key", ("$key", PipelineVersionKey)) as string) != "\"" + CandidatePipelineVersion + "\"";
@@ -108,7 +136,7 @@ public sealed partial class ImportRuns
         return new JsonObject
         {
             ["recovered_actions"] = actions.Count, ["dispatched"] = dispatched, ["dispatch_failed"] = dispatchFailed, ["resumed_runs"] = resumedRuns,
-            ["rechecked"] = recheck["rechecked"]?.DeepClone(), ["recheck"] = recheck, ["discovery_runs"] = discovery, ["pipeline_upgrade"] = upgrade,
+            ["rechecked"] = rechecked["rechecked"]?.DeepClone(), ["recheck"] = rechecked, ["discovery_runs"] = discovery, ["pipeline_upgrade"] = upgrade,
         };
     }
 
@@ -121,7 +149,7 @@ public sealed partial class ImportRuns
         foreach (var run in runs)
         {
             var importId = run.Text("id");
-            if (_running.Any(pair => RunningOwner(pair.Key) == RunKey(importId) && !pair.Value.IsCompleted)) continue;
+            if (RunWorking(importId)) continue;
             if (plan is not null && PlanImportId(plan) == importId)
             {
                 var planRows = plan.Items.Select(PlanRow).ToList();
@@ -303,6 +331,19 @@ public sealed partial class ImportRuns
     }
 
     private static string RunKey(string importId) => "run:" + importId;
+
+    /// <summary>True once this process looked for interrupted work: from then on a "running" run without a job is stranded.</summary>
+    private volatile bool _recovered;
+
+    /// <summary>An import job of this run is queued or running in this process.</summary>
+    private bool RunWorking(string importId) => _running.Any(pair => RunningOwner(pair.Key) == RunKey(importId) && !pair.Value.IsCompleted);
+
+    /// <summary>
+    /// 0.6.0: a run that is "running" but has no job any more (its retries ended, or the watchdog stopped it too often):
+    /// the owner may clear it or start it again; before, it could be neither and only a restart continued it. Not before
+    /// the first recovery of this process and not during a pause, when a run is about to be resumed by itself.
+    /// </summary>
+    private bool Stranded(string importId) => _recovered && Jobs?.Paused != true && !RunWorking(importId);
 
     private static Connections.Types.SuwayomiImportPlan? LoadPlan(string root)
     {

@@ -38,6 +38,7 @@
     return {entries,matched,matchedPercent:entries>0 && matched!==null ? Math.min(100,Math.round(matched/entries*100)) : null,
       subscribed:library.ok===true?count(library.subbed_entries):null,
       downloaded:library.ok===true?count(library.downloaded_chapters):null,
+      ownEntries:count(library.own_entries),ownDownloaded:count(library.own_downloaded_chapters),
       sources:count(health?.stats?.sources?.enabled_families),
       chapters:count(health?.stats?.chapters?.virtual_chapters),
       candidates:count(health?.stats?.chapters?.chapter_candidates),

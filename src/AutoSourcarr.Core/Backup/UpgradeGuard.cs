@@ -136,7 +136,43 @@ public static class UpgradeGuard
         foreach (var item in BackupDatabases.Files) { TryDelete(BackupDatabases.PathOf(paths, item.File) + PreUpdate); TryDelete(BackupDatabases.PathOf(paths, item.File) + PreUpdate + ".partial"); }
     }
 
+    /// <summary>The outcome of a start check that failed outside every handled step (0.6.0); nothing is written for it.</summary>
+    public const string StartFailed = "start-failed";
+
+    /// <summary>
+    /// 0.6.0: the start check never ends the process. An error outside the handled steps (a database that cannot be read,
+    /// the schema check of an unchanged instance, a marker or state write on a full disk) becomes the safe-mode outcome
+    /// <see cref="StartFailed"/> with the scrubbed error: under a container restart policy an exit would loop without any UI.
+    /// No marker is written (the disk may be the problem), so the next start simply checks again.
+    /// </summary>
     public static UpgradeOutcome Run(InstanceBackupStore store, SqliteDatabase database, Action migrate, Action<string>? log = null)
+    {
+        try { return RunChecked(store, database, migrate, log); }
+        catch (Exception error) when (CrashPoints.Handled(error))
+        {
+            var message = store.Scrub(Diagnostics.ErrorText.Of(error));
+            log?.Invoke("The database check at start failed (" + message + "); starting in safe mode.");
+            return new UpgradeOutcome(StartFailed, Text(ReadState(store), "last_opened_version"), store.AppVersion, null, message);
+        }
+    }
+
+    /// <summary>
+    /// 0.6.0: the notice of a safe mode that has no marker (<see cref="StartFailed"/>, databases-missing), so System →
+    /// Backup &amp; restore shows the reason; null for every outcome a marker describes.
+    /// </summary>
+    public static JsonObject? OutcomeNotice(UpgradeOutcome outcome) => outcome.Status is StartFailed or "databases-missing"
+        ? new JsonObject
+        {
+            ["status"] = outcome.Status, ["from_version"] = outcome.FromVersion, ["to_version"] = outcome.ToVersion, ["error"] = outcome.Error,
+            ["message"] = outcome.Status == StartFailed
+                ? "The databases could not be checked or opened at this start, so AutoSourcarr runs in safe mode: changes are refused and no background work runs. "
+                  + "Nothing was reset. Fix the cause below (a full disk, a damaged or unreadable database file) and restart, or restore a backup."
+                : "The databases are missing although this instance ran before. AutoSourcarr runs in safe mode; no empty databases were created.",
+            ["retry_pending"] = false, ["actions"] = new JsonArray(),
+        }
+        : null;
+
+    private static UpgradeOutcome RunChecked(InstanceBackupStore store, SqliteDatabase database, Action migrate, Action<string>? log)
     {
         var state = ReadState(store);
         var paths = database.Paths;
@@ -177,12 +213,16 @@ public static class UpgradeGuard
             else
             {
                 var markedFor = Text(marker, "to_version");
-                if (markedFor == to && !Flag(marker, "retry"))
+                // 0.6.0: these two leave the databases possibly half-migrated, whatever version runs now. An update to a
+                // newer image must not fall through here: it would delete the kept clean .pre-update copies and migrate
+                // the half-migrated files. Only a restore (status "restored") ends this pause.
+                var halfMigrated = status is "rollback-failed" or "failed-without-backup";
+                if (halfMigrated || markedFor == to && !Flag(marker, "retry"))
                 {
                     // No retry loop: the failed update stays failed until the admin decides. Copies left by a kill right
                     // after the final rolled-back marker are no longer needed.
                     if (status == "rolled-back") DeleteCopies(paths);
-                    log?.Invoke("The update to " + to + " is paused after " + status + "; starting in safe mode.");
+                    log?.Invoke("The update to " + (markedFor ?? to) + " is paused after " + status + "; starting in safe mode.");
                     return Safe("safe-mode", marker);
                 }
                 skipBackup = markedFor == to && Flag(marker, "skip_backup");

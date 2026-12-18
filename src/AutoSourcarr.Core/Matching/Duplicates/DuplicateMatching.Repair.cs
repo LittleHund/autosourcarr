@@ -75,10 +75,12 @@ public sealed partial class DuplicateMatching
     }
 
     /// <summary>Recovers pending chapter work, then conservatively consolidates the whole catalogue (repair_catalog_duplicates).</summary>
-    public JsonObject RepairCatalogDuplicates(DecisionActor actor, int limit = 10000, DuplicateProgress? progress = null, CancellationToken cancellationToken = default)
+    /// <remarks>0.6.0: every entry by default (<paramref name="limit"/> 0). The old cap of the first 10,000 entries left
+    /// eligible pairs among newer entries unmerged, so each refresh started another sweep that merged nothing.</remarks>
+    public JsonObject RepairCatalogDuplicates(DecisionActor actor, int limit = 0, DuplicateProgress? progress = null, CancellationToken cancellationToken = default)
     {
         _structure.ReconcilePending(cancellationToken);
-        var ids = Read(c => c.Query("SELECT id FROM entries ORDER BY id LIMIT $p0", P(Math.Max(1, limit))).Select(row => row.Integer("id")).ToArray());
+        var ids = Read(c => c.Query("SELECT id FROM entries ORDER BY id LIMIT $p0", P(limit <= 0 ? -1 : limit)).Select(row => row.Integer("id")).ToArray());
         progress?.Invoke(0, 0, "Building duplicate shortlist across " + ids.Length.ToString(CultureInfo.InvariantCulture) + " catalogue entries");
         if (ids.Length < 2) return new JsonObject { ["checked"] = ids.Length, ["merged"] = 0 };
         var remap = Consolidate(ids, actor, out var refusals, progress, cancellationToken);
@@ -106,16 +108,18 @@ public sealed partial class DuplicateMatching
             {
                 progress?.Invoke(null, null, "Resolving metadata identities for duplicate candidates");
                 await hydration.ResolveIdentitiesAsync(IdentityCandidates(), cancellationToken).ConfigureAwait(false);
+                progress?.Invoke(null, null, "Reading cover fingerprints for duplicate candidates");
                 await hydration.FingerprintThumbnailsAsync(Math.Max(1, _settings().ThumbnailFingerprintEntriesPerPass), cancellationToken).ConfigureAwait(false);
             }
-            var result = RepairCatalogDuplicates(DecisionActor.Automatic, 10000, progress, cancellationToken);
+            var result = RepairCatalogDuplicates(DecisionActor.Automatic, 0, progress, cancellationToken);
             _stored.Set("automatic_duplicate_last_run", stamp);
             _stored.Set("automatic_duplicate_last_checked", Long(result["checked"]));
             _stored.Set("automatic_duplicate_last_merged", Long(result["merged"]));
             _stored.Set("automatic_duplicate_last_refused", Long(result["refused"]));
             _stored.Set("automatic_duplicate_last_error", Long(result["refused"]) == 0 ? "" : Long(result["refused"]).ToString(CultureInfo.InvariantCulture) + " eligible pair(s) were refused; first: " + Str(result["first_refusal"]));
             progress?.Invoke(null, null, "Refreshing duplicate review");
-            Groups(true, cancellationToken);
+            // 0.6.0: the rescan reports progress too, or the watchdog stops the sweep as frozen after its merges.
+            Groups(true, cancellationToken, progress is null ? null : (message, current, total) => progress(current, total, message));
             if (RescanRequested && !Paused) ScheduleAutomatic(TimeSpan.FromSeconds(Math.Max(1, _settings().AutomaticDuplicateMatchingDelaySeconds)));
             return result;
         }

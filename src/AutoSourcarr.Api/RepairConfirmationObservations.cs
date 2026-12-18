@@ -29,7 +29,7 @@ internal sealed class RepairConfirmationObservations(RepairConfirmations confirm
         foreach (var (package, verdict) in all)
         {
             JsonObject? report = null;
-            try { report = domain?.LastReport(package); }
+            try { report = domain?.InstalledRepair(package); } // 0.6.0: a later run that changed nothing keeps the verdict current
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or DomainRepairException) { report = null; }
             var installed = report?["installed_sha256"] is JsonValue sha && sha.TryGetValue<string>(out var digest) ? digest : "";
             var current = string.Equals(installed, verdict.InstalledSha256, StringComparison.OrdinalIgnoreCase);

@@ -710,6 +710,10 @@ public sealed class ConnectionStore
             var first = source.Fields.First();
             if (string.IsNullOrWhiteSpace(values.GetValueOrDefault(first.Value)))
                 continue;
+            // 0.6.0: the 0.4.x default translator address alone is not a connection (the helper container is gone).
+            if (source.Type == global::AutoSourcarr.Core.Connections.Types.TranslationConnectionType.LibreTranslate.Type && global::AutoSourcarr.Core.Connections.Types.TranslationConnectionType.IsRetiredDefault(
+                    values.GetValueOrDefault("TRANSLATION_API_URL"), values.GetValueOrDefault("TRANSLATION_API_KEY"), values.GetValueOrDefault("TRANSLATION_MODE")))
+                continue;
             var fields = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var (field, setting) in source.Fields)
                 if (type.Fields.Any(item => item.Key == field) && values.GetValueOrDefault(setting) is { Length: > 0 } value)

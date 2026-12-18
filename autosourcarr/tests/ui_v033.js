@@ -13,14 +13,9 @@ assert(!ctx.challengeStatusText({cloudflare:{state:'ready',message:'Available.'}
  ctx.settingsState={dirty:true,data:{files:[]},activeFile:'autosourcarr'};
  ctx.renderEnvSettings=()=>{renders++;};ctx.filterSettings=()=>{filters++;};
  ctx.loadEnvSettings=async()=>{loads++;};ctx.document.querySelector=()=>search;
+ // 0.6.0: the shortcut opens Settings → Connections and leaves an application-settings draft alone.
  await ctx.openSolverSettings();
- assert.equal(pane,'configuration');assert.equal(ctx.settingsState.activeFile,'autosourcarr');
- assert.equal(renders,0);assert.equal(loads,0);assert(notices[0].includes('draft'));
- ctx.settingsState.dirty=false;
- await ctx.openSolverSettings();
- assert.equal(ctx.settingsState.activeFile,'source_host');assert.equal(renders,1);assert.equal(filters,1);
- assert.equal(search.value,'FLARESOLVERR');assert.equal(search.focused,true);assert.equal(loads,0);
- ctx.settingsState.data=null;
- await ctx.openSolverSettings();assert.equal(loads,1);
+ assert.equal(pane,'connections');assert.equal(ctx.settingsState.activeFile,'autosourcarr');assert.equal(ctx.settingsState.dirty,true);
+ assert.equal(renders,0);assert.equal(loads,0);assert.equal(filters,0);assert.equal(notices.length,0);
  console.log('PASS solver diagnostics, grouped preferences and draft-preserving settings shortcut');
 })().catch(error=>{console.error(error);process.exitCode=1;});

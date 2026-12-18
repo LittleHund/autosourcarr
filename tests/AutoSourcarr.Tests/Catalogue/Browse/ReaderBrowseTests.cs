@@ -16,6 +16,8 @@ public static class ReaderBrowseTests
     {
         suite.Add("reader browse: saved feeds serve at once, old ones queue a crawl, missing ones answer preparing", () => Feeds().GetAwaiter().GetResult());
         suite.Add("reader browse: opening a work serves stored chapters and refreshes old records in the background", () => Chapters().GetAwaiter().GetResult());
+        suite.Add("reader browse: chapters refresh checks records concurrently and answers stored chapters at the overall limit (0.6.0)", () => Overall().GetAwaiter().GetResult());
+        suite.Add("reader browse: chapters refresh keeps a local deferral apart from record failures (0.6.0)", () => Deferral().GetAwaiter().GetResult());
     }
 
     private static async Task Feeds()
@@ -40,6 +42,16 @@ public static class ReaderBrowseTests
         // No saved Latest page yet: "preparing", and the crawl is queued.
         await ThrowsAsync<ReaderBrowsePendingException>(() => browse.BrowseAsync(new ReaderBrowseRequest("LATEST"), default));
         Check.True(crawls >= 2);
+        // 0.6.0: the crawl saves two pages. Page 2 is the last one, and a deeper page ends the list without a crawl.
+        world.Database.Write(DatabaseFile.Catalog, s => s.Execute("""
+            INSERT INTO browse_cache(cache_key,mode,page,entry_ids_json,has_next_page,updated_at,last_accessed)
+            VALUES('popular-2','POPULAR',2,'[1]',1,'2020-01-01T00:00:00+00:00','2020-01-01T00:00:00+00:00')
+            """));
+        Check.True(!(await browse.BrowseAsync(new ReaderBrowseRequest("POPULAR", 2), default))["has_next_page"]!.GetValue<bool>(), "last crawled page");
+        var depth = crawls;
+        var deeper = await browse.BrowseAsync(new ReaderBrowseRequest("POPULAR", 3), default);
+        Check.True(deeper["items"]!.AsArray().Count == 0 && !deeper["has_next_page"]!.GetValue<bool>(), "beyond crawl depth");
+        Check.Equal(depth, crawls);
         var search = await browse.BrowseAsync(new ReaderBrowseRequest("SEARCH", Query: "solo"), default);
         Check.Equal(1, search["items"]!.AsArray().Count);
         Check.True(search["items"]![0]!["match_confidence"]!.GetValue<double>() > 0);
@@ -90,11 +102,73 @@ public static class ReaderBrowseTests
         await ThrowsAsync<KeyNotFoundException>(() => browse.RefreshAsync(424242, true, true, default));
 
         // A failed check is remembered on the record and leaves its chapters alone.
-        var failing = new ChapterRefresh(world.Database, world.Gate, world.Writer, (_, _, _, _) => Task.FromException<JsonObject>(new HttpRequestException("source down")));
-        await ThrowsAsync<HttpRequestException>(() => failing.RefreshRecordAsync(ChapterWorld.Entry, ChapterWorld.SourceB, ChapterWorld.MangaB));
+        var failing = new ChapterRefresh(world.Database, world.Gate, world.Writer, (_, _, _, _) => Task.FromException<JsonObject>(new InvalidDataException("source down")));
+        await ThrowsAsync<InvalidDataException>(() => failing.RefreshRecordAsync(ChapterWorld.Entry, ChapterWorld.SourceB, ChapterWorld.MangaB));
         Check.Equal(1L, world.Scalar(DatabaseFile.Origins, "SELECT COUNT(*) FROM source_record_scans WHERE source_id=$s AND error='source down'", ("$s", ChapterWorld.SourceB)));
         Check.Equal(2, world.Reader.ListChapters(ChapterWorld.Entry).Count);
         await ThrowsAsync<KeyNotFoundException>(() => failing.RefreshRecordAsync(ChapterWorld.Entry, "unknown", 1));
+    }
+
+    private static async Task Overall()
+    {
+        using var world = new ChapterWorld();
+        world.Write(ChapterWorld.SourceA, ChapterWorld.MangaA, ChapterWorld.Chapter(1, 1, "Chapter 1"));
+        await using var io = new BoundedWorkScheduler(2, 16);
+        // Both records are in flight at the same time: each fetch waits until the other one has started.
+        var both = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); var started = 0;
+        async Task<JsonObject> Together(long manga, bool details, bool chapters, CancellationToken token)
+        {
+            if (Interlocked.Increment(ref started) == 2) both.TrySetResult();
+            await both.Task.WaitAsync(TimeSpan.FromSeconds(20), token);
+            var id = manga == ChapterWorld.MangaA ? 1 : 11;
+            return new JsonObject { ["chapters"] = new JsonArray(ChapterWorld.Chapter(id, 1, "Chapter 1"), ChapterWorld.Chapter(id + 1, 2, "Chapter 2")) };
+        }
+        var concurrent = new ChapterRefresh(world.Database, world.Gate, world.Writer, Together, overallTimeout: () => TimeSpan.FromSeconds(30));
+        var result = await concurrent.RefreshEntryAsync(ChapterWorld.Entry, null, default, limited: true);
+        Check.Equal(2, result["records"]!.GetValue<int>()); Check.Equal(4L, result["chapters_found"]!.GetValue<long>());
+        Check.Equal(0, result["failures"]!.AsArray().Count + result["deferred"]!.AsArray().Count);
+
+        // One record never answers: at the overall limit the reader gets the stored chapters, the answered record is
+        // stored, and the slow one is deferred: no failure, no stored error, not marked checked.
+        world.Database.Write(DatabaseFile.Origins, s => s.Execute("DELETE FROM source_record_scans WHERE source_id=$s", ("$s", ChapterWorld.SourceB)));
+        async Task<JsonObject> Slow(long manga, bool details, bool chapters, CancellationToken token)
+        {
+            if (manga == ChapterWorld.MangaB) await Task.Delay(Timeout.Infinite, token);
+            return new JsonObject { ["chapters"] = new JsonArray(ChapterWorld.Chapter(1, 1, "Chapter 1"), ChapterWorld.Chapter(2, 2, "Chapter 2"), ChapterWorld.Chapter(3, 3, "Chapter 3")) };
+        }
+        var limited = new ChapterRefresh(world.Database, world.Gate, world.Writer, Slow, overallTimeout: () => TimeSpan.FromMilliseconds(300));
+        var browse = new ReaderBrowse(world.Database, world.Gate, new Read(), world.Reader, limited, io);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var answer = await browse.RefreshAsync(ChapterWorld.Entry, fetchDetails: false, fetchChapters: true, default);
+        Check.True(clock.Elapsed < TimeSpan.FromSeconds(15), "answered at the overall limit");
+        Check.Equal(3, answer["chapters"]!.AsArray().Count);
+        var direct = await limited.RefreshEntryAsync(ChapterWorld.Entry, null, default, limited: true);
+        Check.Equal(0, direct["failures"]!.AsArray().Count); Check.Equal(1, direct["deferred"]!.AsArray().Count);
+        Check.Equal(ChapterWorld.SourceB, direct["deferred"]![0]!["source_id"]!.GetValue<string>());
+        Check.Equal(0L, world.Scalar(DatabaseFile.Origins, "SELECT COUNT(*) FROM source_record_scans WHERE source_id=$s", ("$s", ChapterWorld.SourceB)));
+    }
+
+    private static async Task Deferral()
+    {
+        using var world = new ChapterWorld();
+        world.Write(ChapterWorld.SourceA, ChapterWorld.MangaA, ChapterWorld.Chapter(1, 1, "Chapter 1"));
+        var reported = 0;
+        Task<JsonObject> Fetch(long manga, bool details, bool chapters, CancellationToken token) => manga == ChapterWorld.MangaA
+            ? Task.FromException<JsonObject>(new AutoSourcarr.Core.Sources.SourceWorkDeferredException("Source capacity or verification is busy; no upstream request started."))
+            : Task.FromException<JsonObject>(new InvalidDataException("HTTP 404"));
+        var refresh = new ChapterRefresh(world.Database, world.Gate, world.Writer, Fetch) { RecordFailed = (_, _, _) => Interlocked.Increment(ref reported) };
+        var result = await refresh.RefreshEntryAsync(ChapterWorld.Entry);
+        Check.Equal(1, result["deferred"]!.AsArray().Count); Check.Equal(ChapterWorld.SourceA, result["deferred"]![0]!["source_id"]!.GetValue<string>());
+        Check.Equal(1, result["failures"]!.AsArray().Count); Check.Equal(ChapterWorld.SourceB, result["failures"]![0]!["source_id"]!.GetValue<string>());
+        Check.Equal(1, reported);
+        // The deferred record has no stored error and no new check; the real failure is remembered on its record.
+        Check.Equal(0L, world.Scalar(DatabaseFile.Origins, "SELECT COUNT(*) FROM source_record_scans WHERE source_id=$s AND COALESCE(error,'')<>''", ("$s", ChapterWorld.SourceA)));
+        Check.Equal(1L, world.Scalar(DatabaseFile.Origins, "SELECT COUNT(*) FROM source_record_scans WHERE source_id=$s AND error='HTTP 404'", ("$s", ChapterWorld.SourceB)));
+        // An engine that cannot be reached (no HTTP status) is local too (finding 9).
+        var offline = new ChapterRefresh(world.Database, world.Gate, world.Writer, (_, _, _, _) => Task.FromException<JsonObject>(new HttpRequestException("Connection refused")));
+        await ThrowsAsync<HttpRequestException>(() => offline.RefreshRecordAsync(ChapterWorld.Entry, ChapterWorld.SourceA, ChapterWorld.MangaA));
+        Check.Equal(0L, world.Scalar(DatabaseFile.Origins, "SELECT COUNT(*) FROM source_record_scans WHERE source_id=$s AND COALESCE(error,'')<>''", ("$s", ChapterWorld.SourceA)));
+        Check.Equal(1, world.Reader.ListChapters(ChapterWorld.Entry).Count);
     }
 
     private static ReaderBrowse Browse(ChapterWorld world, BoundedWorkScheduler io, JobQueue? jobs, Func<long, bool, bool, CancellationToken, Task<JsonObject>> fetch, Func<bool>? crawl = null) =>

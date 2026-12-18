@@ -295,17 +295,21 @@ public sealed class CatalogueDiscovery
     public async Task<JsonObject> ScanAdditionalAsync(IReadOnlyList<long> entryIds, DiscoveryProgress? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entryIds);
-        var added = 0; var index = 0; var failed = 0;
+        var added = 0; var index = 0; var failed = 0; string? firstError = null;
         foreach (var entryId in entryIds)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try { added += Count(await DiscoverAllAsync(entryId, exhaustive: false, cancellationToken).ConfigureAwait(false), "added"); }
-            catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { failed++; }
+            catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { failed++; firstError ??= EntryError(entryId, error); }
             index++;
             progress?.Invoke(index, entryIds.Count, "Scanned entry " + entryId.ToString(CultureInfo.InvariantCulture) + " · " + added.ToString(CultureInfo.InvariantCulture) + " record(s) added");
         }
-        return new JsonObject { ["entries"] = entryIds.Count, ["added"] = added, ["failed"] = failed };
+        // 0.6.0: the first error goes to the task's details; a count alone hid why entries could not be scanned.
+        return new JsonObject { ["entries"] = entryIds.Count, ["added"] = added, ["failed"] = failed, ["first_error"] = firstError };
     }
+
+    private static string EntryError(long entryId, Exception error) =>
+        "Entry " + entryId.ToString(CultureInfo.InvariantCulture) + ": " + error.GetType().Name + ": " + Message(error);
 
     /// <summary>
     /// The Subbed search-all: every subscribed entry (entries without records first), or only the source-less ones
@@ -316,7 +320,7 @@ public sealed class CatalogueDiscovery
     {
         ArgumentNullException.ThrowIfNull(entryIds);
         var settings = _settings();
-        var added = 0; var partial = 0; var errors = 0;
+        var added = 0; var partial = 0; var errors = 0; string? firstError = null;
         for (var index = 0; index < entryIds.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -341,14 +345,14 @@ public sealed class CatalogueDiscovery
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
-                errors++; note = " · search failed; retry available";
+                errors++; note = " · search failed; retry available"; firstError ??= EntryError(entryId, error);
             }
             progress?.Invoke(index + 1, entryIds.Count, title + " · " + added.ToString(CultureInfo.InvariantCulture) + " record(s) added" + note);
         }
         var message = (unmatchedOnly ? "Repair unmatched" : "Search all") + " complete · " + added.ToString(CultureInfo.InvariantCulture) + " record(s) added";
         if (partial != 0 || errors != 0)
             message += " · partial: " + partial.ToString(CultureInfo.InvariantCulture) + " incomplete, " + errors.ToString(CultureInfo.InvariantCulture) + " failed · Retry to continue";
-        return new JsonObject { ["entries"] = entryIds.Count, ["added"] = added, ["partial"] = partial, ["failed"] = errors, ["message"] = message };
+        return new JsonObject { ["entries"] = entryIds.Count, ["added"] = added, ["partial"] = partial, ["failed"] = errors, ["message"] = message, ["first_error"] = firstError };
     }
 
     /// <summary>schedule_subbed_search_all ordering: canonical ids once; source-less first, or only them.</summary>
@@ -472,13 +476,18 @@ public sealed class CatalogueDiscovery
         var titles = trusted.Titles.Concat(names).Where(title => title.Length != 0).Distinct(StringComparer.Ordinal).ToArray();
         var state = "no_results"; var message = "No search results for the attempted titles."; long? ownerHint = null;
         var added = 0; var hits = 0;
+        // 0.6.0 (hard rule 3): true only while one of the two source calls runs. Any other failure in this method is the
+        // app's own (database lock, a hook) and says nothing about the source.
+        var atSource = false;
         try
         {
             var seen = new HashSet<long>(); var inspected = 0;
             foreach (var name in names)
             {
                 if (inspected >= InspectedPerSource || added > 0) break;
+                atSource = true;
                 var page = await Deadline(token => _client.BrowseAsync(sourceId, "SEARCH", 1, name, token), settings.FederatedSourceTimeout, clock.Token).ConfigureAwait(false);
+                atSource = false;
                 SourceResult?.Invoke(sourceId, null);
                 foreach (var card in (page["mangas"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
                 {
@@ -496,7 +505,9 @@ public sealed class CatalogueDiscovery
                     }
                     inspected++;
                     // Never prove a record from its thin search card: live detail first.
+                    atSource = true;
                     var detail = await Deadline(token => _client.MangaAsync(mangaId, true, false, token), settings.RefreshSourceTimeout, clock.Token).ConfigureAwait(false);
+                    atSource = false;
                     if (detail["manga"] is not JsonObject manga || CatalogueTitles.MangaId(manga["id"] ?? mangaId) != mangaId) continue;
                     manga["id"] = mangaId;
                     if (state == "no_results") { state = "verification"; message = "Candidates need independent identity/edition verification."; }
@@ -520,10 +531,14 @@ public sealed class CatalogueDiscovery
         catch (Exception error)
         {
             var timedOut = error is OperationCanceledException or TimeoutException;
-            var deferred = timedOut || error is SourceWorkDeferredException;
-            var text = sourceName + ": " + (timedOut ? "source recovery time budget reached; retry to continue" : Message(error));
+            // A host that is down (transport error), a timeout or a capacity deferral is local, like every app-side failure.
+            var deferred = !atSource || SourceResultTracker.IsLocal(error);
+            var text = sourceName + ": " + (timedOut ? "source recovery time budget reached; retry to continue"
+                : atSource ? Message(error) : "interrupted by an application error (" + error.GetType().Name + ": " + Message(error) + "); retry to continue");
             if (!deferred) SourceResult?.Invoke(sourceId, error);
-            SaveOutcome(entryId, sourceId, deferred ? "deferred" : "unavailable", text, null);
+            try { SaveOutcome(entryId, sourceId, deferred ? "deferred" : "unavailable", text, null); }
+            // The database itself failed: the outcome cannot be stored now, and the caller still gets the error text.
+            catch (Exception save) when (!atSource && save is not OperationCanceledException) { _ = save; }
             return new SourceOutcome(added, text, deferred);
         }
     }
@@ -543,7 +558,10 @@ public sealed class CatalogueDiscovery
         if (TranslateNames is not { } translate || settings.ManualTranslationQueryLimit <= 0) return names;
         var genre = Read(session => session.Scalar("SELECT COALESCE(genre,'') FROM entries WHERE id=$id", ("$id", entryId)) as string ?? "");
         var own = _ingest.ExpandedSearchNames(entryId);
-        var expanded = await translate(own, genre, sourceLanguage, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<SearchName> expanded;
+        try { expanded = await translate(own, genre, sourceLanguage, cancellationToken).ConfigureAwait(false); }
+        // 0.6.0: any translator error (not only a timeout) means no extra names, never a failed search.
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested) { _ = error; return names; }
         var extra = expanded.Where(name => name.Kind.StartsWith("translated", StringComparison.Ordinal)).Select(name => name.Query)
             .Where(query => !names.Contains(query, StringComparer.Ordinal)).Take(settings.ManualTranslationQueryLimit);
         return [.. names, .. extra];

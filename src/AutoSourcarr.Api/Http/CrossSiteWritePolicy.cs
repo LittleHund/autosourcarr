@@ -22,8 +22,17 @@ public static class CrossSiteWritePolicy
     {
         if (method is "GET" or "HEAD" or "OPTIONS" || !ProtectedPrefixes.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
             return false;
-        if (string.Equals(secFetchSite.Trim(), "cross-site", StringComparison.OrdinalIgnoreCase))
+        // 0.6.0: Sec-Fetch-* is a forbidden header name: page scripts cannot set or change it, only the browser
+        // does. "cross-site" is therefore always refused, whatever Origin and Host say.
+        var site = secFetchSite.Trim();
+        if (string.Equals(site, "cross-site", StringComparison.OrdinalIgnoreCase))
             return true;
+        // 0.6.0: "same-origin" is the browser's own statement that scheme, host and port of the calling page equal
+        // those of the address it sent the request to. No other site can produce it, and it does not depend on
+        // what a reverse proxy did to Host (Nginx Proxy Manager's "Host $host" drops the port, which made every
+        // write on a non-default port fail). A non-browser client can send anything, but it has no victim session.
+        if (string.Equals(site, "same-origin", StringComparison.OrdinalIgnoreCase))
+            return false;
         origin = origin.Trim();
         if (origin.Length == 0)
             return false;
@@ -34,9 +43,14 @@ public static class CrossSiteWritePolicy
         var authority = parsed.IsDefaultPort && !origin.Contains(parsed.Host + ":" + parsed.Port, StringComparison.OrdinalIgnoreCase)
             ? parsed.Host.ToLowerInvariant()
             : parsed.Authority.ToLowerInvariant();
-        var forwarded = forwardedHost.Split(',')[0].Trim().ToLowerInvariant();
-        var hosts = new HashSet<string>(StringComparer.Ordinal) { host.Trim().ToLowerInvariant(), forwarded };
-        hosts.Remove("");
-        return !hosts.Contains(authority);
+        // Browsers without Sec-Fetch-Site (and "same-site"/"none") fall back to Origin against the address the request
+        // was sent to, host and port exactly. A proxy that drops the port from Host is covered by the "same-origin"
+        // branch above in every current browser, or by forwarding X-Forwarded-Host with the port; the port
+        // comparison is never dropped here.
+        foreach (var candidate in new[] { host.Trim().ToLowerInvariant(), forwardedHost.Split(',')[0].Trim().ToLowerInvariant() })
+            if (candidate.Length != 0 && candidate == authority) return false;
+        return true;
     }
+
 }
+

@@ -126,7 +126,10 @@ public static class ReaderCatalogueReadTests
         var mapped = pipeline.Server.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Select(endpoint => endpoint.RoutePattern.RawText).ToArray();
         Check.Equal(1, mapped.Count(path => path == "/api/v1/sources")); Check.Equal(1, mapped.Count(path => path == "/api/v1/entries/{entry_id}"));
         pipeline.Settings = pipeline.Settings with { AutosourcarrReaderApiToken = "" };
-        using (var response = await Send(client, HttpMethod.Get, "/api/reader/v1/sources")) Check.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        // 0.6.0: with no shared reader token (device keys only) a supplied key that matches nothing is 401, so the reader
+        // shows its key message; only a request without any key gets the 503 setup hint.
+        using (var response = await Send(client, HttpMethod.Get, "/api/reader/v1/sources")) Check.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        using (var response = await client.GetAsync("/api/reader/v1/sources")) Check.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Check.Equal(0, pipeline.Unexpected); Check.Equal(0, pipeline.Admission.Snapshot.Active);
         Equal(before, f.State());
     }

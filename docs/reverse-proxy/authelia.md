@@ -43,8 +43,9 @@ To keep Authelia as the only sign-in, set both in AutoSourcarr (Settings, `confi
 
 - `AUTH_METHOD=external`: AutoSourcarr takes the signed-in user from Authelia's `Remote-User` header.
   Without it, 0.5.0 uses its own forms sign-in (an owner account is created at the first visit).
-- `AUTH_TRUSTED_PROXIES`: the address or Docker network of the proxy that adds those headers (for example
-  `172.18.0.0/16`). Identity headers from any other address are ignored, and loopback is never trusted. With
+- `AUTH_TRUSTED_PROXIES`: the address of the proxy that adds those headers (the proxy container's own IP, for
+  example `172.18.0.3`; a whole Docker network such as `172.18.0.0/16` also works, but then every container on
+  it is trusted to say who is signed in). Identity headers from any other address are ignored, and loopback is never trusted. With
   an empty list, external sign-in refuses every request and says so on the login page.
 
 ## Checking it

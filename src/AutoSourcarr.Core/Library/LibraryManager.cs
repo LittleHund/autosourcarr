@@ -111,6 +111,7 @@ public sealed class LibraryManager : IAsyncDisposable
             var place = _store.SetMembership(entryId, inLibrary, series.Title);
             _store.SaveTracking(entryId, expected: revision, monitored: inLibrary && monitored);
             var dropped = inLibrary ? 0 : _store.RemoveEntry(entryId, "Removed from library");
+            if (!inLibrary) _downloads.SweepStaging();
             var after = Controls(entryId);
             _decisions.Record(new DecisionEvent(inLibrary ? "library.add" : "library.remove", actor, [entryId], [],
                 inLibrary ? "Added to the library as " + place.Folder : "Removed from the library; downloaded chapters are kept" + (dropped > 0 ? FormattableString.Invariant($", {dropped} queued chapters dropped") : ""),
@@ -241,6 +242,8 @@ public sealed class LibraryManager : IAsyncDisposable
         var present = new HashSet<long>();
         var root = new DirectoryInfo(_options.Root);
         bool Readable(DirectoryInfo folder) { try { folder.Refresh(); return folder.Exists && folder.EnumerateFileSystemInfos().Take(1).Any(); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; } }
+        // 0.6.0: downloads from before a database reset follow their rebuilt chapters before anything counts as missing.
+        _store.AdoptResetDownloads(entryId);
         var recorded = _store.Downloaded(entryId).ToList();
         if (recorded.Count != 0 && !Readable(root))
             throw new IOException("The library folder " + _options.Root + " is missing, empty or cannot be read (not mounted?) while it holds recorded downloads; they are not checked until it is back.");
@@ -258,18 +261,21 @@ public sealed class LibraryManager : IAsyncDisposable
     // ---- downloads -----------------------------------------------------------------------------------------------------
 
     /// <summary>POST /library/{id}/download: queues every catalogue chapter without a CBZ (failed ones are retried).</summary>
-    public async Task<JsonObject> EnqueueMissingAsync(long entryId, DecisionActor actor, CancellationToken cancellationToken = default)
+    /// <remarks>0.6.0: <paramref name="automatic"/> (monitoring) leaves out chapters the owner removed from the queue and
+    /// failed chapters that are not due for another try (LibraryStore.Enqueue).</remarks>
+    public async Task<JsonObject> EnqueueMissingAsync(long entryId, DecisionActor actor, CancellationToken cancellationToken = default, bool automatic = false)
     {
         entryId = Canonical(entryId);
         var place = _store.Series(entryId);
         if (place is not { InLibrary: true }) throw new LibraryConflictException("Work is not in the library");
         var downloaded = PresentDownloads(entryId);
-        var missing = _catalogue.Chapters(entryId).Where(chapter => !downloaded.Contains(chapter.ChapterId))
+        var held = automatic ? _store.HeldChapters(entryId) : new HashSet<long>();
+        var missing = _catalogue.Chapters(entryId).Where(chapter => !downloaded.Contains(chapter.ChapterId) && !held.Contains(chapter.ChapterId))
             .OrderBy(chapter => LibraryNames.Known(chapter.Number) ? 0 : 1).ThenBy(chapter => chapter.Volume).ThenBy(chapter => chapter.Number).ThenBy(chapter => chapter.ChapterId).ToArray();
         var batch = missing.Take(EnqueueBatch).ToArray();
         await _admin.WaitAsync(cancellationToken).ConfigureAwait(false);
         int queued;
-        try { queued = _store.Enqueue(entryId, batch); }
+        try { queued = _store.Enqueue(entryId, batch, automatic); }
         finally { _admin.Release(); }
         if (queued > 0)
             _decisions.Record(new DecisionEvent("library.download", actor, [entryId], [],
@@ -298,6 +304,7 @@ public sealed class LibraryManager : IAsyncDisposable
                     if (item is null) throw new LibraryConflictException("Chapter is no longer queued");
                     if (item.State == "downloading") throw new LibraryConflictException("Pause downloads before removing the chapter that is downloading");
                     _store.Remove(chapterId, "Removed from the queue by " + actor.Name);
+                    _downloads.DropStaging(chapterId);
                     break;
                 case "move":
                     if (item is null) throw new LibraryConflictException("Chapter is no longer queued");
@@ -345,7 +352,7 @@ public sealed class LibraryManager : IAsyncDisposable
         job?.Report(0, 2, "Checking for new chapters");
         await ObserveAsync(entryId, refresh: true, token).ConfigureAwait(false);
         job?.Report(1, 2, "Queueing missing chapters");
-        var queued = await EnqueueMissingAsync(entryId, DecisionActor.Automatic, token).ConfigureAwait(false);
+        var queued = await EnqueueMissingAsync(entryId, DecisionActor.Automatic, token, automatic: true).ConfigureAwait(false);
         job?.Result(FormattableString.Invariant($"{queued["queued"]!.GetValue<int>()} new chapter downloads queued"));
     }
 
@@ -364,6 +371,9 @@ public sealed class LibraryManager : IAsyncDisposable
         using var timer = new PeriodicTimer(_options.MonitorInterval, _time);
         while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
         {
+            // 0.6.0: a lane that ended without finishing its queue (a failed or frozen job, a reset) starts again here.
+            try { _downloads.Kick(); }
+            catch (Exception error) when (error is not OperationCanceledException and not ObjectDisposedException) { /* Retried on the next tick. */ }
             try { MonitorDue(); }
             catch (Exception error) when (error is not OperationCanceledException and not ObjectDisposedException)
             {

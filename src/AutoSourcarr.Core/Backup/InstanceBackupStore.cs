@@ -118,6 +118,26 @@ public sealed partial class InstanceBackupStore
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         // 0.5.3: a backup interrupted by a kill leaves its work folder; nothing runs yet at construction, so every one is stale.
         foreach (var stale in Directory.EnumerateDirectories(Root, ".work-*")) TryDeleteDirectory(stale);
+        // 0.6.0: up to 0.5.x an encrypted backup wrote its partial file here, and a kill or a full disk left it (never listed).
+        foreach (var orphan in Directory.EnumerateFiles(Root, "*" + Extension + ".pending")) TryDelete(orphan);
+    }
+
+    /// <summary>
+    /// 0.6.0: the database paths for this start. An interrupted database swap has the live files set aside under other
+    /// names, so with a separate DATABASE_DIR the strict "is missing catalog.sqlite" check would end every start before
+    /// the journal is replayed. The swap is recovered first (the caller holds the instance locks); while one is still
+    /// unfinished the strict check is skipped and the update check starts the safe mode. Nothing is created here.
+    /// </summary>
+    public static (DatabasePaths Paths, string? Recovered) ResolvePaths(AutoSourcarrSettings settings, string dataDirectory, string configurationRoot)
+    {
+        var located = DatabasePaths.Locate(settings);
+        var root = Path.Combine(Path.GetFullPath(dataDirectory), "instance-backups");
+        configurationRoot = Path.GetFullPath(configurationRoot);
+        string? recovered = null;
+        // A journal that cannot be replayed is reported by ApplyAtStart, which tries it again.
+        try { recovered = DatabaseSwap.Recover(root, located, configurationRoot); }
+        catch (Exception error) when (CrashPoints.Handled(error)) { _ = error; }
+        return (DatabaseSwap.Pending(root, located, configurationRoot) ? located : DatabasePaths.Resolve(settings), recovered);
     }
 
     public string Root { get; }
@@ -314,7 +334,9 @@ public sealed partial class InstanceBackupStore
                 zip.CreateEntryFromFile(file, name, CompressionLevel.Fastest);
         }
         var target = Path.Combine(Root, id + Extension);
-        var pending = target + ".pending";
+        // 0.6.0: the partial file is written inside the work folder (removed after a failure and at the next start), not
+        // next to the backups where a kill or a full disk left it for good.
+        var pending = Path.Combine(work, "backup.pending");
         if (passphrase is not null)
         {
             using (var input = File.OpenRead(archive))
@@ -571,7 +593,8 @@ public sealed partial class InstanceBackupStore
     public string DecisionDigest()
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        Digest(hash, _database.Paths.Catalog, [.. DecisionTables, ("decision_log", "")]);
+        // 0.6.0: only decisions a person made; an automatic match logged between preview and apply must not refuse the restore.
+        Digest(hash, _database.Paths.Catalog, [.. DecisionTables, ("decision_log", " WHERE actor_kind<>'automatic'")]);
         Digest(hash, _database.Paths.Origins, OriginDecisionTables);
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
@@ -580,22 +603,34 @@ public sealed partial class InstanceBackupStore
     {
         hash.AppendData(Encoding.UTF8.GetBytes(Path.GetFileName(path) + "\n"));
         if (!File.Exists(path)) return;
-        using var connection = ReadOnly(path);
-        connection.Open();
-        foreach (var (table, filter) in tables)
+        try
         {
-            if (!HasTable(connection, table)) continue;
-            using var command = connection.CreateCommand();
-            command.CommandText = table == "decision_log" ? "SELECT COUNT(*), MAX(id) FROM decision_log" : "SELECT * FROM \"" + table + "\"" + filter + " ORDER BY 1,2";
-            using var reader = command.ExecuteReader();
-            hash.AppendData(Encoding.UTF8.GetBytes(table + "\n"));
-            while (reader.Read())
+            using var connection = ReadOnly(path);
+            connection.Open();
+            foreach (var (table, filter) in tables)
             {
-                for (var index = 0; index < reader.FieldCount; index++)
-                    hash.AppendData(Encoding.UTF8.GetBytes((reader.IsDBNull(index) ? "\u0000" : Convert.ToString(reader.GetValue(index), CultureInfo.InvariantCulture)) + "\u001f"));
-                hash.AppendData("\n"u8);
+                if (!HasTable(connection, table)) continue;
+                using var command = connection.CreateCommand();
+                command.CommandText = table == "decision_log" ? "SELECT COUNT(*), MAX(id) FROM decision_log" + filter : "SELECT * FROM \"" + table + "\"" + filter + " ORDER BY 1,2";
+                using var reader = command.ExecuteReader();
+                hash.AppendData(Encoding.UTF8.GetBytes(table + "\n"));
+                while (reader.Read())
+                {
+                    for (var index = 0; index < reader.FieldCount; index++)
+                        hash.AppendData(Encoding.UTF8.GetBytes((reader.IsDBNull(index) ? "\u0000" : Convert.ToString(reader.GetValue(index), CultureInfo.InvariantCulture)) + "\u001f"));
+                    hash.AppendData("\n"u8);
+                }
             }
         }
+        // 0.6.0: a damaged live database must not block the restore that replaces it; the token then covers "unreadable".
+        catch (SqliteException error) { _ = error; hash.AppendData("unreadable\n"u8); }
+    }
+
+    /// <summary>0.6.0: a read of the live databases for the preview; a damaged file answers <paramref name="unreadable"/>.</summary>
+    private static T Live<T>(Func<T> read, T unreadable)
+    {
+        try { return read(); }
+        catch (SqliteException error) { _ = error; return unreadable; }
     }
 
     /// <summary>Row counts of the live chapter provenance (what a catalogue-only restore replaces by an empty database).</summary>
@@ -645,7 +680,7 @@ public sealed partial class InstanceBackupStore
         foreach (var item in BackupDatabases.Files.Where(item => facts.ContainsKey(item.Name)))
         {
             var backup = facts[item.Name];
-            var live = File.Exists(BackupDatabases.PathOf(paths, item.File)) ? BackupDatabases.Facts(BackupDatabases.PathOf(paths, item.File), integrity: false) : null;
+            var live = File.Exists(BackupDatabases.PathOf(paths, item.File)) ? Live(() => BackupDatabases.Facts(BackupDatabases.PathOf(paths, item.File), integrity: false), null) : null;
             upgrade |= backup.Migration < SchemaMigrator.LatestMigration(item.File);
             databases.Add(new JsonObject
             {
@@ -677,8 +712,8 @@ public sealed partial class InstanceBackupStore
         else settings = new JsonObject { ["included"] = false, ["changed"] = new JsonArray() };
         var writer = manifest["app_version"]?.GetValue<string>() ?? "";
         var created = manifest["created_at"]?.GetValue<string>();
-        var newer = DecisionsSince(created);
-        var provenance = facts.ContainsKey("chapter-origins.sqlite") ? null : LiveProvenance();
+        var newer = Live(() => DecisionsSince(created), 0);
+        var provenance = facts.ContainsKey("chapter-origins.sqlite") ? null : Live(LiveProvenance, null);
         return new JsonObject
         {
             ["stage_id"] = id, ["preview_token"] = Token(id, target), ["source"] = source,
@@ -759,6 +794,22 @@ public sealed partial class InstanceBackupStore
         }
     }
 
+    /// <summary>
+    /// 0.6.0: the staged backup's stored preview token equals <paramref name="token"/>. Takes no lock (a running backup
+    /// holds the store), so the route can refuse a stale preview before it stops any background job; <see cref="Arm"/>
+    /// still makes the full check.
+    /// </summary>
+    public bool StagedTokenIs(string stageId, string token)
+    {
+        if (!ValidId(stageId)) return false;
+        try
+        {
+            return JsonNode.Parse(File.ReadAllText(Path.Combine(Staged, stageId, "stage.json"))) is JsonObject stage
+                && string.Equals(UpgradeGuard.Text(stage, "token"), token, StringComparison.Ordinal);
+        }
+        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException) { _ = error; return false; }
+    }
+
     /// <summary>Cancels an armed restore before the restart.</summary>
     public bool Disarm()
     {
@@ -791,12 +842,13 @@ public sealed partial class InstanceBackupStore
     /// (completed → restored; undone → restore-failed, safe mode). When the swap cannot be finished or undone, every file
     /// stays and the update check starts the safe mode ("swap-pending").
     /// </summary>
-    public JsonObject? ApplyAtStart(Action<string>? log = null)
+    /// <param name="recoveredBefore">0.6.0: what <see cref="ResolvePaths"/> already recovered at this start, if anything.</param>
+    public JsonObject? ApplyAtStart(Action<string>? log = null, string? recoveredBefore = null)
     {
         lock (_gate)
         {
             string? recovered;
-            try { recovered = DatabaseSwap.Recover(Root, _database.Paths, ConfigurationRoot); }
+            try { recovered = DatabaseSwap.Recover(Root, _database.Paths, ConfigurationRoot) ?? recoveredBefore; }
             catch (Exception error) when (CrashPoints.Handled(error))
             {
                 log?.Invoke("An interrupted database swap could not be finished (" + error.GetType().Name + "); its files are kept.");
@@ -820,7 +872,18 @@ public sealed partial class InstanceBackupStore
                 {
                     UpgradeGuard.NoteRestored(this);
                     result = new JsonObject { ["status"] = "restored", ["backup_created_at"] = created, ["pre_restore_backup"] = pending["pre_restore_backup"]?.DeepClone(),
+                        ["kept_live_files"] = pending["kept_live_files"]?.DeepClone(),
                         ["message"] = "The backup from " + created + " was restored (the start that applied it was interrupted afterwards)." };
+                }
+                else if (recovered is null && UpgradeGuard.Text(pending, "pre_restore_backup") is null && UpgradeGuard.Text(pending, "kept_live_files") is null
+                    && !DatabaseSwap.Pending(Root, _database.Paths, ConfigurationRoot))
+                {
+                    // 0.6.0: stopped while the pre-restore backup was being taken (minutes on a large instance): no journal,
+                    // nothing set aside, nothing replaced. The restore failed, but the data is untouched, so the app starts
+                    // normally instead of in safe mode (whose only way out took another full backup).
+                    log?.Invoke("The armed restore of the backup from " + created + " was interrupted before anything was replaced; it was not applied.");
+                    result = new JsonObject { ["status"] = "failed", ["backup_created_at"] = created,
+                        ["message"] = "The restore of the backup from " + created + " was interrupted before anything was replaced; the databases and settings are as they were. Preview and apply it again to restore." };
                 }
                 else
                 {
@@ -836,7 +899,7 @@ public sealed partial class InstanceBackupStore
                 TryDeleteDirectory(target);
                 return Result(result);
             }
-            string? before = null;
+            string? before = null, keptAs = null;
             try
             {
                 if (!ValidId(stageId) || !Directory.Exists(target)) throw new BackupRefusedException("The armed backup is no longer staged.", 409);
@@ -852,12 +915,26 @@ public sealed partial class InstanceBackupStore
                     new ConfigStore(ConfigurationRoot).Load(merged.Document);
                     config = ConfigStore.Serialize(merged.Document);
                 }
+                // 0.6.0: the start loaded its settings before this step; the caller restarts when the restore changed them.
+                var liveConfig = Path.Combine(ConfigurationRoot, ConfigStore.FileName);
+                var settingsChanged = config is not null && !(File.Exists(liveConfig) && File.ReadAllBytes(liveConfig).AsSpan().SequenceEqual(config));
                 pending["state"] = "applying";
                 WriteAtomic(Path.Combine(Root, PendingFile), Encoding.UTF8.GetBytes(pending.ToJsonString()));
                 CrashPoints.Reach("restore:applying");
                 log?.Invoke("Applying the armed restore of the backup from " + created + ": taking a pre-restore backup.");
-                before = Create("pre-restore", "Before restoring the backup from " + created).Id;
+                string? unbacked = null;
+                try { before = Create("pre-restore", "Before restoring the backup from " + created).Id; }
+                catch (Exception error) when (CrashPoints.Handled(error) && LiveUnusable())
+                {
+                    // 0.6.0: a damaged or missing live database cannot be backed up, and it is exactly the case a restore is
+                    // for. The live files are then not deleted after the swap but kept under this suffix as the fallback.
+                    keptAs = DatabaseSwap.KeptPrefix + _clock.GetUtcNow().UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
+                    unbacked = Scrub(error.GetType().Name + ": " + error.Message);
+                    log?.Invoke("The pre-restore backup could not be taken because the live databases are damaged or missing (" + unbacked
+                        + "); the restore continues and keeps the replaced files with the suffix " + keptAs + ".");
+                }
                 pending["pre_restore_backup"] = before;
+                pending["kept_live_files"] = keptAs;
                 WriteAtomic(Path.Combine(Root, PendingFile), Encoding.UTF8.GetBytes(pending.ToJsonString()));
                 CrashPoints.Reach("restore:pre-restore");
                 var incoming = BackupDatabases.Files.ToDictionary(item => item.Name,
@@ -871,7 +948,7 @@ public sealed partial class InstanceBackupStore
                             throw new BackupRefusedException(item.Name + " did not verify after it was put in place.", 409);
                         BackupDatabases.UseWal(BackupDatabases.PathOf(_database.Paths, item.File));
                     }
-                });
+                }, keepOldAs: keptAs);
                 pending["swap"] = "done";
                 WriteAtomic(Path.Combine(Root, PendingFile), Encoding.UTF8.GetBytes(pending.ToJsonString()));
                 CrashPoints.Reach("restore:swapped");
@@ -879,7 +956,10 @@ public sealed partial class InstanceBackupStore
                 result = new JsonObject
                 {
                     ["status"] = "restored", ["backup_created_at"] = created, ["pre_restore_backup"] = before, ["settings_restored"] = config is not null,
-                    ["message"] = "The backup from " + created + " was restored at this start. A backup of the state before it was kept.",
+                    ["settings_changed"] = settingsChanged, ["kept_live_files"] = keptAs, ["pre_restore_error"] = unbacked,
+                    ["message"] = keptAs is null ? "The backup from " + created + " was restored at this start. A backup of the state before it was kept."
+                        : "The backup from " + created + " was restored at this start. No backup of the state before it could be taken, because the databases were damaged or missing; "
+                          + "the replaced files are kept next to the databases (and config.json) with the suffix " + keptAs + ".",
                 };
             }
             catch (Exception error) when (CrashPoints.Handled(error))
@@ -899,6 +979,19 @@ public sealed partial class InstanceBackupStore
             TryDeleteDirectory(target);
             return Result(result);
         }
+    }
+
+    /// <summary>0.6.0: the live catalogue is missing or empty, or a live database is damaged: no backup of it can be taken.</summary>
+    private bool LiveUnusable()
+    {
+        foreach (var item in BackupDatabases.Files)
+        {
+            var path = BackupDatabases.PathOf(_database.Paths, item.File);
+            if (!File.Exists(path) || new FileInfo(path).Length == 0) { if (item.File == DatabaseFile.Catalog) return true; continue; }
+            try { if (!BackupDatabases.Facts(path).Intact) return true; }
+            catch (SqliteException error) when (error.SqliteErrorCode is 11 or 26) { return true; } // SQLITE_CORRUPT, SQLITE_NOTADB
+        }
+        return false;
     }
 
     /// <summary>The live databases hold exactly the staged backup (a swap that finished just before a kill).</summary>

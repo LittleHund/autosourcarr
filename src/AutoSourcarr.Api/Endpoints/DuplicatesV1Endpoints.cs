@@ -194,10 +194,13 @@ internal static class DuplicatesV1Endpoints
             {
                 context.Response.Headers.CacheControl = "no-store";
                 if (duplicates is null) return Unavailable();
-                return Answer(await Task.Run(() => duplicates.AutoMergePreview(10000, context.RequestAborted), context.RequestAborted).ConfigureAwait(false));
+                // 0.6.0: answered from the completed snapshot; a scan inside the request timed out behind a proxy.
+                var preview = await Task.Run(() => duplicates.AutoMergePreview(), context.RequestAborted).ConfigureAwait(false);
+                if (preview["pending"] is JsonValue flag && flag.TryGetValue<bool>(out var pending) && pending) duplicates.ScheduleSnapshotRefresh();
+                return Answer(preview);
             }))
             .WithName("previewConsolidateDuplicates")
-            .WithSummary("Exactly which duplicate pairs the automatic gate would merge now (evidence only; the merge re-checks every pair).")
+            .WithSummary("Which duplicate pairs the automatic gate would merge, from the completed review snapshot (evidence only; the merge re-checks every pair); pending/stale while a refresh job is queued or runs.")
             .Produces<JsonObject>(StatusCodes.Status200OK);
 
         group.MapPost("/maintenance/consolidate", (Func<HttpContext, IResult>)(context =>
@@ -210,7 +213,7 @@ internal static class DuplicatesV1Endpoints
                 {
                     handle = jobs.Enqueue(DuplicateMatching.ConsolidateJob, "catalogue", job =>
                     {
-                        var result = duplicates.RepairCatalogDuplicates(actor, 10000, (current, total, message) => job.Report(current, total, message), job.CancellationToken);
+                        var result = duplicates.RepairCatalogDuplicates(actor, 0, (current, total, message) => job.Report(current, total, message), job.CancellationToken);
                         var merged = result["merged"] is JsonValue count && count.TryGetValue<int>(out var number) ? number : 0;
                         job.Result("Merged " + merged.ToString(CultureInfo.InvariantCulture) + " duplicate entr" + (merged == 1 ? "y" : "ies"));
                         duplicates.ScheduleSnapshotRefresh();

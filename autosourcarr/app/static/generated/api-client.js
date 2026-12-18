@@ -984,7 +984,7 @@
        */
       getInstalledSourceExtensions(options) { return call('GET', '/api/v1/source-maintenance/installed', undefined, options); },
       /**
-       * Status page: the app's own services (source host, WebView, challenge handling, repair runner and egress proxy, translation, metadata providers, main Suwayomi, reader extension) as {mode, actions, services: {name: {label, state, message}}, reader_build}; read from cached state, never waits on the network.
+       * Status page: the app's own services (source host, WebView, challenge handling, repair runner and egress proxy, translation, metadata providers, main Suwayomi, reader extension) as {mode, actions, services: {name: {label, state, message}}, reader_access: {ready, has_key, address, address_usable, problems, notes}}; read from cached state, never waits on the network.
        * GET /api/v1/internal-services
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1106,7 +1106,7 @@
        */
       getRepairConnection(options) { return call('GET', '/api/v1/source-maintenance/connection', undefined, options); },
       /**
-       * In-app repair state: domain repair availability, whether a repair is running, AI provider (not available in this version; planned for 0.6.0) and the runner check.
+       * In-app repair state: domain repair availability, whether a repair is running, AI provider (not available yet) and the runner check.
        * GET /api/v1/source-maintenance/control
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1120,7 +1120,7 @@
        */
       getRepairHostSetup(options) { return call('GET', '/api/v1/source-maintenance/host-setup', undefined, options); },
       /**
-       * The repair AI provider; answers state not-configured: AI providers for repair are not available in this version (planned for 0.6.0).
+       * The repair AI provider; answers state not-configured: AI providers for repair are not available yet.
        * GET /api/v1/source-maintenance/provider
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1615,7 +1615,7 @@
        */
       previewCatalogue(body, options) { return call('POST', '/api/v1/catalog-sharing/preview', body, options); },
       /**
-       * Exactly which duplicate pairs the automatic gate would merge now (evidence only; the merge re-checks every pair).
+       * Which duplicate pairs the automatic gate would merge, from the completed review snapshot (evidence only; the merge re-checks every pair); pending/stale while a refresh job is queued or runs.
        * GET /api/v1/maintenance/consolidate-preview
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1736,7 +1736,7 @@
        */
       recheckImportsAfterReset(options) { return call('POST', '/api/v1/imports/recheck-after-reset', undefined, options); },
       /**
-       * The code is unavailable: rebuild the source from its installed binary (body: revision, optional job_id). Needs an AI provider: code rebuilds by an AI provider are not available in this version (planned for 0.6.0), so this answers 409.
+       * The code is unavailable: rebuild the source from its installed binary (body: revision, optional job_id). Needs an AI provider: code rebuilds by an AI provider are not available yet, so this answers 409.
        * POST /api/v1/source-maintenance/raws/{package}/unavailable
        * @param {string} package_
        * @param {JsonObject} body
@@ -1897,7 +1897,7 @@
        */
       resetCovers(options) { return call('POST', '/api/v1/maintenance/reset-covers', undefined, options); },
       /**
-       * Database reset as an exclusive job (body {confirm: true, preview_token}): clears entries, automatic matches and titles, merge/split history and caches; keeps subscriptions, manual matches and groups (restored), deleted-record suppression and mixed-entry reviews; re-attaches different-works reviews, separate rules, manual titles, scopes and aliases to the restored works and drops (and counts) those whose work is not back.
+       * Database reset as an exclusive job (body {confirm: true, preview_token}): clears entries, automatic matches and titles, merge/split history and caches; keeps subscriptions, manual matches and groups (restored), deleted-record suppression and mixed-entry reviews; re-attaches different-works reviews, separate rules, manual titles, scopes and aliases to the restored works; those whose work is not back yet stay saved and re-attach when it returns.
        * POST /api/v1/maintenance/reset-database
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -2072,7 +2072,7 @@
        */
       runAutomaticDuplicates(options) { return call('POST', '/api/v1/duplicates/automatic', undefined, options); },
       /**
-       * Repair control actions: check (or prepare) runs the repair runner self-check; account actions answer 409 because AI-assisted repair is not available in this version (planned for 0.6.0).
+       * Repair control actions: check (or prepare) runs the repair runner self-check; account actions answer 409 because AI-assisted repair is not available yet.
        * POST /api/v1/source-maintenance/control/{action}
        * @param {string} action
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`

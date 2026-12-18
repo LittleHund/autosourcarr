@@ -234,16 +234,25 @@ public sealed partial class DuplicateMatching
             }
             var ordered = new JsonArray(groups.OrderByDescending(group => Num(group["best_score"])).ThenByDescending(group => group["entry_ids"]!.AsArray().Count)
                 .ThenBy(group => Str(group["group_id"]), StringComparer.Ordinal).Select(group => (JsonNode?)group).ToArray());
+            // 0.6.0: any finished scan counts for the refresh cooldown (the sweep's own rescan too).
+            Interlocked.Exchange(ref _lastSnapshotRefresh, _clock.GetTimestamp());
+            bool unchanged;
             lock (_snapshotLock)
             {
-                if (revision != _snapshotRevision)
+                unchanged = revision == _snapshotRevision;
+                if (unchanged) { _snapshot = (_clock.GetTimestamp(), (JsonArray)ordered.DeepClone()); _snapshotStale = false; Changed?.Invoke("snapshot"); }
+            }
+            if (!unchanged)
+            {
+                // 0.6.0: something invalidated the list while the scan ran (with the crawler running this is every scan,
+                // so the list never updated). The finished scan is published anyway, but never replaces a newer manual
+                // decision: pairs reviewed "not duplicate", merged or separated meanwhile are dropped, under the write
+                // gate so no decision lands between reading them and publishing. It stays stale, so a later refresh runs.
+                lock (_gate)
                 {
-                    // Never replace a newer manual decision with an in-flight scan.
-                    _snapshotStale = true;
-                    return _snapshot is { } newer ? (JsonArray)newer.Groups.DeepClone() : [];
+                    ordered = Filter(ordered, CurrentKeep(ordered));
+                    lock (_snapshotLock) { _snapshot = (_clock.GetTimestamp(), (JsonArray)ordered.DeepClone()); _snapshotStale = true; Changed?.Invoke("snapshot"); }
                 }
-                _snapshot = (_clock.GetTimestamp(), (JsonArray)ordered.DeepClone()); _snapshotStale = false;
-                Changed?.Invoke("snapshot");
             }
             try { _stored.Set(SnapshotSetting, new JsonObject { ["saved_at"] = _clock.GetUtcNow().ToUnixTimeMilliseconds() / 1000.0, ["groups"] = ordered.DeepClone() }); }
             catch (Exception error) when (error is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException or IOException) { }
@@ -296,16 +305,22 @@ public sealed partial class DuplicateMatching
         try { groups = _stored.Get(SnapshotSetting) is JsonObject saved ? saved["groups"] as JsonArray : null; }
         catch (Exception error) when (error is Microsoft.Data.Sqlite.SqliteException or JsonException or InvalidOperationException) { return; }
         if (groups is null) return;
+        var keep = CurrentKeep(groups);
+        lock (_snapshotLock) { _snapshot = (_clock.GetTimestamp(), Filter(groups, keep)); _snapshotStale = true; }
+    }
+
+    /// <summary>Keeps the pairs of live, unmerged entries that no review calls different works, as the catalogue says now.</summary>
+    private Func<JsonObject, bool> CurrentKeep(JsonArray groups)
+    {
         var ids = groups.OfType<JsonObject>().SelectMany(group => group["entry_ids"] is JsonArray array ? array.Select(node => Long(node)) : []).Distinct().ToArray();
         var state = Read(c => (
             Live: ids.Where(id => Exists(c, id) && DuplicateEvidence.Canonical(c, id) == id).ToHashSet(),
             Dismissed: c.Query("SELECT left_entry_id,right_entry_id FROM duplicate_reviews WHERE decision='not_duplicate'").Select(row => Pair(DuplicateEvidence.Canonical(c, row.Integer("left_entry_id")), DuplicateEvidence.Canonical(c, row.Integer("right_entry_id")))).ToHashSet()));
-        bool Keep(JsonObject pair)
+        return pair =>
         {
             var left = Long(pair["left_id"]); var right = Long(pair["right_id"]);
             return left != right && state.Live.Contains(left) && state.Live.Contains(right) && !state.Dismissed.Contains(Pair(left, right));
-        }
-        lock (_snapshotLock) { _snapshot = (_clock.GetTimestamp(), Filter(groups, Keep)); _snapshotStale = true; }
+        };
     }
 
     /// <summary>Prunes and splits cached components without rescoring (_filter_duplicate_snapshot_groups).</summary>
@@ -416,11 +431,14 @@ public sealed partial class DuplicateMatching
         return output;
     }
 
-    /// <summary>Exactly which pairs are automatic-merge eligible now (auto_merge_preview); the merge re-checks every pair.</summary>
-    public JsonObject AutoMergePreview(int limit = 10000, CancellationToken cancellationToken = default)
+    /// <summary>Which pairs the last completed snapshot marks automatic-merge eligible (auto_merge_preview); the merge re-checks
+    /// every pair. 0.6.0: never scans (the request timed out behind a proxy); <c>pending</c> says the snapshot is missing or stale.</summary>
+    public JsonObject AutoMergePreview(int limit = 10000)
     {
         var settings = _settings();
-        var groups = Groups(false, cancellationToken);
+        JsonArray? cached; bool stale;
+        lock (_snapshotLock) { cached = _snapshot is { } current ? (JsonArray)current.Groups.DeepClone() : null; stale = _snapshotStale; }
+        var groups = cached ?? [];
         var preview = new JsonArray(); var pairCount = 0; var entryIds = new HashSet<long>();
         foreach (var group in groups.OfType<JsonObject>())
         {
@@ -438,7 +456,7 @@ public sealed partial class DuplicateMatching
         }
         return new JsonObject
         {
-            ["groups"] = preview, ["pair_count"] = pairCount, ["entry_count"] = entryIds.Count,
+            ["groups"] = preview, ["pair_count"] = pairCount, ["entry_count"] = entryIds.Count, ["pending"] = cached is null || stale, ["stale"] = cached is not null && stale,
             ["min_exact_titles"] = Math.Max(1, settings.DuplicateAutoMergeMinExactTitles), ["summary_threshold"] = Math.Clamp(settings.DuplicateAutoMergeSummaryThreshold, 0, 1),
         };
     }

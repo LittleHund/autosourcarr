@@ -36,6 +36,39 @@ public static class JobQueueTests
             Check.True(fixture.Tasks.Snapshot()["completed"]!.GetValue<int>() == 6, "Every job is mirrored as one task.");
         });
 
+        suite.Add("jobs: a throwing error recorder or task listener does not stop a job from finishing", () =>
+        {
+            var logged = new List<string>();
+            var errors = new ErrorRegistry(RuntimeIdentity.Create("fixture"), new SupportPrivacy(), recordLog: row =>
+            { logged.Add(ErrorRegistry.LogLine(row).Message); throw new InvalidOperationException("log store is gone"); });
+            errors.Changed += () => throw new InvalidOperationException("listener failed");
+            Check.True(errors.Record("App", "direct").Length > 0, "A failing log callback and listener still keep the error.");
+            var tasks = new TaskRegistry(); var failing = false;
+            tasks.Changed += () => { if (Volatile.Read(ref failing)) throw new InvalidOperationException("task listener failed"); };
+            var queue = new JobQueue(tasks, new EventStream(), errors, new JobQueueOptions());
+            try
+            {
+                var handle = queue.Enqueue(Fast, "throws", _ => { Volatile.Write(ref failing, true); throw new IOException("disk went away", new TimeoutException("inner cause")); });
+                Check.Equal(JobOutcome.Failed, handle.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult());
+                Volatile.Write(ref failing, false);
+                var after = queue.Enqueue(Fast, "after", _ => Task.CompletedTask);
+                Check.Equal(JobOutcome.Completed, after.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult());
+            }
+            finally { queue.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(10)); }
+        });
+
+        suite.Add("jobs: a failed job records the exception type and chain, not only the message", () =>
+        {
+            using var fixture = new Fixture(new JobQueueOptions());
+            var handle = fixture.Queue.Enqueue(Fast, "chain", _ => throw new IOException("disk went away", new TimeoutException("inner cause")));
+            Check.Equal(JobOutcome.Failed, handle.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult());
+            var item = fixture.Errors.Snapshot()["items"]![0]!;
+            var message = item["message"]!.GetValue<string>();
+            Check.True(message.Contains("IOException", StringComparison.Ordinal) && message.Contains("TimeoutException", StringComparison.Ordinal) && message.Contains("inner cause", StringComparison.Ordinal), message);
+            Check.Equal("IOException", item["error_type"]!.GetValue<string>());
+            Check.Equal(2, item["exception_chain"]!.AsArray().Count);
+        });
+
         suite.Add("jobs: three workers by default; long-running jobs do not take a worker slot", () =>
         {
             using var fixture = new Fixture(new JobQueueOptions());

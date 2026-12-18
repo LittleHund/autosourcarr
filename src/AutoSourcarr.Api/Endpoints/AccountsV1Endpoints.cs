@@ -25,6 +25,10 @@ internal static class AccountsV1Endpoints
                 if (services.Access is not { } access) return Unavailable();
                 var caller = AccessControlMiddleware.CallerOf(context);
                 var method = services.Settings().AuthMethod;
+                // 0.6.0: this route is public and the detailed problem quotes the configured proxy entries, so only
+                // admins get it; everyone else reads which setting to look at and nothing of its value.
+                var problem = method == "external" ? AutoSourcarr.Core.Settings.TrustedProxies.Problems(services.Settings().AuthTrustedProxies, external: true).FirstOrDefault() : null;
+                if (problem is not null && caller.Role < Role.Admin) problem = AutoSourcarr.Core.Settings.TrustedProxies.PublicMessage;
                 return Results.Json(new JsonObject
                 {
                     ["method"] = method,
@@ -33,7 +37,7 @@ internal static class AccountsV1Endpoints
                     ["signed_in"] = caller.Role != Role.None,
                     ["user"] = caller.Name, ["role"] = Roles.Name(caller.Role),
                     // Phase 13 audit: external sign-in without AUTH_TRUSTED_PROXIES trusts nobody; the login page says why.
-                    ["notice"] = method == "external" ? AutoSourcarr.Core.Settings.TrustedProxies.Problems(services.Settings().AuthTrustedProxies, external: true).FirstOrDefault() : null,
+                    ["notice"] = problem,
                 }, json.JsonObject);
             }))
             .WithName("getAuthStatus")

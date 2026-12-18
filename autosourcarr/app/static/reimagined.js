@@ -18,6 +18,8 @@
   function activePath(tab) {
     if(tab==='subbed')return ({missing:'/wanted',missing_downloads:'/wanted',source_gaps:'/wanted/sources',verification:'/wanted/verification',unmatched:'/unmatched',monitored:'/series/monitored',catalog:'/catalog'}[workbenchState.libraryScope]||'/series');
     if(tab==='tasks'&&byId('tasksRepairsPanel').classList.contains('active'))return '/activity/repairs';
+    // 0.6.0: Settings → Connections has its own address and menu item; without this the address fell back to #/settings.
+    if(tab==='settings'&&byId('settingsConnectionsPane')?.classList.contains('active'))return '/settings/connections';
     return routePaths[tab]||'/series';
   }
   function syncNavigation(tab=document.querySelector('main > .tab.active')?.id||'subbed') {
@@ -159,7 +161,9 @@
   function renderStatistics(health) {
     if(!health)return;
     const values=core.summarizeHealth(health),root=byId('riStatisticsMetrics');if(!root)return;
-    const cards=[['Manga in library',values.subscribed,'Current main Suwayomi snapshot','book'],['Downloaded chapters',values.downloaded,'Reported by the main library','import'],['Catalog entries',values.entries,'Works discovered across sources','grid'],['Enabled sources',values.sources,'Source families available for discovery','source']];
+    // 0.6.0: the app's own library counts come first; the main Suwayomi counts are added only when one is configured.
+    const suwayomi=!!health.main_suwayomi?.configured||health.library?.ok===true;
+    const cards=[['Manga in library',values.ownEntries,'Works in your AutoSourcarr library','book'],['Downloaded chapters',values.ownDownloaded,'Chapters saved by AutoSourcarr','import'],...(suwayomi?[['Main Suwayomi library',values.subscribed,'Current main Suwayomi snapshot','book'],['Main Suwayomi downloads',values.downloaded,'Reported by the main library','import']]:[]),['Catalog entries',values.entries,'Works discovered across sources','grid'],['Enabled sources',values.sources,'Source families available for discovery','source']];
     root.innerHTML=cards.map(([label,value,note,name])=>`<article class="riMetricCard">${icon(name)}<span>${esc(label)}</span><strong>${metric(value)}</strong><p>${esc(value===null?'Unavailable in the current snapshot':note)}</p></article>`).join('');
     byId('riStatisticsStatus').textContent=health.reimagined_preview?'Sample library statistics · local preview data':'Statistics from the current instance snapshot. Unavailable values remain unknown.';
     byId('riCoverageChart').innerHTML=`<div class="riCoverageNumber"><strong>${values.matchedPercent===null?'—':values.matchedPercent+'%'}</strong><span>of catalog entries matched</span></div><div class="riCoverageBar"><span style="width:${values.matchedPercent??0}%"></span></div><div class="riChartLegend"><span><i></i>Matched <strong>${metric(values.matched)}</strong></span><span>Unmatched <strong>${metric(values.unmatched)}</strong></span></div><button type="button" data-route="/matching">Review source coverage ${icon('arrow')}</button>`;
@@ -214,7 +218,7 @@
       const entry=event.target.closest('[data-library-entry]');if(entry){window.openInlineEntry('subbed',Number(entry.dataset.libraryEntry),event);return;}
       const result=event.target.closest('[data-search-entry]');if(result){openSearchEntry(result,event);return;}
       if(event.target.closest('[data-library-scope]')&&activeInspector.subbed!==null)window.closeInlineEntry('subbed',event);
-      if(event.target.closest('[data-library-scope],[data-task-section]'))queueMicrotask(()=>syncNavigation());
+      if(event.target.closest('[data-library-scope],[data-task-section],.settingsSubtab'))queueMicrotask(()=>syncNavigation());
     });
     byId('riMenuToggle').onclick=()=>document.documentElement.classList.contains('riSidebarOpen')?closeSidebar():openSidebar();
     byId('riSidebarScrim').onclick=()=>closeSidebar();

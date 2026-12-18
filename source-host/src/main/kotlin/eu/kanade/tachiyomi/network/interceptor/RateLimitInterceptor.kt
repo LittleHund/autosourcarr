@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.network.interceptor
 
 import android.os.SystemClock
+import autosourcarr.host.LocalPacingDeferred
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -80,8 +81,13 @@ internal class RateLimitInterceptor(
             }
         }
 
+        // AutoSourcarr 0.6.0: the wait for the extension's own rate limit is local queueing, not the site's answer. It
+        // ran inside OkHttp's 2-minute call timeout and ended as "timeout", which back-off counted against the source.
+        // It is now bounded: a request that would wait longer than MAX_WAIT_MS, or whose call is cancelled while it is
+        // still queued, ends as a local deferral (503 + Retry-After for the app), never as a source failure.
+        val deadline = SystemClock.elapsedRealtime() + MAX_WAIT_MS
         try {
-            fairLock.acquire()
+            if (!fairLock.tryAcquire(MAX_WAIT_MS, TimeUnit.MILLISECONDS)) throw deferred(request.url.host, rateLimitMillis)
         } catch (e: InterruptedException) {
             throw IOException(e)
         }
@@ -99,13 +105,16 @@ internal class RateLimitInterceptor(
                         hasRemovedExpired = true
                     }
                     if (call.isCanceled()) {
-                        throw IOException("Canceled")
+                        // Still queued locally: nothing of this request reached the site.
+                        throw LocalPacingDeferred("Canceled while waiting for the extension's rate limit for ${request.url.host}")
                     } else if (hasRemovedExpired) {
                         break
                     } else {
+                        val wait = requestQueue.first - periodStart
+                        if (periodStart + rateLimitMillis + wait > deadline) throw deferred(request.url.host, wait)
                         try {
                             // wait for the first entry to expire, or notified by cached response
-                            (requestQueue as Object).wait(requestQueue.first - periodStart)
+                            (requestQueue as Object).wait(wait)
                         } catch (_: InterruptedException) {
                             continue
                         }
@@ -130,5 +139,19 @@ internal class RateLimitInterceptor(
         }
 
         return response
+    }
+
+    private fun deferred(
+        host: String,
+        waitMillis: Long,
+    ) = LocalPacingDeferred(
+        "rate limit: request deferred before upstream; the extension allows $permits requests per $rateLimitMillis ms for $host",
+        ((waitMillis + 999) / 1000).coerceIn(1, 300),
+    )
+
+    private companion object {
+        // Above the usual one-minute limit period (so one operation with several requests still completes) and well
+        // below the 2-minute call timeout in NetworkHelper.
+        const val MAX_WAIT_MS = 60_000L
     }
 }

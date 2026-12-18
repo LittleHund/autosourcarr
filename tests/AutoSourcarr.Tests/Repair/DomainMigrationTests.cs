@@ -395,6 +395,118 @@ public static class DomainMigrationTests
             Check.True(host.Installs[^1].AsSpan().SequenceEqual(original), "kept jar installed again after the deadline");
         });
 
+        suite.Add("domain repair: rollback after a second refused run restores the first run's kept bytes; a rollback that changes nothing says so (hard rule 5)", () =>
+        {
+            using var temp = new Sandbox();
+            var original = SampleJar();
+            var host = new FakeHost(original) { ContentWorks = true };
+            var final = "https://new-site.example/";
+            var repair = new DomainRepair(Path.Combine(temp.Path, "source-maintenance"), host, new SemaphoreSlim(1, 1),
+                (url, _) => Task.FromResult(new JsonObject { ["requested_url"] = url, ["final_url"] = final, ["state"] = "working", ["redirects"] = new JsonArray((JsonNode?)final) }));
+            var first = repair.RunAsync(FakeHost.Package).GetAwaiter().GetResult();
+            Check.Equal("repaired", first["state"]!.GetValue<string>());
+            var keptSha = DomainMigration.Sha(original); var repairedSha = first["installed_sha256"]!.GetValue<string>();
+            Check.Equal(keptSha, first["kept"]!["sha256"]!.GetValue<string>());
+
+            // The second run reads the repaired jar and is refused: it must not make that jar the newest kept one, and the
+            // first run's report (with its kept jar) stays reachable.
+            final = "https://www.old.example/";
+            var second = repair.RunAsync(FakeHost.Package, new DomainRepairOptions(OldHost: "old.example")).GetAwaiter().GetResult();
+            Check.Equal("refused", second["state"]!.GetValue<string>());
+            Check.Equal(keptSha, second["kept"]!["sha256"]!.GetValue<string>());
+            Check.True(!File.Exists(Path.Combine(repair.LastWorkingDirectory(FakeHost.Package), repairedSha + ".jar")), "the repaired jar is not stamped as last working");
+            Check.Equal("refused", repair.LastReport(FakeHost.Package)!["state"]!.GetValue<string>());
+            Check.Equal(repairedSha, repair.InstalledRepair(FakeHost.Package)!["installed_sha256"]!.GetValue<string>());
+            Check.True(repair.KeepLastWorkingAsync(FakeHost.Package).GetAwaiter().GetResult() is null, "a health check still does not keep the unconfirmed repaired jar");
+
+            var restored = repair.RollbackAsync(FakeHost.Package).GetAwaiter().GetResult();
+            Check.Equal("rolled_back", restored["state"]!.GetValue<string>());
+            Check.True(host.Jar.AsSpan().SequenceEqual(original), "rollback installs the first run's kept bytes");
+            Check.True(repair.InstalledRepair(FakeHost.Package) is null, "no repair is installed after the rollback");
+
+            // Nothing to undo now: said so, nothing installed, the last report untouched.
+            var installs = host.Installs.Count;
+            foreach (var again in new[] { repair.RollbackAsync(FakeHost.Package).GetAwaiter().GetResult(), repair.RollbackAsync(FakeHost.Package, keptSha: keptSha).GetAwaiter().GetResult() })
+            {
+                Check.Equal("unchanged", again["state"]!.GetValue<string>());
+                Check.Equal("already_installed", again["reason"]!.GetValue<string>());
+            }
+            Check.Equal(installs, host.Installs.Count);
+            Check.Equal("rolled_back", repair.LastReport(FakeHost.Package)!["state"]!.GetValue<string>());
+            // A job's kept jar that is no longer retained refuses; it never falls back to another version.
+            Check.Equal("kept_damaged", Check.Throws<DomainRepairException>(() => repair.RollbackAsync(FakeHost.Package, keptSha: new string('a', 64)).GetAwaiter().GetResult()).Code);
+        });
+
+        suite.Add("domain repair: a jar the user confirmed as fixed is kept as last working and a bad update rolls back to it (hard rules 5, 6)", () =>
+        {
+            using var temp = new Sandbox();
+            var original = SampleJar();
+            var host = new FakeHost(original) { ContentWorks = true };
+            var repair = new DomainRepair(Path.Combine(temp.Path, "source-maintenance"), host, new SemaphoreSlim(1, 1));
+            var repaired = repair.RunAsync(FakeHost.Package, new DomainRepairOptions(NewHost: "new-site.example")).GetAwaiter().GetResult();
+            var repairedSha = repaired["installed_sha256"]!.GetValue<string>(); var repairedJar = host.Jar;
+            Check.Equal(409, Check.Throws<DomainRepairException>(() => repair.KeepConfirmedAsync(FakeHost.Package, DomainMigration.Sha(original)).GetAwaiter().GetResult()).Status);
+            var kept = repair.KeepConfirmedAsync(FakeHost.Package, repairedSha).GetAwaiter().GetResult();
+            Check.Equal("confirmed-fixed", kept["reason"]!.GetValue<string>());
+            Check.True(File.ReadAllBytes(Path.Combine(repair.LastWorkingDirectory(FakeHost.Package), repairedSha + ".jar")).AsSpan().SequenceEqual(repairedJar), "the confirmed jar is kept byte for byte");
+            // A repository update replaces the jar and does not work: rollback gives the confirmed jar, not the pre-repair one.
+            host.Jar = SampleJar("https://broken-update.example/api");
+            var restored = repair.RollbackAsync(FakeHost.Package).GetAwaiter().GetResult();
+            Check.Equal("rolled_back", restored["state"]!.GetValue<string>());
+            Check.True(host.Jar.AsSpan().SequenceEqual(repairedJar), "rollback installs the confirmed jar");
+        });
+
+        suite.Add("domain repair: a pending marker at start-up restores the kept jar; the unchecked jar is never kept and Discard sees it (hard rule 5)", () =>
+        {
+            using var temp = new Sandbox();
+            var original = SampleJar();
+            var host = new FakeHost(original) { ContentWorks = true };
+            var root = Path.Combine(temp.Path, "source-maintenance");
+            var pending = Path.Combine(root, "domain-repairs-pending"); var saved = Path.Combine(temp.Path, "saved-marker");
+            var repair = new DomainRepair(root, host, new SemaphoreSlim(1, 1));
+            // The marker as it is on disk while the unchecked jar is installed (during the content check).
+            host.DuringCheck = _ =>
+            {
+                Directory.CreateDirectory(saved);
+                foreach (var file in Directory.GetFiles(pending)) File.Copy(file, Path.Combine(saved, Path.GetFileName(file)));
+                return Task.CompletedTask;
+            };
+            var repaired = repair.RunAsync(FakeHost.Package, new DomainRepairOptions(NewHost: "new-site.example")).GetAwaiter().GetResult();
+            Check.Equal("repaired", repaired["state"]!.GetValue<string>());
+            Check.True(Directory.GetFiles(saved).Length > 0 && Directory.GetFiles(pending).Length == 0, "marker written before the install and removed with the outcome");
+            void PutMarker() { foreach (var file in Directory.GetFiles(saved)) File.Copy(file, Path.Combine(pending, Path.GetFileName(file)), overwrite: true); }
+            host.DuringCheck = null;
+
+            // The app stopped between saving the report and removing the marker: the outcome is recorded, nothing is restored.
+            PutMarker();
+            Check.True(!new DomainRepair(root, host, new SemaphoreSlim(1, 1)).HasPending(FakeHost.Package), "a recorded outcome resolves the marker");
+            Check.Equal(0, Directory.GetFiles(pending).Length);
+
+            // The app stopped during the content check: the repaired jar is installed, no outcome was recorded.
+            PutMarker();
+            File.Delete(repair.ReportPath(FakeHost.Package));
+            var restarted = new DomainRepair(root, host, new SemaphoreSlim(1, 1));
+            Check.True(restarted.HasPending(FakeHost.Package), "the interrupted repair is seen");
+            Check.True(restarted.KeepLastWorkingAsync(FakeHost.Package).GetAwaiter().GetResult() is null, "the unchecked jar is not kept as last working");
+            var refused = restarted.RunAsync(FakeHost.Package, new DomainRepairOptions(NewHost: "other.example")).GetAwaiter().GetResult();
+            Check.Equal("interrupted_repair", refused["reason"]!.GetValue<string>());
+            var installs = host.Installs.Count;
+            var recovered = restarted.RecoverInterruptedAsync().GetAwaiter().GetResult();
+            Check.Equal("rolled_back", recovered.Single()["state"]!.GetValue<string>());
+            Check.Equal("interrupted", recovered.Single()["reason"]!.GetValue<string>());
+            Check.Equal(installs + 1, host.Installs.Count);
+            Check.True(host.Jar.AsSpan().SequenceEqual(original), "the kept jar is installed again at start-up");
+            Check.True(!restarted.HasPending(FakeHost.Package) && Directory.GetFiles(pending).Length == 0, "marker removed after the restore");
+            Check.Equal(0, restarted.RecoverInterruptedAsync().GetAwaiter().GetResult().Count);
+
+            // The app stopped before the host got the repaired jar: nothing is installed over the working one.
+            PutMarker();
+            File.Delete(repair.ReportPath(FakeHost.Package));
+            var untouched = new DomainRepair(root, host, new SemaphoreSlim(1, 1)).RecoverInterruptedAsync().GetAwaiter().GetResult().Single();
+            Check.Equal("unchanged", untouched["state"]!.GetValue<string>());
+            Check.Equal(installs + 1, host.Installs.Count);
+        });
+
         suite.Add("domain repair: an observed redirect to a parking service is refused", () =>
         {
             using var temp = new Sandbox();

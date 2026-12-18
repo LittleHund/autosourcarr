@@ -440,6 +440,118 @@ public static class LibraryDownloadsTests
             Check.True(setup.Log.Entries.All(item => item.Actor.Name.Length > 0 && item.Actor != DecisionActor.Automatic), "Route changes carry the caller");
             host.StopAsync().GetAwaiter().GetResult();
         });
+
+        suite.Add("library: monitoring leaves failed and removed chapters alone until they are due or the owner asks (0.6.0)", () =>
+        {
+            using var setup = new Setup(options => options with { PageAttempts = 1 });
+            var entry = setup.Work("Saltmarsh Guild", [Chapter(801, 0, 1, "1"), Chapter(802, 0, 2, "1"), Chapter(803, 0, 3, "1")]);
+            setup.Pages.AlwaysFail.Add(801); setup.Pages.AlwaysFail.Add(802);
+            AddToLibrary(setup, entry);
+            setup.Manager.EnqueueMissingAsync(entry, Person).GetAwaiter().GetResult();
+            setup.WaitIdle();
+            string State(long chapter) => setup.Database.Read(DatabaseFile.Catalog, c => c.Scalar("SELECT state FROM download_queue WHERE chapter_id=$id", ("$id", chapter)) as string ?? "");
+            int Automatic() => setup.Manager.EnqueueMissingAsync(entry, DecisionActor.Automatic, automatic: true).GetAwaiter().GetResult()["queued"]!.GetValue<int>();
+            void Age(long chapter, int hours, int? tries = null) => setup.Database.Write(DatabaseFile.Catalog, c => c.Execute(
+                "UPDATE download_queue SET updated_at=$at,tries=COALESCE($tries,tries) WHERE chapter_id=$id",
+                ("$at", AutoSourcarr.Core.Jobs.DueScheduler.Iso(DateTimeOffset.UtcNow.AddHours(-hours))), ("$tries", tries), ("$id", chapter)));
+            Check.Equal("failed", State(801)); Check.Equal("failed", State(802));
+            // 0.6.0: a failed chapter keeps no staging folder.
+            Check.True(!Directory.Exists(Path.Combine(setup.Options.StagingRoot, "801")), "failed chapter staging removed");
+            // A monitoring check right after the failure queues nothing; 6 hours later it tries the chapter once more.
+            Check.Equal(0, Automatic());
+            Age(801, 7);
+            lock (setup.Pages.AlwaysFail) setup.Pages.AlwaysFail.Remove(801);
+            Check.Equal(1, Automatic());
+            setup.WaitIdle();
+            Check.True(setup.Store.Downloaded(entry).ContainsKey(801), "the due retry downloaded the chapter");
+            // The second failure waits 12 hours, and after five attempts monitoring gives up.
+            Age(802, 7);
+            Check.Equal(1, Automatic());
+            setup.WaitIdle();
+            Check.Equal("failed", State(802));
+            Age(802, 7);
+            Check.Equal(0, Automatic());
+            Age(802, 24 * 30, tries: LibraryStore.AutomaticTries);
+            Check.Equal(0, Automatic());
+            // A chapter the owner removed from the queue is remembered: hidden from the queue, not queued by monitoring.
+            var stopped = setup.Manager.QueueActionAsync("stop", setup.Manager.Queue()["revision"]!.GetValue<string>(), 0, null, Person).GetAwaiter().GetResult();
+            setup.Database.Write(DatabaseFile.Catalog, c => c.Execute("DELETE FROM library_downloads WHERE chapter_id=803"));
+            File.Delete(Directory.GetFiles(Path.Combine(setup.Options.Root, "Saltmarsh Guild"), "*Ch.003.cbz").Single());
+            Check.Equal(1, Automatic());
+            Directory.CreateDirectory(Path.Combine(setup.Options.StagingRoot, "803"));
+            setup.Manager.QueueActionAsync("remove", setup.Manager.Queue()["revision"]!.GetValue<string>(), 803, null, Person).GetAwaiter().GetResult();
+            Check.True(!Directory.Exists(Path.Combine(setup.Options.StagingRoot, "803")), "removed chapter staging removed");
+            Check.Equal("802", string.Join(',', setup.Manager.Queue()["queue"]!.AsArray().Select(row => row!["chapter"]!["id"]!.GetValue<long>())));
+            Check.Equal(0, Automatic());
+            Check.Equal("removed", State(803));
+            // The owner's own request brings both back (the failed one with fresh tries).
+            setup.Pages.AlwaysFail.Clear();
+            Check.Equal(2, setup.Manager.EnqueueMissingAsync(entry, Person).GetAwaiter().GetResult()["queued"]!.GetValue<int>());
+            setup.Manager.QueueActionAsync("start", setup.Manager.Queue()["revision"]!.GetValue<string>(), 0, null, Person).GetAwaiter().GetResult();
+            setup.WaitIdle();
+            Check.Equal(3, setup.Store.Downloaded(entry).Count);
+            _ = stopped;
+        });
+
+        suite.Add("library: a lane starts again after a cancel and a background pause; a cancelled chapter stays stopped (0.6.0)", () =>
+        {
+            using var setup = new Setup();
+            setup.Pages.Delay = TimeSpan.FromMilliseconds(150);
+            var entry = setup.Work("Tidewater Almanac", [Chapter(901, 0, 1, "1"), Chapter(902, 0, 2, "1"), Chapter(903, 0, 3, "1")]);
+            AddToLibrary(setup, entry);
+            // Orphaned staging (a chapter that is not queued, a stray folder) is swept at start.
+            Directory.CreateDirectory(Path.Combine(setup.Options.StagingRoot, "555")); Directory.CreateDirectory(Path.Combine(setup.Options.StagingRoot, "stray"));
+            setup.Downloads.Start();
+            Check.Equal(0, Directory.GetDirectories(setup.Options.StagingRoot).Length);
+            setup.Manager.EnqueueMissingAsync(entry, Person).GetAwaiter().GetResult();
+            Check.True(SpinWait.SpinUntil(() => setup.Pages.Fetched.Any(page => page.Chapter == 901), TimeSpan.FromSeconds(10)), "the lane started");
+            // A person's Cancel of the lane's task: that chapter stops (failed, Retry available); the lane goes on with the rest.
+            var lane = setup.Jobs.Snapshot()["running"]!.AsArray().Single()!["id"]!.GetValue<string>();
+            Check.True(setup.Tasks.RequestCancelAsync(lane).GetAwaiter().GetResult(), "the lane is cancellable");
+            Check.True(SpinWait.SpinUntil(() => setup.Pages.Fetched.Any(page => page.Chapter == 902), TimeSpan.FromSeconds(10)), "the lane started again");
+            // A maintenance pause (reset, restore) cancels the lane; it starts again when background work resumes.
+            Check.True(setup.Jobs.StopBackgroundAsync("Database reset").GetAwaiter().GetResult(), "background work stopped");
+            Thread.Sleep(100);
+            Check.True(setup.Store.Queue().Any(item => item.State == "queued"), "chapters wait during the pause: " + setup.Manager.Queue().ToJsonString());
+            setup.Jobs.ResumeBackground();
+            setup.WaitIdle();
+            var failed = setup.Manager.Queue()["queue"]!.AsArray().Single()!;
+            Check.Equal(901L, failed["chapter"]!["id"]!.GetValue<long>());
+            Check.Equal("ERROR", failed["state"]!.GetValue<string>());
+            Check.True(failed["error"]!.GetValue<string>().Contains("cancelled", StringComparison.Ordinal), failed.ToJsonString());
+            Check.True(setup.Store.Downloaded(entry).ContainsKey(902) && setup.Store.Downloaded(entry).ContainsKey(903), "the rest was downloaded");
+            // Monitoring does not start the cancelled chapter again; the owner's Retry does.
+            Check.Equal(0, setup.Manager.EnqueueMissingAsync(entry, DecisionActor.Automatic, automatic: true).GetAwaiter().GetResult()["queued"]!.GetValue<int>());
+            setup.Manager.QueueActionAsync("retry", setup.Manager.Queue()["revision"]!.GetValue<string>(), 901, null, Person).GetAwaiter().GetResult();
+            setup.WaitIdle();
+            Check.Equal(3, setup.Store.Downloaded(entry).Count);
+        });
+
+        suite.Add("library: a library folder that cannot be written stops the lanes instead of fetching the whole queue (0.6.0)", () =>
+        {
+            using var setup = new Setup();
+            var entry = setup.Work("Glass Harbor", [Chapter(951, 0, 1, "1"), Chapter(952, 0, 2, "1")]);
+            AddToLibrary(setup, entry);
+            // A file where the library folder should be: nothing can be written below it (as with a full or read-only disk).
+            File.WriteAllText(setup.Options.Root, "not a folder");
+            setup.Manager.EnqueueMissingAsync(entry, Person).GetAwaiter().GetResult();
+            Check.True(SpinWait.SpinUntil(() => setup.Downloads.Blocked, TimeSpan.FromSeconds(10)), "the write error stops the lanes");
+            Thread.Sleep(150);
+            Check.True(setup.Pages.Fetched.All(page => page.Chapter == 951), "the second chapter is not fetched");
+            Check.True(setup.Store.Queue().All(item => item.State == "queued"), "both chapters stay queued, not failed: " + setup.Manager.Queue().ToJsonString());
+            Check.True(Directory.Exists(Path.Combine(setup.Options.StagingRoot, "951")), "the fetched pages are kept for the next try");
+            var history = setup.Tasks.History(0, 50)["items"]!.AsArray();
+            Check.True(history.Any(row => row!.ToJsonString().Contains("cannot be written", StringComparison.Ordinal)), "the task says why: " + history.ToJsonString());
+            setup.Downloads.Kick();
+            Thread.Sleep(100);
+            Check.Equal(2, setup.Pages.Fetched.Count);
+            // The folder works again: the owner's Start downloads both, the first from its staged pages.
+            File.Delete(setup.Options.Root);
+            setup.Manager.QueueActionAsync("start", setup.Manager.Queue()["revision"]!.GetValue<string>(), 0, null, Person).GetAwaiter().GetResult();
+            setup.WaitIdle();
+            Check.Equal(2, setup.Store.Downloaded(entry).Count);
+            Check.Equal(2, setup.Pages.Fetched.Count(page => page.Chapter == 951));
+        });
     }
 
     private static void AddToLibrary(Setup setup, long entry) =>

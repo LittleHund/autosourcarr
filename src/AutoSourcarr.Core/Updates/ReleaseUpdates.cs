@@ -23,6 +23,7 @@ public sealed partial class ReleaseUpdates : IDisposable
     public const string Repository = "littlehund/autosourcarr";
     public const string ChangelogUrl = "https://raw.githubusercontent.com/LittleHund/autosourcarr/main/CHANGELOG.md";
     private const int MaxTagBytes = 256 * 1024, MaxChangelogBytes = 1024 * 1024;
+    private static readonly TimeSpan BodyTimeout = TimeSpan.FromSeconds(20);
 
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
@@ -55,13 +56,15 @@ public sealed partial class ReleaseUpdates : IDisposable
         string latest;
         try
         {
-            using var tokenResponse = await _http.GetAsync(Registry + "/token?scope=repository:" + Repository + ":pull", cancellationToken).ConfigureAwait(false);
+            // 0.6.0: headers only, then ReadLimited takes the body in pieces. A buffered GetAsync held the whole
+            // answer in memory (up to HttpClient's 2 GB default) before the size limit was looked at.
+            using var tokenResponse = await _http.GetAsync(Registry + "/token?scope=repository:" + Repository + ":pull", HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
             tokenResponse.EnsureSuccessStatusCode();
             var token = JsonNode.Parse(await ReadLimited(tokenResponse, 16 * 1024, cancellationToken).ConfigureAwait(false))?["token"]?.GetValue<string>()
                 ?? throw new InvalidDataException("The registry gave no token.");
             using var request = new HttpRequestMessage(HttpMethod.Get, Registry + "/v2/" + Repository + "/tags/list?n=1000");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            using var tags = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            using var tags = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
             tags.EnsureSuccessStatusCode();
             latest = Newest(ParseTags(await ReadLimited(tags, MaxTagBytes, cancellationToken).ConfigureAwait(false))) ?? "";
         }
@@ -80,7 +83,7 @@ public sealed partial class ReleaseUpdates : IDisposable
         {
             try
             {
-                using var response = await _http.GetAsync(ChangelogUrl, cancellationToken).ConfigureAwait(false);
+                using var response = await _http.GetAsync(ChangelogUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
                 notes = ParseChangelog(await ReadLimited(response, MaxChangelogBytes, cancellationToken).ConfigureAwait(false), _current, latest);
             }
@@ -212,16 +215,25 @@ public sealed partial class ReleaseUpdates : IDisposable
 
     private static async Task<string> ReadLimited(HttpResponseMessage response, int limit, CancellationToken cancellationToken)
     {
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        var buffer = new MemoryStream();
-        var chunk = new byte[16 * 1024];
-        int read;
-        while ((read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
+        // 0.6.0: the body is no longer buffered by HttpClient, so its timeout ends with the headers; the body gets its
+        // own time limit here, and a broken or slow body is reported like any other failed request.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(BodyTimeout);
+        try
         {
-            if (buffer.Length + read > limit) throw new InvalidDataException("The response is larger than " + limit.ToString(CultureInfo.InvariantCulture) + " bytes.");
-            buffer.Write(chunk, 0, read);
+            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            var buffer = new MemoryStream();
+            var chunk = new byte[16 * 1024];
+            int read;
+            while ((read = await stream.ReadAsync(chunk, timeout.Token).ConfigureAwait(false)) > 0)
+            {
+                if (buffer.Length + read > limit) throw new InvalidDataException("The response is larger than " + limit.ToString(CultureInfo.InvariantCulture) + " bytes.");
+                buffer.Write(chunk, 0, read);
+            }
+            return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
         }
-        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { throw new HttpRequestException("The response took too long."); }
+        catch (IOException error) { throw new HttpRequestException("The response broke off: " + error.Message, error); }
     }
 
     [GeneratedRegex(@"^\d{1,4}\.\d{1,4}\.\d{1,6}$")]

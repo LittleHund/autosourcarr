@@ -14,8 +14,12 @@ namespace AutoSourcarr.Core.Settings;
 public static class TrustedProxies
 {
     public const string MissingMessage = "External sign-in needs AUTH_TRUSTED_PROXIES set to your reverse proxy's address "
-        + "(for example the Authelia or Nginx Proxy Manager container IP, or its Docker network such as 172.18.0.0/16). "
+        + "(the Authelia or Nginx Proxy Manager container's own IP, for example 172.18.0.3; a whole network such as 172.18.0.0/16 "
+        + "trusts every container on it to say who is signed in). "
         + "Until then nobody can sign in through the proxy; the admin token and API keys still work.";
+    /// <summary>0.6.0: what a visitor who is not signed in reads; it names the setting and none of its entries.</summary>
+    public const string PublicMessage = "External sign-in is not working on this server: its AUTH_TRUSTED_PROXIES setting needs attention. "
+        + "An administrator finds the detail on the Status page (the admin token and API keys still work).";
     private static readonly Lock Gate = new();
     private static (DateTime At, HashSet<IPAddress> Addresses) _own = (DateTime.MinValue, []);
 

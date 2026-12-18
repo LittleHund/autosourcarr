@@ -339,24 +339,24 @@ class HostApi(
         rest: List<String>,
         query: Map<String, String>,
     ) {
-        val entry = SourceRegistry.get(id) ?: throw NoSuchElementException("Source $id is not installed")
+        val entry = SourceRegistry.get(id) ?: throw HttpError(404, "Source $id is not installed")
         when {
             method == "GET" && rest.isEmpty() -> reply(exchange, 200, sourceJson(entry))
             method == "GET" && rest == listOf("mangas") -> {
                 val type = (query["type"] ?: "POPULAR").uppercase()
                 val page = (query["page"]?.toIntOrNull() ?: 1).coerceAtLeast(1)
-                val source = entry.source as? CatalogueSource ?: throw IllegalArgumentException("This source cannot be browsed")
+                val source = entry.source as? CatalogueSource ?: throw HttpError(400, "This source cannot be browsed")
+                // 0.6.0: the host's own request checks run before the counted call and have the host's own type, so
+                // everything thrown inside backoff.run is the extension's failure.
+                if (type !in setOf("POPULAR", "LATEST", "SEARCH")) throw HttpError(400, "type is POPULAR, LATEST or SEARCH")
+                if (type == "LATEST" && !source.supportsLatest) throw HttpError(400, "${source.name} has no latest list")
                 val result =
                     backoff.run(source.id) {
                         runBlocking {
                             when (type) {
                                 "POPULAR" -> source.getPopularManga(page)
-                                "LATEST" -> {
-                                    if (!source.supportsLatest) throw IllegalArgumentException("${source.name} has no latest list")
-                                    source.getLatestUpdates(page)
-                                }
-                                "SEARCH" -> source.getSearchManga(page, query["query"] ?: "", source.getFilterList())
-                                else -> throw IllegalArgumentException("type is POPULAR, LATEST or SEARCH")
+                                "LATEST" -> source.getLatestUpdates(page)
+                                else -> source.getSearchManga(page, query["query"] ?: "", source.getFilterList())
                             }
                         }
                     }
@@ -412,7 +412,7 @@ class HostApi(
                 val body = body(exchange)
                 val fetchManga = body["fetchManga"]?.jsonPrimitive?.booleanOrNull ?: true
                 val fetchChapters = body["fetchChapters"]?.jsonPrimitive?.booleanOrNull ?: true
-                val entry = SourceRegistry.get(parseSourceId(manga.sourceId)) ?: throw NoSuchElementException("Source ${manga.sourceId} is not installed")
+                val entry = SourceRegistry.get(parseSourceId(manga.sourceId)) ?: throw HttpError(404, "Source ${manga.sourceId} is not installed")
                 val source = entry.source
                 val input =
                     SManga.create().apply {
@@ -425,6 +425,11 @@ class HostApi(
                 val known = db.chapters(id).map { row -> row.toSChapter() }
                 // tachiyomix 1.6 combined call; CatalogueSource bridges older extensions to their fetch* methods.
                 val update = backoff.run(source.id) { runBlocking { source.getMangaUpdate(input, known, fetchManga, fetchChapters) } }
+                // 0.6.0: an empty list where chapters were stored is a broken answer (changed layout, block page), as in
+                // Mihon and Suwayomi: nothing is written, the stored chapters stay and the app gets a source error (502).
+                if (fetchChapters && update.chapters.isEmpty() && known.isNotEmpty()) {
+                    throw IllegalStateException("The source returned no chapters for this title; the ${known.size} stored chapters are kept")
+                }
                 val http = source as? HttpSource
                 var stored = manga
                 if (fetchManga) {
@@ -478,7 +483,7 @@ class HostApi(
         }
         if (exchange.requestMethod != "GET" || parts.size < 3 || parts[0] != "manga") throw HttpError(404, "Unknown path")
         val manga = db.manga(parts[1].toLongOrNull() ?: throw IllegalArgumentException("Bad manga id")) ?: throw NoSuchElementException("Unknown manga")
-        val source = SourceRegistry.get(parseSourceId(manga.sourceId))?.source as? HttpSource ?: throw NoSuchElementException("Source ${manga.sourceId} is not installed")
+        val source = SourceRegistry.get(parseSourceId(manga.sourceId))?.source as? HttpSource ?: throw HttpError(404, "Source ${manga.sourceId} is not installed")
         when {
             parts.size == 3 && parts[2] == "thumbnail" -> {
                 val url = manga.thumbnailUrl ?: throw NoSuchElementException("This title has no cover")
@@ -531,7 +536,7 @@ class HostApi(
             }
         }
         val manga = db.manga(chapter.mangaId)!!
-        val source = SourceRegistry.get(parseSourceId(manga.sourceId))?.source ?: throw NoSuchElementException("Source ${manga.sourceId} is not installed")
+        val source = SourceRegistry.get(parseSourceId(manga.sourceId))?.source ?: throw HttpError(404, "Source ${manga.sourceId} is not installed")
         // The fields Suwayomi passes too: some sources read the number, scanlator or date when building the request.
         val input = chapter.toSChapter()
         val pages = backoff.run(source.id) { runBlocking { source.getPageList(input) } }

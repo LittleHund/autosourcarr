@@ -44,6 +44,16 @@
   }
 
   let aiProvider='chatgpt';
+  // 0.6.0: the server says whether a repair AI exists (provider_configured). While it says no, the account card and
+  // its sign-in buttons stay hidden: they could only answer "No AI provider is configured". An answer without the
+  // field counts as configured.
+  let providerConfigured=true;
+  function showProvider(data){
+    if(data&&typeof data.provider_configured==='boolean')providerConfigured=data.provider_configured;
+    const card=byId('repairAccountCard'),note=byId('repairNoProvider');
+    if(card)card.hidden=!providerConfigured;
+    if(note)note.hidden=providerConfigured;
+  }
   let controlBusy=false,controlRequest=false,setupRevision=0,controlOperation=null,loginAttempt=null,loginOpened=null,controlError='';
   let controlTimer=null,controlRead=null,controlPaintRevision=0,controlMutation=0,controlActionType='';
   const controlTarget=()=>byId(controlActionType==='prepare'?'repairToolStatus':'repairControlStatus');
@@ -66,6 +76,7 @@
   }
   function renderControl(data){
     ++controlPaintRevision;
+    showProvider(data);
     const wasBusy=controlBusy;
     controlActionType=data.action||controlActionType;
     if(data.isolation){knownIsolation=data.isolation;byId('sourceRepairForm').querySelector('button[type=submit]').disabled=repairSubmitting||repairBlocked()||!!storageError;}
@@ -74,8 +85,8 @@
     if(wasBusy&&!controlBusy&&visible())Promise.resolve().then(load);
     controlOperation=data.busy&&data.action==='login'?data.operation_id:null;
     if(!data.busy)loginAttempt=null;
-    for(const id of ['repairLogin','repairCheckLogin','repairLogout'])byId(id).hidden=aiProvider!=='chatgpt';
-    byId('repairTestAI').hidden=aiProvider==='chatgpt';byId('repairTestAI').disabled=!!(controlRequest||controlBusy||data.repair_busy||data.blocked);
+    for(const id of ['repairLogin','repairCheckLogin','repairLogout'])byId(id).hidden=aiProvider!=='chatgpt'||!providerConfigured;
+    byId('repairTestAI').hidden=aiProvider==='chatgpt'||!providerConfigured;byId('repairTestAI').disabled=!!(controlRequest||controlBusy||data.repair_busy||data.blocked);
     controlTarget().textContent=controlError||data.message||'Choose a repair AI provider, then connect its account.';
     if(data.action!=='prepare')AutoSourcarrRepairLogin.renderDiagnostics(byId('repairAccountDiagnostics'),controlError||aiProvider!=='chatgpt'?null:data);
     if(globalThis.renderRepairIsolation)renderRepairIsolation(byId('repairIsolation'),data.isolation);
@@ -117,7 +128,7 @@
     byId('repairControlStatus').textContent=message;
     byId('repairIsolation').replaceChildren();
     AutoSourcarrRepairLogin.renderDiagnostics(byId('repairAccountDiagnostics'),null);
-    byId('repairTestAI').hidden=aiProvider==='chatgpt';
+    byId('repairTestAI').hidden=aiProvider==='chatgpt'||!providerConfigured;
     for(const id of ['repairTestAI','repairPrepare','repairLogin','repairCheckLogin','repairLogout','repairCancelLogin','repairCleanup'])byId(id).disabled=true;
     byId('repairCancelLogin').hidden=true;byId('repairCleanup').hidden=true;
   }

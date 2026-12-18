@@ -46,6 +46,35 @@ public static class MixedEntriesTests
             Check.True(f.Database.Read(DatabaseFile.Catalog, c => editions.GateCandidate(c, 1, new EditionCandidate("98", 2, "Plain Title"))).Reason.StartsWith("color-edition-unresolved:", StringComparison.Ordinal), "an unknown candidate waits for page analysis");
         });
 
+        suite.Add("mixed entries: one decoded page decides no colour or webtoon edition; it is saved as unknown (0.6.0)", () =>
+        {
+            using var f = new Fixture();
+            f.Entry(1, "Plain Title"); f.Record("source_matches", 1, "10", 101, "Plain Title");
+            f.Entry(2, "Plain Title"); f.Record("source_matches", 2, "11", 102, "Plain Title");
+            var pages = new FakePages();
+            // A colour series of which only one tall, gray page could be read (a notice page, or the others failed to load).
+            pages.Pages[("10", 101)] = [Gray(32, 64, 800, 12000)];
+            var editions = new EditionProfiles(f.Database, () => new EditionOptions(), pages);
+            var single = editions.AnalyzeSourceColorAsync("10", 101, "Plain Title", false, CancellationToken.None).GetAwaiter().GetResult();
+            Check.Equal("unknown", single["color_mode"]!.GetValue<string>());
+            Check.Equal(0.0, single["confidence"]!.GetValue<double>());
+            Check.Equal("too-few-pages", single["evidence"]!.GetValue<string>());
+            var profile = editions.Recompute(1);
+            Check.Equal("unknown", profile.Color.Mode);
+            Check.Equal("unknown", profile.Media.Mode);
+            // Unknown is not kept for good: once two pages can be read, the record is analysed again.
+            pages.Pages[("10", 101)] = Enumerable.Range(0, 4).Select(_ => Colored(64, 64, 800, 1200)).ToArray();
+            Check.Equal("colored", editions.AnalyzeSourceColorAsync("10", 101, "Plain Title", false, CancellationToken.None).GetAwaiter().GetResult()["color_mode"]!.GetValue<string>());
+            // A profile an earlier version saved from one page is no evidence any more and is replaced on the next analysis.
+            editions.SaveSourceProfile("11", 102, "monochrome", .95, 1, "chapter-pages:sampled;long-strip");
+            var legacy = new EditionRecordFacts("11", 102, "Plain Title", "", "", [], "", "", new EditionPageProfile("monochrome", .95, "chapter-pages:sampled;long-strip", 1));
+            Check.Equal(0, EditionSignals.Color(legacy).Count);
+            Check.Equal(0, EditionSignals.Media(legacy).Count);
+            Check.Equal("unknown", editions.Recompute(2).Color.Mode);
+            pages.Pages[("11", 102)] = Enumerable.Range(0, 4).Select(_ => Colored(64, 64, 800, 1200)).ToArray();
+            Check.Equal("colored", editions.AnalyzeSourceColorAsync("11", 102, "Plain Title", false, CancellationToken.None).GetAwaiter().GetResult()["color_mode"]!.GetValue<string>());
+        });
+
         suite.Add("mixed entries: tags, description and a webtoon-only source decide editions without a title marker", () =>
         {
             var facts = new EditionRecordFacts("1", 1, "Some Work", "Action, Full Color", "The official digital colored comics edition of the hit series.", [], "Src", "https://example.org", null);

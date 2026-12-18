@@ -300,6 +300,10 @@ public sealed class ApiV1Services
         allowInsecure: Environment.GetValueOrDefault("AUTOSOURCARR_ALLOW_INSECURE_READER_API") == "1",
         readerKeys: Access?.Accounts.Keys().Any(key => key.Kind == "reader" && !key.Revoked) == true);
 
+    /// <summary>0.6.0: the Status page's reader-access check (replaces the 0.4.x build pre-flight there).</summary>
+    public ReaderAccessResult ReaderAccess() => ReaderConfigCheck.Access(Settings().AutosourcarrPublicUrl,
+        Settings().AutosourcarrReaderApiToken, Access?.Accounts.Keys().Any(key => key.Kind == "reader" && !key.Revoked) == true);
+
     public ConfigView Config()
     {
         var settings = Settings();

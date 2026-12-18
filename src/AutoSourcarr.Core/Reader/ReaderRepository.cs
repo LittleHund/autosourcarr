@@ -86,7 +86,7 @@ public sealed class ReaderRepository
         lock (_sourceWriteGate)
         {
             var detail = ChapterDetails(chapterId); var candidates = detail["candidates"]!.AsArray().OfType<JsonObject>().Select(row => (JsonObject)row.DeepClone()).ToArray();
-            if (candidates.Length == 0) throw new InvalidOperationException("No active source candidate for this chapter");
+            if (candidates.Length == 0) throw new NoChapterCandidateException();
             var cached = _database.Read(DatabaseFile.Origins, session => session.Query("""
                 SELECT cp.candidate_id,cp.page_index,cp.private_url,cp.updated_at FROM candidate_pages cp
                 JOIN chapter_candidates cc ON cc.id=cp.candidate_id WHERE cc.virtual_chapter_id=$id
@@ -183,9 +183,24 @@ public sealed class ReaderRepository
             SELECT cc.source_id,COUNT(DISTINCT cc.virtual_chapter_id) chapters FROM chapter_candidates cc
             JOIN virtual_chapters vc ON vc.id=cc.virtual_chapter_id WHERE vc.entry_id=$id AND cc.active=1 GROUP BY cc.source_id
             """, ("$id", canonical)).ToDictionary(row => row.Text("source_id"), row => row.Integer("chapters"), StringComparer.Ordinal)));
+        // 0.6.0: upgrade policy, lock and serving choices are read once per work (they were read per chapter, one
+        // connection each, under the catalogue write gate); null = no enabled policy or a locked record, so no choice applies.
+        var choices = new Lazy<IReadOnlyDictionary<long, long>?>(() => _database.Read(DatabaseFile.Catalog, catalog =>
+        {
+            var policy = catalog.Query("SELECT policy_json FROM serving_upgrade_policies WHERE entry_id=$id", ("$id", canonical)).FirstOrDefault();
+            if (policy is null || JsonNode.Parse(policy.Text("policy_json"))?["enabled"]?.GetValue<bool>() != true) return null;
+            if (catalog.Scalar("""
+                SELECT 1 FROM source_matches WHERE entry_id=$id AND active=1 AND locked=1
+                UNION ALL SELECT 1 FROM source_variants WHERE entry_id=$id AND active=1 AND locked=1 LIMIT 1
+                """, ("$id", canonical)) is not null) return null;
+            var chosen = new Dictionary<long, long>();
+            foreach (var row in catalog.Query("SELECT virtual_chapter_id,candidate_id FROM serving_choices WHERE entry_id=$id", ("$id", canonical)))
+                chosen.TryAdd(row.Integer("virtual_chapter_id"), row.Integer("candidate_id"));
+            return (IReadOnlyDictionary<long, long>?)chosen;
+        }));
         return new ReaderContext(canonical, sources.Where(row => row.Flag("enabled_language") && row.Flag("enabled_chapters")).Select(row => row.Text("source_id")).ToHashSet(StringComparer.Ordinal),
             sources.ToDictionary(row => row.Text("source_id"), row => row.Integer("priority"), StringComparer.Ordinal),
-            sources.Where(row => ChapterResolver.ProbablyOfficialSource(row.Text("name"), row.Text("base_url"))).Select(row => row.Text("source_id")).ToHashSet(StringComparer.Ordinal), labels, profile.Profile, profile.Languages, groups, counts);
+            sources.Where(row => ChapterResolver.ProbablyOfficialSource(row.Text("name"), row.Text("base_url"))).Select(row => row.Text("source_id")).ToHashSet(StringComparer.Ordinal), labels, profile.Profile, profile.Languages, groups, counts, choices);
     });
 
     private static bool Admitted(JsonObject candidate, ReaderContext context) => context.Enabled.Contains(ReaderValue.Text(candidate, "source_id"))
@@ -206,8 +221,12 @@ public sealed class ReaderRepository
     private void ReconcileSplitChapters(long entryId)
     {
         var context = Context(entryId); entryId = context.EntryId; var enabled = context.Enabled;
-        _database.Write(DatabaseFile.Origins, session =>
+        // 0.6.0: only rows whose visibility changes are written (every page lookup used to rewrite hidden=0 on all
+        // chapters of the work under the gate); the stored result is the same.
+        var (show, hide) = _database.Read(DatabaseFile.Origins, session =>
         {
+            var hidden = session.Query("SELECT id FROM virtual_chapters WHERE entry_id=$id AND hidden IS NOT 0", ("$id", entryId)).Select(row => row.Integer("id")).ToHashSet();
+            var wanted = new HashSet<long>();
             var chapters = session.Query("SELECT * FROM virtual_chapters WHERE entry_id=$id AND chapter_number>=0 AND chapter_key NOT LIKE 'g:%'", ("$id", entryId));
             var pages = session.Query("""
                 SELECT cc.virtual_chapter_id,cc.source_id,MAX(cc.page_count) max_pages FROM chapter_candidates cc
@@ -215,7 +234,6 @@ public sealed class ReaderRepository
                 GROUP BY cc.virtual_chapter_id,cc.source_id
                 """, ("$id", entryId)).Where(row => enabled.Contains(row.Text("source_id"))).GroupBy(row => row.Integer("virtual_chapter_id"))
                 .ToDictionary(group => group.Key, group => group.Max(row => row.Integer("max_pages")));
-            session.Execute("UPDATE virtual_chapters SET hidden=0 WHERE entry_id=$id", ("$id", entryId));
             foreach (var group in chapters.GroupBy(row => Math.Floor(row.Number("chapter_number"))))
             {
                 var whole = group.FirstOrDefault(row => Math.Abs(row.Number("chapter_number") - group.Key) < 1e-6);
@@ -223,8 +241,15 @@ public sealed class ReaderRepository
                 if (whole is null || parts.Length < 2) continue;
                 var wholePages = pages.GetValueOrDefault(whole.Integer("id")); var partPages = parts.Select(row => pages.GetValueOrDefault(row.Integer("id"))).ToArray();
                 if (wholePages > 0 && partPages.All(count => count > 0) && Math.Abs(partPages.Sum() - wholePages) <= 1)
-                    foreach (var part in parts) session.Execute("UPDATE virtual_chapters SET hidden=1 WHERE id=$id", ("$id", part.Integer("id")));
+                    foreach (var part in parts) wanted.Add(part.Integer("id"));
             }
+            return (hidden.Where(id => !wanted.Contains(id)).ToArray(), wanted.Where(id => !hidden.Contains(id)).ToArray());
+        });
+        if (show.Length == 0 && hide.Length == 0) return;
+        _database.Write(DatabaseFile.Origins, session =>
+        {
+            foreach (var id in show) session.Execute("UPDATE virtual_chapters SET hidden=0 WHERE id=$id", ("$id", id));
+            foreach (var id in hide) session.Execute("UPDATE virtual_chapters SET hidden=1 WHERE id=$id", ("$id", id));
             return 0;
         });
     }
@@ -249,16 +274,7 @@ public sealed class ReaderRepository
         rows.Clear(); rows.AddRange(sorted);
         if (applyProfile && context.Groups.Count > 0) ServingGroups.Apply(rows, context.Groups, context.Counts.Value);
         if (!applyProfile || rows.Count < 2) return;
-        var preferred = _database.Read(DatabaseFile.Catalog, session =>
-        {
-            var policy = session.Query("SELECT policy_json FROM serving_upgrade_policies WHERE entry_id=$id", ("$id", context.EntryId)).FirstOrDefault();
-            if (policy is null || JsonNode.Parse(policy.Text("policy_json"))?["enabled"]?.GetValue<bool>() != true) return (long?)null;
-            if (session.Scalar("""
-                SELECT 1 FROM source_matches WHERE entry_id=$id AND active=1 AND locked=1
-                UNION ALL SELECT 1 FROM source_variants WHERE entry_id=$id AND active=1 AND locked=1 LIMIT 1
-                """, ("$id", context.EntryId)) is not null) return null;
-            return session.Query("SELECT candidate_id FROM serving_choices WHERE virtual_chapter_id=$chapter AND entry_id=$id", ("$chapter", chapterId), ("$id", context.EntryId)).FirstOrDefault()?.Integer("candidate_id");
-        });
+        long? preferred = context.Choices.Value is { } choices && choices.TryGetValue(chapterId, out var choice) ? choice : null;
         var index = preferred.HasValue ? rows.FindIndex(row => ReaderValue.Integer(row, "id") == preferred.Value) : -1;
         if (index > 0) { var row = rows[index]; rows.RemoveAt(index); rows.Insert(0, row); }
     }
@@ -294,7 +310,10 @@ public sealed class ReaderRepository
     private static JsonArray Array(IEnumerable<JsonObject> rows) => new(rows.Select(row => (JsonNode)row).ToArray());
     private sealed record ReaderContext(long EntryId, HashSet<string> Enabled, Dictionary<string, long> Priorities, HashSet<string> Official,
         Dictionary<(string, long), DatabaseRow> Labels, ServingProfile Profile, IReadOnlyDictionary<string, string> Languages,
-        IReadOnlyDictionary<string, long> Groups, Lazy<IReadOnlyDictionary<string, long>> Counts);
+        IReadOnlyDictionary<string, long> Groups, Lazy<IReadOnlyDictionary<string, long>> Counts, Lazy<IReadOnlyDictionary<long, long>?> Choices);
 }
+
+/// <summary>0.6.0: the chapter exists but no enabled source record serves it now (the reader API answers 409, not 503).</summary>
+public sealed class NoChapterCandidateException() : InvalidOperationException("No active source candidate for this chapter");
 
 public sealed record ReaderPageSnapshot(long EntryId, IReadOnlyList<JsonObject> Candidates, IReadOnlyDictionary<long, IReadOnlyList<JsonObject>> Cached);

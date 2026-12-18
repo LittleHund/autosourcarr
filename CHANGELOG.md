@@ -1,4 +1,46 @@
-## 0.5.5 - YYYY-MM-DD
+## 0.6.0 - YYYY-MM-DD
+
+0.6.0 is in development. This section lists what has changed since 0.5.5 so far. It starts with a pass over the
+whole app that fixed what did not work correctly.
+
+- **Covers are back:** the web UI and Mihon show covers again. The cover addresses were missing since 0.5.0. A busy or
+  restarting source host now gives "try again" instead of "no cover". Source and extension icons are not served yet.
+- **Reset database really rebuilds your library:** after a reset the subscribed works are rebuilt (their old records
+  are checked again first, then searched), an interrupted reset finishes at the next start, and a reset refuses to
+  clear anything when the rebuild cannot be queued. Saved decisions, library membership and downloaded chapters stay
+  attached to their works, also without a main Suwayomi, so nothing is dropped early or downloaded twice.
+- **Duplicate review updates again:** a finished scan is shown even while discovery keeps adding records (it used to
+  be thrown away and started again), the automatic merge checks the whole catalogue instead of the first 10,000
+  entries, and the auto-merge preview opens at once from the last finished list.
+- **Chapter lists in Mihon:** all sources of a work are refreshed at the same time under one time limit; when it runs
+  out, the stored chapters are answered. Waiting inside the app is shown as "deferred", not as a failed source. A
+  wrong reader key answers "unauthorized" and a chapter without a source gets its own message, instead of "HTTP 503".
+- **No more "database is locked" inside the app:** writers wait for their turn, and the task list is saved every few
+  seconds instead of after every progress step. Errors and failed jobs now reach the support log and the container
+  log with their type and origin.
+- **The source host looks after itself:** a host that hangs or cannot start is noticed and restarted, and Status
+  shows "degraded" instead of "running". A host that is down, a busy database or a translator error is no longer
+  recorded as a source outage. A source that is only slow because of its own rate limit is not paused; a source broken
+  by a site change is. An empty chapter list from a source no longer wipes a title's stored chapters.
+- **Starting and restoring:** a start that hits a damaged database, a full disk or an interrupted restore opens safe
+  mode with the reason shown instead of restarting forever. A restore also works when the current database is damaged
+  or missing (the replaced files are kept as `*.before-restore-<time>`), and afterwards the app runs on the restored
+  settings.
+- **Behind a reverse proxy:** saving and signing in work behind Nginx Proxy Manager on a port other than 443. With
+  external sign-in, the name in `AUTH_OWNER_EXTERNAL_USER` becomes owner at every start and Status says when no owner
+  is bound. The trusted-proxy hint now recommends the proxy's single address.
+- **Imports and downloads continue by themselves** after a restart, a reset or a short outage; only your own Cancel
+  stops them. Monitoring no longer re-queues chapters you removed or that keep failing, leftover download staging is
+  cleaned up, and a library folder that cannot be written stops downloads with a clear error. A cancelled download is
+  marked failed until you press Retry.
+- **Repairs:** undoing a repair restores the exact version that repair replaced, a version you marked "Fixed" is
+  kept for later rollbacks, and a repair interrupted by a restart is undone at the next start.
+- **Status and Statistics** show your own library and download counts, real storage sizes and the real crawler state
+  without a main Suwayomi. The warnings about a reader "build", an unconnected main Suwayomi and a translator that was
+  never set up are gone, and sign-in buttons for a repair AI that does not exist yet are hidden.
+- **Editions:** a series is labelled monochrome or webtoon only from at least two readable pages.
+
+## 0.5.5 - 2026-11-23
 
 0.5.5 makes backups, restores, resets and the task list calmer and easier to follow. Update by changing the image tag
 to `0.5.5` (or pulling `latest`); no migration step is needed.

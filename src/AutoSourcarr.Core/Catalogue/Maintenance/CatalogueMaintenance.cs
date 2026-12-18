@@ -20,7 +20,20 @@ namespace AutoSourcarr.Core.Catalogue.Maintenance;
 public sealed partial class CatalogueMaintenance
 {
     /// <summary>Settings rows a reset keeps (source attention state, not catalogue data).</summary>
-    public static readonly string[] KeptSettings = ["source_human_attention_v1", "source_solver_gate_v1", "source_solver_probe_v1"];
+    public static readonly string[] KeptSettings =
+    [
+        "source_human_attention_v1", "source_solver_gate_v1", "source_solver_probe_v1",
+        // 0.6.0: the one-time upgrade markers stay, or the next start repeats the old upgrade repairs over the rebuilt catalogue.
+        StartupMaintenanceKey, StartupMaintenanceKey + "_media_attempts", MergeSafetyRepairKey, "bound_title_consensus_version",
+        SuwayomiLibrary.OrphanAliasRepairKey, "orphan_identity_bootstrap_repair_version", "tag_index_version", "import_candidate_pipeline_version",
+        // 0.6.0: what an interrupted reset still has to restore (removed when its rebuild finished).
+        PendingSetting,
+    ];
+    /// <summary>What only a normal reset keeps besides <see cref="KeptSettings"/>: the kept decisions and the chapter keys of downloaded chapters.</summary>
+    private static readonly string[] NormalKeptSettings = [.. KeptSettings, CarrySetting, Library.LibraryStore.ResetDownloadKeys];
+    /// <summary>0.6.0: the reset's seeds, kind and actor, written in the clearing transaction so a reset stopped after it
+    /// (container stop, crash) is finished at the next start (<see cref="ResumePendingReset"/>).</summary>
+    public const string PendingSetting = "reset_pending_v1";
 
     /// <summary>reset_database: rebuildable catalogue state (see <see cref="NormalResetSummary"/>). duplicate_reviews keeps its
     /// "different works" rows (re-keyed by <see cref="RekeyKeptDecisions"/>); deleted-record suppression, configuration and import history stay.</summary>
@@ -118,6 +131,8 @@ public sealed partial class CatalogueMaintenance
             ["records"] = Count("SELECT (SELECT COUNT(*) FROM source_matches)+(SELECT COUNT(*) FROM source_variants)"),
             ["merges"] = Count("SELECT COUNT(*) FROM entry_aliases"),
             ["identity_links"] = Count("SELECT COUNT(*) FROM identity_links"),
+            // 0.6.0: what a normal reset really drops of the kept decisions (see KeptDecisionWorksWithoutRecords).
+            ["decision_works_without_records"] = KeptDecisionWorksWithoutRecords(c),
         };
     });
     private T Write<T>(Func<DatabaseSession, T> operation) { lock (_gate) return _database.Write(DatabaseFile.Catalog, operation); }
@@ -129,12 +144,21 @@ public sealed partial class CatalogueMaintenance
     // ---- database resets
 
     /// <summary>reset_database / full_reset_database tables only (no seeds, hooks or restore); the routes use <see cref="ResetAsync"/>.</summary>
-    public JsonObject ClearTables(bool full, DecisionActor actor)
+    /// <param name="seeds">The subscriptions to recreate; saved with the clearing so an interrupted reset can finish (null: nothing to finish).</param>
+    /// <param name="previewToken">0.6.0: the confirmed preview; checked under the write gate right before the clearing (hard rule 1).</param>
+    public JsonObject ClearTables(bool full, DecisionActor actor, IReadOnlyList<JsonObject>? seeds = null, string? previewToken = null)
     {
         ArgumentNullException.ThrowIfNull(actor);
         var catalog = full ? FullResetCatalogTables : ResetCatalogTables;
         var origins = full ? FullResetOriginTables : ResetOriginTables;
         var existing = Read(c => c.QueryAs<string>("SELECT name FROM sqlite_master WHERE type='table'").ToHashSet(StringComparer.Ordinal));
+        // 0.6.0: downloaded chapters are keyed by chapter id and the rebuild gives chapters new ids: their chapter keys are
+        // saved so each download row follows its rebuilt chapter (LibraryStore.AdoptResetDownloads) and nothing downloads twice.
+        var downloadKeys = !full && existing.Contains("library_downloads") ? CaptureDownloadKeys() : null;
+        lock (_gate)
+        {
+        if (previewToken is not null && (_manual.PreviewReset(ManualResetScope.All)["preview_token"]?.GetValue<string>() ?? "") != previewToken)
+            throw new InvalidOperationException((full ? "Full reset" : "Database reset") + " not started: the saved decisions changed after the preview; nothing was reset. Open the preview again.");
         Write(c =>
         {
             // A normal reset keeps the id-based manual decisions: remember which records their entries held, for the re-key.
@@ -143,15 +167,24 @@ public sealed partial class CatalogueMaintenance
             foreach (var table in catalog.Where(existing.Contains))
             {
                 if (table == "settings")
-                    c.Execute("DELETE FROM settings WHERE key NOT IN (SELECT value FROM json_each($p0))", P(JsonSerializer.Serialize(full ? KeptSettings : KeptSettings.Append(CarrySetting).ToArray())));
+                    c.Execute("DELETE FROM settings WHERE key NOT IN (SELECT value FROM json_each($p0))", P(JsonSerializer.Serialize(full ? KeptSettings : NormalKeptSettings)));
                 else
                     c.Execute("DELETE FROM \"" + table + "\"");
             }
+            const string Save = "INSERT INTO settings(key,value) VALUES($p0,$p1) ON CONFLICT(key) DO UPDATE SET value=excluded.value";
+            if (downloadKeys is { Count: > 0 }) c.Execute(Save, P(Library.LibraryStore.ResetDownloadKeys, downloadKeys.ToJsonString()));
+            if (seeds is not null)
+                c.Execute(Save, P(PendingSetting, new JsonObject
+                {
+                    ["full"] = full, ["actor_kind"] = actor.Kind, ["actor_name"] = actor.Name,
+                    ["seeds"] = new JsonArray(seeds.Select(seed => seed.DeepClone()).ToArray()),
+                }.ToJsonString()));
             // AUTOINCREMENT state stays: reader and main-library URLs carry entry and chapter ids, which must never be reused.
             Log(full ? "reset.full" : "reset.database", actor, [], [], full ? "Full reset: catalogue and decisions cleared, configuration kept"
                 : NormalResetSummary);
             return 0;
         });
+        }
         _database.Write(DatabaseFile.Origins, o => { foreach (var table in origins) o.Execute("DELETE FROM \"" + table + "\""); return 0; });
         // A full reset discards the old rebuild hints; a file it could not remove would be replayed at the next start, so
         // that is reported (the person can remove it before restarting).
@@ -176,9 +209,13 @@ public sealed partial class CatalogueMaintenance
     /// tables, re-syncs sources, recreates subscribed entries, restores manual matches (normal reset) and queues the
     /// subscribed rebuild. Run it as an exclusive job: nothing else may write while it runs.
     /// </summary>
-    public async Task<JsonObject> ResetAsync(bool full, DecisionActor actor, Action<string>? report = null, CancellationToken cancellationToken = default)
+    /// <param name="previewToken">The preview the person confirmed: the reset is refused when the saved decisions changed since.</param>
+    public async Task<JsonObject> ResetAsync(bool full, DecisionActor actor, Action<string>? report = null, CancellationToken cancellationToken = default, string? previewToken = null)
     {
         ArgumentNullException.ThrowIfNull(actor);
+        var name = full ? "Full reset" : "Database reset";
+        // 0.6.0: a reset interrupted earlier is restored first, so its subscriptions and kept decisions are part of this one.
+        var earlier = RestorePending(report)?.Seeds ?? [];
         report?.Invoke("Saving main-library subscriptions");
         var seeds = new List<JsonObject>();
         if (_library is { } library)
@@ -186,7 +223,7 @@ public sealed partial class CatalogueMaintenance
             var snapshot = await library.SnapshotResetSeedsAsync(cancellationToken).ConfigureAwait(false);
             var configured = snapshot["error"]?.GetValue<string>() is not ("" or null) && !string.Equals(snapshot["error"]!.GetValue<string>(), "MAIN_SUWAYOMI_URL is not configured", StringComparison.Ordinal);
             if (snapshot["ok"]?.GetValue<bool>() != true && configured)
-                throw new InvalidOperationException((full ? "Full reset" : "Database reset") + " aborted: unable to snapshot subscribed entries: " + snapshot["error"]!.GetValue<string>());
+                throw new InvalidOperationException(name + " aborted: unable to snapshot subscribed entries: " + snapshot["error"]!.GetValue<string>());
             seeds = (snapshot["seeds"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Select(seed => (JsonObject)seed.DeepClone()).ToList();
         }
         JsonObject? hints = null, preferences = null;
@@ -212,12 +249,33 @@ public sealed partial class CatalogueMaintenance
                     seed["rebuild_hints"] = map.TryGetValue(id, out var list) ? list.DeepClone() : new JsonArray();
                 }
             }
+            // 0.6.0: hints of an interrupted rebuild are still unanswered; the new seeds carry them on.
+            foreach (var seed in seeds)
+            {
+                if (earlier.FirstOrDefault(old => Integer(old["entry_id"]) == Integer(seed["entry_id"]))?["rebuild_hints"] is not JsonArray old) continue;
+                var list = seed["rebuild_hints"] as JsonArray ?? new JsonArray(); seed["rebuild_hints"] = list;
+                var seen = list.OfType<JsonObject>().Select(hint => Text(hint["source_id"]) + ":" + Integer(hint["source_manga_id"]).ToString(CultureInfo.InvariantCulture)).ToHashSet(StringComparer.Ordinal);
+                foreach (var hint in old.OfType<JsonObject>())
+                    if (seen.Add(Text(hint["source_id"]) + ":" + Integer(hint["source_manga_id"]).ToString(CultureInfo.InvariantCulture))) list.Add(hint.DeepClone());
+            }
+        }
+        // 0.6.0: a reset that cannot queue its rebuild would leave empty works behind for good: it clears nothing.
+        if (seeds.Count > 0 && (_library is null || _jobs is null || _hooks.RebuildSubscribedEntry is null))
+            throw new InvalidOperationException(name + " aborted: the library rebuild (\"Rebuild library\") cannot be queued in this host; nothing was cleared.");
+        if (!full && (_hooks.CaptureRebuildHints is null || _hooks.ScheduleHintReplay is null)
+            && Read(c => c.Scalar("SELECT 1 FROM source_matches WHERE active=1 UNION ALL SELECT 1 FROM source_variants WHERE active=1 LIMIT 1")) is not null)
+            throw new InvalidOperationException(name + " aborted: the previous catalogue cannot be queued for revalidation in this host; nothing was cleared.");
+        if (!full)
+        {
             hints = _hooks.CaptureRebuildHints?.Invoke();
             preferences = _hooks.CaptureSourcePreferences?.Invoke();
         }
         report?.Invoke("Clearing covers and the catalogue");
+        // The token is checked before the covers go too (and again inside the clearing).
+        if (previewToken is not null && (_manual.PreviewReset(ManualResetScope.All)["preview_token"]?.GetValue<string>() ?? "") != previewToken)
+            throw new InvalidOperationException(name + " not started: the saved decisions changed after the preview; nothing was reset. Open the preview again.");
         var covers = _hooks.ClearCovers is { } clear ? await clear(cancellationToken).ConfigureAwait(false) : 0;
-        var result = ClearTables(full, actor);
+        var result = ClearTables(full, actor, seeds, previewToken);
         result["cover_cache_files_removed"] = covers;
         if (_hooks.SyncSources is { } sync)
         {
@@ -233,18 +291,12 @@ public sealed partial class CatalogueMaintenance
         }
         else result["sources_resynced"] = false;
         if (!full) result["source_preferences_restored"] = preferences is not null && _hooks.RestoreSourcePreferences is { } restore ? restore(preferences) : 0;
-        report?.Invoke("Recreating subscribed entries");
         result["subbed_snapshot"] = seeds.Count;
-        result["subbed_restored"] = _library?.RestoreResetSeeds(seeds) ?? 0;
-        if (!full)
-        {
-            report?.Invoke("Restoring manual matches");
-            result["manual_matches"] = _manual.RestorePersistentManualMatches(actor);
-            report?.Invoke("Re-attaching kept manual decisions");
-            result["kept_decisions"] = RekeyKeptDecisions();
-            result["rebuild_hint_records"] = Integer(hints?["records"]);
-        }
+        Restore(full, seeds, actor, report, result);
+        if (!full) result["rebuild_hint_records"] = Integer(hints?["records"]);
         var rebuildQueued = seeds.Count > 0 && ScheduleSubscribedRebuild(seeds, actor, discoveryAfter: true);
+        // With subscriptions but no queued rebuild (the queue is stopping) the saved reset stays and is finished at the next start.
+        if (seeds.Count == 0) ClearPending();
         result["subbed_rebrowse_queued"] = rebuildQueued;
         if (!full) result["catalog_hint_replay_queued"] = hints is not null && _hooks.ScheduleHintReplay is { } replay && replay(Text(hints["path"]));
         // 0.5.3: with a library rebuild queued, finding new entries waits for it (the rebuild job starts it when done).
@@ -252,6 +304,78 @@ public sealed partial class CatalogueMaintenance
         // IMP-9: with no rebuild job the accepted imports are rechecked now; otherwise when the rebuild job finished.
         result["import_recheck"] = rebuildQueued ? JsonValue.Create("after-rebuild") : AfterRebuild(actor);
         return result;
+    }
+
+    /// <summary>The restore after the clearing: subscribed entries, manual matches and the kept decisions. Safe to repeat.</summary>
+    private void Restore(bool full, IReadOnlyList<JsonObject> seeds, DecisionActor actor, Action<string>? report, JsonObject result)
+    {
+        report?.Invoke("Recreating subscribed entries");
+        result["subbed_restored"] = _library?.RestoreResetSeeds(seeds) ?? 0;
+        if (full) return;
+        report?.Invoke("Restoring manual matches");
+        result["manual_matches"] = _manual.RestorePersistentManualMatches(actor);
+        report?.Invoke("Re-attaching kept manual decisions");
+        result["kept_decisions"] = RekeyKeptDecisions();
+    }
+
+    private (bool Full, List<JsonObject> Seeds, DecisionActor Actor)? ReadPending()
+    {
+        if (Read(c => c.Scalar("SELECT value FROM settings WHERE key=$p0", P(PendingSetting))) is not string raw) return null;
+        JsonObject? pending;
+        try { pending = JsonNode.Parse(raw) as JsonObject; }
+        catch (JsonException) { pending = null; }
+        if (pending is null) return null;
+        var kind = Text(pending["actor_kind"]); var actor = Text(pending["actor_name"]);
+        return (pending["full"]?.GetValue<bool>() == true, (pending["seeds"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Select(seed => (JsonObject)seed.DeepClone()).ToList(),
+            kind.Length > 0 ? new DecisionActor(kind, actor) : DecisionActor.Automatic);
+    }
+
+    private void ClearPending() => Write(c => c.Execute("DELETE FROM settings WHERE key=$p0", P(PendingSetting)));
+
+    /// <summary>The restore of a reset that was interrupted after its clearing (null when there is none).</summary>
+    private (bool Full, List<JsonObject> Seeds, DecisionActor Actor, JsonObject Result)? RestorePending(Action<string>? report = null)
+    {
+        if (ReadPending() is not { } pending) return null;
+        var result = new JsonObject { ["full_reset"] = pending.Full, ["subbed_snapshot"] = pending.Seeds.Count };
+        Restore(pending.Full, pending.Seeds, pending.Actor, report, result);
+        return (pending.Full, pending.Seeds, pending.Actor, result);
+    }
+
+    /// <summary>
+    /// 0.6.0, at every start: finishes a reset that stopped after its clearing (subscriptions, manual matches, kept decisions,
+    /// then "Rebuild library" again), and otherwise re-attaches kept decisions whose work came back since the last pass.
+    /// </summary>
+    public JsonObject ResumePendingReset()
+    {
+        if (RestorePending() is not { } pending) return new JsonObject { ["pending"] = false, ["kept_decisions"] = RekeyKeptDecisions() };
+        // A rebuild that keeps failing is not repeated for ever: the third resume closes the reset whatever it finds.
+        var resumes = Write(c =>
+        {
+            var saved = JsonNode.Parse(c.Scalar("SELECT value FROM settings WHERE key=$p0", P(PendingSetting)) as string ?? "{}") as JsonObject ?? new JsonObject();
+            var count = Integer(saved["resumes"]) + 1; saved["resumes"] = count;
+            c.Execute("UPDATE settings SET value=$p0 WHERE key=$p1", P(saved.ToJsonString(), PendingSetting));
+            return count;
+        });
+        var queued = pending.Seeds.Count > 0 && ScheduleSubscribedRebuild(pending.Seeds, pending.Actor, discoveryAfter: true, retryAtNextStart: resumes < 3);
+        if (pending.Seeds.Count == 0) ClearPending();
+        pending.Result["pending"] = true; pending.Result["subbed_rebrowse_queued"] = queued;
+        if (!queued) pending.Result["import_recheck"] = AfterRebuild(pending.Actor);
+        Log("reset.resume", pending.Actor, [], [], "An interrupted " + (pending.Full ? "full reset" : "database reset") + " was finished at startup", after: (JsonObject)pending.Result.DeepClone());
+        return pending.Result;
+    }
+
+    /// <summary>Chapter id → chapter key of every downloaded chapter (keys saved by an earlier, unfinished reset stay).</summary>
+    private JsonObject CaptureDownloadKeys()
+    {
+        var (ids, saved) = Read(c => (c.QueryAs<long>("SELECT chapter_id FROM library_downloads").ToArray(),
+            c.Scalar("SELECT value FROM settings WHERE key=$p0", P(Library.LibraryStore.ResetDownloadKeys)) as string));
+        JsonObject keys;
+        try { keys = saved is null ? new JsonObject() : JsonNode.Parse(saved) as JsonObject ?? new JsonObject(); }
+        catch (JsonException) { keys = new JsonObject(); }
+        if (ids.Length == 0) return keys;
+        foreach (var row in _database.Read(DatabaseFile.Origins, o => o.Query("SELECT id,chapter_key FROM virtual_chapters WHERE id IN (SELECT value FROM json_each($p0))", P(JsonSerializer.Serialize(ids)))))
+            keys[row.Integer("id").ToString(CultureInfo.InvariantCulture)] = row.Text("chapter_key");
+        return keys;
     }
 
     /// <summary>The after-reset hook (imports recheck); a failure there never fails the reset.</summary>
@@ -265,7 +389,8 @@ public sealed partial class CatalogueMaintenance
 
     /// <summary>schedule_subbed_reset_rebrowse: queues the subscribed rebuild as a job (false when it cannot run here).</summary>
     /// <param name="resetActor">The reset that queued the rebuild: the after-reset hook runs with it once the rebuild finished.</param>
-    public bool ScheduleSubscribedRebuild(IReadOnlyList<JsonObject> seeds, DecisionActor? resetActor = null, bool discoveryAfter = false)
+    /// <param name="retryAtNextStart">0.6.0: works that could not be searched (sources unreachable: hard rule 3) keep the reset open, so the rebuild runs again at the next start.</param>
+    public bool ScheduleSubscribedRebuild(IReadOnlyList<JsonObject> seeds, DecisionActor? resetActor = null, bool discoveryAfter = false, bool retryAtNextStart = true)
     {
         ArgumentNullException.ThrowIfNull(seeds);
         if (_library is not { } library || _hooks.RebuildSubscribedEntry is not { } rebuild || _jobs is not { } jobs) return false;
@@ -277,11 +402,16 @@ public sealed partial class CatalogueMaintenance
                 // Not when the rebuild was cancelled (a later reset stops it and queues its own rebuild).
                 using var discovery = new DiscoveryAfter(discoveryAfter ? () => !job.CancellationToken.IsCancellationRequested && (_hooks.ScheduleContinuousDiscovery?.Invoke() ?? false) : null);
                 var result = await library.RebrowseResetSeedsAsync(copy, rebuild, (done, total, message) => job.Report(done, total, message), job.CancellationToken).ConfigureAwait(false);
+                // 0.6.0: the reset is finished (a stopped rebuild is queued again at the next start); decisions of the rebuilt works re-attach.
+                var again = retryAtNextStart && result["errors"] is JsonArray { Count: > 0 };
+                if (!again) ClearPending();
+                RekeyKeptDecisions();
                 // IMP-9: the import recheck runs once the rebuild finished; its failure is part of this job's result.
                 var recheck = resetActor is not null ? AfterRebuild(resetActor) : null;
                 var recheckError = recheck is JsonObject failed && failed["error"] is JsonValue message ? message.ToString() : null;
                 job.Result("Recovered " + Integer(result["recovered"]).ToString(CultureInfo.InvariantCulture) + " of " + Integer(result["searched"]).ToString(CultureInfo.InvariantCulture) + " subscribed entries"
-                    + (recheckError is null ? "" : " · the accepted imports were not rechecked: " + recheckError));
+                    + (recheckError is null ? "" : " · the accepted imports were not rechecked: " + recheckError)
+                    + (again ? " · some works could not be searched; the rebuild runs again at the next start" : ""));
             }, origin: "automatic", context: "reset");
             return true;
         }

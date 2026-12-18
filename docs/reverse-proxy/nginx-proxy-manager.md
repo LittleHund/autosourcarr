@@ -62,6 +62,7 @@ location / {
 
     proxy_pass http://autosourcarr:8282;
     proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $http_host;   # recommended: the address the browser used, with its port
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_http_version 1.1;
@@ -71,11 +72,18 @@ location / {
 }
 ```
 
+`X-Forwarded-Host $http_host` is recommended, not required. AutoSourcarr refuses writes that a
+browser sends from another site; `Host $host` drops the port, so on a non-default port (for example
+`https://name:8443`) the header lets it compare the full address. Without it only the host name is
+compared, and current browsers are recognised by their own `Sec-Fetch-Site` header either way.
+
 With *external* sign-in in AutoSourcarr (AUTH_METHOD=external), AutoSourcarr reads
 `Remote-User`/`Remote-Groups` only from the trusted proxy. Set AUTH_TRUSTED_PROXIES to the
-NPM container's IP or its Docker network (for example `172.18.0.0/16`; `docker network inspect`
-shows it). It is required: with an empty list nobody can sign in through the proxy. Loopback and
-the AutoSourcarr container's own address are never trusted.
+NPM container's own IP address (`docker network inspect` shows it; give the container a fixed
+address so it does not change). A whole Docker network (for example `172.18.0.0/16`) also works,
+but then every container on that network is trusted to say who is signed in. It is required: with
+an empty list nobody can sign in through the proxy. Loopback and the AutoSourcarr container's own
+address are never trusted.
 
 Do not add a custom location for `/api/v1`, `/api/admin` or `/api/reader/` as a whole
 without Authelia. Check the result with the `curl` lines in [authelia.md](authelia.md).

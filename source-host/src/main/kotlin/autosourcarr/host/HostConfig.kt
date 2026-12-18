@@ -1,5 +1,6 @@
 package autosourcarr.host
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 
@@ -11,21 +12,21 @@ import java.io.File
 object HostConfig {
     /** The Suwayomi build whose extension API (AppInfo version, lib 1.3 to 1.6) this host reproduces. */
     const val COMPAT_VERSION = "v2.4.2366"
-    const val HOST_VERSION = "0.5.5"
+    const val HOST_VERSION = "0.6.0"
 
     val dataDir: File = File(env("SOURCE_HOST_DATA", "./source-host-data")).absoluteFile
     val extensionsDir: File get() = File(dataDir, "extensions")
     val bind: String = env("SOURCE_HOST_BIND", "127.0.0.1")
-    val port: Int = env("SOURCE_HOST_PORT", "4567").toInt()
+    val port: Int = envInt("SOURCE_HOST_PORT", 4567)
 
     /** When set, every request needs the header X-Source-Host-Token with this value. */
     val token: String = env("SOURCE_HOST_TOKEN", "")
 
     val flareSolverrEnabled = MutableStateFlow(env("FLARESOLVERR_ENABLED", "false").toBoolean())
     val flareSolverrUrl = MutableStateFlow(env("FLARESOLVERR_URL", "http://localhost:8191"))
-    val flareSolverrTimeout = MutableStateFlow(env("FLARESOLVERR_TIMEOUT", "60").toInt())
+    val flareSolverrTimeout = MutableStateFlow(envInt("FLARESOLVERR_TIMEOUT", 60))
     val flareSolverrSessionName = MutableStateFlow(env("FLARESOLVERR_SESSION_NAME", "autosourcarr"))
-    val flareSolverrSessionTtl = MutableStateFlow(env("FLARESOLVERR_SESSION_TTL", "15").toInt())
+    val flareSolverrSessionTtl = MutableStateFlow(envInt("FLARESOLVERR_SESSION_TTL", 15))
 
     /**
      * Phase 7 (CON-2): the built-in WebView solves Cloudflare challenges first; these FlareSolverr-compatible solvers
@@ -60,4 +61,15 @@ object HostConfig {
         name: String,
         default: String,
     ): String = System.getenv(name)?.takeIf { it.isNotBlank() } ?: default
+
+    // 0.6.0: a value that is not a number (a typing mistake in source-host.env) no longer stops every start.
+    private fun envInt(
+        name: String,
+        default: Int,
+    ): Int {
+        val text = System.getenv(name)?.takeIf { it.isNotBlank() } ?: return default
+        return text.trim().toIntOrNull() ?: default.also {
+            KotlinLogging.logger("autosourcarr.host.HostConfig").warn { "$name is not a whole number; using the default $default" }
+        }
+    }
 }

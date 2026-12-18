@@ -114,7 +114,7 @@ internal static class SourceRepairV1Endpoints
                             job.Report(message: "Installing the last kept jar of " + package);
                             var report = await domain.RollbackAsync(package, job.CancellationToken).ConfigureAwait(false);
                             var message = report["message"]?.GetValue<string>() ?? "";
-                            if (report["state"]?.GetValue<string>() != "rolled_back") throw new InvalidOperationException(message);
+                            if (report["state"]?.GetValue<string>() is not ("rolled_back" or "unchanged")) throw new InvalidOperationException(message);
                             job.Result(message);
                         }, origin: "manual", title: "Restore source jar " + package, context: package);
                     }

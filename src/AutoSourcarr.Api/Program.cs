@@ -68,6 +68,12 @@ internal static class Program
             return runtime.FatalFailure.IsCompleted ? 78 : runtime.RestartRequested ? ApplicationRuntime.RestartExitCode : 0;
         }
         catch (OperationCanceledException) when (signals?.Token.IsCancellationRequested == true) { return 0; }
+        catch (ApplicationRuntime.RestartRequiredException restart)
+        {
+            // 0.6.0: a fixed text (no value, no path); the restart policy starts the container again on the restored settings.
+            Console.Out.WriteLine(restart.Message);
+            return ApplicationRuntime.RestartExitCode;
+        }
         catch (ConfigurationException error)
         {
             // These messages name the setting and file, never a value (SettingsLoader, ConfigStore), so they can

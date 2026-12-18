@@ -48,7 +48,8 @@ internal sealed partial class ApplicationRuntime
         // 10A: chapter refresh, browse and the reader catalogue (mapped by CatalogueRuntime.MapEndpoints after this).
         var refresh = new ChapterRefresh(database, writeGate, catalogue.Chapters,
             (mangaId, details, chapters, token) => owner.SourceRuntime.Client.FetchMangaAndChaptersAsync(mangaId, details, chapters, token),
-            () => TimeSpan.FromSeconds(owner.Settings.RefreshSourceTimeout))
+            () => TimeSpan.FromSeconds(owner.Settings.RefreshSourceTimeout),
+            overallTimeout: () => TimeSpan.FromSeconds(owner.Settings.RefreshOverallTimeout)) // 0.6.0: REFRESH_OVERALL_TIMEOUT is read again
         {
             // 0.5.5: a failed record was only counted; now its source and reason reach the error list and docker logs.
             RecordFailed = (reason, record, error) =>
@@ -60,11 +61,18 @@ internal sealed partial class ApplicationRuntime
                 if (StdoutLogging()) Console.Out.WriteLine(DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture) + " [Chapters] " + owner.Privacy.Text(line));
             },
         };
+        catalogue.PageLookupFailed = (chapter, error) => owner.Errors.Record("Reader", "Chapter pages could not be resolved (chapter "
+            + chapter.ToString(System.Globalization.CultureInfo.InvariantCulture) + "): " + error.Message, "reader-pages|" + error.GetType().Name,
+            severity: "warning", errorType: error.GetType().Name);
         catalogue.Browse = new ReaderBrowse(database, writeGate, catalogue.ReaderRead, catalogue.Repository, refresh, owner.Io,
             () => new ReaderFreshness(TimeSpan.FromSeconds(owner.Settings.BrowseCacheRefreshSeconds), TimeSpan.FromSeconds(owner.Settings.MetadataTtlSeconds),
-                owner.Settings.BrowsePageSize))
+                owner.Settings.BrowsePageSize) { FeedPages = Math.Max(1, owner.Settings.BrowsePrefetchPages) })
         {
             Jobs = owner.Jobs,
+            // 0.6.0: a chapter refresh that could not be queued no longer fails the read; it is listed instead.
+            ScheduleFailed = (entryId, error) => owner.Errors.Record("Chapters", "Refresh chapters could not be queued for entry "
+                + entryId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ": " + error.Message, "chapter-refresh-queue|" + error.GetType().Name,
+                severity: "warning", errorType: error.GetType().Name),
             HydrateDetails = (sourceId, mangaId) => catalogue.Hydration.Schedule(sourceId, mangaId),
             ScheduleFeedRefresh = () =>
             {

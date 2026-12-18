@@ -84,6 +84,24 @@ public static class SourceAttentionTests
             }
             finally { f.Hold?.TrySetResult(); tick.GetAwaiter().GetResult(); }
         });
+        suite.Add("website verification: a probe that failed locally gives the earlier retry time back (0.6.0, hard rule 3)", () =>
+        {
+            using var f = new Fixture();
+            f.Pause(); var key = f.Row()["id"]!.GetValue<string>();
+            var due = f.Row()["next_retry_at"]!.GetValue<double>();
+            // The host is down during a manual retry well before the hour: the planned probe time stays.
+            f.Now += 600; f.Local = true;
+            Check.True(!f.Attention.RetryAsync(key, f.Client, true).GetAwaiter().GetResult());
+            Check.Equal(due, f.Row()["next_retry_at"]!.GetValue<double>());
+            // The hourly probe itself fails locally: the next one is a minute away, not an hour.
+            f.Now = due;
+            f.Attention.TickAsync(f.Client).GetAwaiter().GetResult();
+            Check.Equal(f.Now + SourceAttention.LocalRetrySeconds, f.Row()["next_retry_at"]!.GetValue<double>());
+            // The website's own refusal still costs the hour.
+            f.Local = false; f.Now += SourceAttention.LocalRetrySeconds;
+            f.Attention.TickAsync(f.Client).GetAwaiter().GetResult();
+            Check.Equal(f.Now + SourceAttention.RetrySeconds, f.Row()["next_retry_at"]!.GetValue<double>());
+        });
         suite.Add("website verification: cancelled probe retains deadline and releases its ownership", () =>
         {
             using var f = new Fixture();
@@ -145,6 +163,7 @@ public static class SourceAttentionTests
         public double Now { get; set; } = 100000;
         public int Calls;
         public bool Fail = true;
+        public bool Local;
         public TaskCompletionSource? Hold;
         public TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -162,6 +181,7 @@ public static class SourceAttentionTests
             Client = new(SettingsLoader.Load(), "http://engine.test", workLimit: 1, handler: new Handler(async (_, token) =>
             {
                 Interlocked.Increment(ref Calls); Started.TrySetResult();
+                if (Local) throw new HttpRequestException("Connection refused (engine.test:80)");
                 if (Hold is not null) await Hold.Task.WaitAsync(token).ConfigureAwait(false);
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Fail
                     ? "{\"errors\":[{\"message\":\"Shape-selecting captcha detected. Open in WebView\"}]}"

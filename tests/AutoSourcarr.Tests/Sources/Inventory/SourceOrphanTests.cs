@@ -242,6 +242,47 @@ public static class SourceOrphanTests
             Check.Equal(HttpStatusCode.Conflict, client.PostAsync("/api/v1/source-maintenance/rollback", null).GetAwaiter().GetResult().StatusCode);
         });
 
+        suite.Add("source orphans: an install cancelled while still queued frees the admission, so the next install is not 409 (0.6.0)", () =>
+        {
+            using var temp = new Sandbox();
+            using var engine = new FakeHost(Inventory());
+            var settings = new AutoSourcarrSettings { AdminToken = "admin", SourceEngineMode = "integrated" };
+            var maintenance = Path.Combine(temp.Path, "data", "source-maintenance");
+            var inventory = new SourceInventoryServices
+            {
+                Orphans = engine.Orphans(maintenance, () => Seed()), Maintenance = new SourceMaintenanceState(maintenance, temp.Path),
+                Client = engine.Client, AdminLock = new SemaphoreSlim(1, 1)
+            };
+            var jobs = new AutoSourcarr.Core.Jobs.JobQueue(new AutoSourcarr.Core.Jobs.TaskRegistry());
+            try
+            {
+                var services = new ApiV1Services(() => settings, temp.Path, null) { SourceInventory = inventory, Jobs = jobs };
+                using var server = new HostBuilder().ConfigureWebHost(builder => builder.UseTestServer()
+                    .ConfigureServices(collection => collection.AddRouting())
+                    .Configure(app => { app.UseRouting(); app.UseEndpoints(endpoints => endpoints.MapApiV1(services)); })).Build();
+                server.StartAsync().GetAwaiter().GetResult();
+                var client = server.GetTestClient();
+                client.DefaultRequestHeaders.Add("X-Admin-Token", "admin");
+                var install = "/api/v1/source-orphans/" + Prefix + "omega/install";
+                // Nothing starts while background work is stopped (as during a reset or restore): the install stays queued.
+                jobs.StopBackgroundAsync("test").GetAwaiter().GetResult();
+                Check.Equal(HttpStatusCode.Accepted, client.PostAsync(install, null).GetAwaiter().GetResult().StatusCode);
+                Check.Equal(HttpStatusCode.Conflict, client.PostAsync(install, null).GetAwaiter().GetResult().StatusCode);
+                // The queued job is cancelled without ever running; its admission must not outlive it.
+                jobs.StopBackgroundAsync("test").GetAwaiter().GetResult();
+                // The release follows the job's completion on the thread pool.
+                var answer = HttpStatusCode.Conflict;
+                for (var attempt = 0; attempt < 100 && answer == HttpStatusCode.Conflict; attempt++)
+                {
+                    if (attempt > 0) Thread.Sleep(30);
+                    answer = client.PostAsync(install, null).GetAwaiter().GetResult().StatusCode;
+                }
+                Check.Equal(HttpStatusCode.Accepted, answer);
+                jobs.StopBackgroundAsync("test").GetAwaiter().GetResult();
+            }
+            finally { jobs.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        });
+
         suite.Add("source orphans: hard rule 8 an archived APK with native code is refused and nothing is installed", () =>
         {
             using var temp = new Sandbox();

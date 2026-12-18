@@ -28,6 +28,8 @@ public sealed class BackupV1Services
     public Action? Invalidate { get; init; }
     /// <summary>The app runs in its minimal safe mode after a failed or blocked update.</summary>
     public bool SafeMode { get; init; }
+    /// <summary>0.6.0: the notice of a safe mode that has no marker (the start check failed, or the databases are missing).</summary>
+    public JsonObject? StartNotice { get; init; }
     /// <summary>Tells the app that a restore is armed (changes are refused until the restart) or cancelled.</summary>
     public Action<bool>? RestoreArmed { get; init; }
 }
@@ -110,7 +112,7 @@ internal static class BackupV1Endpoints
                 context.Response.Headers.CacheControl = "no-store";
                 if (backups is null) return Unavailable();
                 var store = backups.Store;
-                var safe = UpgradeGuard.SafeModeNotice(store);
+                var safe = (JsonObject?)backups.StartNotice?.DeepClone() ?? UpgradeGuard.SafeModeNotice(store);
                 // The migrate-without-backup token goes only to an owner or admin who can use it.
                 if (safe is not null && !AccountChoice(context, services)) safe.Remove("preview_token");
                 return Answer(new JsonObject
@@ -251,6 +253,9 @@ internal static class BackupV1Endpoints
                     return Problem(400, "Confirm the restore: send {\"stage_id\": \"...\", \"preview_token\": \"...\", \"confirm\": true} from its preview.");
                 // 0.5.3: stop (and cancel a running backup) first: a backup holds the store until it ends, so arming
                 // after it would wait for the whole backup. Nothing armed means the queue resumes.
+                // 0.6.0: a preview that is gone or whose token differs is refused before any job is stopped or cancelled.
+                if (!backups.Store.StagedTokenIs(stage, token))
+                    return Problem(409, "This preview is no longer current (the staged backup is gone or was previewed again); open the preview again.");
                 if (services.Jobs is { } jobs) await jobs.StopBackgroundAsync("A restore is armed for the next start").ConfigureAwait(false);
                 JsonObject armed;
                 try { armed = await Task.Run(() => backups.Store.Arm(stage, token)).ConfigureAwait(false); }
@@ -277,7 +282,8 @@ internal static class BackupV1Endpoints
                 if (!Allowed(context)) return Forbidden();
                 var cancelled = backups.Store.Disarm();
                 backups.RestoreArmed?.Invoke(false);
-                services.Jobs?.ResumeBackground();
+                // 0.6.0: the pause flag is shared with resets; with nothing armed this call must not start queued jobs during a running reset.
+                if (cancelled) services.Jobs?.ResumeBackground();
                 Publish("restore-cancelled");
                 return Answer(new JsonObject { ["cancelled"] = cancelled });
             }))

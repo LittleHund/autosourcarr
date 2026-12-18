@@ -57,6 +57,10 @@ internal sealed partial class ApplicationRuntime
                 job.Result("Recovered " + result["completed"]?.ToJsonString() + " interrupted chapter changes");
             }, origin: "automatic");
 
+        // 0.6.0: a database reset that was stopped after its clearing is finished first (subscriptions, manual matches,
+        // kept decisions, "Rebuild library"); kept decisions whose work came back since the last start re-attach.
+        After(TimeSpan.FromSeconds(2), () => work.Maintenance.ResumePendingReset());
+
         After(TimeSpan.FromSeconds(Math.Max(10, settings.BackgroundIdleSeconds)), () => Jobs.Enqueue(StartupMaintenanceJob, "catalogue", async job =>
         {
             job.Report(0, 4, "Repairing unsafe automatic merges");
@@ -104,6 +108,7 @@ internal sealed partial class ApplicationRuntime
                 {
                     var result = await work.Discovery.ScanAdditionalAsync(ids, (current, total, message) => job.Report(current, total, message), job.CancellationToken).ConfigureAwait(false);
                     job.Result("Additional-record scan complete; " + result["added"]?.ToJsonString() + " record(s) added");
+                    if (result["first_error"]?.GetValue<string>() is { Length: > 0 } detail) job.Detail(detail);
                 }, origin: "automatic");
             });
 
@@ -120,10 +125,21 @@ internal sealed partial class ApplicationRuntime
         // A reset that stopped before its rebuild finished left its hints: replay them (low priority, before speculative growth).
         var hints = Path.Combine(_dataDirectory!, CatalogueStructure.ResetHintFile);
         if (File.Exists(hints))
-            try { _ = work.Structure.ScheduleResetHintReplay(Jobs, hints, work.Hints); }
+            try { _ = RekeyAfter(work.Structure.ScheduleResetHintReplay(Jobs, hints, work.Hints), () => work.Maintenance); }
             // An unreadable hint file is kept (it is the only copy of the pre-reset records) and reported.
             catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
             { Errors.Record("catalogue", "The reset rebuild hints could not be replayed: " + error.Message, key: "reset-hint-replay"); }
+    }
+
+    /// <summary>0.6.0: kept decisions wait for their work; once the old catalogue was revalidated, those that came back re-attach.</summary>
+    private static JobHandle? RekeyAfter(JobHandle? replay, Func<CatalogueMaintenance?> maintenance)
+    {
+        _ = replay?.Completion.ContinueWith(task =>
+        {
+            try { maintenance()?.RekeyKeptDecisions(); }
+            catch (Exception error) when (error is ObjectDisposedException or InvalidOperationException) { _ = error; } // the app is stopping
+        }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        return replay;
     }
 
     /// <summary>
@@ -203,7 +219,7 @@ internal sealed partial class ApplicationRuntime
         {
             handle = Jobs.Enqueue(Endpoints.DiscoveryV1Endpoints.AdditionalScanJob, "crawl", async job =>
             {
-                var done = 0; var added = 0L; var failed = 0L;
+                var done = 0; var added = 0L; var failed = 0L; string? firstError = null;
                 while (done < CrawlScanRunLimit)
                 {
                     var batch = new List<long>(10); int left;
@@ -216,9 +232,11 @@ internal sealed partial class ApplicationRuntime
                     var offset = done; var total = Math.Min(CrawlScanRunLimit, done + batch.Count + left);
                     var result = await discovery.ScanAdditionalAsync(batch, (current, _, message) => job.Report(offset + current, total, message), job.CancellationToken).ConfigureAwait(false);
                     done += batch.Count; added += result["added"]?.GetValue<int>() ?? 0; failed += result["failed"]?.GetValue<int>() ?? 0;
+                    firstError ??= result["first_error"]?.GetValue<string>();
                 }
                 job.Result("Scanned " + done.ToString(System.Globalization.CultureInfo.InvariantCulture) + " new entries; " + added.ToString(System.Globalization.CultureInfo.InvariantCulture) + " record(s) added"
                     + (failed > 0 ? " · " + failed.ToString(System.Globalization.CultureInfo.InvariantCulture) + " entr" + (failed == 1 ? "y" : "ies") + " could not be scanned" : ""));
+                if (firstError is { Length: > 0 }) job.Detail(firstError);
             }, JobPriority.Low, origin: "automatic", title: "Find extra source records");
         }
         catch (Exception error) when (error is ObjectDisposedException or InvalidOperationException) { _ = error; return; }

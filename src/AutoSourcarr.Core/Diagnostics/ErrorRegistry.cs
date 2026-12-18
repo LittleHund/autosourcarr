@@ -16,8 +16,40 @@ public sealed class ErrorRegistry(RuntimeIdentity identity, SupportPrivacy priva
     /// <summary>Raised after an error is recorded, resolved or cleared (outside the lock); feeds the event stream.</summary>
     public event Action? Changed;
 
+    /// <summary>0.6.0: never throws (a redaction timeout, a failing log callback or a failing Changed subscriber must not
+    /// break the caller, which is usually already handling a failure); returns "" when the error could not be kept.</summary>
     public string Record(string component, string message, string? key = null, string severity = "error", string path = "", string method = "",
         int statusCode = 500, string errorType = "", string detail = "", JsonObject? sourceContext = null, bool pinned = false, JsonObject? context = null, Exception? exception = null)
+    {
+        try { return RecordCore(component, message, key, severity, path, method, statusCode, errorType, detail, sourceContext, pinned, context, exception); }
+        catch (Exception) { return ""; }
+    }
+
+    /// <summary>0.6.0: one support-log line for a recorded error: message, error type and the exception chain with the
+    /// innermost function of each link, so the log shows where an error came from. The row is already redacted.</summary>
+    public static (string Source, string Message) LogLine(JsonObject row)
+    {
+        var message = D.Text(row, "message"); var text = new System.Text.StringBuilder(message);
+        if (D.Text(row, "error_type") is { Length: > 0 } type) text.Append(" [").Append(type).Append(']');
+        if (D.Text(row, "method") is { Length: > 0 } method) text.Append(' ').Append(method).Append(' ').Append(D.Text(row, "path"));
+        var first = true;
+        foreach (var link in row["exception_chain"] as JsonArray ?? [])
+        {
+            if (link is not JsonObject item) continue;
+            text.Append(first ? " | " : " <- ").Append(D.Text(item, "type")); first = false;
+            if (D.Text(item, "message") is { Length: > 0 } inner && !message.Contains(inner, StringComparison.Ordinal)) text.Append(": ").Append(inner);
+            if ((item["frames"] as JsonArray)?.LastOrDefault() is JsonObject frame && D.Text(frame, "function") is { Length: > 0 } function)
+            {
+                text.Append(" (at ").Append(function);
+                if (D.Text(frame, "file") is { Length: > 0 } file) text.Append(' ').Append(Path.GetFileName(file)).Append(':').Append(frame["line"]?.ToString());
+                text.Append(')');
+            }
+        }
+        return (D.Text(row, "component") is { Length: > 0 } component ? component : "AutoSourcarr", text.ToString());
+    }
+
+    private string RecordCore(string component, string message, string? key, string severity, string path, string method,
+        int statusCode, string errorType, string detail, JsonObject? sourceContext, bool pinned, JsonObject? context, Exception? exception)
     {
         component = Cut(component.Length > 0 ? component : "AutoSourcarr", 120);
         message = Cut(privacy.Text(message.Length > 0 ? message : "Unknown error"), 2000);
@@ -31,8 +63,13 @@ public sealed class ErrorRegistry(RuntimeIdentity identity, SupportPrivacy priva
         var fullDetail = privacy.Text(detail); var chain = DiagnosticContext.ExceptionChain(exception, privacy);
         var metadata = new JsonObject { ["app_version"] = identity.Version, ["instance_id"] = identity.InstanceId,
             ["context"] = privacy.Scrub(context ?? new()), ["exception_chain"] = chain, ["detail_truncated"] = fullDetail.EnumerateRunes().Count() > 12000 };
-        recordLog?.Invoke(new() { ["component"] = component, ["message"] = message, ["error_type"] = errorType, ["status_code"] = statusCode,
-            ["path"] = privacy.Text(path), ["method"] = method, ["detail"] = Cut(fullDetail, 12000), ["exception_chain"] = chain.DeepClone() });
+        // 0.6.0: a failing log callback never loses the in-memory record.
+        try
+        {
+            recordLog?.Invoke(new() { ["component"] = component, ["message"] = message, ["error_type"] = errorType, ["status_code"] = statusCode,
+                ["path"] = privacy.Text(path), ["method"] = method, ["detail"] = Cut(fullDetail, 12000), ["exception_chain"] = chain.DeepClone() });
+        }
+        catch (Exception) { }
         var now = Now();
         string recorded;
         lock (_gate)
@@ -61,7 +98,7 @@ public sealed class ErrorRegistry(RuntimeIdentity identity, SupportPrivacy priva
             }
             recorded = id;
         }
-        Changed?.Invoke();
+        try { Changed?.Invoke(); } catch (Exception) { }
         return recorded;
     }
 

@@ -7,7 +7,7 @@ namespace AutoSourcarr.Core.Connections.Types;
 /// <summary>
 /// 0.5.1: a LibreTranslate-compatible translator in the Connections menu (CON-1), like Sonarr's connection lists. Title
 /// translation only widens searches (MAT-20). The first enabled translator wins over TRANSLATION_API_URL. 0.5.x has no
-/// built-in translator (it returns in 0.6.0). The Test is read-only: <c>GET {base}/languages</c>.
+/// built-in translator (not available yet). The Test is read-only: <c>GET {base}/languages</c>.
 /// </summary>
 public sealed class TranslationConnectionType : IConnectionType
 {
@@ -44,6 +44,19 @@ public sealed class TranslationConnectionType : IConnectionType
             return null;
         return text;
     }
+
+    /// <summary>The 0.4.x env example's TRANSLATION_API_URL: the translator helper container that 0.5 does not run (hard rule 13).</summary>
+    public const string RetiredHelperUrl = "http://autosourcarr-translate:5000";
+
+    /// <summary>
+    /// 0.6.0: a config.json converted from the 0.4.x env file still carries the old default address, which made Status
+    /// warn about a translator nobody configured. The setting counts as not set while it is exactly that address, no key
+    /// is set and TRANSLATION_MODE is not "external" (the owner's explicit choice). Decided at read time: config.json is
+    /// not rewritten, and a translator added under Connections is never affected.
+    /// </summary>
+    public static bool IsRetiredDefault(string? url, string? apiKey, string? mode) =>
+        string.Equals((url ?? "").Trim().TrimEnd('/'), RetiredHelperUrl, StringComparison.OrdinalIgnoreCase)
+        && string.IsNullOrWhiteSpace(apiKey) && !string.Equals((mode ?? "").Trim(), "external", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether the address points at this container (localhost, 127.0.0.0/8, ::1).</summary>
     public static bool IsLoopback(Uri url)

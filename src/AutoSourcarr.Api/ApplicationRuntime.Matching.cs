@@ -70,6 +70,14 @@ internal sealed partial class ApplicationRuntime
         // Phase 10 (10C): decoded thumbnail fingerprints (exact-pixel identity evidence) and remembered source cover hints.
         var thumbnails = new ThumbnailFingerprints(database, () => owner.Settings, new SuwayomiThumbnailSource(owner.SourceRuntime.Client));
         var coverHints = new CoverHints(database, () => owner.Settings, (sourceId, mangaId) => catalogue.Hydration.Schedule(sourceId, mangaId, eager: true));
+        // 0.6.0: GET /api/v1/covers/{id} and /api/v1/source-covers/{id} (never ported in 0.5.x), through the source host only.
+        catalogue.CoverRoutes = new CoverV1Services
+        {
+            Cache = catalogue.Covers, Io = owner.Io, Settings = () => owner.Settings,
+            Thumbnail = (mangaId, timeout, token) => owner.SourceRuntime.Client.FetchMangaThumbnailAsync(mangaId, timeout, token),
+            EntryHints = id => { var canonical = coverHints.RefreshPlan(id).EntryId; return (canonical, coverHints.EntryHints(canonical)); },
+            SourceHint = coverHints.SourceHint, Artwork = catalogue.Display.ArtworkSource, Recover = coverHints.ScheduleRecovery,
+        };
         // MAT-20: machine translations only widen searches (manual source search, additional-record discovery).
         // 0.5.1: a LibreTranslate connection (Connections menu) wins over TRANSLATION_API_URL.
         var translator = new Core.Translation.TranslationClient(database, () => owner.Settings)
@@ -166,12 +174,54 @@ internal sealed partial class ApplicationRuntime
             ExactThumbnails = thumbnails.ImportExactEntryIdsAsync,
         };
         _ = imports.ScheduleStartupRecovery();
+        // 0.6.0: a reset or restore cancels import jobs; their rows and runs are taken up again when background work resumes.
+        owner.Jobs.BackgroundResumed += imports.ResumeAfterPause;
 
         // Built below; the startup maintenance and reset hooks run only after OpenMatching returned.
         EditionProfiles? editionsLate = null; MixedEntries? mixedLate = null;
+        CatalogueDiscovery? discoveryLate = null; ContinuousCatalogueCrawler? crawlerLate = null; CatalogueMaintenance? maintenanceLate = null;
+        Core.Catalogue.Chapters.ChapterRefresh? refreshLate = null;
         IResetHintIngest hintIngest = new ResetHintIngest(ingest, () => owner.SourceRuntime.Client);
+        long RecordCount(long entryId) => database.Read(DatabaseFile.Catalog, s => Convert.ToInt64(s.Scalar(
+            "SELECT (SELECT COUNT(*) FROM source_matches WHERE entry_id=$id AND active=1)+(SELECT COUNT(*) FROM source_variants WHERE entry_id=$id AND active=1)",
+            ("$id", ingest.CanonicalEntryId(entryId))) ?? 0L, CultureInfo.InvariantCulture));
         var maintenance = new CatalogueMaintenance(database, writeGate, decisions, manual, new CatalogueMaintenanceHooks
         {
+            // 0.6.0: the reset's rebuild was never wired, so a reset left subscribed works empty and the old catalogue unchecked.
+            // The old records of the subscribed works (reset_rebuild_hints_for_entries) and of the whole catalogue (the hint file).
+            RebuildHintsForEntries = ids => structure.ResetRebuildHintsForEntries(ids).ToDictionary(pair => pair.Key, pair => new JsonArray(pair.Value.Select(hint => (JsonNode)new JsonObject
+            {
+                ["source_id"] = hint.SourceId, ["source_manga_id"] = hint.MangaId, ["source_title"] = hint.SourceTitle, ["match_type"] = hint.MatchType,
+                ["locked"] = hint.Locked, ["is_variant"] = hint.IsVariant, ["previous_entry_id"] = hint.PreviousEntryId,
+            }).ToArray())),
+            CaptureRebuildHints = () => structure.CaptureResetRebuildHints(owner._dataDirectory!),
+            // "Rebuild library" for one subscribed work (0.4.5 rebrowse_subbed_reset_seeds): its old records are re-proved
+            // against its trusted title; with none accepted, a priority search; then its chapters are read.
+            RebuildSubscribedEntry = async (entryId, hints, token) =>
+            {
+                var old = hints.OfType<JsonObject>().Select(hint => new ResetHint(hint["source_id"]?.GetValue<string>() ?? "", hint["source_manga_id"]?.GetValue<long>() ?? 0,
+                    hint["source_title"]?.GetValue<string>() ?? "", hint["match_type"]?.GetValue<string>() ?? "", hint["locked"]?.GetValue<bool>() == true,
+                    hint["is_variant"]?.GetValue<bool>() == true, hint["previous_entry_id"]?.GetValue<long>() ?? 0)).ToArray();
+                var proved = await structure.RevalidateResetHintsForEntryAsync(entryId, old, hintIngest, token).ConfigureAwait(false);
+                var unanswered = proved["errors"]?.GetValue<int>() ?? 0;
+                if (RecordCount(entryId) == 0 && discoveryLate is { } search)
+                {
+                    var found = await search.DiscoverMissingAsync(entryId, exhaustive: false, priorityRebuild: true, token).ConfigureAwait(false);
+                    unanswered += (found["errors"] as JsonArray)?.Count ?? 0;
+                }
+                var count = RecordCount(entryId);
+                // Hard rule 3: a source that did not answer is no evidence that the work is gone; the rebuild job reports it and tries again.
+                if (count == 0 && unanswered > 0) throw new InvalidOperationException("no source record yet; " + unanswered.ToString(CultureInfo.InvariantCulture) + " source request(s) were not answered");
+                if (count > 0) refreshLate?.ScheduleEntry(owner.Jobs, ingest.CanonicalEntryId(entryId), "automatic", Core.Jobs.JobPriority.Low);
+                return count;
+            },
+            // Finding new entries after the rebuild (schedule_continuous_catalog_discovery); off when the setting is off.
+            ScheduleContinuousDiscovery = () =>
+            {
+                if (!owner.Settings.ContinuousCatalogDiscovery || crawlerLate is not { } crawl) return false;
+                owner.ScheduleCrawler(crawl);
+                return true;
+            },
             // One-time upgrade steps (run_startup_catalog_maintenance): unwired steps would be skipped for good.
             RepairEntryAliasIntegrity = titles.RepairEntryAliasIntegrity,
             RepairSourceTitleSuffixes = titles.RepairSourceTitleSuffixes,
@@ -181,12 +231,13 @@ internal sealed partial class ApplicationRuntime
             // Phase 13: _refresh_media_variants (manga/webtoon modes, automatic media splits, title labels).
             RefreshMediaVariants = () => mixedLate!.RefreshMediaVariants(),
             // A reset's rebuild hints are replayed as a job (schedule_reset_hint_replay).
-            ScheduleHintReplay = path => structure.ScheduleResetHintReplay(owner.Jobs, path, hintIngest) is not null,
+            ScheduleHintReplay = path => RekeyAfter(structure.ScheduleResetHintReplay(owner.Jobs, path, hintIngest), () => maintenanceLate) is not null,
             ClearCovers = catalogue.Covers.ClearAllAsync,
             RepairUnsafeAutomaticMerges = duplicates.RepairUnsafeAutomaticMerges,
             ResetCaches = () => { duplicates.Invalidate(); titles.LoadAliasCache(); },
             AfterResetRebuild = imports.RecheckAfterReset,
         }, library, owner.Jobs, entryView, owner._dataDirectory);
+        maintenanceLate = maintenance;
         duplicates.SourceAttachmentRepair = () => maintenance.RepairUnsafeAutomaticSourceAttachments();
 
         // Phase 10: colour detection samples real pages of the served candidates (IPageImageSource).
@@ -223,6 +274,7 @@ internal sealed partial class ApplicationRuntime
         var reading = OpenReading(owner, library, new ReadingInputs(decisions, identity, ingest, discovery, providers, candidatePages, coverHints,
             translator, translatedNames));
         chapterRefresh = reading.Chapters.Refresh;
+        refreshLate = chapterRefresh; discoveryLate = discovery;
         // Phase 13: the continuous catalogue crawler (0.4.5 schedule_continuous_catalog_discovery) as a low-priority job.
         string[] ahead = ["subbed-reset-rebuild", "reset-hint-replay", "import-discovery", "import-resolve", "import-recovery", "backup-import", "suwayomi-import"];
         string[] enrichment = ["translation-enrichment", Endpoints.DiscoveryV1Endpoints.MetadataRepairJob.Name, Endpoints.DiscoveryV1Endpoints.AdditionalScanJob.Name,
@@ -235,6 +287,7 @@ internal sealed partial class ApplicationRuntime
             Backlog = () => owner.Jobs.Active(enrichment) + owner.CrawlScanBacklog(),
             NewlyCatalogued = ids => owner.ScheduleCrawlEnrichment(discovery, ids),
         };
+        crawlerLate = crawler;
         owner._startup = new StartupWork(maintenance, titles, structure, duplicates, discovery, library, hintIngest, crawler);
 
         var review = new ReviewV1Services

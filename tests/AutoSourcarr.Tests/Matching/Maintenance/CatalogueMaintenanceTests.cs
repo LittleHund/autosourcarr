@@ -138,10 +138,12 @@ public static class CatalogueMaintenanceTests
             var alpha = ManualFixture.Entry(database, "Alpha"); ManualFixture.Record(database, alpha, "a", 10, "Alpha");
             var beta = ManualFixture.Entry(database, "Beta"); ManualFixture.Record(database, beta, "b", 20, "Beta");
             var gone = ManualFixture.Entry(database, "Gone"); ManualFixture.Record(database, gone, "c", 30, "Gone");
+            // 0.6.0: a work without any source record that is not subscribed cannot come back; only its decisions are dropped.
+            var shell = ManualFixture.Entry(database, "Shell");
             database.Write(DatabaseFile.Catalog, c =>
             {
-                c.Execute("INSERT INTO duplicate_reviews(left_entry_id,right_entry_id,decision,reviewed_at) VALUES($a,$b,'not_duplicate','t'),($a,$g,'not_duplicate','t'),($b,$g,'duplicate','t')",
-                    ("$a", alpha), ("$b", beta), ("$g", gone));
+                c.Execute("INSERT INTO duplicate_reviews(left_entry_id,right_entry_id,decision,reviewed_at) VALUES($a,$b,'not_duplicate','t'),($a,$g,'not_duplicate','t'),($b,$g,'duplicate','t'),($a,$s,'not_duplicate','t')",
+                    ("$a", alpha), ("$b", beta), ("$g", gone), ("$s", shell));
                 c.Execute("INSERT INTO titles(entry_id,title,normalized,title_type) VALUES($a,'Alpha Alias','alpha alias','manual')", ("$a", alpha));
                 c.Execute("INSERT INTO preferred_title_overrides(entry_id,title,updated_at) VALUES($a,'Alpha Prime','t')", ("$a", alpha));
                 c.Execute("INSERT INTO manual_separate_records(target_entry_id,source_id,source_manga_id,separate_entry_id_hint,created_at,updated_at) VALUES($a,'b',20,$b,'t','t'),($g,'a',10,NULL,'t','t')",
@@ -159,29 +161,45 @@ public static class CatalogueMaintenanceTests
             var cleared = maintenance.ClearTables(full: false, Owner);
             Check.True(cleared["summary"]!.GetValue<string>().Contains("dropped", StringComparison.Ordinal), "the summary states what a normal reset drops");
             Check.Equal(0L, ManualFixture.Count(database, "SELECT COUNT(*) FROM entries"));
-            Check.Equal(2L, ManualFixture.Count(database, "SELECT COUNT(*) FROM duplicate_reviews WHERE decision='not_duplicate'"));
+            Check.Equal(3L, ManualFixture.Count(database, "SELECT COUNT(*) FROM duplicate_reviews WHERE decision='not_duplicate'"));
             Check.Equal(0L, ManualFixture.Count(database, "SELECT COUNT(*) FROM duplicate_reviews WHERE decision='duplicate'"));
             Check.Equal(1L, ManualFixture.Count(database, "SELECT COUNT(*) FROM deleted_source_records"));
-            // The rebuild brings Alpha and Beta back (their records reattach); Gone does not come back.
+            // The rebuild brings Alpha and Beta back (their records reattach); Gone is not back yet (0.6.0: its decisions wait).
             var alpha2 = ManualFixture.Entry(database, "Alpha"); ManualFixture.Record(database, alpha2, "a", 10, "Alpha");
             var beta2 = ManualFixture.Entry(database, "Beta"); ManualFixture.Record(database, beta2, "b", 20, "Beta");
             var rekeyed = maintenance.RekeyKeptDecisions();
             Check.Equal(1, rekeyed["different_works_reviews"]!["kept"]!.GetValue<int>());
             Check.Equal(1, rekeyed["different_works_reviews"]!["dropped"]!.GetValue<int>());
-            Check.Equal(1, rekeyed["separate_rules"]!["dropped"]!.GetValue<int>());
+            Check.Equal(0, rekeyed["separate_rules"]!["dropped"]!.GetValue<int>());
+            Check.True(rekeyed["pending"]!.GetValue<bool>() && rekeyed["waiting_works"]!.GetValue<int>() == 1, "Gone's decisions wait: " + rekeyed.ToJsonString());
             Check.True(manual.IsRejected(alpha2, beta2), "the different-works review follows the restored works");
             Check.True(manual.IsSeparatedFrom(alpha2, "b", 20), "the separate rule follows the restored work");
-            Check.Equal(0L, ManualFixture.Count(database, "SELECT COUNT(*) FROM manual_separate_records r WHERE NOT EXISTS(SELECT 1 FROM entries e WHERE e.id=r.target_entry_id)"));
+            Check.Equal(1L, ManualFixture.Count(database, "SELECT COUNT(*) FROM manual_separate_records r WHERE NOT EXISTS(SELECT 1 FROM entries e WHERE e.id=r.target_entry_id)"));
             Check.Equal(1L, ManualFixture.Count(database, "SELECT COUNT(*) FROM titles WHERE title_type='manual' AND title='Alpha Alias' AND entry_id=" + alpha2.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             Check.Equal("Alpha Prime", database.Read(DatabaseFile.Catalog, c => c.Scalar("SELECT preferred_title FROM entries WHERE manual_preferred_title=1") as string));
-            Check.Equal(0L, ManualFixture.Count(database, "SELECT COUNT(*) FROM settings WHERE key='" + CatalogueMaintenance.CarrySetting + "'"));
-            Check.True(maintenance.RekeyKeptDecisions()["pending"]!.GetValue<bool>() == false, "re-keying runs once per reset");
-            Check.Equal(1, rekeyed["library_works"]!["kept"]!.GetValue<int>()); Check.Equal(1, rekeyed["library_works"]!["dropped"]!.GetValue<int>());
-            Check.Equal(alpha2, database.Read(DatabaseFile.Catalog, c => (long)c.Scalar("SELECT entry_id FROM library_series WHERE in_library=1")!));
+            Check.Equal(1L, ManualFixture.Count(database, "SELECT COUNT(*) FROM settings WHERE key='" + CatalogueMaintenance.CarrySetting + "'"));
+            Check.Equal(1, rekeyed["library_works"]!["kept"]!.GetValue<int>()); Check.Equal(0, rekeyed["library_works"]!["dropped"]!.GetValue<int>());
+            Check.Equal(alpha2, database.Read(DatabaseFile.Catalog, c => (long)c.Scalar("SELECT entry_id FROM library_series WHERE in_library=1 AND series_name='Alpha'")!));
             Check.Equal(1L, ManualFixture.Count(database, "SELECT COUNT(*) FROM library_tracking WHERE monitored=1 AND entry_id=" + alpha2.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-            Check.Equal(1L, ManualFixture.Count(database, "SELECT COUNT(*) FROM library_tracking"));
+            Check.Equal(2L, ManualFixture.Count(database, "SELECT COUNT(*) FROM library_tracking"));
             Check.Equal(1L, ManualFixture.Count(database, "SELECT COUNT(*) FROM library_downloads WHERE entry_id=" + alpha2.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-            Check.Equal("unknown", database.Read(DatabaseFile.Catalog, c => c.Scalar("SELECT json_extract(observation_json,'$.download_state') FROM library_tracking") as string));
+            Check.Equal("unknown", database.Read(DatabaseFile.Catalog, c => c.Scalar("SELECT json_extract(observation_json,'$.download_state') FROM library_tracking WHERE entry_id=$a", ("$a", alpha2)) as string));
+            // 0.6.0: a second reset before Gone is back never overwrites the pending carry; Gone's decisions re-attach when its record returns.
+            maintenance.ClearTables(full: false, Owner);
+            Check.True(maintenance.RekeyKeptDecisions()["pending"]!.GetValue<bool>(), "Gone still waits after a second reset");
+            var alpha3 = ManualFixture.Entry(database, "Alpha"); ManualFixture.Record(database, alpha3, "a", 10, "Alpha");
+            var gone2 = ManualFixture.Entry(database, "Gone"); ManualFixture.Record(database, gone2, "c", 30, "Gone");
+            var later = maintenance.RekeyKeptDecisions();
+            Check.True(later["pending"]!.GetValue<bool>(), "Beta is not back after the second reset: " + later.ToJsonString());
+            Check.True(manual.IsRejected(alpha3, gone2), "the different-works review of the late work re-attaches");
+            Check.True(manual.IsSeparatedFrom(gone2, "a", 10), "its separate rule re-attaches");
+            Check.Equal(gone2, database.Read(DatabaseFile.Catalog, c => (long)c.Scalar("SELECT entry_id FROM library_series WHERE series_name='Gone'")!));
+            Check.Equal(1L, ManualFixture.Count(database, "SELECT COUNT(*) FROM library_tracking WHERE monitored=1 AND entry_id=" + gone2.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            Check.Equal(1L, ManualFixture.Count(database, "SELECT COUNT(*) FROM titles WHERE title_type='manual' AND title='Alpha Alias' AND entry_id=" + alpha3.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            var beta3 = ManualFixture.Entry(database, "Beta"); ManualFixture.Record(database, beta3, "b", 20, "Beta");
+            Check.True(maintenance.RekeyKeptDecisions()["pending"]!.GetValue<bool>() == false, "every work is back: the carry is closed");
+            Check.True(manual.IsRejected(alpha3, beta3), "the review between Alpha and Beta survived both resets");
+            Check.Equal(0L, ManualFixture.Count(database, "SELECT COUNT(*) FROM settings WHERE key='" + CatalogueMaintenance.CarrySetting + "'"));
         });
     }
 }

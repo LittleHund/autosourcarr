@@ -6,6 +6,15 @@ namespace AutoSourcarr.Core.Imaging;
 
 public sealed record CoverData(ReadOnlyMemory<byte> Content, string ContentType);
 
+/// <summary>
+/// 0.6.0: a loader could not ask for the cover right now (local timeout, capacity or pacing deferral, source host down).
+/// Hard rule 3: that says nothing about the cover, so the fill ends without the 30 s failure memory.
+/// </summary>
+public sealed class CoverLoadDeferredException(string message, bool timedOut, Exception? inner = null) : Exception(message, inner)
+{
+    public bool TimedOut { get; } = timedOut;
+}
+
 /// <summary>Bounded per-key cover fills with independent inline waiting, disk freshness and physical ownership.</summary>
 public sealed class CoverCache : IAsyncDisposable
 {
@@ -168,6 +177,7 @@ public sealed class CoverCache : IAsyncDisposable
         {
             if (deadline.IsCancellationRequested && !fill.Stop.IsCancellationRequested) RememberFailure(key, fill.Generation); return null;
         }
+        catch (CoverLoadDeferredException) { return null; }
         catch (Exception) { RememberFailure(key, fill.Generation); return null; }
         finally
         {
@@ -255,6 +265,8 @@ public sealed class CoverCache : IAsyncDisposable
         using var owned = _owner.Enter(); using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _owner.CancellationToken);
         return await _io.RunAsync(operation, linked.Token).ConfigureAwait(false);
     }
+    /// <summary>0.6.0: the last fill of this key failed for good less than 30 s ago (GetAsync answers null without loading).</summary>
+    public bool RecentlyFailed(string key) { lock (_gate) return _failures.TryGet(key, out var until) && until > _monotonic(); }
     private void RememberFailure(string key, object generation)
     { lock (_gate) if (_generations.TryGetValue(key, out var known) && ReferenceEquals(known, generation)) _failures.Set(key, _monotonic() + 30); }
     private void Remember(string key, bool present, double seconds, double ttl) => _presence.Set(key, new(_monotonic() + Math.Max(0, seconds), present, ttl));

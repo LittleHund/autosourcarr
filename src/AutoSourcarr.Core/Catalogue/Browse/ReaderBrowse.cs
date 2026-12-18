@@ -13,6 +13,8 @@ namespace AutoSourcarr.Core.Catalogue.Browse;
 /// <summary>When reader data is considered old enough to refresh in the background (READ-3).</summary>
 public sealed record ReaderFreshness(TimeSpan Feeds, TimeSpan Chapters, int PageSize)
 {
+    /// <summary>0.6.0: how many Popular/Latest pages the feed crawl saves (BROWSE_PREFETCH_PAGES); deeper pages do not exist.</summary>
+    public int FeedPages { get; init; } = 2;
     public static ReaderFreshness Default { get; } = new(TimeSpan.FromMinutes(10), TimeSpan.FromHours(6), 50);
 }
 
@@ -38,6 +40,8 @@ public sealed class ReaderBrowse(SqliteDatabase database, object sourceWriteGate
     public JobQueue? Jobs { get; init; }
     /// <summary>Refreshes one record's details (metadata hydration) for Refresh with fetch_details.</summary>
     public Action<string, long>? HydrateDetails { get; init; }
+    /// <summary>0.6.0: told when the background chapter refresh of a work could not be queued (the read still answers).</summary>
+    public Action<long, Exception>? ScheduleFailed { get; init; }
 
     public Task<JsonObject> SourcesAsync(CancellationToken cancellationToken) => read.SourcesAsync(cancellationToken);
 
@@ -52,8 +56,11 @@ public sealed class ReaderBrowse(SqliteDatabase database, object sourceWriteGate
     public void ChaptersRead(long entryId)
     {
         // A background refresh that cannot be queued (deleted work, shutdown) never fails the read it follows.
+        // 0.6.0: that includes a busy database ("database is locked"); it is reported, not swallowed.
         try { refresh.ScheduleIfStale(Jobs, entryId, _freshness().Chapters); }
-        catch (Exception error) when (error is KeyNotFoundException or ObjectDisposedException or InvalidOperationException) { }
+        catch (Exception error) when (error is KeyNotFoundException or ObjectDisposedException) { }
+        catch (Exception error) when (error is not OperationCanceledException)
+        { try { ScheduleFailed?.Invoke(entryId, error); } catch (Exception) { /* reporting never breaks the read */ } }
     }
 
     public async Task<JsonObject> RefreshAsync(long entryId, bool fetchDetails, bool fetchChapters, CancellationToken cancellationToken)
@@ -61,7 +68,9 @@ public sealed class ReaderBrowse(SqliteDatabase database, object sourceWriteGate
         _ = await read.EntryAsync(entryId, cancellationToken).ConfigureAwait(false); // 404 for unknown works
         if (fetchDetails && HydrateDetails is { } hydrate)
             foreach (var record in refresh.Records(entryId)) hydrate(record.SourceId, record.MangaId);
-        if (fetchChapters) await refresh.RefreshEntryAsync(entryId, null, cancellationToken).ConfigureAwait(false);
+        // 0.6.0: the reader waits for this answer, so the refresh ends at REFRESH_OVERALL_TIMEOUT and the stored chapters
+        // are answered; records that were not reached stay due for the background refresh.
+        if (fetchChapters) await refresh.RefreshEntryAsync(entryId, null, cancellationToken, limited: true).ConfigureAwait(false);
         var entry = await read.EntryAsync(entryId, cancellationToken).ConfigureAwait(false);
         var list = await io.RunAsync(() => chapters.ListChapters(entryId), cancellationToken).ConfigureAwait(false);
         return new JsonObject { ["entry"] = entry, ["chapters"] = new JsonArray(list.Select(row => (JsonNode)row).ToArray()) };
@@ -101,6 +110,13 @@ public sealed class ReaderBrowse(SqliteDatabase database, object sourceWriteGate
             """, ("$mode", mode), ("$page", request.Page)).FirstOrDefault(row => Ids(row.Text("entry_ids_json")).Count > 0));
         if (saved is null)
         {
+            // 0.6.0: the crawl saves pages 1..depth only. A deeper page will never exist, so it ends the list instead of
+            // answering "preparing" forever and queueing a full feed crawl per attempt.
+            if (request.Page > Math.Max(1, _freshness().FeedPages)) return new JsonObject
+            {
+                ["items"] = new JsonArray(), ["page_size"] = size, ["has_next_page"] = false, ["source_errors"] = new JsonArray(), ["cache_hit"] = true,
+                ["persistent_cache"] = true, ["cache_updated_at"] = null, ["cache_age_seconds"] = null, ["refreshing"] = false, ["cataloged_entries"] = 0,
+            };
             ScheduleFeedRefresh?.Invoke();
             throw new ReaderBrowsePendingException();
         }
@@ -112,7 +128,7 @@ public sealed class ReaderBrowse(SqliteDatabase database, object sourceWriteGate
         return new JsonObject
         {
             ["items"] = new JsonArray(items.Select(item => (JsonNode)item).ToArray()), ["page_size"] = size,
-            ["has_next_page"] = saved.Flag("has_next_page"), ["source_errors"] = JsonNode.Parse(saved.Text("source_errors_json", "[]")) ?? new JsonArray(),
+            ["has_next_page"] = saved.Flag("has_next_page") && request.Page < Math.Max(1, _freshness().FeedPages), ["source_errors"] = JsonNode.Parse(saved.Text("source_errors_json", "[]")) ?? new JsonArray(),
             ["cache_hit"] = true, ["persistent_cache"] = true, ["cache_updated_at"] = saved.Text("updated_at"),
             ["cache_age_seconds"] = double.IsFinite(age.TotalSeconds) ? Math.Round(age.TotalSeconds, 3) : null, ["refreshing"] = refreshing, ["cataloged_entries"] = 0,
         };

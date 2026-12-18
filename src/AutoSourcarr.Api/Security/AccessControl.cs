@@ -277,10 +277,15 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
     public static void ClearCookie(HttpContext context) =>
         context.Response.Cookies.Delete(SessionCookie, new CookieOptions { Path = "/", SameSite = SameSiteMode.Strict, Secure = IsHttps(context) });
 
-    /// <summary>HTTPS directly, or reported by a trusted proxy that ends HTTPS (X-Forwarded-Proto).</summary>
-    private static bool IsHttps(HttpContext context) => context.Request.IsHttps
-        || context.Items.TryGetValue(TrustedProxyItem, out var trusted) && trusted is true
-            && context.Request.Headers["X-Forwarded-Proto"].ToString().Split(',')[0].Trim().Equals("https", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// HTTPS directly, or reported by X-Forwarded-Proto. 0.6.0: the header counts from any peer, for this cookie flag
+    /// only. With forms sign-in AUTH_TRUSTED_PROXIES is optional, so a TLS proxy that is not listed left the session
+    /// cookie without Secure. The flag only narrows where the browser sends the cookie: a client that claims https
+    /// falsely gets a cookie its own browser will not send back over http, and nobody else is affected. Nothing else
+    /// (identity, client address) reads the header from an unlisted peer.
+    /// </summary>
+    internal static bool IsHttps(HttpContext context) => context.Request.IsHttps
+        || context.Request.Headers["X-Forwarded-Proto"].ToString().Split(',')[0].Trim().Equals("https", StringComparison.OrdinalIgnoreCase);
 
     private static bool Same(string actual, string expected)
     {

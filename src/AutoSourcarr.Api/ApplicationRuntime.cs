@@ -22,7 +22,7 @@ namespace AutoSourcarr.Api;
 /// Additional domain routes remain migration work; this is not default-runtime promotion.</summary>
 internal sealed partial class ApplicationRuntime : IAsyncDisposable
 {
-    internal const string Version = "0.5.5";
+    internal const string Version = "0.6.0";
     private readonly object _closeGate = new();
     private readonly object _catalogueWriteGate = new();
     private readonly OperationOwner _http = new();
@@ -99,7 +99,14 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
     private ApplicationRuntime(AutoSourcarrSettings settings)
     {
         Settings = settings; Identity = RuntimeIdentity.Create(Version);
-        Tasks = new(); Lanes = new(settings, Tasks); Errors = new(Identity, Privacy);
+        Tasks = new(); Lanes = new(settings, Tasks); Errors = new(Identity, Privacy, recordLog: row =>
+        {
+            // 0.6.0: every recorded error also reaches the support log and docker logs with its type and chain. The log store
+            // is created later (after the databases are checked), so it is read at call time; before that the line goes to stdout.
+            var line = ErrorRegistry.LogLine(row);
+            if (_logs is { } logs) logs.Record(line.Source, line.Message);
+            else if (StdoutLogging()) Console.Out.WriteLine(DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture) + " [" + line.Source + "] " + line.Message);
+        });
         // PERF-8: one event stream; task and error changes are coalesced so a busy list does not flood the browser.
         Tasks.Changed += () => Events.Pulse("tasks", TimeSpan.FromMilliseconds(250));
         Errors.Changed += () => Events.Pulse("errors", TimeSpan.FromMilliseconds(500));
@@ -144,6 +151,10 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
     /// </summary>
     internal const int RestartExitCode = 75;
     private int _restartRequested;
+    private bool _pathsScrubbed;
+
+    /// <summary>0.6.0: the start must be repeated in a new process (a restore at start replaced config.json); exit <see cref="RestartExitCode"/>.</summary>
+    internal sealed class RestartRequiredException(string message) : Exception(message);
     internal bool RestartRequested => Volatile.Read(ref _restartRequested) == 1;
 
     /// <summary>Stops normally (every cleanup step runs) and makes the process exit with <see cref="RestartExitCode"/>.</summary>
@@ -236,15 +247,26 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         });
     }
 
-    /// <summary>The external sign-in problem (no or unusable AUTH_TRUSTED_PROXIES), or null.</summary>
-    internal string? SignInProblem => Settings.AuthMethod == "external"
-        ? AutoSourcarr.Core.Settings.TrustedProxies.Problems(Settings.AuthTrustedProxies, external: true).FirstOrDefault() : null;
+    internal const string NoExternalOwnerMessage = "External sign-in has no owner: no account is bound to an external user, so nobody can "
+        + "manage accounts, sign-in settings or the admin token. Set AUTH_OWNER_EXTERNAL_USER to your sign-in name at the provider and restart.";
+
+    /// <summary>The external sign-in problem (no or unusable AUTH_TRUSTED_PROXIES, or 0.6.0: no bound owner), or null.</summary>
+    internal string? SignInProblem => Settings.AuthMethod != "external" ? null
+        : AutoSourcarr.Core.Settings.TrustedProxies.Problems(Settings.AuthTrustedProxies, external: true).FirstOrDefault() ?? ExternalOwnerProblem;
+
+    /// <summary>0.6.0: external sign-in makes an owner only of the bound account; without one the owner-only pages are closed to everyone.</summary>
+    internal string? ExternalOwnerProblem => Settings.AuthMethod == "external" && _access is { } access
+        && !access.Accounts.Accounts().Any(account => account.Role == AutoSourcarr.Core.Accounts.Role.Owner && account.Source == "external")
+            ? NoExternalOwnerMessage : null;
 
     /// <summary>Phase 13 audit: a persistent admin notice while external sign-in cannot trust any proxy.</summary>
     private void RecordSignInNotice()
     {
-        if (SignInProblem is { } problem)
+        if (Settings.AuthMethod != "external") return;
+        if (AutoSourcarr.Core.Settings.TrustedProxies.Problems(Settings.AuthTrustedProxies, external: true).FirstOrDefault() is { } problem)
             Errors.Record("Sign-in", problem, key: "auth-trusted-proxies", pinned: true, statusCode: 503, errorType: "AuthTrustedProxiesMissing");
+        if (ExternalOwnerProblem is { } owner)
+            Errors.Record("Sign-in", owner, key: "auth-external-owner", pinned: true, statusCode: 503, errorType: "AuthExternalOwnerMissing");
     }
 
     /// <summary>Environment keys that load or inject code (dynamic loader, .NET/CLR hooks, JVM option files) or are not plain names.</summary>
@@ -281,12 +303,16 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                 // An absent configured database mount must never become an empty replacement.
                 var data = DatabasePaths.Resolve(startup.Settings with { DatabaseDir = null }).Directory;
                 owner._dataDirectory = data;
-                var paths = DatabasePaths.Resolve(startup.Settings);
-                owner._roots = InstanceRoots.Acquire([data, startup.ConfigurationRoot, paths.Directory]);
+                // 0.6.0: the instance locks first, then an interrupted database swap is replayed, and only then the strict
+                // check that a separate DATABASE_DIR holds both files (the swap has them set aside under other names; the
+                // check used to end every start with "DATABASE_DIR is missing catalog.sqlite" before the journal was read).
+                owner._roots = InstanceRoots.Acquire([data, startup.ConfigurationRoot, DatabasePaths.Locate(startup.Settings).Directory]);
+                var (paths, recoveredSwap) = AutoSourcarr.Core.Backup.InstanceBackupStore.ResolvePaths(startup.Settings, data, startup.ConfigurationRoot);
                 // PERF-9: diagnostics name the instance folders, never their absolute paths.
                 owner.Privacy.RegisterPath("data", data); owner.Privacy.RegisterPath("config", startup.ConfigurationRoot);
                 owner.Privacy.RegisterPath("database", paths.Directory); owner.Privacy.RegisterPath("library", startup.Settings.LibraryDir);
-                owner._database = new(startup.Settings);
+                owner._pathsScrubbed = true;
+                owner._database = new(startup.Settings, paths);
                 // Phase 12: before any database is opened, an interrupted swap is finished or undone and an armed restore
                 // is applied (journalled); then SET-9 takes an automatic backup before every update or migration. A failed
                 // migration swaps the databases back and the app starts in its minimal safe mode (no retry loop).
@@ -299,10 +325,28 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                     owner._upgradeLog.Add(message);
                     if (StdoutLogging()) Console.Out.WriteLine(DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture) + " [Update] " + owner.Privacy.Text(message));
                 }
-                owner._restoreResult = owner._backups.ApplyAtStart(Upgrade);
-                owner._upgrade = AutoSourcarr.Core.Backup.UpgradeGuard.Run(owner._backups, owner.Database,
+                // 0.6.0: no failure of these steps may end the process: under a container restart policy that is a restart
+                // loop without any UI to restore a backup with. Each one ends in the safe mode with its scrubbed message.
+                AutoSourcarr.Core.Backup.UpgradeOutcome StartFailed(string step, Exception error)
+                {
+                    var message = owner.Privacy.Text(AutoSourcarr.Core.Diagnostics.ErrorText.Of(error));
+                    Upgrade(step + " failed at start (" + message + "); starting in safe mode.");
+                    return new(AutoSourcarr.Core.Backup.UpgradeGuard.StartFailed, null, Version, null, message);
+                }
+                try { owner._restoreResult = owner._backups.ApplyAtStart(Upgrade, recoveredSwap); }
+                catch (Exception error) when (error is not OutOfMemoryException) { owner._upgrade = StartFailed("The restore step", error); }
+                // 0.6.0: the settings of this process were loaded before the restore replaced config.json. The image restarts
+                // (exit 75, like the setup restart) so everything runs on the restored settings, not only the Settings page.
+                if (hosted && owner._upgrade is null && owner._restoreResult?["status"]?.GetValue<string>() == "restored"
+                    && owner._restoreResult["settings_changed"]?.GetValue<bool>() == true)
+                    throw new RestartRequiredException("The restore replaced config.json; AutoSourcarr restarts to load the restored settings.");
+                owner._upgrade ??= AutoSourcarr.Core.Backup.UpgradeGuard.Run(owner._backups, owner.Database,
                     () => new SchemaMigrator(owner.Database).Initialize(), Upgrade);
-                if (!owner._upgrade.SafeMode) owner._preferences = new(owner.Database);
+                if (!owner._upgrade.SafeMode)
+                {
+                    try { owner._preferences = new(owner.Database); }
+                    catch (Exception error) when (error is not OutOfMemoryException) { owner._upgrade = StartFailed("Opening the catalogue", error); }
+                }
                 owner._logs = new(owner._logIo, owner.Identity, owner.Privacy, data)
                 {
                     // 0.5.1: the image sets AUTOSOURCARR_LOG_STDOUT=true so docker logs shows the app's log; "false" in Compose turns it off.
@@ -362,10 +406,9 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             else owner._source = await SourceEngineController.CreateExternalAsync(startup.Settings, launch, environment, owner._admin, owner.Io,
                 owner.Preferences, owner.Privacy, owner.Errors).ConfigureAwait(false);
             // Task history survives restarts (0.4.x task_journal): finished tasks are reloaded, interrupted ones are marked.
-            owner._journal = new TaskJournal(owner.Database, owner.Tasks, owner.Io, owner.Privacy);
+            owner._journal = new TaskJournal(owner.Database, owner.Tasks, owner.Io, owner.Privacy, log: line => owner._logs?.Record("Tasks", line));
             await owner._journal.StartAsync(cancellationToken).ConfigureAwait(false);
             owner.RecordUpgrade();
-            owner.RecordSignInNotice();
             // PERF-2: cgroups for job processes are named per instance, so two instances never share one.
             AutoSourcarr.Core.Jobs.ProcessResourceLimits.InstanceName = owner.Identity.InstanceId.Length > 12 ? owner.Identity.InstanceId[..12] : owner.Identity.InstanceId;
             owner._attention = new(owner.Database, owner.Io, privacy: owner.Privacy);
@@ -373,6 +416,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             owner._catalogue = await CatalogueRuntime.CreateAsync(owner.Database, owner._catalogueWriteGate,
                 owner._dataDirectory!, () => owner.Settings, owner.Io, owner._source.Client, owner.Tasks, owner.Lanes, owner.Logs, cancellationToken).ConfigureAwait(false);
             owner._access = OpenAccounts(owner, startup);
+            owner.RecordSignInNotice(); // 0.6.0: after the accounts are open, it also reports a missing external owner
             owner._sourceConfiguration = new AutoSourcarr.Core.Sources.Configuration.SourceConfigurationStore(owner.Database, owner._catalogueWriteGate,
                 () => owner.Settings.SourceLanguages.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal),
                 // Discovery and duplicate invalidations are acted on by the matching phase (8); recorded until then.
@@ -410,6 +454,20 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             { Jobs = owner.Jobs };
             if (useHost)
             {
+                // 0.6.0 (audit 06 #4, hard rule 5): a repair that was interrupted after its jar was installed recorded no
+                // outcome; once the source host answers, the jar from before that repair is installed again.
+                var stop = owner._healthStop.Token;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        while (!owner._source.Cached().Ready) await Task.Delay(TimeSpan.FromSeconds(5), stop).ConfigureAwait(false);
+                        foreach (var report in await domainRepair.RecoverInterruptedAsync(stop).ConfigureAwait(false))
+                            owner.Logs.Record("Source repair", "Interrupted repair of " + (report["package"]?.GetValue<string>() ?? "") + ": " + (report["message"]?.GetValue<string>() ?? ""));
+                    }
+                    catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+                    catch (Exception error) { owner.Errors.Record("Source repair", "Restoring after an interrupted repair failed: " + error.Message, "source-repair-recovery|" + error.GetType().Name); }
+                }, CancellationToken.None);
                 owner._autoRepair = AutoSourcarr.Core.Repair.Migration.AutoRepairWatcher.Create(maintenanceRoot, maintenance, healthStore, orphans, domainRepair,
                     owner._publicFetcher, ready: () => owner._source.Cached().Ready,
                     record: summary => owner.Logs.Record("Source repair", "Automatic repair pass: " + (summary["message"]?.GetValue<string>() ?? "")),
@@ -491,7 +549,8 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             var libraryManager = owner._libraryManager!;
             owner._apiV1 = new ApiV1Services(() => owner.Settings, startup.ConfigurationRoot, startup.Conversion, startup.Environment,
                 values => owner.Privacy.Register(values), new Core.Catalogue.CatalogueStatusStats(owner.Database, () => owner.Settings,
-                    duplicates: () => owner._duplicates?.SnapshotSummary() ?? new JsonObject { ["ready"] = false }, pausedSources: owner.SourceResults.PausedCount),
+                    duplicates: () => owner._duplicates?.SnapshotSummary() ?? new JsonObject { ["ready"] = false }, pausedSources: owner.SourceResults.PausedCount,
+                    activeJobs: names => owner.Jobs.Active(names), translationEnabled: () => owner._translator?.Enabled ?? false),
                 owner.RequestRestart, health: owner.HealthAsync, databasePaths: () => owner.Database.Paths,
                 moveDatabase: path => DatabaseRelocation.Move(owner.Database, path, directory => owner._apiV1!.Editor.SaveDatabaseDirectory(directory),
                     claimTarget: target => owner.KeepRoot(InstanceRoots.Acquire([target]))))
@@ -548,7 +607,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                     ReadInstalledJar = (package, token) => owner._source.Client.ReadExtensionJarAsync(package, token),
                     Raws = rawRoutes,
                     RunnerCheck = owner._repairIsolation is { } isolation ? isolation.SelfCheckAsync : null,
-                    Isolation = owner._repairIsolation is { } probe ? () => probe.Probe().Json() : null,
+                    Isolation = owner._repairIsolation is { } probe ? probe.Status : null,
                     // Hard rule 6: the user-confirmed "Fixed" verdicts survive restarts (Tasks → Repairs).
                     Confirmations = repairConfirmations,
                 },
@@ -625,6 +684,11 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         catch (Exception primary)
         {
             owner._logs?.Record("Startup", "Application composition failed: " + AutoSourcarr.Core.Diagnostics.ErrorText.Of(primary));
+            // 0.6.0: before the log store exists the reason was lost (docker logs showed only the error type). Once the
+            // secrets and the instance folders are registered, the scrubbed message goes to stdout.
+            if (owner._logs is null && owner._pathsScrubbed && primary is not (OperationCanceledException or RestartRequiredException))
+                Console.Out.WriteLine(DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture) + " [Startup] "
+                    + owner.Privacy.Text("Application composition failed: " + AutoSourcarr.Core.Diagnostics.ErrorText.Of(primary)));
             try { await owner.DisposeAsync().ConfigureAwait(false); }
             catch (Exception cleanup) { throw new AggregateException("Application startup and owned cleanup failed.", primary, cleanup); }
             throw;
@@ -871,6 +935,12 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             ["ok"] = null, ["checked"] = false, ["configured"] = configured, ["url"] = url,
             ["warning"] = "Not checked by this version; the check returns with conversion phase " + phase + "."
         };
+        // 0.6.0: the app's own library counts (stats.library, cached with the other counts), so the Status and Statistics
+        // tiles have numbers without a main Suwayomi; null while the counts are not available.
+        var library = LibraryStatus();
+        library["own_entries"] = stats["library"]?["entries"]?.DeepClone();
+        library["own_downloaded_chapters"] = stats["library"]?["downloaded_chapters"]?.DeepClone();
+        library["own_downloaded_bytes"] = stats["library"]?["downloaded_bytes"]?.DeepClone();
         return new JsonObject
         {
             ["ok"] = true,
@@ -881,11 +951,11 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             // SRC-5 / phase 13: what the source host and its WebView run under (Landlock sandbox, user); never blocks sources.
             ["source_sandbox"] = _hostProcess?.SandboxState.Json(),
             ["sign_in"] = new JsonObject { ["method"] = settings.AuthMethod, ["problem"] = SignInProblem },
-            ["repair_isolation"] = _repairIsolation?.Probe().Json(),
+            ["repair_isolation"] = _repairIsolation?.Status(),
             ["main_suwayomi"] = MainSuwayomiHealth(settings),
             ["translation"] = _translationHealth?.Snapshot(_healthStop.Token)
-                ?? NotChecked(settings.TranslationApiUrl, !string.IsNullOrWhiteSpace(settings.TranslationApiUrl), "10"),
-            ["library"] = LibraryStatus(),
+                ?? NotChecked("", false, "10"),
+            ["library"] = library,
             ["stats"] = stats,
             ["errors"] = new JsonObject
             {
@@ -917,10 +987,33 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             Console.WriteLine("AutoSourcarr: owner sign-in reset by AUTH_RESET_OWNER. Open the login page and enter setup code " + code
                 + " with a new password, then remove AUTH_RESET_OWNER.");
         }
-        if (settings.AuthMethod == "external" && settings.AuthOwnerExternalUser.Trim().Length > 0 && accounts.SetupRequired)
+        if (settings.AuthMethod == "external" && settings.AuthOwnerExternalUser.Trim().Length > 0)
         {
-            var bound = accounts.BindExternalOwner(settings.AuthOwnerExternalUser);
-            log.Record("owner-created", bound.Name, "", "bound to the external account");
+            if (accounts.SetupRequired)
+            {
+                var bound = accounts.BindExternalOwner(settings.AuthOwnerExternalUser);
+                log.Record("owner-created", bound.Name, "", "bound to the external account");
+            }
+            else
+            {
+                // 0.6.0: the binding used to run only while no owner existed, so an owner made with forms sign-in, or a
+                // corrected AUTH_OWNER_EXTERNAL_USER, left nobody as owner without a word. The name comes from Compose,
+                // config.json or the owner's own settings change (admins cannot set it), so it is followed at every start.
+                try
+                {
+                    if (accounts.RebindExternalOwner(settings.AuthOwnerExternalUser) is { } before)
+                    {
+                        var name = settings.AuthOwnerExternalUser.Trim();
+                        log.Record("owner-rebound", name, "", "AUTH_OWNER_EXTERNAL_USER: the owner account (was " + before.Name + ", "
+                            + (before.Source == "external" ? "external" : "password") + " sign-in) is now bound to this external account.");
+                        Console.WriteLine("AutoSourcarr: the owner account is now bound to the external account named in AUTH_OWNER_EXTERNAL_USER.");
+                    }
+                }
+                catch (AutoSourcarr.Core.Accounts.AccountException error)
+                {
+                    Console.WriteLine("AutoSourcarr: AUTH_OWNER_EXTERNAL_USER was not applied: " + error.Message);
+                }
+            }
         }
         return new AutoSourcarr.Api.Security.AccessControlServices
         {

@@ -41,14 +41,83 @@ public sealed class LibraryDownloads : IAsyncDisposable
     public void Start()
     {
         _store.ResetInterrupted();
+        SweepStaging();
+        // 0.6.0: a reset or restore cancels every lane (JobQueue.StopBackgroundAsync); they start again when it is over.
+        // Before, the queue showed STARTED with queued chapters and nothing downloaded until something else kicked it.
+        lock (_gate) if (!_listening && !_disposed) { _listening = true; _jobs.BackgroundResumed += Resumed; }
         Kick();
     }
 
-    /// <summary>Starts (or joins) the lane of every source with queued chapters, unless downloads are paused.</summary>
+    private bool _listening;
+
+    private void Resumed()
+    {
+        lock (_gate) if (_disposed) return;
+        SweepStaging();
+        Kick();
+    }
+
+    /// <summary>
+    /// Starts (or joins) the lane of every source with queued chapters, unless downloads are paused, background work is
+    /// paused (it is kicked again on resume) or the library folder just refused a write (<see cref="Blocked"/>).
+    /// </summary>
     public void Kick()
     {
-        if (_store.Paused) return;
+        if (_store.Paused || _jobs.Paused || Blocked) return;
         foreach (var source in _store.QueuedSources()) Ensure(source);
+    }
+
+    // ---- staging and the library folder (0.6.0) --------------------------------------------------------------------
+
+    /// <summary>How long every lane stays stopped after the library folder refused a write (the owner's Start ends it at once).</summary>
+    internal static readonly TimeSpan WriteBlock = TimeSpan.FromMinutes(15);
+    private long _blockedUntil;
+
+    /// <summary>True while the lanes wait after a library write error (full disk, read-only or unmounted folder).</summary>
+    public bool Blocked => Volatile.Read(ref _blockedUntil) > _time.GetUtcNow().UtcTicks;
+
+    /// <summary>Removes the staged pages of one chapter (it left the queue or failed for good).</summary>
+    public void DropStaging(long chapterId) => CbzFiles.TryDeleteFolder(Path.Combine(_options.StagingRoot, chapterId.ToString(CultureInfo.InvariantCulture)));
+
+    /// <summary>
+    /// Removes staging folders no queued or downloading chapter owns (left by failed or removed chapters, a reset or an
+    /// older version). Before 0.6.0 staging was only deleted after a successful download and grew without limit.
+    /// </summary>
+    public int SweepStaging()
+    {
+        var removed = 0;
+        try
+        {
+            if (!Directory.Exists(_options.StagingRoot)) return 0;
+            var pending = _store.Pending();
+            foreach (var folder in Directory.EnumerateDirectories(_options.StagingRoot))
+            {
+                if (long.TryParse(Path.GetFileName(folder), NumberStyles.None, CultureInfo.InvariantCulture, out var chapterId) && pending.Contains(chapterId)) continue;
+                CbzFiles.TryDeleteFolder(folder);
+                removed++;
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { /* Swept again at the next start. */ }
+        return removed;
+    }
+
+    /// <summary>
+    /// Whether a failed write means the library folder itself cannot take files (disk full, quota, read-only, not mounted)
+    /// and not only this chapter: the error says so, or a small test file cannot be written either.
+    /// </summary>
+    private bool LibraryRefusesWrites(Exception error)
+    {
+        // ERROR_DISK_FULL / ERROR_HANDLE_DISK_FULL (Windows HRESULTs), ENOSPC / EDQUOT (raw errno on Linux).
+        if (error is IOException && error.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027) or 28 or 122) return true;
+        var probe = Path.Combine(_options.Root, ".autosourcarr-write-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(_options.Root);
+            File.WriteAllBytes(probe, new byte[4096]);
+            return false;
+        }
+        catch (Exception failed) when (failed is IOException or UnauthorizedAccessException) { return true; }
+        finally { CbzFiles.TryDelete(probe); }
     }
 
     public bool Paused => _store.Paused;
@@ -66,6 +135,8 @@ public sealed class LibraryDownloads : IAsyncDisposable
     public void Resume()
     {
         _store.Paused = false;
+        // The owner's Start also ends the wait after a library write error.
+        Volatile.Write(ref _blockedUntil, 0);
         Kick();
     }
 
@@ -103,7 +174,7 @@ public sealed class LibraryDownloads : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         CancellationTokenSource pause;
-        lock (_gate) { if (_disposed) return; _disposed = true; pause = _pause; }
+        lock (_gate) { if (_disposed) return; _disposed = true; pause = _pause; if (_listening) _jobs.BackgroundResumed -= Resumed; }
         await pause.CancelAsync().ConfigureAwait(false);
         pause.Dispose();
     }
@@ -111,7 +182,7 @@ public sealed class LibraryDownloads : IAsyncDisposable
     private void Ensure(string sourceId)
     {
         lock (_gate) if (_disposed) return;
-        var name = _store.Queue().FirstOrDefault(item => item.SourceId == sourceId)?.SourceName ?? "";
+        var name = _store.Next(sourceId)?.SourceName ?? "";
         JobHandle handle;
         try
         {
@@ -125,7 +196,11 @@ public sealed class LibraryDownloads : IAsyncDisposable
             try
             {
                 lock (_gate) if (_disposed) return;
-                if (task.Status == TaskStatus.RanToCompletion && task.Result == JobOutcome.Completed && !_store.Paused && _store.HasQueued(sourceId)) Ensure(sourceId);
+                // 0.6.0: also after a cancelled lane (a person's Cancel stops its chapter, not the source's queue). A failed
+                // or frozen lane is started again by the monitoring tick, not at once (a lane that fails at once would spin);
+                // a lane stopped by a background pause is started again when background work resumes.
+                if (task.Status == TaskStatus.RanToCompletion && task.Result is JobOutcome.Completed or JobOutcome.Cancelled
+                    && !_store.Paused && !_jobs.Paused && !Blocked && _store.HasQueued(sourceId)) Ensure(sourceId);
             }
             catch (Exception error) when (error is ObjectDisposedException or InvalidOperationException) { /* Shutting down. */ }
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
@@ -141,7 +216,7 @@ public sealed class LibraryDownloads : IAsyncDisposable
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(job.CancellationToken, PauseToken());
         var token = linked.Token;
         var done = 0;
-        while (!token.IsCancellationRequested && !_store.Paused)
+        while (!token.IsCancellationRequested && !_store.Paused && !Blocked)
         {
             var item = _store.Next(sourceId);
             if (item is null) break;
@@ -154,9 +229,28 @@ public sealed class LibraryDownloads : IAsyncDisposable
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                _store.Requeue(item.ChapterId);
+                // 0.6.0: the lane starts again after any stop, so a person's Cancel (Tasks) now stops this chapter itself:
+                // it stays in the queue as failed until the owner retries it. A chapter the watchdog had to stop three times
+                // fails too instead of freezing the lane for ever. Every other stop (pause, shutdown, reset) resumes it.
+                if (job.CancelledByUser) { _store.Fail(item, "Download cancelled in Tasks; Retry queues it again", final: true); DropStaging(item.ChapterId); }
+                else if (job.CancellationToken.IsCancellationRequested && !_jobs.Paused && _stops.AddOrUpdate(item.ChapterId, 1, (_, count) => count + 1) >= 3)
+                {
+                    _stops.TryRemove(item.ChapterId, out _);
+                    _store.Fail(item, "The download was stopped three times before it finished (no progress)");
+                    DropStaging(item.ChapterId);
+                }
+                else _store.Requeue(item.ChapterId);
                 if (job.CancellationToken.IsCancellationRequested) throw;
                 break;
+            }
+            catch (LibraryWriteException error)
+            {
+                // 0.6.0: the library folder cannot take files. The chapter keeps its staged pages and its place, and every
+                // lane stops with this error; before, each queued chapter was fetched completely and then failed at packing.
+                _store.Requeue(item.ChapterId);
+                Volatile.Write(ref _blockedUntil, (_time.GetUtcNow() + WriteBlock).UtcTicks);
+                throw new IOException(error.Message + " Downloads wait " + ((int)WriteBlock.TotalMinutes).ToString(CultureInfo.InvariantCulture)
+                    + " minutes before they try again; Start in the download queue tries at once.", error.InnerException);
             }
             catch (Exception error) when (error is not OperationCanceledException && AutoSourcarr.Core.Sources.SourceResultTracker.IsLocal(error))
             {
@@ -171,6 +265,8 @@ public sealed class LibraryDownloads : IAsyncDisposable
             catch (Exception error)
             {
                 _store.Fail(item, error.Message);
+                // 0.6.0: a failed chapter keeps no staged pages (they were never deleted and filled the data folder).
+                DropStaging(item.ChapterId);
             }
             try { await Task.Delay(_options.ChapterDelay, _time, token).ConfigureAwait(false); }
             catch (OperationCanceledException) when (!job.CancellationToken.IsCancellationRequested) { break; }
@@ -212,9 +308,20 @@ public sealed class LibraryDownloads : IAsyncDisposable
         {
             await WriteChapterAsync(item, place, named, chapter, folder, files, resolved, token).ConfigureAwait(false);
         }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException && LibraryRefusesWrites(error))
+        {
+            throw new LibraryWriteException("The library folder " + _options.Root + " cannot be written (disk full, read-only or not mounted?): " + error.Message, error);
+        }
         finally { writer.Release(); }
         CbzFiles.TryDeleteFolder(staging);
+        _stops.TryRemove(item.ChapterId, out _);
     }
+
+    /// <summary>The library folder itself refused a write: nothing more is fetched until it works again.</summary>
+    private sealed class LibraryWriteException(string message, Exception inner) : Exception(message, inner);
+
+    /// <summary>How often the job of a chapter was stopped from outside (watchdog) since its last finished attempt.</summary>
+    private readonly ConcurrentDictionary<long, int> _stops = new();
 
     private async Task WriteChapterAsync(DownloadItem item, LibrarySeries place, LibrarySeriesInfo named, LibraryChapterInfo chapter, string folder,
         List<string> files, LibraryChapterPages resolved, CancellationToken token)

@@ -112,6 +112,13 @@ public static class RepairV1EndpointsTests
             Check.Equal(HttpStatusCode.Conflict, setup.Send(HttpMethod.Post, Root + "/rollback").StatusCode); // no body and no installed repair record
             Check.Equal(HttpStatusCode.BadRequest, setup.Send(HttpMethod.Post, Root + "/rollback", new JsonObject { ["pkg_name"] = "bad name" }).StatusCode);
             Check.Equal(HttpStatusCode.NotFound, setup.Send(HttpMethod.Post, Root + "/rollback", new JsonObject { ["pkg_name"] = Package + "other" }).StatusCode);
+            // 0.6.0: the kept jar is still the installed one: the job says that nothing changed and installs nothing.
+            var same = Body(setup.Send(HttpMethod.Post, Root + "/rollback", new JsonObject { ["pkg_name"] = Package }), HttpStatusCode.Accepted)["task_id"]!.GetValue<string>();
+            setup.WaitFinished(same);
+            Check.Equal(0, setup.Host.Installs.Count);
+            Check.Equal("completed", Body(setup.Send(HttpMethod.Get, Root + "/jobs/" + same), HttpStatusCode.OK)["state"]!.GetValue<string>());
+            Check.True(setup.Tasks.Find(same)!.Message.Contains("nothing was changed", StringComparison.Ordinal), setup.Tasks.Find(same)!.Message);
+            setup.Host.Running = Encoding.ASCII.GetBytes("PK\u0003\u0004 an update that does not work");
             var queued = Body(setup.Send(HttpMethod.Post, Root + "/rollback", new JsonObject { ["pkg_name"] = Package }), HttpStatusCode.Accepted);
             var id = queued["task_id"]!.GetValue<string>();
             setup.WaitFinished(id);
@@ -183,6 +190,8 @@ public static class RepairV1EndpointsTests
             Check.Equal("fixed", row["repair_state"]!.GetValue<string>());
             Check.Equal("fixed", row["repair_confirmation"]!.GetValue<string>());
             Check.True(row["repair_working_at"]!.GetValue<double>() > 0, "confirmed-working time");
+            // 0.6.0 (audit 06 #3): the confirmed jar is retained as the last working one.
+            Check.True(File.ReadAllBytes(Path.Combine(setup.Domain.LastWorkingDirectory(Package), sha + ".jar")).AsSpan().SequenceEqual(FakeHost.Jar), "the Fixed jar is kept");
             // Retry and Revert stay available after Fixed.
             Check.Equal(true, row["repair_can_feedback"]!.GetValue<bool>());
             // Persisted: a new store over the same folder (a restart) reads the same verdict.

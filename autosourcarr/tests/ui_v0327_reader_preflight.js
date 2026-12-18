@@ -137,26 +137,33 @@ test('Successful Finish owns saved readiness even when the old draft check fails
   const h=harness();await h.context.AutoSourcarrSetup.openReaders();await h.review();const old=h.pending('/api/v1/setup/reader-preflight');await h.next();assert.match(h.get('setupReaderBuildStatus').textContent,/Saved reader settings pass/);old.reject(new Error(secret));await tick();assert.match(h.get('setupReaderBuildStatus').textContent,/Saved reader settings pass/);assert.equal(h.get('setupBody').textContent.includes(secret),false);
 });
 
-test('Build starts disabled until the running configuration has been checked',async()=>{
-  const h=harness({setup:false,tools:true});assert.equal(h.get('buildReaderExtensions').disabled,true);await h.get('buildReaderExtensions').click();assert.equal(h.requests.length,0);
+// 0.6.0: the Build and Cancel buttons and the build check text are gone; only a missing reader key is told.
+test('No build controls exist and nothing is requested before Status is opened',async()=>{
+  const h=harness({setup:false,tools:true});assert.equal(h.get('buildReaderExtensions'),undefined);assert.equal(h.get('cancelReaderBuild'),undefined);assert.equal(h.requests.length,0);
 });
-test('Invalid running configuration disables both build controls and offers targeted setup',async()=>{
-  const h=harness({setup:true,tools:true});await h.load(services(invalid()));assert.equal(h.get('buildReaderExtensions').disabled,true);const card=h.builderCard();assert.equal(card.querySelectorAll('button').some(button=>button.textContent==='Build extensions'),false);assert.match(h.get('readerBuildPreflight').textContent,/AUTOSOURCARR_PUBLIC_URL: Android reader address must use HTTPS/);assert.match(card.textContent,/Android reader address must use HTTPS/);await h.get('buildReaderExtensions').click();assert.equal(h.requests.some(request=>request.options.method==='POST'),false);await h.get('configureReaderBuild').click();assert.equal(h.get('setupTitle').textContent,'Reader extensions');assert.equal(h.requests.filter(request=>request.options.method==='POST').length,0);await h.context.AutoSourcarrSetup.cancel();await card.querySelectorAll('button').find(button=>button.textContent==='Review reader settings').click();assert.equal(h.get('setupTitle').textContent,'Reader extensions');assert.equal(finishRequests(h).length,0);
+test('Reader access problems from the server are shown as sent; the old build check is ignored',async()=>{
+  const h=harness({setup:false,tools:true});const noKey='No reader key yet. Create one for each phone under Settings → Security → Keys.';
+  await h.load({...services(),reader_access:{ready:false,has_key:false,address:'http://192.168.1.10:8282',address_usable:true,problems:[{key:'AUTOSOURCARR_READER_API_TOKEN',code:12,message:noKey}],notes:[]}});
+  assert.match(h.get('readerBuildPreflight').textContent,/No reader key yet. Create one for each phone/);assert.match(h.builderCard().textContent,/No reader key yet/);
+  await h.load({...services({ready:false,exit_code:14,errors:[{key:'AUTOSOURCARR_PUBLIC_URL',code:14,message:'Android reader address must use HTTPS'}],warnings:[]}),reader_access:{ready:true,has_key:true,address:'http://192.168.1.10:8282',address_usable:true,problems:[],notes:['plain HTTP']}});assert.equal(h.get('readerBuildPreflight').textContent,'');assert.doesNotMatch(h.builderCard().textContent,/needs attention|HTTPS/);
+});
+test('Invalid running configuration shows no build warning and offers targeted setup',async()=>{
+  const h=harness({setup:true,tools:true});await h.load(services(invalid()));const card=h.builderCard();assert.equal(card.querySelectorAll('button').some(button=>button.textContent==='Build extensions'),false);assert.doesNotMatch(h.get('readerBuildPreflight').textContent,/HTTPS/);assert.doesNotMatch(card.textContent,/Android reader address must use HTTPS/);assert.equal(h.requests.some(request=>request.options.method==='POST'),false);await h.get('configureReaderBuild').click();assert.equal(h.get('setupTitle').textContent,'Reader extensions');assert.equal(h.requests.filter(request=>request.options.method==='POST').length,0);await h.context.AutoSourcarrSetup.cancel();await card.querySelectorAll('button').find(button=>button.textContent==='Review reader settings').click();assert.equal(h.get('setupTitle').textContent,'Reader extensions');assert.equal(finishRequests(h).length,0);
 });
 test('Missing malformed or contradictory build readiness fails closed in services',async()=>{
-  const h=harness({setup:false,tools:true});for(const value of [undefined,{ready:true,errors:[],warnings:[{}]},{...invalid(),ready:true}]){const payload=services(value);if(value===undefined)delete payload.reader_build;await h.load(payload);assert.equal(h.get('buildReaderExtensions').disabled,true);assert.equal(h.builderCard().querySelectorAll('button').some(button=>button.textContent==='Build extensions'),false);}await h.load(services(ready(),'idle','external'));assert.equal(h.get('buildReaderExtensions').disabled,true);
+  const h=harness({setup:false,tools:true});for(const value of [undefined,{ready:true,errors:[],warnings:[{}]},{...invalid(),ready:true}]){const payload=services(value);if(value===undefined)delete payload.reader_build;await h.load(payload);assert.doesNotMatch(h.get('readerBuildPreflight').textContent,/HTTPS|attention|unavailable/);assert.equal(h.builderCard().querySelectorAll('button').some(button=>button.textContent==='Build extensions'),false);}await h.load(services(ready(),'idle','external'));assert.equal(h.get('readerBuildPreflight').textContent,'');
 });
 test('JAR download still rejects an invalid body while build configuration is invalid',async()=>{
-  const h=harness({setup:false,tools:true});await h.load(services(invalid()));h.jarBlob={type:'text/html',size:4};await h.get('downloadJar').click();assert.equal(h.downloads.length,0);assert.match(h.get('readerBuildStatus').textContent,/No valid JAR/);assert.equal(h.get('downloadJar').disabled,false);assert.equal(h.get('buildReaderExtensions').disabled,true);
+  const h=harness({setup:false,tools:true});await h.load(services(invalid()));h.jarBlob={type:'text/html',size:4};await h.get('downloadJar').click();assert.equal(h.downloads.length,0);assert.match(h.get('readerBuildStatus').textContent,/No valid JAR/);assert.equal(h.get('downloadJar').disabled,false);
 });
 
 test('0.5.0 has no reader build: downloads still work, Build and Cancel stay hidden and nothing is posted, even for a running state',async()=>{
   const h=harness({setup:false,tools:true});await h.load(services(ready(),'running'));
-  for(const id of ['buildReaderExtensions','cancelReaderBuild']){assert.equal(h.get(id).hidden,true);assert.equal(h.get(id).disabled,true);await h.get(id).click();}
+  for(const id of ['buildReaderExtensions','cancelReaderBuild'])assert.equal(h.get(id),undefined);
   assert.equal(h.builderCard().querySelectorAll('button').some(button=>button.textContent==='Build extensions'),false);
   assert.equal(h.get('downloadJar').disabled,false);await h.get('downloadJar').click();assert.equal(h.downloads.length,1);
   const promise=h.context.loadInternalServices();await tick();h.pending('/api/v1/internal-services').reject(new Error(secret));await promise;
-  assert.equal(h.get('readerBuildStatus').textContent.includes(secret),false);assert.match(h.get('readerBuildPreflight').textContent,/unavailable/);
+  assert.equal(h.get('readerBuildStatus').textContent.includes(secret),false);assert.equal(h.get('readerBuildPreflight').textContent,'');assert.match(h.get('readerBuildStatus').textContent,/could not be refreshed/);
   assert.equal(h.requests.some(request=>request.options.method==='POST'||request.url.startsWith('/api/admin/')),false);
 });
 test('0.5.0 internal services list the app services with labels and offer no start actions',async()=>{
@@ -164,8 +171,6 @@ test('0.5.0 internal services list the app services with labels and offer no sta
   const h=harness({setup:false,tools:true});await h.load(data);
   const titles=h.get('internalServices').children.map(card=>card.querySelectorAll('h3')[0]?.textContent);
   assert.deepEqual(titles,['Source host','WebView','Reader extension','Source repair']);
-  assert.equal(h.get('buildReaderExtensions').disabled,true);assert.equal(h.get('cancelReaderBuild').hidden,true);
-  await h.get('buildReaderExtensions').click();await tick();
   assert.equal(h.requests.some(request=>request.url.startsWith('/api/admin/services')),false);
 });
 (async()=>{

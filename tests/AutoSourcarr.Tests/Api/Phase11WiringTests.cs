@@ -37,6 +37,8 @@ public static class Phase11WiringTests
             () => Run(Preferences).GetAwaiter().GetResult());
         suite.Add("phase 11 internal services: the Status panel lists the app's own services from cached state and offers no start actions",
             () => Run(InternalServices).GetAwaiter().GetResult());
+        suite.Add("status health: own library counts, real storage values, performance settings and translation off by default (0.6.0)",
+            () => Run(HealthOwnCounts).GetAwaiter().GetResult());
         suite.Add("phase 11 matrix: discovery_outcomes is an array of the stored outcome rows in the 0.4.5 shape (audit A2)",
             () => Run(MatrixOutcomes).GetAwaiter().GetResult());
         suite.Add("phase 11 diagnostics (PERF-9): one download with logs and errors; planted secrets, tokens, cookies, keys, passwords, e-mails and data paths never leak",
@@ -208,8 +210,44 @@ public static class Phase11WiringTests
         // External mode: no built-in source host, WebView or repair runner here.
         Check.Equal("unavailable", services["webview"]!["state"]!.GetValue<string>());
         Check.Equal("unavailable", services["repair"]!["state"]!.GetValue<string>());
-        Check.True(view["reader_build"] is JsonObject, "reader build check included");
+        // 0.6.0: the 0.4.x build pre-flight is gone; the reader-access check only names the missing reader key here.
+        Check.True(view["reader_build"] is null, "no reader build check");
+        Check.True(view["reader_access"]!["has_key"]!.GetValue<bool>() == false, "reader access check included");
+        Check.Equal(12, view["reader_access"]!["problems"]!.AsArray().Single()!["code"]!.GetValue<int>());
         Check.True(!view.ToJsonString().Contains(app.Temp.Path, StringComparison.OrdinalIgnoreCase), "no absolute data path");
+    }
+
+    private static async Task HealthOwnCounts(App app)
+    {
+        app.Runtime.Database.Write(Core.Persistence.DatabaseFile.Catalog, c =>
+        {
+            c.Execute("INSERT INTO library_series(entry_id,in_library,series_name,folder,folder_key,added_at,updated_at) VALUES(1,1,'Alpha','Alpha','ALPHA','t','t'),(2,1,'Beta','Beta','BETA','t','t'),(3,0,'Gone','Gone','GONE','t','t')");
+            c.Execute("INSERT INTO library_downloads(chapter_id,entry_id,file,pages,bytes,downloaded_at) VALUES(11,1,'Alpha/Ch.001.cbz',3,1000,'t'),(12,1,'Alpha/Ch.002.cbz',3,500,'t'),(13,2,'Beta/Ch.001.cbz',3,250,'t')");
+            return 0;
+        });
+        // A CBZ in the library folder inside the data folder must not be walked or counted as app data.
+        File.WriteAllBytes(Path.Combine(app.Settings.DataDir, "note.bin"), new byte[7]);
+        using var admin = app.Client(AdminToken);
+        var health = await Json(await admin.GetAsync("/api/v1/health"));
+        var library = health["library"]!.AsObject();
+        Check.Equal(2L, library["own_entries"]!.GetValue<long>());
+        Check.Equal(3L, library["own_downloaded_chapters"]!.GetValue<long>());
+        Check.Equal(1750L, library["own_downloaded_bytes"]!.GetValue<long>());
+        Check.True(health["main_suwayomi"]!["configured"]!.GetValue<bool>() == false, "no main Suwayomi is needed for the own counts");
+        var storage = health["stats"]!["storage"]!.AsObject();
+        Check.True(storage["database_files"]!.GetValue<int>() >= 2 && storage["database_bytes"]!.GetValue<long>() > 0, "database files are counted next to their bytes");
+        Check.True(storage["scanning"]!.GetValue<bool>() == false, "a small data folder is counted at once");
+        Check.True(storage["total_files"]!.GetValue<long>() >= storage["database_files"]!.GetValue<int>() + 1, "total files include the databases");
+        Check.True(storage["total_bytes"]!.GetValue<long>() >= storage["database_bytes"]!.GetValue<long>() + 7, "total bytes include the databases");
+        Check.Equal(1750L, storage["library_bytes"]!.GetValue<long>());
+        Check.Equal(3L, storage["library_files"]!.GetValue<long>());
+        var performance = health["stats"]!["performance"]!.AsObject();
+        Check.True(performance["continuous_catalog_discovery"]!.GetValue<bool>() == app.Settings.ContinuousCatalogDiscovery, "the crawler setting is reported");
+        Check.True(performance["continuous_catalog_running"] is JsonValue, "whether the crawler job is active is reported");
+        Check.Equal(app.Settings.MaxSourceConcurrency, performance["max_source_concurrency"]!.GetValue<int>());
+        Check.True(performance["translation_enabled"]!.GetValue<bool>() == false, "no translator: translation is off");
+        Check.True(health["stats"]!["cache"]!["translation_jobs"] is JsonValue, "title-enrichment job count is reported");
+        Check.True(health["translation"]!["configured"]!.GetValue<bool>() == false, "translation is not configured by default");
     }
 
     private static async Task MatrixOutcomes(App app)

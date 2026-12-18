@@ -20,7 +20,7 @@ public static class ReaderEndpoints
     /// <summary>Concrete SQLite/page routes. Requires the existing reader authorization middleware before routing.</summary>
     /// <param name="chaptersRead">READ-3: called after a chapter list was served from stored data (queues a refresh of old records).</param>
     public static RouteGroupBuilder MapReaderServing(this IEndpointRouteBuilder endpoints, ReaderRepository repository, ReaderPageService pages, BoundedWorkScheduler io,
-        Action<long>? chaptersRead = null)
+        Action<long>? chaptersRead = null, Action<long, Exception>? pagesFailed = null)
     {
         var group = endpoints.MapGroup("/api/v1");
         group.MapMethods("/entries/{entry_id}/chapters", Reads, (Func<HttpContext, Task<IResult>>)(async context =>
@@ -55,7 +55,19 @@ public static class ReaderEndpoints
             catch (SourceWorkDeferredException) { throw; }
             catch (WorkDeferredException) { throw; }
             catch (ApiProblem) { throw; }
-            catch (Exception) { throw new ApiProblem(503, "Private source host unavailable while resolving chapter pages"); }
+            // 0.6.0: the real reason is answered and recorded. No serving candidate is a state of the catalogue (409); only
+            // a local cause (engine not reachable, local time limit) is 503; anything else is the source's answer (502).
+            catch (NoChapterCandidateException error) { throw new ApiProblem(409, error.Message + ": no enabled source record serves it"); }
+            catch (Exception error)
+            {
+                try { pagesFailed?.Invoke(Identity(context, "chapter_id"), error); } catch (Exception) { /* recording never changes the answer */ }
+                // The full reason stays in the app's redacted error list (pagesFailed); a reader client only learns the kind
+                // of failure, never a raw exception text that could name internal hosts or paths.
+                var kind = error.GetType().Name;
+                throw SourceResultTracker.IsLocal(error)
+                    ? new ApiProblem(503, "Private source host unavailable while resolving chapter pages (" + kind + "); see the error list in AutoSourcarr")
+                    : new ApiProblem(502, "The source could not provide this chapter's pages (" + kind + "); see the error list in AutoSourcarr");
+            }
         }));
         group.MapMethods("/pages/{candidate_id}/{page_index}", Reads, (Func<HttpContext, Task<IResult>>)(async context =>
         {

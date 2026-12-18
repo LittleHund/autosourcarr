@@ -33,6 +33,7 @@ public sealed class ReaderImageStream(Func<CancellationToken, Task<Stream>> open
     private readonly OperationOwner _transfers = new();
     private Task? _closed;
     private bool _copyStarted;
+    private bool _validated;
     public string ContentType { get; } = contentType;
     public long? ContentLength { get; } = contentLength;
     public CancellationToken CancellationToken { get; } = cancellationToken;
@@ -45,6 +46,7 @@ public sealed class ReaderImageStream(Func<CancellationToken, Task<Stream>> open
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, CancellationToken, _transfers.CancellationToken);
         if (validatePublication is not null) await validatePublication(linked.Token).ConfigureAwait(false);
         linked.Token.ThrowIfCancellationRequested();
+        lock (_gate) _validated = true;
     }
 
     public async Task CopyToAsync(Stream destination, CancellationToken token)
@@ -56,7 +58,10 @@ public sealed class ReaderImageStream(Func<CancellationToken, Task<Stream>> open
             _copyStarted = true;
         }
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, CancellationToken, _transfers.CancellationToken);
-        if (validatePublication is not null) await validatePublication(linked.Token).ConfigureAwait(false);
+        // 0.6.0: the membership recheck runs once per image. When it already ran before the response headers, the copy
+        // that follows at once does not take the catalogue gate again.
+        bool validated; lock (_gate) validated = _validated;
+        if (!validated && validatePublication is not null) await validatePublication(linked.Token).ConfigureAwait(false);
         linked.Token.ThrowIfCancellationRequested();
         var body = await openBody(linked.Token).ConfigureAwait(false);
         await body.CopyToAsync(destination, 64 * 1024, linked.Token).ConfigureAwait(false);
