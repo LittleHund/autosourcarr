@@ -25,6 +25,8 @@ public static class DatabaseSwap
 {
     public const string JournalFile = "swap-journal.json";
     private const string Old = ".swap-old", New = ".swap-new";
+    /// <summary>0.6.0: prefix of the suffix under which a restore without a pre-restore backup keeps the replaced live files.</summary>
+    public const string KeptPrefix = ".before-restore-";
     private static readonly string[] Suffixes = ["-wal", "-shm", ""];
 
     private static string Journal(string root) => Path.Combine(root, JournalFile);
@@ -57,14 +59,14 @@ public static class DatabaseSwap
         var kind = Text(journal, "kind") ?? "swap";
         if (step == "verified")
         {
-            Finish(paths, configurationRoot);
+            Finish(paths, configurationRoot, Kept(journal));
             File.Delete(path);
             return $"An interrupted {kind} was completed.";
         }
         if (Flag(journal, "forward"))
         {
             Forward(journal, paths);
-            Finish(paths, configurationRoot);
+            Finish(paths, configurationRoot, null);
             File.Delete(path);
             return $"An interrupted {kind} was completed from its copies.";
         }
@@ -77,10 +79,12 @@ public static class DatabaseSwap
     /// Replaces both databases by <paramref name="incoming"/> (file name → source file, or null to leave none) and, when
     /// given, writes <paramref name="config"/> as config.json. <paramref name="verify"/> runs on the placed files; any
     /// failure undoes the swap by renaming and rethrows the original error. With <paramref name="forward"/> a crash is
-    /// completed from <paramref name="incoming"/> on the next start instead of undone.
+    /// completed from <paramref name="incoming"/> on the next start instead of undone. With <paramref name="keepOldAs"/>
+    /// (0.6.0, a suffix starting with <see cref="KeptPrefix"/>) the replaced files are not deleted after the check but kept
+    /// next to the new ones under that suffix: the fallback of a restore that could not take its pre-restore backup.
     /// </summary>
     public static void Swap(string journalRoot, DatabasePaths paths, string configurationRoot, IReadOnlyDictionary<string, string?> incoming,
-        byte[]? config, string kind, Action verify, bool forward = false)
+        byte[]? config, string kind, Action verify, bool forward = false, string? keepOldAs = null)
     {
         Directory.CreateDirectory(journalRoot);
         var configPath = Path.Combine(configurationRoot, ConfigStore.FileName);
@@ -89,8 +93,9 @@ public static class DatabaseSwap
             ["kind"] = kind, ["step"] = "begin", ["forward"] = forward, ["at"] = DateTimeOffset.UtcNow.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
             ["incoming"] = new JsonObject(BackupDatabases.Files.Select(item => KeyValuePair.Create(item.Name, (JsonNode?)incoming.GetValueOrDefault(item.Name)))),
             ["existed"] = new JsonObject(BackupDatabases.Files.Select(item => KeyValuePair.Create(item.Name, (JsonNode?)File.Exists(Target(paths, item))))),
-            ["config_new"] = config is not null, ["config_existed"] = File.Exists(configPath),
+            ["config_new"] = config is not null, ["config_existed"] = File.Exists(configPath), ["keep_old"] = keepOldAs,
         };
+        if (keepOldAs is not null && Kept(journal) is null) throw new ArgumentException("Not a kept-files suffix.", nameof(keepOldAs));
         Write(journalRoot, journal);
         var step = "begin";
         try
@@ -135,9 +140,13 @@ public static class DatabaseSwap
             }
             throw;
         }
-        Finish(paths, configurationRoot);
+        Finish(paths, configurationRoot, keepOldAs);
         File.Delete(Journal(journalRoot));
     }
+
+    /// <summary>The journal's kept-files suffix, only in the exact form this class writes (never a path).</summary>
+    private static string? Kept(JsonObject journal) => Text(journal, "keep_old") is { } suffix && suffix.StartsWith(KeptPrefix, StringComparison.Ordinal)
+        && suffix.Length > KeptPrefix.Length && suffix.AsSpan(KeptPrefix.Length).IndexOfAnyExcept("0123456789TZ") < 0 ? suffix : null;
 
     private static void Place(string source, string target)
     {
@@ -200,15 +209,23 @@ public static class DatabaseSwap
         }
     }
 
-    private static void Finish(DatabasePaths paths, string configurationRoot)
+    private static void Finish(DatabasePaths paths, string configurationRoot, string? keepOldAs)
     {
         foreach (var item in BackupDatabases.Files)
         {
             var target = Target(paths, item);
             Delete(target + New);
-            foreach (var suffix in Suffixes) Delete(target + Old + suffix);
+            foreach (var suffix in Suffixes) Retire(target + Old + suffix, keepOldAs is null ? null : target + keepOldAs + suffix);
         }
-        Delete(Path.Combine(configurationRoot, ConfigStore.FileName) + Old);
+        var config = Path.Combine(configurationRoot, ConfigStore.FileName);
+        Retire(config + Old, keepOldAs is null ? null : config + keepOldAs);
+    }
+
+    /// <summary>A set-aside file goes, or (0.6.0) is kept under its fallback name; repeating it after a crash changes nothing.</summary>
+    private static void Retire(string path, string? keepAs)
+    {
+        if (!File.Exists(path)) return;
+        if (keepAs is null) File.Delete(path); else File.Move(path, keepAs, overwrite: true);
     }
 
     private static void Delete(string path)

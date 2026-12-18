@@ -24,6 +24,13 @@ public sealed class SqliteDatabase : IDisposable
         _paths = DatabasePaths.Resolve(settings);
     }
 
+    /// <summary>0.6.0: with paths the start already resolved (after it recovered an interrupted database swap).</summary>
+    public SqliteDatabase(AutoSourcarrSettings settings, DatabasePaths paths)
+    {
+        _settings = settings;
+        _paths = paths;
+    }
+
     public DatabasePaths Paths => _paths;
 
     /// <summary>Tests only this physical thread's session ownership. A nested

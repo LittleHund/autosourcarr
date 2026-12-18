@@ -76,6 +76,16 @@ public static class BackupTests
             () => Routes().GetAwaiter().GetResult());
         suite.Add("phase 12 catalogue-only restore (hard rule 1): the preview names the chapter provenance an empty origins database replaces, the token covers it, the pre-restore backup keeps it",
             CatalogueOnlyRestore);
+        suite.Add("update guard 0.6.0 (audit 3/7): an error outside the handled steps (a failing schema check, an unreadable database) is a safe-mode outcome with the scrubbed message; rollback-failed pauses for any later version and keeps the copies",
+            GuardStartFailures);
+        suite.Add("safe mode 0.6.0 (audit 3): the full runtime starts in safe mode on an unreadable catalogue instead of ending the start; the notice names the reason and the file is untouched",
+            () => StartFailureRuntime().GetAwaiter().GetResult());
+        suite.Add("swap recovery 0.6.0 (audit 1): with a separate DATABASE_DIR an interrupted swap is replayed before the strict missing-file check; an unreadable journal means safe mode, not an exit",
+            SwapBeforeStrictCheck);
+        suite.Add("restore 0.6.0 (audit 2): a damaged or missing live database cannot be backed up, so the restore continues, keeps the replaced files as the fallback and says so",
+            RestoreOverUnusableLive);
+        suite.Add("restore preview 0.6.0 (audit 5/8): the token ignores automatic decision_log rows and still covers a person's; an encrypted backup leaves no partial file and orphans are removed",
+            PreviewTokenAndPartials);
         suite.Add("phase 12 old files (SET-3): only the app's own old reports, bytecode, temporary files and previews move to a dated trash; expired trash is deleted", OldFiles);
         suite.Add("phase 12 link settings (SET-4): Komf and AI-dashboard links are gone from the schema and dropped silently from config.json", RetiredLinks);
         suite.Add("phase 12 full reset (SET-6): the full reset keeps config.json and the library files",
@@ -541,8 +551,18 @@ public static class BackupTests
             {
                 Check.True(result["status"]!.GetValue<string>() == "failed" && now.SameData(original), point + ": undone: " + result.ToJsonString());
                 Check.True(!File.Exists(Path.Combine(configB, "config.json")), point + ": the config.json that did not exist before is gone");
-                Check.Equal("restore-failed", UpgradeGuard.Text(UpgradeGuard.Marker(next), "status"));
-                Check.True(UpgradeGuard.Run(next, b, () => new SchemaMigrator(b).Initialize()).SafeMode, point + ": safe mode after an interrupted restore");
+                if (point == "restore:applying")
+                {
+                    // 0.6.0 (audit 6): killed while the pre-restore backup was being taken: nothing was replaced, so the
+                    // restore is reported as failed and the app starts normally, not in safe mode.
+                    Check.True(UpgradeGuard.Marker(next) is null && next.RestoreNotice()?["status"]?.GetValue<string>() == "failed", point + ": failed, no safe-mode marker");
+                    Check.True(!UpgradeGuard.Run(next, b, () => new SchemaMigrator(b).Initialize()).SafeMode, point + ": a normal start");
+                }
+                else
+                {
+                    Check.Equal("restore-failed", UpgradeGuard.Text(UpgradeGuard.Marker(next), "status"));
+                    Check.True(UpgradeGuard.Run(next, b, () => new SchemaMigrator(b).Initialize()).SafeMode, point + ": safe mode after an interrupted restore");
+                }
             }
             Check.True(!DatabaseSwap.Pending(next.Root, b.Paths, configB), point + ": nothing left aside");
         }
@@ -966,6 +986,236 @@ public static class BackupTests
             using (var gone = await admin.GetAsync("/api/v1/backups/" + id + "/download")) Check.Equal(HttpStatusCode.NotFound, gone.StatusCode);
         }
         finally { await StopAsync(app); }
+    }
+
+    // ---- 0.6.0 audit: backup, restore, startup -------------------------------------------------------------------
+
+    private static void Damage(string database)
+    {
+        SqliteConnection.ClearAllPools();
+        foreach (var suffix in new[] { "-wal", "-shm" }) File.Delete(database + suffix);
+        File.WriteAllBytes(database, Enumerable.Repeat((byte)0x5a, 8192).ToArray());
+    }
+
+    private static void GuardStartFailures()
+    {
+        using (var temp = new Sandbox())
+        {
+            var data = Path.Combine(temp.Path, "data");
+            using var database = Populated(data);
+            var config = Path.Combine(temp.Path, "config");
+            WriteConfig(config, "en", SecretA, connection: false);
+            var store = new InstanceBackupStore(data, config, database, "0.5.0-test") { Scrub = text => (text ?? "").Replace(temp.Path, "<instance>", StringComparison.Ordinal) };
+            Check.Equal("unchanged", UpgradeGuard.Run(store, database, () => new SchemaMigrator(database).Initialize()).Status);
+
+            // The schema check of an unchanged instance fails (a full disk): safe mode, the scrubbed reason logged, no marker.
+            var lines = new List<string>();
+            var outcome = UpgradeGuard.Run(store, database, () => throw new IOException("No space left on device: " + data), lines.Add);
+            Check.True(outcome.Status == UpgradeGuard.StartFailed && outcome.SafeMode, "a failing schema check is a safe-mode outcome: " + outcome.Status);
+            Check.True(outcome.Error!.Contains("No space left on device", StringComparison.Ordinal) && !outcome.Error.Contains(temp.Path, StringComparison.Ordinal), "scrubbed reason: " + outcome.Error);
+            Check.True(lines.Any(line => line.Contains("No space left on device", StringComparison.Ordinal) && !line.Contains(temp.Path, StringComparison.Ordinal)), "the reason is logged (stdout at start)");
+            var notice = UpgradeGuard.OutcomeNotice(outcome)!;
+            Check.True(UpgradeGuard.Marker(store) is null && notice["status"]!.GetValue<string>() == UpgradeGuard.StartFailed && notice["error"]!.GetValue<string>() == outcome.Error, "a notice without a marker");
+            Check.Equal("unchanged", UpgradeGuard.Run(store, database, () => new SchemaMigrator(database).Initialize()).Status); // the next start simply checks again
+
+            // A database file that cannot be read: safe mode, nothing migrated, the file untouched.
+            Damage(database.Paths.Catalog);
+            var damaged = File.ReadAllBytes(database.Paths.Catalog);
+            var migrated = false;
+            outcome = UpgradeGuard.Run(store, database, () => migrated = true);
+            Check.True(outcome.Status == UpgradeGuard.StartFailed && outcome.SafeMode && !migrated && outcome.Error!.Contains("SqliteException", StringComparison.Ordinal), "unreadable database: " + outcome.Status + " " + outcome.Error);
+            SqliteConnection.ClearAllPools();
+            Check.True(damaged.SequenceEqual(File.ReadAllBytes(database.Paths.Catalog)) && store.List().Count == 0, "nothing was changed or reset");
+        }
+
+        // Audit 7: rollback-failed written by an older version still pauses under a newer one; the clean copies stay.
+        using (var temp = new Sandbox())
+        {
+            var data = Path.Combine(temp.Path, "data");
+            using var database = Populated(data);
+            var config = Path.Combine(temp.Path, "config");
+            WriteConfig(config, "en", SecretA, connection: false);
+            UpgradeGuard.Run(new InstanceBackupStore(data, config, database, "0.5.0-test"), database, () => new SchemaMigrator(database).Initialize());
+            SqliteConnection.ClearAllPools();
+            var old = new InstanceBackupStore(data, config, database, "0.5.1-test");
+            CrashPoints.Hook = reached => { if (reached == "guard:rollback-verified") throw new IOException("disk error while checking"); };
+            try { Check.Equal("rollback-failed", UpgradeGuard.Run(old, database, () => throw new InvalidOperationException("migration failed")).Status); }
+            finally { CrashPoints.Hook = null; }
+            var copy = File.ReadAllBytes(database.Paths.Catalog + UpgradeGuard.PreUpdate);
+            foreach (var status in new[] { "rollback-failed", "failed-without-backup" })
+            {
+                var marker = UpgradeGuard.Marker(old)!;
+                marker["status"] = status;
+                UpgradeGuard.WriteMarker(old, marker);
+                var newer = new InstanceBackupStore(data, config, database, "0.6.0-test");
+                var backups = newer.List().Count;
+                var calls = 0;
+                var outcome = UpgradeGuard.Run(newer, database, () => calls++);
+                Check.True(outcome.Status == "safe-mode" && outcome.SafeMode && calls == 0 && newer.List().Count == backups, status + " pauses under a newer version: " + outcome.Status);
+                Check.True(File.Exists(database.Paths.Catalog + UpgradeGuard.PreUpdate) && copy.SequenceEqual(File.ReadAllBytes(database.Paths.Catalog + UpgradeGuard.PreUpdate)), status + ": the pre-update copies are kept");
+            }
+        }
+    }
+
+    private static async Task StartFailureRuntime()
+    {
+        using var temp = new Sandbox();
+        var settings = Settings(temp);
+        await StopAsync(await StartAsync(temp, settings));
+        var catalog = Path.Combine(settings.DataDir, "catalog.sqlite");
+        Damage(catalog);
+        var damaged = File.ReadAllBytes(catalog);
+        var app = await StartAsync(temp, settings); // before 0.6.0 this threw (exit 78, a restart loop under Docker)
+        try
+        {
+            Check.True(app.Runtime.SafeMode && app.Runtime.Upgrade?.Status == UpgradeGuard.StartFailed, "safe mode: " + app.Runtime.Upgrade?.Status);
+            using var admin = app.Client(Phase11WiringTests.AdminToken);
+            var safe = (await Json(await admin.GetAsync("/api/v1/backups"), HttpStatusCode.OK))["safe_mode"]!.AsObject();
+            Check.True(safe["status"]!.GetValue<string>() == UpgradeGuard.StartFailed && safe["error"]!.GetValue<string>().Contains("SqliteException", StringComparison.Ordinal)
+                && !safe.ToJsonString().Contains(temp.Path.Replace("\\", "\\\\", StringComparison.Ordinal), StringComparison.Ordinal), "the notice names the reason without paths: " + safe.ToJsonString());
+            Check.Equal("safe-mode", (await Json(await admin.GetAsync("/api/v1/health"), HttpStatusCode.OK))["status"]!.GetValue<string>());
+            using (var refused = await admin.PostAsJsonAsync("/api/v1/errors/clear", new { })) Check.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
+        }
+        finally { await StopAsync(app); }
+        Check.True(damaged.SequenceEqual(File.ReadAllBytes(catalog)), "the damaged file is kept as it is");
+    }
+
+    private static void SwapBeforeStrictCheck()
+    {
+        using var temp = new Sandbox();
+        var data = Path.Combine(temp.Path, "data"); var separate = Path.Combine(temp.Path, "db"); var config = Path.Combine(temp.Path, "config");
+        Directory.CreateDirectory(data);
+        using (Populated(separate)) { }
+        using var other = Clean(Path.Combine(temp.Path, "other"));
+        SqliteConnection.ClearAllPools();
+        WriteConfig(config, "en", SecretA, connection: false);
+        var settings = new AutoSourcarrSettings { DataDir = data, DatabaseDir = separate };
+        var located = DatabasePaths.Locate(settings);
+        var original = File.ReadAllBytes(located.Catalog);
+        var root = Path.Combine(data, "instance-backups");
+        var incoming = new Dictionary<string, string?>(StringComparer.Ordinal) { ["catalog.sqlite"] = other.Paths.Catalog, ["chapter-origins.sqlite"] = other.Paths.Origins };
+
+        // A kill while a restore has the live files set aside: the strict check alone ended every start.
+        CrashPoints.Hook = reached => { if (reached == "swap:aside") throw new SimulatedCrash(reached); };
+        try { DatabaseSwap.Swap(root, located, config, incoming, null, "restore", () => { }); }
+        catch (SimulatedCrash) { }
+        finally { CrashPoints.Hook = null; }
+        Check.True(!File.Exists(located.Catalog) && File.Exists(located.Catalog + ".swap-old"), "the live files are set aside");
+        Check.Throws<ConfigurationException>(() => DatabasePaths.Resolve(settings));
+        var (paths, recovered) = InstanceBackupStore.ResolvePaths(settings, data, config);
+        Check.True(recovered?.Contains("undone", StringComparison.Ordinal) == true && original.SequenceEqual(File.ReadAllBytes(paths.Catalog)) && File.Exists(paths.Origins)
+            && !DatabaseSwap.Pending(root, paths, config), "the journal was replayed before the strict check: " + recovered);
+        using (var database = new SqliteDatabase(settings, paths))
+        {
+            var store = new InstanceBackupStore(data, config, database, "0.5.0-test");
+            var result = store.ApplyAtStart(null, recovered)!;
+            Check.True(result["status"]!.GetValue<string>() == "recovered" && result["message"]!.GetValue<string>() == recovered, "the recovery is reported: " + result.ToJsonString());
+            Check.True(!UpgradeGuard.Run(store, database, () => new SchemaMigrator(database).Initialize()).SafeMode, "a normal start afterwards");
+        }
+        SqliteConnection.ClearAllPools();
+
+        // A journal that cannot be replayed: no exit either; every file stays and the update check starts the safe mode.
+        foreach (var path in new[] { located.Catalog, located.Origins }) File.Move(path, path + ".swap-old");
+        File.WriteAllText(Path.Combine(root, DatabaseSwap.JournalFile), "{not json");
+        var (kept, nothing) = InstanceBackupStore.ResolvePaths(settings, data, config);
+        Check.True(nothing is null && !File.Exists(kept.Catalog) && File.Exists(kept.Catalog + ".swap-old"), "nothing is created or moved");
+        using var pending = new SqliteDatabase(settings, kept);
+        var safe = new InstanceBackupStore(data, config, pending, "0.5.0-test");
+        Check.Equal("swap-pending", safe.ApplyAtStart()!["status"]!.GetValue<string>());
+        var outcome = UpgradeGuard.Run(safe, pending, () => throw new InvalidOperationException("never migrated"));
+        Check.True(outcome.Status == "swap-pending" && outcome.SafeMode && !File.Exists(kept.Catalog), "safe mode, no empty replacement");
+    }
+
+    private static void RestoreOverUnusableLive()
+    {
+        foreach (var mode in new[] { "damaged", "missing" })
+        {
+            using var temp = new Sandbox();
+            using var a = Populated(Path.Combine(temp.Path, "a-data"));
+            var configA = Path.Combine(temp.Path, "a-config");
+            WriteConfig(configA, "en,ja", SecretA, connection: false);
+            var storeA = new InstanceBackupStore(Path.Combine(temp.Path, "a-data"), configA, a, "0.5.0-test");
+            var raw = File.ReadAllBytes(storeA.FilePath(storeA.Create("manual").Id));
+            using var b = Clean(Path.Combine(temp.Path, "b-data"));
+            var configB = Path.Combine(temp.Path, "b-config");
+            WriteConfig(configB, "en", SecretB, connection: false);
+            var liveConfig = File.ReadAllBytes(Path.Combine(configB, "config.json"));
+            if (mode == "damaged") Damage(b.Paths.Catalog);
+            else { SqliteConnection.ClearAllPools(); foreach (var file in Directory.EnumerateFiles(Path.Combine(temp.Path, "b-data"), "catalog.sqlite*")) File.Delete(file); }
+            var damaged = mode == "damaged" ? File.ReadAllBytes(b.Paths.Catalog) : null;
+            var store = new InstanceBackupStore(Path.Combine(temp.Path, "b-data"), configB, b, "0.5.0-test");
+            // The preview and the arm work on a live database that cannot be read.
+            var preview = store.Stage(raw, null, "upload");
+            store.Arm(preview["stage_id"]!.GetValue<string>(), preview["preview_token"]!.GetValue<string>());
+            SqliteConnection.ClearAllPools();
+            var lines = new List<string>();
+            var result = store.ApplyAtStart(lines.Add)!;
+            SqliteConnection.ClearAllPools();
+            var suffix = result["kept_live_files"]?.GetValue<string>();
+            Check.True(result["status"]!.GetValue<string>() == "restored" && result["pre_restore_backup"] is null && suffix?.StartsWith(DatabaseSwap.KeptPrefix, StringComparison.Ordinal) == true,
+                mode + ": restored without a pre-restore backup: " + result.ToJsonString());
+            Check.True(result["message"]!.GetValue<string>().Contains(suffix!, StringComparison.Ordinal) && result["settings_changed"]!.GetValue<bool>()
+                && lines.Any(line => line.Contains("pre-restore backup could not be taken", StringComparison.Ordinal)), mode + ": it says so");
+            Check.True(BackupDatabases.Facts(b.Paths.Catalog).Rows["entries"] == 3 && store.List().All(row => row.Kind != "pre-restore"), mode + ": the backup's data is live");
+            if (damaged is not null) Check.True(damaged.SequenceEqual(File.ReadAllBytes(b.Paths.Catalog + suffix)), mode + ": the replaced catalogue is kept byte for byte");
+            Check.True(File.Exists(b.Paths.Origins + suffix) && liveConfig.SequenceEqual(File.ReadAllBytes(Path.Combine(configB, "config.json") + suffix)), mode + ": the other replaced files are kept too");
+            Check.True(!DatabaseSwap.Pending(store.Root, b.Paths, configB) && store.PendingRestore() is null && store.ApplyAtStart() is null, mode + ": finished, never applied twice");
+            Check.True(!UpgradeGuard.Run(store, b, () => new SchemaMigrator(b).Initialize()).SafeMode, mode + ": a normal start");
+        }
+
+        // An intact live database whose backup fails for another reason is still never replaced without a backup.
+        using (var temp = new Sandbox())
+        {
+            using var a = Populated(Path.Combine(temp.Path, "a-data"));
+            var configA = Path.Combine(temp.Path, "a-config");
+            WriteConfig(configA, "en,ja", SecretA, connection: false);
+            var storeA = new InstanceBackupStore(Path.Combine(temp.Path, "a-data"), configA, a, "0.5.0-test");
+            var raw = File.ReadAllBytes(storeA.FilePath(storeA.Create("manual").Id));
+            using var b = Clean(Path.Combine(temp.Path, "b-data"));
+            var configB = Path.Combine(temp.Path, "b-config");
+            WriteConfig(configB, "en", SecretB, connection: false);
+            var store = new InstanceBackupStore(Path.Combine(temp.Path, "b-data"), configB, b, "0.5.0-test");
+            var preview = store.Stage(raw, null, "upload");
+            store.Arm(preview["stage_id"]!.GetValue<string>(), preview["preview_token"]!.GetValue<string>());
+            SqliteConnection.ClearAllPools();
+            var original = BackupDatabases.Facts(b.Paths.Catalog);
+            // No config.json can be read for the backup: Create fails although both databases are fine.
+            CrashPoints.Hook = reached => { if (reached == "restore:applying") File.WriteAllText(Path.Combine(configB, "config.json"), "{not json"); };
+            JsonObject result;
+            try { result = store.ApplyAtStart()!; }
+            finally { CrashPoints.Hook = null; }
+            SqliteConnection.ClearAllPools();
+            Check.True(result["status"]!.GetValue<string>() == "failed" && result["kept_live_files"] is null && original.SameData(BackupDatabases.Facts(b.Paths.Catalog)),
+                "an intact instance is not restored without its backup: " + result.ToJsonString());
+        }
+    }
+
+    private static void PreviewTokenAndPartials()
+    {
+        using var temp = new Sandbox();
+        var data = Path.Combine(temp.Path, "data");
+        using var database = Populated(data);
+        var config = Path.Combine(temp.Path, "config");
+        WriteConfig(config, "en", SecretA, connection: false);
+        var orphan = Path.Combine(data, "instance-backups", new string('a', 32) + InstanceBackupStore.Extension + ".pending");
+        Directory.CreateDirectory(Path.GetDirectoryName(orphan)!);
+        File.WriteAllText(orphan, "partial");
+        var store = new InstanceBackupStore(data, config, database, "0.5.0-test");
+        Check.True(!File.Exists(orphan), "an orphaned partial backup is removed when the store is constructed");
+        var backup = store.Create("manual", passphrase: Passphrase);
+        Check.True(backup.Protected && Directory.EnumerateFileSystemEntries(store.Root).All(path => !path.EndsWith(".pending", StringComparison.Ordinal) && !Path.GetFileName(path).StartsWith(".work-", StringComparison.Ordinal)),
+            "an encrypted backup leaves no partial file: " + string.Join(",", Directory.EnumerateFileSystemEntries(store.Root).Select(Path.GetFileName)));
+
+        const string Row = "INSERT INTO decision_log(at,kind,actor_kind,actor_name,reason) VALUES('2026-12-01T00:00:00Z','match','{0}','{1}','test')";
+        var preview = store.StageSaved(backup.Id, Passphrase);
+        var stage = preview["stage_id"]!.GetValue<string>(); var token = preview["preview_token"]!.GetValue<string>();
+        Check.True(store.StagedTokenIs(stage, token) && !store.StagedTokenIs(stage, "0000") && !store.StagedTokenIs(new string('b', 32), token), "the stored token is compared without arming");
+        // An automatic match logged after the preview does not invalidate it; a person's decision does.
+        Execute(database.Paths.Catalog, string.Format(CultureInfo.InvariantCulture, Row, "automatic", "ingest"));
+        store.Arm(stage, token);
+        Check.True(store.Disarm(), "armed after an automatic decision");
+        Execute(database.Paths.Catalog, string.Format(CultureInfo.InvariantCulture, Row, "user", "owner"));
+        Check.Throws<BackupRefusedException>(() => store.Arm(stage, token));
     }
 
     // ---- crash safety, streaming, config keys --------------------------------------------------------------------

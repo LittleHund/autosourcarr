@@ -33,6 +33,7 @@ internal sealed partial class ApplicationRuntime
     {
         Store = _backups!, SharePage = sharePage, Cleanup = SafeMode ? null : OldFiles(),
         Invalidate = () => _duplicates?.Invalidate(), SafeMode = SafeMode,
+        StartNotice = _upgrade is { } outcome ? UpgradeGuard.OutcomeNotice(outcome) : null,
         RestoreArmed = armed => _restoreArmed = armed,
     };
 
@@ -105,10 +106,11 @@ internal sealed partial class ApplicationRuntime
             var title = outcome.Status switch
             {
                 "rolled-back" => "Update rolled back", "backup-failed" => "Update not started: the automatic backup failed",
-                "safe-mode" => "Update paused (safe mode)", _ => "Update failed",
+                "safe-mode" => "Update paused (safe mode)", UpgradeGuard.StartFailed => "Database check at start failed (safe mode)",
+                "databases-missing" => "Databases missing (safe mode)", _ => "Update failed",
             };
             var task = Tasks.Create(title, origin: "automatic", kind: "instance-rollback", context: outcome.Backup?.Id ?? "");
-            var message = (_backups is null ? null : UpgradeGuard.SafeModeNotice(_backups)?["message"]?.GetValue<string>()) ?? title;
+            var message = (UpgradeGuard.OutcomeNotice(outcome) ?? (_backups is null ? null : UpgradeGuard.SafeModeNotice(_backups)))?["message"]?.GetValue<string>() ?? title;
             Tasks.Fail(task, Privacy.Text(outcome.Error), message);
             Errors.Record("Update", message, "update-" + outcome.Status);
         }

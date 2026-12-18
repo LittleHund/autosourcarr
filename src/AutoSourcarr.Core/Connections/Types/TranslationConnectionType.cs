@@ -7,7 +7,7 @@ namespace AutoSourcarr.Core.Connections.Types;
 /// <summary>
 /// 0.5.1: a LibreTranslate-compatible translator in the Connections menu (CON-1), like Sonarr's connection lists. Title
 /// translation only widens searches (MAT-20). The first enabled translator wins over TRANSLATION_API_URL. 0.5.x has no
-/// built-in translator (it returns in 0.6.0). The Test is read-only: <c>GET {base}/languages</c>.
+/// built-in translator (not available yet). The Test is read-only: <c>GET {base}/languages</c>.
 /// </summary>
 public sealed class TranslationConnectionType : IConnectionType
 {

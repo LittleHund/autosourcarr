@@ -151,6 +151,10 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
     /// </summary>
     internal const int RestartExitCode = 75;
     private int _restartRequested;
+    private bool _pathsScrubbed;
+
+    /// <summary>0.6.0: the start must be repeated in a new process (a restore at start replaced config.json); exit <see cref="RestartExitCode"/>.</summary>
+    internal sealed class RestartRequiredException(string message) : Exception(message);
     internal bool RestartRequested => Volatile.Read(ref _restartRequested) == 1;
 
     /// <summary>Stops normally (every cleanup step runs) and makes the process exit with <see cref="RestartExitCode"/>.</summary>
@@ -299,12 +303,16 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                 // An absent configured database mount must never become an empty replacement.
                 var data = DatabasePaths.Resolve(startup.Settings with { DatabaseDir = null }).Directory;
                 owner._dataDirectory = data;
-                var paths = DatabasePaths.Resolve(startup.Settings);
-                owner._roots = InstanceRoots.Acquire([data, startup.ConfigurationRoot, paths.Directory]);
+                // 0.6.0: the instance locks first, then an interrupted database swap is replayed, and only then the strict
+                // check that a separate DATABASE_DIR holds both files (the swap has them set aside under other names; the
+                // check used to end every start with "DATABASE_DIR is missing catalog.sqlite" before the journal was read).
+                owner._roots = InstanceRoots.Acquire([data, startup.ConfigurationRoot, DatabasePaths.Locate(startup.Settings).Directory]);
+                var (paths, recoveredSwap) = AutoSourcarr.Core.Backup.InstanceBackupStore.ResolvePaths(startup.Settings, data, startup.ConfigurationRoot);
                 // PERF-9: diagnostics name the instance folders, never their absolute paths.
                 owner.Privacy.RegisterPath("data", data); owner.Privacy.RegisterPath("config", startup.ConfigurationRoot);
                 owner.Privacy.RegisterPath("database", paths.Directory); owner.Privacy.RegisterPath("library", startup.Settings.LibraryDir);
-                owner._database = new(startup.Settings);
+                owner._pathsScrubbed = true;
+                owner._database = new(startup.Settings, paths);
                 // Phase 12: before any database is opened, an interrupted swap is finished or undone and an armed restore
                 // is applied (journalled); then SET-9 takes an automatic backup before every update or migration. A failed
                 // migration swaps the databases back and the app starts in its minimal safe mode (no retry loop).
@@ -317,10 +325,28 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                     owner._upgradeLog.Add(message);
                     if (StdoutLogging()) Console.Out.WriteLine(DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture) + " [Update] " + owner.Privacy.Text(message));
                 }
-                owner._restoreResult = owner._backups.ApplyAtStart(Upgrade);
-                owner._upgrade = AutoSourcarr.Core.Backup.UpgradeGuard.Run(owner._backups, owner.Database,
+                // 0.6.0: no failure of these steps may end the process: under a container restart policy that is a restart
+                // loop without any UI to restore a backup with. Each one ends in the safe mode with its scrubbed message.
+                AutoSourcarr.Core.Backup.UpgradeOutcome StartFailed(string step, Exception error)
+                {
+                    var message = owner.Privacy.Text(AutoSourcarr.Core.Diagnostics.ErrorText.Of(error));
+                    Upgrade(step + " failed at start (" + message + "); starting in safe mode.");
+                    return new(AutoSourcarr.Core.Backup.UpgradeGuard.StartFailed, null, Version, null, message);
+                }
+                try { owner._restoreResult = owner._backups.ApplyAtStart(Upgrade, recoveredSwap); }
+                catch (Exception error) when (error is not OutOfMemoryException) { owner._upgrade = StartFailed("The restore step", error); }
+                // 0.6.0: the settings of this process were loaded before the restore replaced config.json. The image restarts
+                // (exit 75, like the setup restart) so everything runs on the restored settings, not only the Settings page.
+                if (hosted && owner._upgrade is null && owner._restoreResult?["status"]?.GetValue<string>() == "restored"
+                    && owner._restoreResult["settings_changed"]?.GetValue<bool>() == true)
+                    throw new RestartRequiredException("The restore replaced config.json; AutoSourcarr restarts to load the restored settings.");
+                owner._upgrade ??= AutoSourcarr.Core.Backup.UpgradeGuard.Run(owner._backups, owner.Database,
                     () => new SchemaMigrator(owner.Database).Initialize(), Upgrade);
-                if (!owner._upgrade.SafeMode) owner._preferences = new(owner.Database);
+                if (!owner._upgrade.SafeMode)
+                {
+                    try { owner._preferences = new(owner.Database); }
+                    catch (Exception error) when (error is not OutOfMemoryException) { owner._upgrade = StartFailed("Opening the catalogue", error); }
+                }
                 owner._logs = new(owner._logIo, owner.Identity, owner.Privacy, data)
                 {
                     // 0.5.1: the image sets AUTOSOURCARR_LOG_STDOUT=true so docker logs shows the app's log; "false" in Compose turns it off.
@@ -643,6 +669,11 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         catch (Exception primary)
         {
             owner._logs?.Record("Startup", "Application composition failed: " + AutoSourcarr.Core.Diagnostics.ErrorText.Of(primary));
+            // 0.6.0: before the log store exists the reason was lost (docker logs showed only the error type). Once the
+            // secrets and the instance folders are registered, the scrubbed message goes to stdout.
+            if (owner._logs is null && owner._pathsScrubbed && primary is not (OperationCanceledException or RestartRequiredException))
+                Console.Out.WriteLine(DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture) + " [Startup] "
+                    + owner.Privacy.Text("Application composition failed: " + AutoSourcarr.Core.Diagnostics.ErrorText.Of(primary)));
             try { await owner.DisposeAsync().ConfigureAwait(false); }
             catch (Exception cleanup) { throw new AggregateException("Application startup and owned cleanup failed.", primary, cleanup); }
             throw;

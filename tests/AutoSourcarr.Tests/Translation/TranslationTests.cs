@@ -63,7 +63,7 @@ public static class TranslationTests
             var builtin = settings with { TranslationMode = "builtin" };
             using var bundled = new TranslationClient(database, () => builtin, fake);
             Check.Equal("", bundled.BaseUrl); // 0.5.x bundles no translator
-            Check.True(bundled.OffReason!.Contains("0.6.0", StringComparison.Ordinal), "the status says built-in translation returns in 0.6.0");
+            Check.True(bundled.OffReason!.Contains("not available yet", StringComparison.Ordinal) && !bundled.OffReason.Contains("0.6.0", StringComparison.Ordinal), "the status says built-in translation is not available yet, without a version");
         });
 
         suite.Add("translation: a LibreTranslate connection wins over the setting; the 0.4.x loopback address counts as not configured (0.5.1)", () =>

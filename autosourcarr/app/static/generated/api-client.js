@@ -1106,7 +1106,7 @@
        */
       getRepairConnection(options) { return call('GET', '/api/v1/source-maintenance/connection', undefined, options); },
       /**
-       * In-app repair state: domain repair availability, whether a repair is running, AI provider (not available in this version; planned for 0.6.0) and the runner check.
+       * In-app repair state: domain repair availability, whether a repair is running, AI provider (not available yet) and the runner check.
        * GET /api/v1/source-maintenance/control
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1120,7 +1120,7 @@
        */
       getRepairHostSetup(options) { return call('GET', '/api/v1/source-maintenance/host-setup', undefined, options); },
       /**
-       * The repair AI provider; answers state not-configured: AI providers for repair are not available in this version (planned for 0.6.0).
+       * The repair AI provider; answers state not-configured: AI providers for repair are not available yet.
        * GET /api/v1/source-maintenance/provider
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1736,7 +1736,7 @@
        */
       recheckImportsAfterReset(options) { return call('POST', '/api/v1/imports/recheck-after-reset', undefined, options); },
       /**
-       * The code is unavailable: rebuild the source from its installed binary (body: revision, optional job_id). Needs an AI provider: code rebuilds by an AI provider are not available in this version (planned for 0.6.0), so this answers 409.
+       * The code is unavailable: rebuild the source from its installed binary (body: revision, optional job_id). Needs an AI provider: code rebuilds by an AI provider are not available yet, so this answers 409.
        * POST /api/v1/source-maintenance/raws/{package}/unavailable
        * @param {string} package_
        * @param {JsonObject} body
@@ -2072,7 +2072,7 @@
        */
       runAutomaticDuplicates(options) { return call('POST', '/api/v1/duplicates/automatic', undefined, options); },
       /**
-       * Repair control actions: check (or prepare) runs the repair runner self-check; account actions answer 409 because AI-assisted repair is not available in this version (planned for 0.6.0).
+       * Repair control actions: check (or prepare) runs the repair runner self-check; account actions answer 409 because AI-assisted repair is not available yet.
        * POST /api/v1/source-maintenance/control/{action}
        * @param {string} action
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`

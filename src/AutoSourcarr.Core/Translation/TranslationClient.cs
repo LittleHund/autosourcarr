@@ -13,7 +13,7 @@ namespace AutoSourcarr.Core.Translation;
 /// translation.py TranslationClient: a LibreTranslate-compatible client (POST {base}/translate {q, source, target,
 /// format, api_key}; GET {base}/languages for health). TRANSLATION_MODE off disables it. 0.5.1: the address is the first
 /// enabled translator connection (Connections), else TRANSLATION_API_URL with TRANSLATION_API_KEY. 0.5.x bundles no
-/// translator (0.4.x ran one on 127.0.0.1:5000; built-in translation returns in 0.6.0), so "builtin" and loopback
+/// translator (0.4.x ran one on 127.0.0.1:5000; built-in translation is not available yet), so "builtin" and loopback
 /// addresses count as not configured and <see cref="OffReason"/> says why. Results are cached durably in translation_cache and in a 4096-entry hot
 /// set. MAT-20: a translation is a search hint only — it is never stored as a title, alias or match evidence and never
 /// displayed as the title; callers add it to transient source-search queries. Every failure answers "" (no translation).
@@ -72,7 +72,7 @@ public sealed class TranslationClient : IDisposable
                 return "The translator connection \"" + broken.Label + "\" has an address AutoSourcarr cannot use (it must be http(s), not this container's own 127.0.0.1 or localhost); fix it under Connections.";
             if (settings.TranslationMode == "builtin" || Uri.TryCreate(settings.TranslationApiUrl.Trim(), UriKind.Absolute, out var url)
                 && Core.Connections.Types.TranslationConnectionType.IsLoopback(url))
-                return "AutoSourcarr 0.5 has no built-in translator (it returns in 0.6.0; the 0.4.x one ran at 127.0.0.1:5000). Add a LibreTranslate connection under Connections to translate titles.";
+                return "AutoSourcarr 0.5 has no built-in translator (not available yet; the 0.4.x one ran at 127.0.0.1:5000). Add a LibreTranslate connection under Connections to translate titles.";
             return "No translator is configured: add a LibreTranslate connection under Connections.";
         }
     }

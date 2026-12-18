@@ -9273,7 +9273,7 @@
     "/api/v1/source-maintenance/control": {
       "get": {
         "operationId": "getRepairControl",
-        "summary": "In-app repair state: domain repair availability, whether a repair is running, AI provider (not available in this version; planned for 0.6.0) and the runner check.",
+        "summary": "In-app repair state: domain repair availability, whether a repair is running, AI provider (not available yet) and the runner check.",
         "responses": {
           "200": {
             "description": "Success",
@@ -9294,7 +9294,7 @@
     "/api/v1/source-maintenance/control/{action}": {
       "post": {
         "operationId": "runRepairControl",
-        "summary": "Repair control actions: check (or prepare) runs the repair runner self-check; account actions answer 409 because AI-assisted repair is not available in this version (planned for 0.6.0).",
+        "summary": "Repair control actions: check (or prepare) runs the repair runner self-check; account actions answer 409 because AI-assisted repair is not available yet.",
         "parameters": [
           {
             "name": "action",
@@ -9842,7 +9842,7 @@
     "/api/v1/source-maintenance/provider": {
       "get": {
         "operationId": "getRepairProvider",
-        "summary": "The repair AI provider; answers state not-configured: AI providers for repair are not available in this version (planned for 0.6.0).",
+        "summary": "The repair AI provider; answers state not-configured: AI providers for repair are not available yet.",
         "responses": {
           "200": {
             "description": "Success",
@@ -10203,7 +10203,7 @@
     "/api/v1/source-maintenance/raws/{package}/unavailable": {
       "post": {
         "operationId": "reconstructSourceRaw",
-        "summary": "The code is unavailable: rebuild the source from its installed binary (body: revision, optional job_id). Needs an AI provider: code rebuilds by an AI provider are not available in this version (planned for 0.6.0), so this answers 409.",
+        "summary": "The code is unavailable: rebuild the source from its installed binary (body: revision, optional job_id). Needs an AI provider: code rebuilds by an AI provider are not available yet, so this answers 409.",
         "parameters": [
           {
             "name": "package",
