@@ -38,6 +38,10 @@ public static partial class EditionSignals
     public static IReadOnlySet<string> WebtoonHosts { get; } = new HashSet<string>(StringComparer.Ordinal)
     { "webtoons.com", "tapas.io", "tappytoon.com", "lezhin.com", "toomics.com", "manta.net", "comic.naver.com", "webtoon.kakao.com", "pocketcomics.com" };
 
+    /// <summary>0.6.0: a saved page analysis is edition evidence only from at least this many decoded pages (one page,
+    /// a notice or the only page that loaded, says nothing about the series; profiles saved earlier from one page are ignored).</summary>
+    public const int MinimumPageSamples = 2;
+
     private static readonly string[] ColoredTags = ["full colour", "color", "colored"];
     private static readonly string[] MonochromeTags = ["monochrome", "grayscale"];
     private static readonly string[] WebtoonTags = ["webtoon"];
@@ -49,7 +53,8 @@ public static partial class EditionSignals
         var result = new List<EditionSignal>();
         var title = TextMatcher.TitleColorVariant(facts.Title);
         if (title != "unknown") result.Add(new("color", title, .995, "title-marker"));
-        if (facts.Pages is { } pages && pages.ColorMode is "colored" or "monochrome" && pages.Evidence.StartsWith("chapter-pages", StringComparison.Ordinal))
+        if (facts.Pages is { } pages && pages.ColorMode is "colored" or "monochrome" && pages.Evidence.StartsWith("chapter-pages", StringComparison.Ordinal)
+            && pages.SampledPages >= MinimumPageSamples)
             result.Add(new("color", pages.ColorMode, Math.Clamp(pages.Confidence, 0, .99), "chapter-pages"));
         var map = synonyms ?? TagSynonymMap.Empty;
         foreach (var tag in Canonical(facts, map))
@@ -79,7 +84,7 @@ public static partial class EditionSignals
         var host = Host(facts.SourceBaseUrl);
         if (host.Length != 0 && WebtoonHosts.Any(known => host == known || host.EndsWith("." + known, StringComparison.Ordinal)))
             result.Add(new("media", "webtoon", .8, "source-type:" + host));
-        if (facts.Pages is { } pages && pages.Evidence.StartsWith("chapter-pages", StringComparison.Ordinal) && pages.SampledPages > 0)
+        if (facts.Pages is { } pages && pages.Evidence.StartsWith("chapter-pages", StringComparison.Ordinal) && pages.SampledPages >= MinimumPageSamples)
         {
             if (pages.Evidence.Contains(";long-strip", StringComparison.Ordinal)) result.Add(new("media", "webtoon", .9, "chapter-pages:long-strip"));
             else if (pages.Evidence.Contains(";paged", StringComparison.Ordinal)) result.Add(new("media", "manga", .6, "chapter-pages:paged"));

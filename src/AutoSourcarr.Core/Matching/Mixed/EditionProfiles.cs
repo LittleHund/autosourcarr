@@ -294,7 +294,8 @@ public sealed partial class EditionProfiles : IEditionGate
         var marker = TextMatcher.TitleColorVariant(title);
         if (marker != "unknown") return SaveSourceProfile(sourceId, mangaId, marker, .995, 0, "explicit-title-marker");
         var cached = _database.Read(DatabaseFile.Catalog, c => SourceProfile(c, sourceId, mangaId));
-        if (cached is not null && !force && cached.Confidence >= MinimumConfidence && !cached.Evidence.StartsWith("inferred:", StringComparison.Ordinal))
+        if (cached is not null && !force && cached.Confidence >= MinimumConfidence && !cached.Evidence.StartsWith("inferred:", StringComparison.Ordinal)
+            && !(cached.Evidence.StartsWith("chapter-pages", StringComparison.Ordinal) && cached.SampledPages < EditionSignals.MinimumPageSamples))
             return new JsonObject { ["source_id"] = sourceId, ["source_manga_id"] = mangaId, ["color_mode"] = cached.ColorMode, ["confidence"] = cached.Confidence, ["sampled_pages"] = cached.SampledPages, ["evidence"] = cached.Evidence };
         if (_pages is null) return new JsonObject { ["source_id"] = sourceId, ["source_manga_id"] = mangaId, ["color_mode"] = "unknown", ["confidence"] = 0.0, ["evidence"] = "no-page-reader" };
         IReadOnlyList<PageRaster> pages;
@@ -306,6 +307,10 @@ public sealed partial class EditionProfiles : IEditionGate
             catch (Exception error) when (error is not OperationCanceledException) { return SaveSourceProfile(sourceId, mangaId, "unknown", 0, 0, "page-list-error: " + error.GetType().Name); }
         }
         if (pages.Count == 0) return SaveSourceProfile(sourceId, mangaId, "unknown", 0, 0, "no-pages");
+        // 0.6.0: one decoded page (the others failed to download or decode, or the chapter is a one-page notice) decides
+        // nothing. Before, it was saved as "monochrome 0.95" (a tall page: "webtoon 0.9") for good, and that edition
+        // conflict blocked the record's matches. "unknown" with no confidence is analysed again later.
+        if (pages.Count < EditionSignals.MinimumPageSamples) return SaveSourceProfile(sourceId, mangaId, "unknown", 0, pages.Count, "too-few-pages");
         var samples = pages.Select(PageColorAnalysis.Inspect).ToArray();
         var (mode, confidence, fraction) = PageColorAnalysis.Classify(samples, options.ColoredPixelFraction);
         var layout = PageColorAnalysis.LongStrip(samples) ? "long-strip" : "paged";

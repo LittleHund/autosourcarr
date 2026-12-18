@@ -174,6 +174,8 @@ internal sealed partial class ApplicationRuntime
             ExactThumbnails = thumbnails.ImportExactEntryIdsAsync,
         };
         _ = imports.ScheduleStartupRecovery();
+        // 0.6.0: a reset or restore cancels import jobs; their rows and runs are taken up again when background work resumes.
+        owner.Jobs.BackgroundResumed += imports.ResumeAfterPause;
 
         // Built below; the startup maintenance and reset hooks run only after OpenMatching returned.
         EditionProfiles? editionsLate = null; MixedEntries? mixedLate = null;

@@ -35,6 +35,29 @@ public static partial class ImportsTests
         Manual = setup.Manual, Library = setup.Library, Sources = setup.Sources, History = setup.Log, DataDirectory = setup.DataDirectory, Jobs = jobs,
     };
 
+    /// <summary>Live sources that hold every search whose query contains <see cref="BlockOn"/> until released.</summary>
+    private sealed class GatedSources(IImportSourceSearch inner) : IImportSourceSearch
+    {
+        private TaskCompletionSource? _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _blocked;
+        public string BlockOn { get; init; } = "";
+        public int Blocked => Volatile.Read(ref _blocked);
+        public void Release() => Interlocked.Exchange(ref _gate, null)?.TrySetResult();
+        public void Hold() => Volatile.Write(ref _gate, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+
+        public async Task<IReadOnlyList<JsonObject>> SearchAsync(string sourceId, string query, CancellationToken cancellationToken)
+        {
+            if (Volatile.Read(ref _gate) is { } gate && query.Contains(BlockOn, StringComparison.OrdinalIgnoreCase))
+            {
+                Interlocked.Increment(ref _blocked);
+                await gate.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false);
+            }
+            return await inner.SearchAsync(sourceId, query, cancellationToken).ConfigureAwait(false);
+        }
+
+        public Task<JsonObject?> DetailsAsync(long mangaId, CancellationToken cancellationToken) => inner.DetailsAsync(mangaId, cancellationToken);
+    }
+
     private static void RegisterAudit(TestSuite suite)
     {
         suite.Add("imports: a provider id on both sides that differs refuses the automatic gate (H2)", () =>
@@ -134,6 +157,8 @@ public static partial class ImportsTests
                 finally { jobs.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(45)); }
 
                 // Clearing history removes the kept upload of a finished run; a running run keeps its upload.
+                // (A process that has not looked for interrupted work yet: a run without a job is still about to be resumed.)
+                setup.NewRuns();
                 var failedFolder = Path.Combine(setup.DataDirectory, "imports", Id(43));
                 var runningFolder = Path.Combine(setup.DataDirectory, "imports", Id(44));
                 foreach (var (id, folder) in new[] { (Id(43), failedFolder), (Id(44), runningFolder) })
@@ -146,6 +171,142 @@ public static partial class ImportsTests
                 Check.True(!Directory.Exists(failedFolder), "cleared history drops the kept upload");
                 Check.True(File.Exists(Path.Combine(runningFolder, "upload.bin")), "a running import keeps its upload");
             }
+        });
+
+        suite.Add("imports: only a person's Cancel pauses discovery; a background pause is resumed afterwards (0.6.0)", () =>
+        {
+            using var setup = new Setup();
+            var tasks = new TaskRegistry(); var jobs = new JobQueue(tasks);
+            try
+            {
+                var gated = new GatedSources(setup.Sources) { BlockOn = "Saltmarsh" };
+                var runs = new ImportRuns(setup.Database, setup.Gate, setup.Log, setup.Ingest)
+                {
+                    Manual = setup.Manual, Library = setup.Library, Sources = gated, History = setup.Log, DataDirectory = setup.DataDirectory, Jobs = jobs,
+                };
+                jobs.BackgroundResumed += runs.ResumeAfterPause;
+                var importId = Id(51);
+                var first = setup.Row(importId, 1, "Tidewater Almanac of Glass", Harbor, "/series/tidewater-almanac", "Harborlight (EN)");
+                var second = setup.Row(importId, 2, "Saltmarsh Cartographers Guild", Harbor, "/series/saltmarsh-cartographers", "Harborlight (EN)");
+                setup.Sql("UPDATE import_runs SET state='completed' WHERE id=$id", ("$id", importId));
+                string Suggestion(long item) => setup.Row(importId, item).Text("suggestion_state");
+
+                // A request made while this run's discovery is running: the rows it queued again are searched by the running job.
+                Check.True(runs.ScheduleDiscovery(importId, resumeOnly: false) is not null, "discovery queued");
+                Check.True(SpinWait.SpinUntil(() => gated.Blocked > 0, TimeSpan.FromSeconds(10)), "discovery reached the second row");
+                Check.Equal("done", Suggestion(first));
+                runs.ScheduleDiscovery(importId, resumeOnly: false);
+                Check.Equal("queued", Suggestion(first));
+                gated.Release();
+                runs.Idle().GetAwaiter().GetResult();
+                Check.Equal("done", Suggestion(first));
+                Check.Equal("done", Suggestion(second));
+
+                // A maintenance pause (reset, restore) stops the job; the waiting rows are not paused and are searched after it.
+                gated.Hold();
+                runs.ScheduleDiscovery(importId, resumeOnly: false);
+                Check.True(SpinWait.SpinUntil(() => gated.Blocked > 1, TimeSpan.FromSeconds(10)), "discovery is searching again");
+                Check.True(jobs.StopBackgroundAsync("Database reset").GetAwaiter().GetResult(), "background work stopped");
+                Check.True(Suggestion(second) != "paused", "a pause does not pause discovery: " + Suggestion(second));
+                gated.Release();
+                jobs.ResumeBackground();
+                runs.Idle().GetAwaiter().GetResult();
+                Check.Equal("done", Suggestion(second));
+                Check.Equal(1L, setup.Row(importId, second).Integer("suggestion_checked"));
+
+                // A person's Cancel pauses the rows that were still waiting.
+                gated.Hold();
+                var taskId = runs.ScheduleDiscovery(importId, resumeOnly: false)!;
+                Check.True(SpinWait.SpinUntil(() => gated.Blocked > 2, TimeSpan.FromSeconds(10)), "discovery is searching a third time");
+                Check.True(tasks.RequestCancelAsync(taskId).GetAwaiter().GetResult(), "discovery is cancellable");
+                runs.Idle().GetAwaiter().GetResult();
+                Check.Equal("paused", Suggestion(second));
+            }
+            finally { jobs.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(45)); }
+        });
+
+        suite.Add("imports: a passing failure is retried, a paused run resumes, and a run nothing works on can be cleared (0.6.0)", () =>
+        {
+            const string file = "mihon-0.21.tachibk";
+            var bytes = File.ReadAllBytes(Fixture(file));
+            using var setup = new Setup();
+            ImportRuns Runs(JobQueue? jobs = null) => new(setup.Database, setup.Gate, setup.Log, setup.Ingest)
+            {
+                Manual = setup.Manual, Library = setup.Library, Sources = setup.Sources, History = setup.Log, DataDirectory = setup.DataDirectory, Jobs = jobs,
+                ImportRetryDelay = TimeSpan.FromMilliseconds(10),
+            };
+            // Main Suwayomi unreachable twice: the same job tries again and finishes the run.
+            var runs = Runs();
+            setup.Library.Unreachable = 2;
+            var retried = runs.AcceptUpload(bytes, file, Id(61), Person)["import_id"]!.GetValue<string>();
+            runs.Idle().GetAwaiter().GetResult();
+            Check.Equal("completed", RunState(setup, retried));
+
+            // Unreachable for every attempt: the run stays resumable. Once this process has looked for interrupted work and
+            // nothing works on the run any more, clearing the history removes it (before, it could only wait for a restart).
+            setup.Library.Unreachable = 1000;
+            var stranded = runs.AcceptUpload(bytes, file, Id(62), Person)["import_id"]!.GetValue<string>();
+            runs.Idle().GetAwaiter().GetResult();
+            Check.Equal("running", RunState(setup, stranded));
+            Check.Equal(1L, runs.ClearHistory(Person)["running_preserved"]!.GetValue<long>());
+            Check.Equal(1, runs.RecoverInterrupted()["resumed_runs"]!.GetValue<int>());
+            runs.Idle().GetAwaiter().GetResult();
+            Check.Equal("running", RunState(setup, stranded));
+            Check.True(File.Exists(Path.Combine(setup.DataDirectory, "imports", stranded, "upload.bin")), "the upload is kept while the run can resume");
+            Check.Equal(0L, runs.ClearHistory(Person)["running_preserved"]!.GetValue<long>());
+            Check.Equal("", RunState(setup, stranded));
+            Check.True(!Directory.Exists(Path.Combine(setup.DataDirectory, "imports", stranded)), "a cleared run drops its upload");
+            setup.Library.Unreachable = 0;
+
+            // A maintenance pause cancels the import job; the run continues when background work resumes.
+            var tasks = new TaskRegistry(); var jobs = new JobQueue(tasks);
+            try
+            {
+                var queued = Runs(jobs);
+                jobs.BackgroundResumed += queued.ResumeAfterPause;
+                setup.Library.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var calls = setup.Library.AddCalls;
+                var paused = queued.AcceptUpload(bytes, file, Id(63), Person)["import_id"]!.GetValue<string>();
+                Check.True(SpinWait.SpinUntil(() => setup.Library.AddCalls > calls || RunState(setup, paused) == "completed", TimeSpan.FromSeconds(10)), "the import started");
+                Check.True(jobs.StopBackgroundAsync("Database reset").GetAwaiter().GetResult(), "background work stopped");
+                setup.Library.Gate = null;
+                jobs.ResumeBackground();
+                queued.Idle().GetAwaiter().GetResult();
+                Check.Equal("completed", RunState(setup, paused));
+            }
+            finally { setup.Library.Gate = null; jobs.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(45)); }
+        });
+
+        suite.Add("imports: a source skipped after a local timeout leaves the row unfinished, not \"no candidates\" (hard rule 3)", () =>
+        {
+            using var setup = new Setup();
+            var runs = new ImportRuns(setup.Database, setup.Gate, setup.Log, setup.Ingest)
+            {
+                Manual = setup.Manual, Library = setup.Library, Sources = setup.Sources, History = setup.Log, DataDirectory = setup.DataDirectory,
+                SourceCooldown = TimeSpan.FromMilliseconds(400),
+            };
+            var importId = Id(71);
+            var first = setup.Row(importId, 1, "Tidewater Almanac of Glass", Harbor, "/series/tidewater-almanac", "Harborlight (EN)");
+            var second = setup.Row(importId, 2, "Saltmarsh Cartographers Guild", Harbor, "/series/saltmarsh-cartographers", "Harborlight (EN)");
+            setup.Sources.Failing.Add(Harbor); setup.Sources.Failing.Add(Quill);
+            // The row whose own request timed out says so (Retry is available) and is finished.
+            var timedOut = runs.LiveSuggestionsAsync(importId, first, "", automatic: true).GetAwaiter().GetResult();
+            Check.True(timedOut["source_errors"]!.AsArray().Any(error => error!["kind"]!.GetValue<string>() == "timeout"), timedOut.ToJsonString());
+            // The next row is not asked at all (cooldown): it was never searched, so it must not be stored as searched.
+            var searches = setup.Sources.Searched.Count;
+            var skipped = runs.LiveSuggestionsAsync(importId, second, "", automatic: true).GetAwaiter().GetResult();
+            Check.Equal(searches, setup.Sources.Searched.Count);
+            Check.True(skipped["live_incomplete"]!.GetValue<bool>(), "the skipped source leaves the row incomplete");
+            Check.Equal(0L, setup.Row(importId, second).Integer("suggestion_checked"));
+            Check.True(setup.Row(importId, second).Text("suggestion_state") != "done", "not stored as done");
+            Check.True(skipped["source_errors"]!.AsArray().Any(error => error!["kind"]!.GetValue<string>() == "deferred"), skipped.ToJsonString());
+            // After the wait the source answers and the row is finished.
+            setup.Sources.Failing.Clear();
+            Thread.Sleep(500);
+            var answered = runs.LiveSuggestionsAsync(importId, second, "", automatic: true).GetAwaiter().GetResult();
+            Check.True(!answered["live_incomplete"]!.GetValue<bool>(), "answered after the wait");
+            Check.Equal(1L, setup.Row(importId, second).Integer("suggestion_checked"));
+            Check.Equal("done", setup.Row(importId, second).Text("suggestion_state"));
         });
 
         suite.Add("imports: rejection and remembered-match resets need the preview they confirm (M2)", () =>

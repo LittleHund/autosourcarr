@@ -104,12 +104,32 @@ public sealed partial class ImportRuns
     {
         try
         {
-            var result = await ImportRowsAsync(importId, rows, alreadyInLibrary, progress).ConfigureAwait(false);
-            Recount(importId, "completed");
+            // 0.6.0: a passing failure (main Suwayomi briefly unreachable, a local deferral or timeout, a cancellation nobody
+            // asked for) is retried here with back-off; stored rows are never redecided, so each attempt continues where the
+            // last one stopped. Before, the job failed at once and the run stayed "running" with nothing working on it.
+            for (var attempt = 1; ; attempt++)
+            {
+                try { await ImportRowsAsync(importId, rows, alreadyInLibrary, progress).ConfigureAwait(false); break; }
+                catch (Exception error) when (attempt < ImportAttempts && Temporary(error, progress))
+                {
+                    var wait = TimeSpan.FromTicks(ImportRetryDelay.Ticks * (1L << (attempt - 1)));
+                    progress.Report(message: "Attempt " + Id(attempt) + " of " + Id(ImportAttempts) + " stopped (" + error.Message + "); trying again in "
+                        + Id((long)Math.Ceiling(wait.TotalSeconds)) + " s");
+                    await Task.Delay(wait, _clock, progress.CancellationToken).ConfigureAwait(false);
+                }
+            }
+            // The counts of the whole run (an attempt only counts the rows it stored itself).
+            var result = Recount(importId, "completed");
             ScheduleDiscovery(importId, resumeOnly: false, origin: "manual");
             progress.Result("Added " + Str(result, "added") + " · existing " + Str(result, "existing") + " · unresolved " + Str(result, "unresolved")
                 + " · failed " + Str(result, "failed"));
             RemoveUpload(stored);
+        }
+        // 0.6.0: a cancellation this job's token never asked for (a stray one from a client) is a passing failure, not a stop.
+        catch (OperationCanceledException) when (!progress.CancellationToken.IsCancellationRequested)
+        {
+            Recount(importId, "running");
+            throw;
         }
         catch (OperationCanceledException)
         {
@@ -125,8 +145,7 @@ public sealed partial class ImportRuns
         }
         // A temporary failure (main Suwayomi unreachable, a local deferral or timeout, a file that could not be read now)
         // keeps the upload and the "running" state: startup recovery resumes the run instead of losing the only copy.
-        catch (Exception error) when (error is not OutOfMemoryException && error is not BackupDecodeException
-            && (AutoSourcarr.Core.Sources.SourceResultTracker.IsLocal(error) || error is IOException and not HttpIOException || error is HttpRequestException { StatusCode: null }))
+        catch (Exception error) when (Temporary(error, progress))
         {
             Recount(importId, "running");
             throw;
@@ -138,6 +157,16 @@ public sealed partial class ImportRuns
             throw;
         }
     }
+
+    /// <summary>How often one import job tries its pass, and the first wait between tries (doubling: 30 s, 1, 2, 4 minutes).</summary>
+    private const int ImportAttempts = 5;
+    internal TimeSpan ImportRetryDelay { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>A failure that says nothing about the backup or the run: it is retried and never ends the run.</summary>
+    private static bool Temporary(Exception error, ImportProgress progress) => error is OperationCanceledException
+        ? !progress.CancellationToken.IsCancellationRequested
+        : error is not OutOfMemoryException && error is not BackupDecodeException
+            && (AutoSourcarr.Core.Sources.SourceResultTracker.IsLocal(error) || error is IOException and not HttpIOException || error is HttpRequestException { StatusCode: null });
 
     private sealed record ExistingIndex(Dictionary<string, HashSet<long>> Titles, Dictionary<string, HashSet<long>> Urls);
 
@@ -309,47 +338,80 @@ public sealed partial class ImportRuns
     {
         var rows = Write(c =>
         {
-            var clause = resumeOnly ? " AND suggestion_checked=0 AND suggestion_state IN ('queued','searching','found','local','pending')" : "";
+            var clause = resumeOnly ? WaitingDiscovery : "";
             var found = c.Query("SELECT id,decision_revision FROM import_items WHERE import_id=$run AND state IN ('unresolved','failed')" + clause + " ORDER BY position",
                 ("$run", importId)).Select(row => (Id: row.Integer("id"), Revision: row.Integer("decision_revision"))).ToList();
             c.Execute("UPDATE import_items SET suggestion_checked=0,suggestion_state='queued' WHERE import_id=$run AND state IN ('unresolved','failed')" + clause, ("$run", importId));
             return found;
         });
         if (rows.Count == 0) return null;
+        // After the write: a running discovery that read its rows before it sees the new request and looks again.
+        _discoveryRequests.AddOrUpdate(importId, 1, (_, count) => count + 1);
         return Launch(DiscoveryJob, importId, "Find import match candidates", origin, null, async progress =>
         {
             var token = progress.CancellationToken;
-            var done = 0; var accepted = 0;
+            var done = 0; var accepted = 0; var total = 0;
+            // 0.6.0: a request made while this run's discovery is running is merged into this job (same type and key), so the
+            // job reads the waiting rows again until none is left; before, rows queued meanwhile stayed "searching" until a
+            // restart. A row is searched once per request, so a row that stays queued cannot keep the job alive.
+            var searched = new HashSet<(long Id, long Revision)>(); long request = 0;
+            // Rows a source did not answer (local capacity, or skipped after a local timeout) are searched once more when
+            // the wait after that timeout is over; rows still unanswered then stay unfinished for the next resume.
+            var unanswered = new List<(long Id, long Revision)>(); var again = true;
             try
             {
-                foreach (var (itemId, revision) in rows)
+                while (true)
                 {
-                    token.ThrowIfCancellationRequested();
-                    progress.Report(done, rows.Count, "Searching candidates");
-                    if (Superseded(importId, itemId, revision)) { done++; continue; }
-                    WriteDiscovery(importId, itemId, revision, null, null, "searching");
-                    try
+                    var current = _discoveryRequests.TryGetValue(importId, out var seen) ? seen : 0;
+                    if (current != request) { searched.Clear(); request = current; }
+                    var rows = Read(c => c.Query("SELECT id,decision_revision FROM import_items WHERE import_id=$run AND state IN ('unresolved','failed')" + WaitingDiscovery + " ORDER BY position",
+                        ("$run", importId)).Select(row => (Id: row.Integer("id"), Revision: row.Integer("decision_revision"))).Where(searched.Add).ToList());
+                    if (rows.Count == 0)
                     {
-                        var live = await LiveSuggestionsAsync(importId, itemId, "", automatic: true, revision: revision, cancellationToken: token).ConfigureAwait(false);
-                        if (live["auto_match_entry_id"] is JsonValue value && value.TryGetValue<long>(out var auto)
-                            && await AcceptAutomaticAsync(importId, itemId, auto, Str(live, "auto_match_reason"), revision, token).ConfigureAwait(false))
-                            accepted++;
+                        if (!again || unanswered.Count == 0) break;
+                        again = false;
+                        progress.Report(done, total, "Waiting to search sources that did not answer");
+                        await Task.Delay(SourceCooldown, _clock, token).ConfigureAwait(false);
+                        searched.ExceptWith(unanswered); unanswered.Clear();
+                        continue;
                     }
-                    catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
+                    total += rows.Count;
+                    foreach (var (itemId, revision) in rows)
                     {
-                        WriteDiscovery(importId, itemId, revision, null, 1, "done", reason: "Candidate search failed: " + error.Message);
+                        token.ThrowIfCancellationRequested();
+                        progress.Report(done, total, "Searching candidates");
+                        if (Superseded(importId, itemId, revision)) { done++; continue; }
+                        WriteDiscovery(importId, itemId, revision, null, null, "searching");
+                        try
+                        {
+                            var live = await LiveSuggestionsAsync(importId, itemId, "", automatic: true, revision: revision, cancellationToken: token).ConfigureAwait(false);
+                            if (live["auto_match_entry_id"] is JsonValue value && value.TryGetValue<long>(out var auto)
+                                && await AcceptAutomaticAsync(importId, itemId, auto, Str(live, "auto_match_reason"), revision, token).ConfigureAwait(false))
+                                accepted++;
+                            else if (live["live_incomplete"] is JsonValue incomplete && incomplete.TryGetValue<bool>(out var open) && open) unanswered.Add((itemId, revision));
+                        }
+                        catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
+                        {
+                            WriteDiscovery(importId, itemId, revision, null, 1, "done", reason: "Candidate search failed: " + error.Message);
+                        }
+                        done++;
                     }
-                    done++;
                 }
                 progress.Result("Checked " + ImportProgress.Count(done, "unresolved import") + "; " + ImportProgress.Count(accepted, "safe match") + " accepted");
             }
             catch (OperationCanceledException)
             {
-                PauseDiscovery(importId);
+                // 0.6.0: only a person's Cancel pauses the waiting rows. A shutdown, a maintenance pause (reset, restore) or the
+                // watchdog leaves them waiting, and the recovery (at start and after background work resumes) searches them;
+                // before, every such stop left the rest "Discovery paused" until each row was retried by hand.
+                if (progress.CancelledByUser) PauseDiscovery(importId);
                 throw;
             }
         });
     }
+
+    private const string WaitingDiscovery = " AND suggestion_checked=0 AND suggestion_state IN ('queued','searching','found','local','pending')";
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _discoveryRequests = new(StringComparer.Ordinal);
 
     /// <summary>_pause_import_discovery: a stopped discovery is not silently restarted for rows still waiting.</summary>
     private void PauseDiscovery(string importId) => Write(c => c.Execute("""
@@ -420,7 +482,8 @@ public sealed partial class ImportRuns
         var plan = SuwayomiImport.Load(root) ?? throw new KeyNotFoundException("No Suwayomi library plan is stored yet. Run the Suwayomi connection import first.");
         var id = PlanImportId(plan);
         var name = "Suwayomi library (" + plan.ServerUrl + ")";
-        if (Receipt(id) is { } existing && Str(existing, "state") == "running")
+        // 0.6.0: a "running" plan import that nothing works on any more is started again by this request (stored rows stay).
+        if (Receipt(id) is { } existing && Str(existing, "state") == "running" && !Stranded(id))
         {
             existing["already_running"] = true;
             return existing;

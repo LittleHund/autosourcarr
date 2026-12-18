@@ -20,9 +20,20 @@ public sealed partial class ImportRuns
         string? taskId = null;
         if (Jobs is { } jobs)
         {
-            var handle = jobs.Enqueue(type, key, context => work(new ImportProgress(context)), origin: origin, title: title);
+            // 0.6.0: work that was stopped without a person's Cancel (the watchdog, a stray cancellation; a pause is taken up
+            // by ResumeAfterPause) is handed to the recovery once it ended, so its rows and run do not wait for a restart.
+            var interrupted = false;
+            var handle = jobs.Enqueue(type, key, async context =>
+            {
+                var progress = new ImportProgress(context);
+                try { await work(progress).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (!progress.CancelledByUser) { interrupted = true; throw; }
+            }, origin: origin, title: title);
             completion = handle.Completion;
             taskId = handle.Id;
+            if (!handle.Merged && type != RecoveryJob)
+                _ = handle.Completion.ContinueWith(_ => { if (Volatile.Read(ref interrupted)) RecoverSoon(itemKey ?? type.Name + ":" + key); }, CancellationToken.None,
+                    TaskContinuationOptions.None, TaskScheduler.Default);
         }
         else completion = Task.Run(async () =>
         {
@@ -117,11 +128,14 @@ public sealed partial class ImportRuns
                     var result = await MatchAsync(importId, itemId, entryId, revision, actor, progress).ConfigureAwait(false);
                     progress.Result(result["superseded"] is not null ? "Superseded by a newer import decision" : Str(result, "reason"));
                 }
-                catch (OperationCanceledException)
+                // 0.6.0: only a person's Cancel takes the Match back. After a shutdown, a maintenance pause or the watchdog
+                // the row stays "resolving" and the recovery carries the Match out at this revision.
+                catch (OperationCanceledException) when (progress.CancelledByUser)
                 {
                     RestoreCancelled(importId, itemId, restore, "resolving", revision);
                     throw;
                 }
+                catch (OperationCanceledException) { throw; }
                 catch (Exception error) when (error is not OutOfMemoryException)
                 {
                     UpdateState(importId, itemId, "failed", error.Message, entryId, expectedRevision: revision);
@@ -192,11 +206,13 @@ public sealed partial class ImportRuns
                     progress.Result(result["superseded"] is not null ? "Superseded by a newer import decision"
                         : Str(result, "state") == "unresolved" ? "Still unresolved · " + Str(result, "reason") : Str(result, "reason"));
                 }
-                catch (OperationCanceledException)
+                // 0.6.0: as for Match: only a person's Cancel puts the earlier row back; other stops are resumed by the recovery.
+                catch (OperationCanceledException) when (progress.CancelledByUser)
                 {
                     RestoreCancelled(importId, itemId, restore, "retrying", revision);
                     throw;
                 }
+                catch (OperationCanceledException) { throw; }
                 catch (Exception error) when (error is not OutOfMemoryException)
                 {
                     UpdateState(importId, itemId, "failed", error.Message, previousEntry, expectedRevision: revision);

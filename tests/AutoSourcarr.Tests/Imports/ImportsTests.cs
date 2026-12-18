@@ -56,8 +56,12 @@ public static partial class ImportsTests
         private int _addCalls;
         public int AddCalls => Volatile.Read(ref _addCalls);
 
+        /// <summary>How many of the next library reads fail as if main Suwayomi could not be reached.</summary>
+        public int Unreachable;
+
         public Task<IReadOnlySet<long>> SubscribedAsync(CancellationToken cancellationToken)
         {
+            if (Interlocked.Decrement(ref Unreachable) >= 0) throw new HttpRequestException("Main Suwayomi could not be reached");
             lock (Members) return Task.FromResult<IReadOnlySet<long>>(Members.ToHashSet());
         }
 

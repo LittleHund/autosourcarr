@@ -181,14 +181,19 @@ public sealed partial class ImportRuns
         return row is null ? null : new JsonObject { ["queued"] = true, ["import_id"] = row.Text("id"), ["filename"] = row.Text("filename"), ["state"] = row.Text("state") };
     });
 
-    /// <summary>clear_import_history: deletes finished runs and their items; running imports and every remembered decision stay.</summary>
+    /// <summary>
+    /// clear_import_history: deletes finished runs and their items; running imports and every remembered decision stay.
+    /// 0.6.0: a "running" run that nothing works on any more (see Stranded) is cleared too.
+    /// </summary>
     public JsonObject ClearHistory(DecisionActor actor)
     {
         ArgumentNullException.ThrowIfNull(actor);
         var result = Write(c =>
         {
-            var runs = c.QueryAs<string>("SELECT id FROM import_runs WHERE state<>'running'").ToArray();
-            var running = Convert.ToInt64(c.Scalar("SELECT COUNT(*) FROM import_runs WHERE state='running'"), CultureInfo.InvariantCulture);
+            var active = c.QueryAs<string>("SELECT id FROM import_runs WHERE state='running'").ToArray();
+            var stranded = active.Where(Stranded).ToArray();
+            var runs = c.QueryAs<string>("SELECT id FROM import_runs WHERE state<>'running'").Concat(stranded).ToArray();
+            long running = active.Length - stranded.Length;
             if (runs.Length == 0) return new JsonObject { ["runs_cleared"] = 0, ["items_cleared"] = 0, ["running_preserved"] = running };
             var ids = JsonSerializer.Serialize(runs);
             var items = Convert.ToInt64(c.Scalar("SELECT COUNT(*) FROM import_items WHERE import_id IN (SELECT value FROM json_each($ids))", ("$ids", ids)), CultureInfo.InvariantCulture);

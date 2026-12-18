@@ -192,7 +192,17 @@ public sealed class JobQueue : IAsyncDisposable
         lock (_gate) _paused = false;
         _events?.Publish("jobs", new JsonObject { ["change"] = "resumed" });
         Signal();
+        // 0.6.0: work a pause stopped (an import, a download lane) is taken up again by its owner; a failing listener never
+        // reaches the caller (a reset that just finished).
+        foreach (var listener in BackgroundResumed?.GetInvocationList() ?? [])
+        {
+            try { ((Action)listener)(); }
+            catch (Exception error) when (error is not OutOfMemoryException) { Report("Resuming background work failed: " + ErrorText.Of(error), "jobs-resume", error); }
+        }
     }
+
+    /// <summary>0.6.0: raised after <see cref="ResumeBackground"/>; owners of work that a pause cancelled restart it here.</summary>
+    public event Action? BackgroundResumed;
 
     public bool Paused { get { lock (_gate) return _paused; } }
 

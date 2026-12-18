@@ -34,8 +34,8 @@ public sealed record ImportResolution(long? EntryId, long? ReferenceEntryId, str
 
 public sealed partial class ImportRuns
 {
-    private static readonly TimeSpan SourceCooldown = TimeSpan.FromMinutes(2);
-    private readonly ConcurrentDictionary<string, (DateTimeOffset Until, string Error)> _sourceFailures = new(StringComparer.Ordinal);
+    internal TimeSpan SourceCooldown { get; init; } = TimeSpan.FromMinutes(2);
+    private readonly ConcurrentDictionary<string, (DateTimeOffset Until, string Error, bool Timeout)> _sourceFailures = new(StringComparer.Ordinal);
 
     // ---- evidence of the backup row --------------------------------------------------------------------------------
 
@@ -410,6 +410,25 @@ public sealed partial class ImportRuns
 
     private bool InCooldown(string sourceId) => _sourceFailures.TryGetValue(sourceId, out var failure) && failure.Until > _clock.GetUtcNow();
 
+    /// <summary>
+    /// 0.6.0 (hard rule 3): a source skipped because an earlier row's request timed out locally was not searched for this
+    /// row. The row gets a diagnostic and stays unfinished (true); before, it was stored as fully searched with "no
+    /// candidates". A cooldown after a real source error still only skips the source (false).
+    /// </summary>
+    private bool SkippedAfterTimeout(JsonObject item, string sourceId)
+    {
+        if (!_sourceFailures.TryGetValue(sourceId, out var failure) || !failure.Timeout) return false;
+        if (item[DiagnosticsKey] is not JsonObject diagnostics) item[DiagnosticsKey] = diagnostics = new JsonObject();
+        diagnostics[sourceId] = new JsonObject
+        {
+            ["source_id"] = sourceId, ["source_name"] = ExpectedSourceName(item), ["kind"] = "deferred",
+            ["message"] = "A source was not searched for this row (an earlier request to it timed out a moment ago); it is tried again",
+            ["query"] = "", ["detail"] = failure.Error.Length > 12000 ? failure.Error[..12000] : failure.Error, ["checked_at"] = Now(),
+        };
+        while (diagnostics.Count > 24) diagnostics.Remove(diagnostics.First().Key);
+        return true;
+    }
+
     /// <summary>_import_source_failure: a compact per-source diagnostic on the row (timeouts are retryable, never "not found", IMP-8).</summary>
     private JsonObject SourceFailure(JsonObject item, string sourceId, Exception error, string query)
     {
@@ -431,7 +450,7 @@ public sealed partial class ImportRuns
         }
         diagnostics[sourceId] = diagnostic;
         while (diagnostics.Count > 24) diagnostics.Remove(diagnostics.First().Key);
-        if (kind != "deferred") _sourceFailures[sourceId] = (_clock.GetUtcNow() + SourceCooldown, error.Message);
+        if (kind != "deferred") _sourceFailures[sourceId] = (_clock.GetUtcNow() + SourceCooldown, error.Message, kind == "timeout");
         return (JsonObject)diagnostic.DeepClone();
     }
 
@@ -910,20 +929,21 @@ public sealed partial class ImportRuns
         if (Superseded(importId, itemId, revision.Value)) return SupersededAnswer(importId, itemId);
 
         var backupSource = CurrentSourceId(item);
-        if (backupSource.Length > 0 && !skipBackupReference && !InCooldown(backupSource))
+        var unanswered = false;
+        if (backupSource.Length > 0 && !skipBackupReference && InCooldown(backupSource)) unanswered |= SkippedAfterTimeout(item, backupSource);
+        else if (backupSource.Length > 0 && !skipBackupReference)
         {
             var (referenceFound, _, _, _) = await SourceReferenceAsync(item, cancellationToken).ConfigureAwait(false);
             if (referenceFound is { } found) { reference = found; live.Add(found); }
             searchedSources.Add(backupSource);
         }
-        var unanswered = false;
         if (Sources is { } sources)
         {
             var queries = ImportQueries.BackupSourceSearchQueries(Str(item, "title"), Str(item, "url"), explicitQuery).Take(2)
                 .Concat(Texts(Bundle(item)["titles"]).Take(2)).Distinct(StringComparer.Ordinal).ToArray();
             foreach (var sourceId in SearchSources(Options().LiveSources))
             {
-                if (InCooldown(sourceId)) continue;
+                if (InCooldown(sourceId)) { unanswered |= SkippedAfterTimeout(item, sourceId); continue; }
                 if (!searchedSources.Contains(sourceId)) searchedSources.Add(sourceId);
                 foreach (var search in queries)
                 {
