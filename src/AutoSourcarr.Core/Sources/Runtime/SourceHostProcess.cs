@@ -31,6 +31,9 @@ public sealed partial class SourceHostProcess : IAsyncDisposable
     private string _lastError = "", _startupError = "";
     private bool _healthy;
     private bool _recycling;
+    private bool _answering = true;
+    private int _failures;
+    private readonly AnswerWatch _answers = new();
     private SourceHostSandboxState _sandbox = SourceHostSandboxState.Unknown;
     private bool _launchedWithWebView;
     private int _webViewCrashes;
@@ -134,6 +137,34 @@ public sealed partial class SourceHostProcess : IAsyncDisposable
     public int Restarts { get { lock (_gate) return _restarts; } }
     public string LastError { get { lock (_gate) return _lastError; } }
     public bool Running { get { lock (_gate) return _process is { HasExited: false }; } }  // _process is never a disposed instance
+    /// <summary>0.6.0: false while a running host fails its health probe (alive but hung); status must not call that "running".</summary>
+    public bool Answering { get { lock (_gate) return _process is { HasExited: false } && _answering; } }
+    /// <summary>The restart ladder, the probe interval and the start grace (tests shorten them).</summary>
+    internal TimeSpan[] Ladder { get; init; } = RestartDelays;
+    internal TimeSpan ProbeInterval { get; init; } = TimeSpan.FromSeconds(20);
+    internal static readonly TimeSpan StartGrace = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// 0.6.0: decides when a host that is alive but does not answer its health check is recycled: after
+    /// <see cref="Limit"/> consecutive failed probes. Every such recycle doubles the limit (up to 8x), so a slow machine
+    /// is not recycled in a loop; ten minutes of answers reset it. A host that is still starting is never counted.
+    /// </summary>
+    internal sealed class AnswerWatch
+    {
+        internal const int BaseLimit = 3, ResetAfter = 30;
+        private int _missed, _answered, _hangs;
+        internal int Limit => BaseLimit << Math.Min(_hangs, 3);
+        internal void Starting() => _missed = 0;
+        internal void Answered() { _missed = 0; if (++_answered >= ResetAfter) _hangs = 0; }
+        /// <summary>True when the host must be recycled now.</summary>
+        internal bool Missed()
+        {
+            _answered = 0;
+            if (++_missed < Limit) return false;
+            _missed = 0; _hangs++;
+            return true;
+        }
+    }
     /// <summary>The X display the host's WebView uses: the app's own Xvfb, else the app's DISPLAY, or null (WebView unavailable).</summary>
     public string? Display
     {
@@ -344,7 +375,7 @@ public sealed partial class SourceHostProcess : IAsyncDisposable
                 process.Dispose();
                 throw new OperationCanceledException(_stop.Token);
             }
-            _process = process; _group = setsid is not null; _healthy = false; _launchedWithWebView = webView;
+            _process = process; _group = setsid is not null; _healthy = false; _answering = true; _launchedWithWebView = webView;
         }
         _log("Source host started (process " + process.Id.ToString(CultureInfo.InvariantCulture) + ").");
         if (Limits is { } limits && OperatingSystem.IsLinux())
@@ -433,78 +464,120 @@ public sealed partial class SourceHostProcess : IAsyncDisposable
 
     private async Task WatchAsync()
     {
-        var failures = 0;
         while (!_stop.IsCancellationRequested)
         {
-            Process? current;
-            lock (_gate) current = _process;
-            if (current is null)
-            {
-                // The previous start failed (no process): try again on the back-off ladder.
-                var wait = RestartDelays[Math.Min(failures++, RestartDelays.Length - 1)];
-                try { await Task.Delay(wait, _stop.Token).ConfigureAwait(false); Launch(); _ = ClearErrorWhenHealthyAsync(); }
-                catch (OperationCanceledException) { return; }
-                catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
-                { lock (_gate) _lastError = "The source host could not be started: " + error.Message; _log(LastError); }
-                continue;
-            }
-            var process = current;
-            var started = DateTimeOffset.UtcNow;
-            try { await process.WaitForExitAsync(_stop.Token).ConfigureAwait(false); }
+            try { if (!await WatchOnceAsync().ConfigureAwait(false)) return; }
             catch (OperationCanceledException) { return; }
-            if (_stop.IsCancellationRequested) return;
-            KillGroup(process.Id);
-            bool recycled;
-            lock (_gate) { recycled = _recycling; _recycling = false; }
-            if (DateTimeOffset.UtcNow - started > TimeSpan.FromMinutes(10)) failures = 0;
-            TimeSpan delay;
-            if (recycled)
+            catch (Exception error)
             {
-                // Asked for (Recycle): start again at once, without counting it as a crash.
-                delay = TimeSpan.FromMilliseconds(500);
-                _log("The source host stopped for its restart; starting it again.");
-            }
-            else
-            {
-                delay = RestartDelays[Math.Min(failures, RestartDelays.Length - 1)];
-                failures++;
-                string? turnOff; bool hadWebView;
-                lock (_gate)
-                {
-                    hadWebView = _launchedWithWebView;
-                    _restarts++; _lastError = "The source host exited with code " + process.ExitCode.ToString(CultureInfo.InvariantCulture) + ".";
-                    (_webViewCrashes, turnOff) = WebViewCrash(process.ExitCode, DateTimeOffset.UtcNow - started, _launchedWithWebView, _webViewCrashes);
-                    turnOff = WithSignalHint(turnOff, _sandbox.SignalsScoped);
-                    if (turnOff is not null) _webViewOff = turnOff;
-                }
-                if (process.ExitCode > 128 && hadWebView) LogChromiumTail();
-                if (turnOff is not null)
-                {
-                    // The next start runs without the WebView: no reason to wait on the back-off ladder for it.
-                    delay = RestartDelays[0]; failures = 0;
-                    _log(turnOff);
-                    try { WebViewTurnedOff?.Invoke(turnOff); }
-                    // An outside callback must never stop the watch loop (the host would not be restarted).
-                    catch (Exception error) when (error is not OperationCanceledException) { _log("Could not record the WebView notice: " + error.GetType().Name + ": " + error.Message); }
-                }
-                _log(LastError + " Starting it again in " + delay.TotalSeconds.ToString(CultureInfo.InvariantCulture) + " s.");
-            }
-            lock (_gate) if (ReferenceEquals(_process, process)) _process = null;
-            process.Dispose();
-            try
-            {
-                await Task.Delay(delay, _stop.Token).ConfigureAwait(false);
-                Launch();
-                _ = ClearErrorWhenHealthyAsync();
-            }
-            catch (OperationCanceledException) { return; }
-            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                // Keep trying on the ladder: the next loop pass sees no process and starts one.
-                lock (_gate) _lastError = "The source host could not be started again: " + error.Message;
-                _log(LastError);
+                // 0.6.0: nothing may end the loop but disposal (an unreadable source-host.env throws IOException from
+                // Launch): report it and stay on the ladder; the next pass sees no process and starts one.
+                lock (_gate) _lastError = "The source host could not be started: " + error.GetType().Name + ": " + error.Message;
+                try { _log(LastError); } catch (Exception logError) when (logError is not OperationCanceledException) { _ = logError; }
+                // Whatever failed, never spin: wait the first step before the next pass.
+                try { await Task.Delay(Ladder[0], _stop.Token).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
             }
         }
+    }
+
+    /// <summary>One pass of the watch loop; false when the owner is stopping.</summary>
+    private async Task<bool> WatchOnceAsync()
+    {
+        Process? current;
+        lock (_gate) current = _process;
+        if (current is null)
+        {
+            // The previous start failed (no process): try again on the back-off ladder.
+            var wait = Ladder[Math.Min(_failures++, Ladder.Length - 1)];
+            await Task.Delay(wait, _stop.Token).ConfigureAwait(false);
+            Launch();
+            _ = ClearErrorWhenHealthyAsync();
+            return true;
+        }
+        var process = current;
+        var started = DateTimeOffset.UtcNow;
+        var exit = process.WaitForExitAsync(_stop.Token);
+        var hung = false;
+        _answers.Starting();
+        while (true)
+        {
+            // 0.6.0: a host that is alive but hung never exits, so its health endpoint is probed while waiting.
+            await Task.WhenAny(exit, Task.Delay(ProbeInterval, _stop.Token)).ConfigureAwait(false);
+            if (exit.IsCompleted) { await exit.ConfigureAwait(false); break; }
+            if (_stop.IsCancellationRequested) return false;
+            bool healthy, recycling;
+            lock (_gate) { healthy = _healthy; recycling = _recycling; }
+            // Not while it starts (it has not answered yet) and not during a recycle already asked for.
+            if (recycling || (!healthy && DateTimeOffset.UtcNow - started < StartGrace)) { _answers.Starting(); continue; }
+            var answered = await HealthyAsync(_stop.Token).ConfigureAwait(false);
+            if (exit.IsCompleted) continue;
+            if (answered)
+            {
+                _answers.Answered();
+                lock (_gate) { _healthy = true; if (!_answering) { _answering = true; _lastError = ""; } }
+                continue;
+            }
+            lock (_gate) { _answering = false; _lastError = "The source host does not answer its health check."; }
+            if (!_answers.Missed()) continue;
+            hung = true;
+            _log("The source host is running but does not answer; stopping it so it starts again.");
+            try { process.Kill(entireProcessTree: true); }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { _ = error; } // exited meanwhile
+            KillGroup(process.Id);
+            await exit.ConfigureAwait(false);
+            break;
+        }
+        if (_stop.IsCancellationRequested) return false;
+        KillGroup(process.Id);
+        bool recycled;
+        lock (_gate) { recycled = _recycling; _recycling = false; }
+        if (DateTimeOffset.UtcNow - started > TimeSpan.FromMinutes(10)) _failures = 0;
+        TimeSpan delay;
+        if (recycled)
+        {
+            // Asked for (Recycle): start again at once, without counting it as a crash.
+            delay = TimeSpan.FromMilliseconds(500);
+            _log("The source host stopped for its restart; starting it again.");
+        }
+        else if (hung)
+        {
+            // Stopped by the probe above: a restart, but not a crash (no ladder, no WebView crash count).
+            delay = Ladder[0];
+            lock (_gate) { _restarts++; _lastError = "The source host stopped answering and was restarted."; }
+            _log(LastError);
+        }
+        else
+        {
+            delay = Ladder[Math.Min(_failures, Ladder.Length - 1)];
+            _failures++;
+            string? turnOff; bool hadWebView;
+            lock (_gate)
+            {
+                hadWebView = _launchedWithWebView;
+                _restarts++; _lastError = "The source host exited with code " + process.ExitCode.ToString(CultureInfo.InvariantCulture) + ".";
+                (_webViewCrashes, turnOff) = WebViewCrash(process.ExitCode, DateTimeOffset.UtcNow - started, _launchedWithWebView, _webViewCrashes);
+                turnOff = WithSignalHint(turnOff, _sandbox.SignalsScoped);
+                if (turnOff is not null) _webViewOff = turnOff;
+            }
+            if (process.ExitCode > 128 && hadWebView) LogChromiumTail();
+            if (turnOff is not null)
+            {
+                // The next start runs without the WebView: no reason to wait on the back-off ladder for it.
+                delay = Ladder[0]; _failures = 0;
+                _log(turnOff);
+                try { WebViewTurnedOff?.Invoke(turnOff); }
+                // An outside callback must never stop the watch loop (the host would not be restarted).
+                catch (Exception error) when (error is not OperationCanceledException) { _log("Could not record the WebView notice: " + error.GetType().Name + ": " + error.Message); }
+            }
+            _log(LastError + " Starting it again in " + delay.TotalSeconds.ToString(CultureInfo.InvariantCulture) + " s.");
+        }
+        lock (_gate) if (ReferenceEquals(_process, process)) _process = null;
+        process.Dispose();
+        // A failed start throws to WatchAsync: the next pass sees no process and starts one on the ladder.
+        await Task.Delay(delay, _stop.Token).ConfigureAwait(false);
+        Launch();
+        _ = ClearErrorWhenHealthyAsync();
+        return true;
     }
 
     /// <summary>0.5.1: after a signal death with the WebView on, the end of Chromium's own log (written by the host).</summary>
@@ -568,7 +641,10 @@ public sealed partial class SourceHostProcess : IAsyncDisposable
         Task? watch;
         lock (_gate) watch = _watch;
         // The watch loop stops at its next await and never launches again once _stop is cancelled (Launch checks it).
-        if (watch is not null) await watch.ConfigureAwait(false);
+        // 0.6.0: a faulted loop must not keep the child and Xvfb alive.
+        if (watch is not null)
+            try { await watch.ConfigureAwait(false); }
+            catch (Exception error) when (error is not OutOfMemoryException) { try { _log("The source host watch loop had stopped: " + error.GetType().Name + ": " + error.Message); } catch (Exception logError) { _ = logError; } }
         Process? process;
         lock (_gate) { process = _process; _process = null; }
         if (process is { HasExited: false })

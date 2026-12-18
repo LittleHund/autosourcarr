@@ -120,6 +120,7 @@ internal static class DiscoveryV1Endpoints
                 {
                     var result = await catalogue.ScanAdditionalAsync(ids, (current, total, message) => Report(job, current, total, message), job.CancellationToken).ConfigureAwait(false);
                     job.Result("Additional-record scan complete; " + result["added"]?.ToJsonString() + " record(s) added");
+                    if (result["first_error"]?.GetValue<string>() is { Length: > 0 } detail) job.Detail(detail);
                 });
                 if (handle is null) return Problem(503, "The job queue is not available; nothing was scheduled.");
                 return Answer(new JsonObject
@@ -158,6 +159,7 @@ internal static class DiscoveryV1Endpoints
                     {
                         var result = await catalogue.SearchSubbedAsync(ids, unmatchedOnly, (current, total, message) => Report(job, current, total, message), job.CancellationToken).ConfigureAwait(false);
                         job.Result(result["message"]?.GetValue<string>() ?? "Done");
+                        if (result["first_error"]?.GetValue<string>() is { Length: > 0 } detail) job.Detail(detail);
                     });
                     if (handle is null) return Problem(503, "The job queue is not available; nothing was scheduled.");
                     return Answer(new JsonObject

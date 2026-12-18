@@ -55,6 +55,9 @@ internal sealed partial class ApplicationRuntime
         if (_hostProcess is null)
             return Service("Source engine", status.Ready ? "running" : "degraded",
                 (status.Ready ? "External source engine answers." : "External source engine is not ready" + Error(status.Error) + ".") + restarts);
+        // 0.6.0: alive but hung is not "running" (the watch loop restarts it after several failed health probes).
+        if (status.Ready && !_hostProcess.Answering)
+            return Service("Source host", "degraded", "The source host does not answer; it is restarted automatically when that lasts." + restarts);
         return status.Ready
             ? Service("Source host", "running", "The built-in source host (extension sources) is running." + restarts)
             : Service("Source host", _hostProcess.Running ? "starting" : "degraded",

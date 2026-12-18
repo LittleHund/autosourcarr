@@ -29,7 +29,8 @@ public sealed partial class SuwayomiLibrary
         try
         {
             ids = AutoSourcarrSourceIds(await main.SourcesAsync(cancellationToken).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
-            if (ids.Count == 0) return SeedFailure(NotInstalled);
+            // 0.6.0: without the AutoSourcarr source in main Suwayomi there are no subscriptions to keep; that is not a failed snapshot.
+            if (ids.Count == 0) return new JsonObject { ["ok"] = true, ["error"] = "", ["seeds"] = new JsonArray(), ["note"] = NotInstalled };
             library = await main.LibraryMangasAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
         }
         catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { return SeedFailure(error.Message); }

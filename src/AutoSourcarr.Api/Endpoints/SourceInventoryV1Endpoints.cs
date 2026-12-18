@@ -311,13 +311,22 @@ internal static class SourceInventoryV1Endpoints
     {
         if (services.Jobs is { } jobs)
         {
+            var ran = new System.Runtime.CompilerServices.StrongBox<bool>();
             try
             {
-                jobs.Enqueue(type, key, async job =>
+                var handle = jobs.Enqueue(type, key, async job =>
                 {
+                    Volatile.Write(ref ran.Value, true);
                     var message = await work(text => job.Report(message: text), job.CancellationToken).ConfigureAwait(false);
                     job.Result(message);
                 }, origin: "manual", title: title, context: key);
+                // 0.6.0: a job cancelled while it was still queued (by the user, a reset or a restore) never runs, so its
+                // own cleanup never happens: release the admission here, or every later request answers 409.
+                if (!handle.Merged)
+                    _ = handle.Completion.ContinueWith(_ =>
+                    {
+                        if (!Volatile.Read(ref ran.Value)) refused(new OperationCanceledException("the task was cancelled before it started"));
+                    }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
             catch (Exception error) when (error is ObjectDisposedException or ArgumentException) { refused(error); throw new SourceOrphanException(503, "The job queue is stopping; nothing was started."); }
             return;

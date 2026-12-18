@@ -12,6 +12,8 @@ namespace AutoSourcarr.Core.Sources;
 public sealed class SourceAttention : ISourceAttention, IAsyncDisposable
 {
     public const int RetrySeconds = 3600;
+    /// <summary>0.6.0: the earliest next automatic probe after one that failed locally (never a hot loop).</summary>
+    public const int LocalRetrySeconds = 60;
     private const string SettingKey = "source_human_attention_v1";
     private static readonly AsyncLocal<(string Key, long Generation)?> Probe = new();
     private readonly SqliteDatabase _database;
@@ -192,12 +194,14 @@ public sealed class SourceAttention : ISourceAttention, IAsyncDisposable
         JsonObject context;
         JsonObject operation;
         long generation;
+        double retryBefore;
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             await LoadAsync(token).ConfigureAwait(false);
             if (_records![key] is not JsonObject row || _probes.Contains(key) || !manual && Number(row, "next_retry_at") > _clock()) return false;
             generation = Count(row, "generation");
+            retryBefore = Number(row, "next_retry_at");
             row["next_retry_at"] = _clock() + RetrySeconds; row["last_retry_at"] = _clock();
             _probes.Add(key);
             context = (JsonObject)row.DeepClone(); operation = (JsonObject)row["operation"]!.DeepClone();
@@ -240,7 +244,14 @@ public sealed class SourceAttention : ISourceAttention, IAsyncDisposable
             try
             {
                 if (_records![key] is JsonObject row)
-                { row["last_retry_error"] = Limit(_privacy.Text(error.Message), 1000); await SaveAsync(token).ConfigureAwait(false); }
+                {
+                    row["last_retry_error"] = Limit(_privacy.Text(error.Message), 1000);
+                    // 0.6.0 (hard rule 3): a probe that failed locally (host restarting, capacity, timeout) did not test the
+                    // website, so it must not cost another hour: the earlier retry time comes back (at least a minute ahead).
+                    if (SourceResultTracker.IsLocal(error) && Count(row, "generation") == generation)
+                        row["next_retry_at"] = Math.Max(retryBefore, _clock() + LocalRetrySeconds);
+                    await SaveAsync(token).ConfigureAwait(false);
+                }
             }
             finally { _gate.Release(); }
             return false;

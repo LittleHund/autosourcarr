@@ -23,6 +23,13 @@ public static class SuwayomiLibraryTests
 
     public static void Register(TestSuite suite)
     {
+        suite.Add("suwayomi library reset: a main Suwayomi without the AutoSourcarr source means no subscriptions, not a failed snapshot", () =>
+        {
+            using var f = new Setup(sources: """[{"id":"5","name":"Other"}]""");
+            var snapshot = f.Library.SnapshotResetSeedsAsync().GetAwaiter().GetResult();
+            Check.True(snapshot["ok"]!.GetValue<bool>() && snapshot["seeds"]!.AsArray().Count == 0, snapshot.ToJsonString());
+        });
+
         suite.Add("main library: subbed set maps reader-source urls to canonical live entries and keeps the highest counts", () =>
         {
             using var setup = new Setup();

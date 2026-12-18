@@ -146,6 +146,52 @@ public static class SourceHostSandboxTests
             finally { process.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         });
 
+        suite.Add("source host: the watch loop survives an IOException from a launch and stays on the restart ladder (0.6.0)", () =>
+        {
+            using var sandbox = new Sandbox();
+            var jar = Path.Combine(sandbox.Path, "host.jar"); File.WriteAllText(jar, "not a jar");
+            var attempts = 0; var logged = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            var process = new SourceHostProcess(Path.Combine(sandbox.Path, "java"), jar, Path.Combine(sandbox.Path, "source-host"), 1,
+                () => { Interlocked.Increment(ref attempts); throw new IOException("source-host.env cannot be read"); }, logged.Enqueue)
+            { Ladder = [TimeSpan.FromMilliseconds(20)] };
+            try
+            {
+                process.StartWatching();
+                var until = DateTime.UtcNow.AddSeconds(10);
+                while (Volatile.Read(ref attempts) < 3 && DateTime.UtcNow < until) Thread.Sleep(20);
+                Check.True(Volatile.Read(ref attempts) >= 3, "launch attempts: " + attempts.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Check.True(process.LastError.Contains("cannot be read", StringComparison.Ordinal), process.LastError);
+                Check.True(logged.Any(line => line.Contains("IOException", StringComparison.Ordinal)), string.Join("|", logged));
+                Check.True(!process.Running && !process.Answering);
+            }
+            // Disposal ends the loop without rethrowing.
+            finally { process.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        });
+
+        suite.Add("source host: a host that does not answer is recycled after the failed-probe limit, not before, with a back-off (0.6.0)", () =>
+        {
+            var watch = new SourceHostProcess.AnswerWatch();
+            Check.Equal(3, watch.Limit);
+            Check.True(!watch.Missed() && !watch.Missed());
+            // One answer in between starts the count again.
+            watch.Answered();
+            Check.True(!watch.Missed() && !watch.Missed());
+            // A host that is still starting (or being recycled already) is never counted.
+            watch.Starting();
+            Check.True(!watch.Missed() && !watch.Missed());
+            Check.True(watch.Missed());
+            // Every recycle doubles the limit (a slow machine is not recycled in a loop), up to 8x.
+            Check.Equal(6, watch.Limit);
+            for (var probe = 1; probe < 6; probe++) Check.True(!watch.Missed());
+            Check.True(watch.Missed());
+            Check.Equal(12, watch.Limit);
+            for (var round = 0; round < 3; round++) { while (!watch.Missed()) { } }
+            Check.Equal(24, watch.Limit);
+            // Ten minutes of answers bring the first limit back.
+            for (var probe = 0; probe < SourceHostProcess.AnswerWatch.ResetAfter; probe++) watch.Answered();
+            Check.Equal(3, watch.Limit);
+        });
+
         // Linux CI (probe): the real launcher confines writes to the data folder and reports its proof.
         var launcher = Environment.GetEnvironmentVariable("AUTOSOURCARR_SOURCE_HOST_SANDBOX") is { Length: > 0 } configured ? configured : SourceHostSandboxOptions.DefaultLauncher;
         if (OperatingSystem.IsLinux() && File.Exists(launcher) && File.Exists("/bin/sh"))

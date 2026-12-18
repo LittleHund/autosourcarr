@@ -148,6 +148,44 @@ public static class CatalogueDiscoveryTests
             Check.Equal("no_results", setup.Outcome(entry, "4"));
         });
 
+        suite.Add("discovery: a database error, a host that is down and a translator error are never stored as a source outage (0.6.0, hard rule 3)", () =>
+        {
+            var source = new FakeSource
+            {
+                Browse = (sourceId, mode, _) => (sourceId, mode) switch
+                {
+                    ("1", "SEARCH") => new JsonArray(MatchingFixtures.Manga(11, Title, Author), MatchingFixtures.Manga(13, Title, Author)),
+                    ("2", "SEARCH") => new JsonArray(MatchingFixtures.Manga(22, Title, Author)),
+                    ("3", "SEARCH") => throw new HttpRequestException("Connection refused (127.0.0.1:4567)"),
+                    _ => new JsonArray(),
+                },
+            };
+            source.Details[22] = MatchingFixtures.Manga(22, Title, Author, "Maomao works in the palace.");
+            source.Details[13] = MatchingFixtures.Manga(13, Title, Author, "Maomao works in the palace.");
+            using var setup = new Setup(source);
+            var entry = MatchingFixtures.Entry(setup.Database, Title, Author);
+            MatchingFixtures.Record(setup.Database, entry, "1", 11, Title, Author);
+            var failures = new List<string>(); var translated = 0;
+            var discovery = new CatalogueDiscovery(setup.Database, setup.Gate, setup.Ingest, source, () => new AutoSourcarrSettings { BrowsePrefetchPages = 1 })
+            {
+                SourceResult = (id, error) => { if (error is not null) failures.Add(id); },
+                // The app's own failure after the source answered (a locked database in the attach hook).
+                RecordAttached = (_, sourceId, _) => { if (sourceId == "2") throw new InvalidOperationException("database is locked"); },
+                TranslateNames = (_, _, _, _) => { translated++; throw new InvalidOperationException("translator failed"); },
+            };
+            var missing = discovery.DiscoverMissingAsync(entry, exhaustive: false, priorityRebuild: false, CancellationToken.None).GetAwaiter().GetResult();
+            Check.Equal(0, failures.Count);
+            Check.Equal("deferred", setup.Outcome(entry, "2"));
+            Check.Equal("deferred", setup.Outcome(entry, "3"));
+            Check.True((missing["errors"] as JsonArray)!.Any(error => error!.GetValue<string>().Contains("application error", StringComparison.Ordinal)), missing.ToJsonString());
+
+            // A translator error only means no extra names: the additional-record search still runs and finds the record.
+            var additional = discovery.DiscoverAdditionalAsync(entry, CancellationToken.None).GetAwaiter().GetResult();
+            Check.True(translated > 0);
+            Check.Equal(1, additional["added"]!.GetValue<int>());
+            Check.Equal(0, failures.Count);
+        });
+
         suite.Add("discovery: Subbed order, repair-unmatched and the catalogue scan", () =>
         {
             var source = new FakeSource
