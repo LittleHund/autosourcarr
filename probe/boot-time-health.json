@@ -1,8 +1,8 @@
 {
   "ok": true,
-  "version": "0.5.5",
-  "captured_at": "2026-11-23T00:06:27.5023994+00:00",
-  "instance_id": "70dcfb059c57",
+  "version": "0.6.0",
+  "captured_at": "2026-12-18T22:15:05.1957328+00:00",
+  "instance_id": "56e2946c6783",
   "source_host": {
     "ok": true,
     "checked": true,
@@ -18,7 +18,7 @@
     },
     "detail": {
       "ok": true,
-      "version": "0.5.5",
+      "version": "0.6.0",
       "compat_version": "v2.4.2366",
       "extensions": 0,
       "extension_load_errors": 0,
@@ -46,9 +46,10 @@
     "available": true,
     "state": "available",
     "reason": "ready",
-    "message": "Repair code runs in the Landlock repair runner (ABI 8) with the egress proxy as its only network path.",
+    "message": "Repair code runs in the Landlock repair runner (ABI 8) with the egress proxy as its only network path. Not verified on this host yet: run Check under Tasks → Repairs.",
     "runner": "/opt/autosourcarr-native/repair-runner",
-    "landlock_abi": 8
+    "landlock_abi": 8,
+    "checked": false
   },
   "main_suwayomi": {
     "ok": null,
@@ -80,7 +81,10 @@
       "path": "",
       "error": "Download size is refreshing",
       "refreshing": true
-    }
+    },
+    "own_entries": 0,
+    "own_downloaded_chapters": 0,
+    "own_downloaded_bytes": 0
   },
   "stats": {
     "catalog": {
@@ -118,7 +122,14 @@
       "latest_browse_refresh": "",
       "translation_cache_rows": 0,
       "cover_files": 0,
-      "cover_bytes": 0
+      "cover_bytes": 0,
+      "active_background_refreshes": 0,
+      "translation_jobs": 0
+    },
+    "library": {
+      "entries": 0,
+      "downloaded_chapters": 0,
+      "downloaded_bytes": 0
     },
     "chapters": {
       "virtual_chapters": 0,
@@ -127,11 +138,39 @@
     },
     "storage": {
       "database_dir": "/data",
-      "database_bytes": 1163832,
+      "database_bytes": 1155592,
+      "database_files": 6,
       "data_dir": "/data",
-      "data_bytes": 8930198
+      "data_bytes": 8923801,
+      "data_files": 150,
+      "total_bytes": 8923801,
+      "total_files": 150,
+      "scanning": false,
+      "library_bytes": 0,
+      "library_files": 0
     },
-    "captured_at": "2026-11-23T00:06:27.4981954+00:00",
+    "performance": {
+      "interactive_source_timeout": 4,
+      "interactive_overall_timeout": 6,
+      "federated_source_timeout": 8,
+      "federated_overall_timeout": 14,
+      "max_source_concurrency": 6,
+      "source_host_work_concurrency": 4,
+      "background_source_concurrency": 1,
+      "background_task_concurrency": 2,
+      "import_resolve_concurrency": 2,
+      "browse_prefetch_pages": 2,
+      "items_per_source": 30,
+      "manual_search_alias_limit": 30,
+      "translation_enabled": false,
+      "translation_target_languages": "ja,ko,zh",
+      "translation_concurrency": 4,
+      "cover_fetch_concurrency": 4,
+      "continuous_catalog_discovery": true,
+      "continuous_catalog_running": true,
+      "continuous_catalog_cursor": {}
+    },
+    "captured_at": "2026-12-18T22:15:05.1903789+00:00",
     "cache_age_seconds": 0
   },
   "errors": {

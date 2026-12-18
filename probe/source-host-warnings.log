@@ -1,313 +1,400 @@
-00:02:38.480 [webview-start] INFO autosourcarr.host.WebViewEngine -- Downloading the WebView Chromium build (jbr-release-25.0.4b508.27)
-00:02:38.604 [main] INFO autosourcarr.host.Main -- AutoSourcarr source host 0.5.5 listening on 127.0.0.1:4567
-00:02:41.598 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 68 constructors that R8 removed (extension-7392621885719858711.apk)
-00:02:43.622 [webview-start] INFO autosourcarr.host.WebViewEngine -- Downloaded the WebView Chromium build
-[26816:26910:1123/000244.410348:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[26816:26910:1123/000244.466178:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[26816:26906:1123/000244.488003:WARNING:chrome/browser/signin/account_consistency_mode_manager.cc:74] Desktop Identity Consistency cannot be enabled as no OAuth client ID and client secret have been configured.
-[26816:26910:1123/000244.490464:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[26816:26910:1123/000244.500519:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[26816:26906:1123/000244.504656:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-[26816:26910:1123/000244.507458:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[26816:26906:1123/000244.508612:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-00:02:44.514 [webview-start] INFO autosourcarr.host.WebViewEngine -- WebView ready (Chromium 144.0.7559.172)
-[26816:26906:1123/000244.514534:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-[26816:26906:1123/000244.516274:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-[26816:26910:1123/000244.516344:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[26816:26906:1123/000244.520860:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-[26816:26906:1123/000244.522240:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-[26816:26910:1123/000244.522946:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[26816:26906:1123/000244.523822:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.Properties.GetAll: object_path= /org/freedesktop/UPower/devices/DisplayDevice: org.freedesktop.DBus.Error.ServiceUnknown: The name org.freedesktop.UPower was not provided by any .service files
-[26816:26906:1123/000244.523837:WARNING:dbus/property.cc:174] GetAll request failed for: org.freedesktop.UPower.Device
-[26816:26906:1123/000244.525698:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-[26816:26910:1123/000244.525757:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[26816:26906:1123/000244.528135:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-[26816:26910:1123/000244.528328:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[26816:26906:1123/000244.528744:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-[26816:26906:1123/000244.528750:WARNING:ui/base/idle/idle_linux.cc:111] None of the known D-Bus ScreenSaver services could be used.
-00:02:44.967 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 10 constructors that R8 removed (extension-9092146796983384400.apk)
-00:02:46.829 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 9 constructors that R8 removed (extension-14751651003505414877.apk)
-00:02:53.652 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 20 constructors that R8 removed (extension-15821890017507485295.apk)
-00:02:55.446 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 20 constructors that R8 removed (extension-12991370270643058443.apk)
-00:02:59.416 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 62 constructors that R8 removed (extension-5438068919706615887.apk)
-00:03:04.052 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 18 constructors that R8 removed (extension-12879990643472382201.apk)
-00:03:07.492 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 49 constructors that R8 removed (extension-16147323170226596417.apk)
-00:03:09.744 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 14 constructors that R8 removed (extension-1521482401157305410.apk)
-[To redirect Truffle log output to a file use one of the following options:
-* '--log.file=<path>' if the option is passed using a guest language launcher.
-* '-Dpolyglot.log.file=<path>' if the option is passed using the host Java launcher.
-* Configure logging using the polyglot embedding API.]
-[engine] WARNING: The polyglot engine uses a fallback runtime that does not support runtime compilation to native code.
-Execution without runtime compilation will negatively impact the guest application performance.
-The following cause was found: Version check failed.
-Your Java runtime '21.0.13+9-LTS' is incompatible with optimized Truffle runtime version '25.3.4.1'.
-The Java runtime version must be greater or equal to JDK '25' and smaller than JDK '26'.
-In order to use the optimizing runtime:
-- Update your Java runtime to resolve this. See https://www.graalvm.org/latest/reference-manual/embed-languages/#runtime-optimization-support for optimizing runtime compatibility.
-- Switch to polyglot isolates to run the guest language as a native image. See https://www.graalvm.org/latest/reference-manual/embed-languages/#polyglot-isolates for instructions.
-To disable this version check the '-Dpolyglotimpl.DisableVersionChecks=true' system property can be used.
-It is not recommended to disable version checks.
-
-For more information see: https://www.graalvm.org/latest/reference-manual/embed-languages/#runtime-optimization-support.
-To disable this warning use the '--engine.WarnInterpreterOnly=false' option or the '-Dpolyglot.engine.WarnInterpreterOnly=false' system property.
-[To redirect Truffle log output to a file use one of the following options:
-* '--log.file=<path>' if the option is passed using a guest language launcher.
-* '-Dpolyglot.log.file=<path>' if the option is passed using the host Java launcher.
-* Configure logging using the polyglot embedding API.]
-[engine] WARNING: The polyglot engine uses a fallback runtime that does not support runtime compilation to native code.
-Execution without runtime compilation will negatively impact the guest application performance.
-The following cause was found: Version check failed.
-Your Java runtime '21.0.13+9-LTS' is incompatible with optimized Truffle runtime version '25.3.4.1'.
-The Java runtime version must be greater or equal to JDK '25' and smaller than JDK '26'.
-In order to use the optimizing runtime:
-- Update your Java runtime to resolve this. See https://www.graalvm.org/latest/reference-manual/embed-languages/#runtime-optimization-support for optimizing runtime compatibility.
-- Switch to polyglot isolates to run the guest language as a native image. See https://www.graalvm.org/latest/reference-manual/embed-languages/#polyglot-isolates for instructions.
-To disable this version check the '-Dpolyglotimpl.DisableVersionChecks=true' system property can be used.
-It is not recommended to disable version checks.
-
-For more information see: https://www.graalvm.org/latest/reference-manual/embed-languages/#runtime-optimization-support.
-To disable this warning use the '--engine.WarnInterpreterOnly=false' option or the '-Dpolyglot.engine.WarnInterpreterOnly=false' system property.
-[To redirect Truffle log output to a file use one of the following options:
-* '--log.file=<path>' if the option is passed using a guest language launcher.
-* '-Dpolyglot.log.file=<path>' if the option is passed using the host Java launcher.
-* Configure logging using the polyglot embedding API.]
-[engine] WARNING: The polyglot engine uses a fallback runtime that does not support runtime compilation to native code.
-Execution without runtime compilation will negatively impact the guest application performance.
-The following cause was found: Version check failed.
-Your Java runtime '21.0.13+9-LTS' is incompatible with optimized Truffle runtime version '25.3.4.1'.
-The Java runtime version must be greater or equal to JDK '25' and smaller than JDK '26'.
-In order to use the optimizing runtime:
-- Update your Java runtime to resolve this. See https://www.graalvm.org/latest/reference-manual/embed-languages/#runtime-optimization-support for optimizing runtime compatibility.
-- Switch to polyglot isolates to run the guest language as a native image. See https://www.graalvm.org/latest/reference-manual/embed-languages/#polyglot-isolates for instructions.
-To disable this version check the '-Dpolyglotimpl.DisableVersionChecks=true' system property can be used.
-It is not recommended to disable version checks.
-
-For more information see: https://www.graalvm.org/latest/reference-manual/embed-languages/#runtime-optimization-support.
-To disable this warning use the '--engine.WarnInterpreterOnly=false' option or the '-Dpolyglot.engine.WarnInterpreterOnly=false' system property.
-[To redirect Truffle log output to a file use one of the following options:
-* '--log.file=<path>' if the option is passed using a guest language launcher.
-* '-Dpolyglot.log.file=<path>' if the option is passed using the host Java launcher.
-* Configure logging using the polyglot embedding API.]
-[engine] WARNING: The polyglot engine uses a fallback runtime that does not support runtime compilation to native code.
-Execution without runtime compilation will negatively impact the guest application performance.
-The following cause was found: Version check failed.
-Your Java runtime '21.0.13+9-LTS' is incompatible with optimized Truffle runtime version '25.3.4.1'.
-The Java runtime version must be greater or equal to JDK '25' and smaller than JDK '26'.
-In order to use the optimizing runtime:
-- Update your Java runtime to resolve this. See https://www.graalvm.org/latest/reference-manual/embed-languages/#runtime-optimization-support for optimizing runtime compatibility.
-- Switch to polyglot isolates to run the guest language as a native image. See https://www.graalvm.org/latest/reference-manual/embed-languages/#polyglot-isolates for instructions.
-To disable this version check the '-Dpolyglotimpl.DisableVersionChecks=true' system property can be used.
-It is not recommended to disable version checks.
-
-For more information see: https://www.graalvm.org/latest/reference-manual/embed-languages/#runtime-optimization-support.
-To disable this warning use the '--engine.WarnInterpreterOnly=false' option or the '-Dpolyglot.engine.WarnInterpreterOnly=false' system property.
-00:03:18.481 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 11 constructors that R8 removed (extension-1772138034592656542.apk)
-00:03:21.961 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 40 constructors that R8 removed (extension-13072911288291305332.apk)
-00:03:27.344 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 27 constructors that R8 removed (extension-18331967618347897804.apk)
-00:03:32.805 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 10 constructors that R8 removed (extension-8522185161397597837.apk)
-[To redirect Truffle log output to a file use one of the following options:
-* '--log.file=<path>' if the option is passed using a guest language launcher.
-* '-Dpolyglot.log.file=<path>' if the option is passed using the host Java launcher.
-* Configure logging using the polyglot embedding API.]
-[engine] WARNING: The polyglot engine uses a fallback runtime that does not support runtime compilation to native code.
-Execution without runtime compilation will negatively impact the guest application performance.
-The following cause was found: Version check failed.
-Your Java runtime '21.0.13+9-LTS' is incompatible with optimized Truffle runtime version '25.3.4.1'.
-The Java runtime version must be greater or equal to JDK '25' and smaller than JDK '26'.
-In order to use the optimizing runtime:
-- Update your Java runtime to resolve this. See https://www.graalvm.org/latest/reference-manual/embed-languages/#runtime-optimization-support for optimizing runtime compatibility.
-- Switch to polyglot isolates to run the guest language as a native image. See https://www.graalvm.org/latest/reference-manual/embed-languages/#polyglot-isolates for instructions.
-To disable this version check the '-Dpolyglotimpl.DisableVersionChecks=true' system property can be used.
-It is not recommended to disable version checks.
-
-For more information see: https://www.graalvm.org/latest/reference-manual/embed-languages/#runtime-optimization-support.
-To disable this warning use the '--engine.WarnInterpreterOnly=false' option or the '-Dpolyglot.engine.WarnInterpreterOnly=false' system property.
-[To redirect Truffle log output to a file use one of the following options:
-* '--log.file=<path>' if the option is passed using a guest language launcher.
-* '-Dpolyglot.log.file=<path>' if the option is passed using the host Java launcher.
-* Configure logging using the polyglot embedding API.]
-[engine] WARNING: The polyglot engine uses a fallback runtime that does not support runtime compilation to native code.
-Execution without runtime compilation will negatively impact the guest application performance.
-The following cause was found: Version check failed.
-Your Java runtime '21.0.13+9-LTS' is incompatible with optimized Truffle runtime version '25.3.4.1'.
-The Java runtime version must be greater or equal to JDK '25' and smaller than JDK '26'.
-In order to use the optimizing runtime:
-- Update your Java runtime to resolve this. See https://www.graalvm.org/latest/reference-manual/embed-languages/#runtime-optimization-support for optimizing runtime compatibility.
-- Switch to polyglot isolates to run the guest language as a native image. See https://www.graalvm.org/latest/reference-manual/embed-languages/#polyglot-isolates for instructions.
-To disable this version check the '-Dpolyglotimpl.DisableVersionChecks=true' system property can be used.
-It is not recommended to disable version checks.
-
-For more information see: https://www.graalvm.org/latest/reference-manual/embed-languages/#runtime-optimization-support.
-To disable this warning use the '--engine.WarnInterpreterOnly=false' option or the '-Dpolyglot.engine.WarnInterpreterOnly=false' system property.
-made a Toast: "Restart Tachiyomi to apply new setting."
-made a Toast: "Restart Tachiyomi to apply new setting."
-made a Toast: "Restart Tachiyomi to apply new setting."
-00:03:38.597 [RxIoScheduler-2] ERROR android.util.Log -- [extension.all.komga]: error while decoding JSON for libraries filter
-kotlinx.serialization.json.JsonDecodingException: Unexpected JSON token at offset 0: Expected start of the array '[', but had '{' instead at path: $
-JSON input: {"timestamp":"2026-11-23T00:03:38.429+00:00","status":401,"error":"Unauthorized","message":"Unauthorized","path":"/api/v1/libraries"}
-	at kotlinx.serialization.json.internal.JsonExceptionsKt.decodingExceptionOf(JsonExceptions.kt:48)
-	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail(AbstractJsonLexer.kt:583)
-	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail$default(AbstractJsonLexer.kt:582)
-	at kotlinx.serialization.json.internal.AbstractJsonLexer.unexpectedToken(AbstractJsonLexer.kt:785)
-	at kotlinx.serialization.json.internal.StringJsonLexer.consumeNextToken(StringJsonLexer.kt:81)
-	at kotlinx.serialization.json.internal.StreamingJsonDecoder.beginStructure(StreamingJsonDecoder.kt:102)
-	at kotlinx.serialization.internal.AbstractCollectionSerializer.merge(CollectionSerializers.kt:29)
-	at kotlinx.serialization.internal.AbstractCollectionSerializer.deserialize(CollectionSerializers.kt:43)
-	at kotlinx.serialization.json.internal.StreamingJsonDecoder.decodeSerializableValue(StreamingJsonDecoder.kt:69)
-	at kotlinx.serialization.json.Json.decodeFromString(Json.kt:149)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga._init_$lambda$66(Unknown Source)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga.$r8$lambda$ynuqkMqzxPPJuvWrK8aC3kbS6kc(Unknown Source)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga$$ExternalSyntheticLambda4.call(Unknown Source)
-	at rx.internal.operators.SingleFromCallable.call(SingleFromCallable.java:41)
-	at rx.internal.operators.SingleFromCallable.call(SingleFromCallable.java:29)
-	at rx.Single.subscribe(Single.java:1979)
-	at rx.Single$13$1.call(Single.java:2051)
-	at rx.internal.schedulers.CachedThreadScheduler$EventLoopWorker$1.call(CachedThreadScheduler.java:230)
-	at rx.internal.schedulers.ScheduledAction.run(ScheduledAction.java:55)
-	at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:572)
-	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)
-	at java.base/java.util.concurrent.ScheduledThreadPoolExecutor$ScheduledFutureTask.run(ScheduledThreadPoolExecutor.java:304)
+22:12:14.921 [webview-start] INFO autosourcarr.host.WebViewEngine -- Downloading the WebView Chromium build (jbr-release-25.0.4b508.27)
+22:12:14.989 [main] INFO autosourcarr.host.Main -- AutoSourcarr source host 0.6.0 listening on 127.0.0.1:4567
+22:12:17.559 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 55 constructors that R8 removed (extension-4514512169545013959.apk)
+22:12:17.810 [source-host-http] WARN autosourcarr.host.HostApi -- Request POST /v1/extensions/install-url failed
+java.lang.TypeNotPresentException: Type java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode not present
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:449)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isAssignableFrom(SimpleVerifier.java:429)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isSubTypeOf(SimpleVerifier.java:257)
+	at autosourcarr.host.ExtensionBytecodeRepair$HierarchyVerifier.assignable(ExtensionBytecodeRepair.kt:185)
+	at autosourcarr.host.ExtensionBytecodeRepair.castOperand(ExtensionBytecodeRepair.kt:154)
+	at autosourcarr.host.ExtensionBytecodeRepair.repairMethod(ExtensionBytecodeRepair.kt:110)
+	at autosourcarr.host.ExtensionBytecodeRepair.repair(ExtensionBytecodeRepair.kt:59)
+	at suwayomi.tachidesk.manga.impl.util.PackageTools.dex2jar(PackageTools.kt:70)
+	at autosourcarr.host.ExtensionStore.installApkLocked(ExtensionStore.kt:174)
+	at autosourcarr.host.ExtensionStore.installApk$lambda$0(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.exclusive(ExtensionStore.kt:42)
+	at autosourcarr.host.ExtensionStore.installApk(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.installFromUrl(ExtensionStore.kt:126)
+	at autosourcarr.host.HostApi.route(HostApi.kt:183)
+	at autosourcarr.host.HostApi.handle(HostApi.kt:84)
+	at autosourcarr.host.HostApi.start$lambda$1(HostApi.kt:70)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.AuthFilter.doFilter(AuthFilter.java:82)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:101)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange$LinkHandler.handle(ServerImpl.java:969)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange.run(ServerImpl.java:945)
 	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
 	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
 	at java.base/java.lang.Thread.run(Thread.java:1583)
-00:03:38.789 [RxIoScheduler-3] ERROR android.util.Log -- [extension.all.komga]: error while decoding JSON for libraries filter
-kotlinx.serialization.json.JsonDecodingException: Unexpected JSON token at offset 0: Expected start of the array '[', but had '{' instead at path: $
-JSON input: {"timestamp":"2026-11-23T00:03:38.689+00:00","status":401,"error":"Unauthorized","message":"Unauthorized","path":"/api/v1/libraries"}
-	at kotlinx.serialization.json.internal.JsonExceptionsKt.decodingExceptionOf(JsonExceptions.kt:48)
-	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail(AbstractJsonLexer.kt:583)
-	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail$default(AbstractJsonLexer.kt:582)
-	at kotlinx.serialization.json.internal.AbstractJsonLexer.unexpectedToken(AbstractJsonLexer.kt:785)
-	at kotlinx.serialization.json.internal.StringJsonLexer.consumeNextToken(StringJsonLexer.kt:81)
-	at kotlinx.serialization.json.internal.StreamingJsonDecoder.beginStructure(StreamingJsonDecoder.kt:102)
-	at kotlinx.serialization.internal.AbstractCollectionSerializer.merge(CollectionSerializers.kt:29)
-	at kotlinx.serialization.internal.AbstractCollectionSerializer.deserialize(CollectionSerializers.kt:43)
-	at kotlinx.serialization.json.internal.StreamingJsonDecoder.decodeSerializableValue(StreamingJsonDecoder.kt:69)
-	at kotlinx.serialization.json.Json.decodeFromString(Json.kt:149)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga._init_$lambda$66(Unknown Source)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga.$r8$lambda$ynuqkMqzxPPJuvWrK8aC3kbS6kc(Unknown Source)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga$$ExternalSyntheticLambda4.call(Unknown Source)
-	at rx.internal.operators.SingleFromCallable.call(SingleFromCallable.java:41)
-	at rx.internal.operators.SingleFromCallable.call(SingleFromCallable.java:29)
-	at rx.Single.subscribe(Single.java:1979)
-	at rx.Single$13$1.call(Single.java:2051)
-	at rx.internal.schedulers.CachedThreadScheduler$EventLoopWorker$1.call(CachedThreadScheduler.java:230)
-	at rx.internal.schedulers.ScheduledAction.run(ScheduledAction.java:55)
-	at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:572)
-	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)
-	at java.base/java.util.concurrent.ScheduledThreadPoolExecutor$ScheduledFutureTask.run(ScheduledThreadPoolExecutor.java:304)
+Caused by: java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode
+	at java.base/java.net.URLClassLoader.findClass(URLClassLoader.java:445)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:593)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+	at java.base/java.lang.Class.forName0(Native Method)
+	at java.base/java.lang.Class.forName(Class.java:536)
+	at java.base/java.lang.Class.forName(Class.java:515)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:447)
+	... 24 common frames omitted
+22:12:18.182 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 16 constructors that R8 removed (extension-9084424091937321363.apk)
+22:12:18.251 [source-host-http] WARN autosourcarr.host.HostApi -- Request POST /v1/extensions/install-url failed
+java.lang.TypeNotPresentException: Type java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode not present
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:449)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isAssignableFrom(SimpleVerifier.java:429)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isSubTypeOf(SimpleVerifier.java:257)
+	at autosourcarr.host.ExtensionBytecodeRepair$HierarchyVerifier.assignable(ExtensionBytecodeRepair.kt:185)
+	at autosourcarr.host.ExtensionBytecodeRepair.castOperand(ExtensionBytecodeRepair.kt:154)
+	at autosourcarr.host.ExtensionBytecodeRepair.repairMethod(ExtensionBytecodeRepair.kt:110)
+	at autosourcarr.host.ExtensionBytecodeRepair.repair(ExtensionBytecodeRepair.kt:59)
+	at suwayomi.tachidesk.manga.impl.util.PackageTools.dex2jar(PackageTools.kt:70)
+	at autosourcarr.host.ExtensionStore.installApkLocked(ExtensionStore.kt:174)
+	at autosourcarr.host.ExtensionStore.installApk$lambda$0(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.exclusive(ExtensionStore.kt:42)
+	at autosourcarr.host.ExtensionStore.installApk(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.installFromUrl(ExtensionStore.kt:126)
+	at autosourcarr.host.HostApi.route(HostApi.kt:183)
+	at autosourcarr.host.HostApi.handle(HostApi.kt:84)
+	at autosourcarr.host.HostApi.start$lambda$1(HostApi.kt:70)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.AuthFilter.doFilter(AuthFilter.java:82)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:101)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange$LinkHandler.handle(ServerImpl.java:969)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange.run(ServerImpl.java:945)
 	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
 	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
 	at java.base/java.lang.Thread.run(Thread.java:1583)
-00:03:40.531 [RxIoScheduler-2] ERROR android.util.Log -- [extension.all.komga]: error while decoding JSON for collections filter
-kotlinx.serialization.MissingFieldException: Fields [content, empty, first, last, number, numberOfElements, size, totalElements, totalPages] are required for type with serial name 'eu.kanade.tachiyomi.extension.all.komga.dto.PageWrapperDto', but they were missing at path: $
-	at kotlinx.serialization.MissingFieldException.withNewMessageInternal$kotlinx_serialization_core(SerializationExceptions.kt:147)
-	at kotlinx.serialization.internal.JsonInternalDependenciesKt.missingFieldExceptionWithNewMessage(JsonInternalDependencies.kt:21)
-	at kotlinx.serialization.json.internal.StreamingJsonDecoder.decodeSerializableValue(StreamingJsonDecoder.kt:95)
-	at kotlinx.serialization.json.Json.decodeFromString(Json.kt:149)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga._init_$lambda$66(Unknown Source)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga.$r8$lambda$ynuqkMqzxPPJuvWrK8aC3kbS6kc(Unknown Source)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga$$ExternalSyntheticLambda4.call(Unknown Source)
-	at rx.internal.operators.SingleFromCallable.call(SingleFromCallable.java:41)
-	at rx.internal.operators.SingleFromCallable.call(SingleFromCallable.java:29)
-	at rx.Single.subscribe(Single.java:1979)
-	at rx.Single$13$1.call(Single.java:2051)
-	at rx.internal.schedulers.CachedThreadScheduler$EventLoopWorker$1.call(CachedThreadScheduler.java:230)
-	at rx.internal.schedulers.ScheduledAction.run(ScheduledAction.java:55)
-	at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:572)
-	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)
-	at java.base/java.util.concurrent.ScheduledThreadPoolExecutor$ScheduledFutureTask.run(ScheduledThreadPoolExecutor.java:304)
+Caused by: java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode
+	at java.base/java.net.URLClassLoader.findClass(URLClassLoader.java:445)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:593)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+	at java.base/java.lang.Class.forName0(Native Method)
+	at java.base/java.lang.Class.forName(Class.java:536)
+	at java.base/java.lang.Class.forName(Class.java:515)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:447)
+	... 24 common frames omitted
+22:12:18.712 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 16 constructors that R8 removed (extension-16299837245693790003.apk)
+22:12:18.767 [source-host-http] WARN autosourcarr.host.HostApi -- Request POST /v1/extensions/install-url failed
+java.lang.TypeNotPresentException: Type java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode not present
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:449)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isAssignableFrom(SimpleVerifier.java:429)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isSubTypeOf(SimpleVerifier.java:257)
+	at autosourcarr.host.ExtensionBytecodeRepair$HierarchyVerifier.assignable(ExtensionBytecodeRepair.kt:185)
+	at autosourcarr.host.ExtensionBytecodeRepair.castOperand(ExtensionBytecodeRepair.kt:154)
+	at autosourcarr.host.ExtensionBytecodeRepair.repairMethod(ExtensionBytecodeRepair.kt:110)
+	at autosourcarr.host.ExtensionBytecodeRepair.repair(ExtensionBytecodeRepair.kt:59)
+	at suwayomi.tachidesk.manga.impl.util.PackageTools.dex2jar(PackageTools.kt:70)
+	at autosourcarr.host.ExtensionStore.installApkLocked(ExtensionStore.kt:174)
+	at autosourcarr.host.ExtensionStore.installApk$lambda$0(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.exclusive(ExtensionStore.kt:42)
+	at autosourcarr.host.ExtensionStore.installApk(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.installFromUrl(ExtensionStore.kt:126)
+	at autosourcarr.host.HostApi.route(HostApi.kt:183)
+	at autosourcarr.host.HostApi.handle(HostApi.kt:84)
+	at autosourcarr.host.HostApi.start$lambda$1(HostApi.kt:70)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.AuthFilter.doFilter(AuthFilter.java:82)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:101)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange$LinkHandler.handle(ServerImpl.java:969)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange.run(ServerImpl.java:945)
 	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
 	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
 	at java.base/java.lang.Thread.run(Thread.java:1583)
-Caused by: kotlinx.serialization.MissingFieldException: Fields [content, empty, first, last, number, numberOfElements, size, totalElements, totalPages] are required for type with serial name 'eu.kanade.tachiyomi.extension.all.komga.dto.PageWrapperDto', but they were missing
-	at kotlinx.serialization.internal.PluginExceptionsKt.throwMissingFieldException(PluginExceptions.kt:20)
-	at eu.kanade.tachiyomi.extension.all.komga.dto.PageWrapperDto.<init>(Unknown Source)
-	at eu.kanade.tachiyomi.extension.all.komga.dto.PageWrapperDto$$serializer.deserialize(Unknown Source)
-	at eu.kanade.tachiyomi.extension.all.komga.dto.PageWrapperDto$$serializer.deserialize(Unknown Source)
-	at kotlinx.serialization.json.internal.StreamingJsonDecoder.decodeSerializableValue(StreamingJsonDecoder.kt:69)
-	... 16 common frames omitted
-00:03:40.765 [RxIoScheduler-3] ERROR android.util.Log -- [extension.all.komga]: error while decoding JSON for collections filter
-kotlinx.serialization.MissingFieldException: Fields [content, empty, first, last, number, numberOfElements, size, totalElements, totalPages] are required for type with serial name 'eu.kanade.tachiyomi.extension.all.komga.dto.PageWrapperDto', but they were missing at path: $
-	at kotlinx.serialization.MissingFieldException.withNewMessageInternal$kotlinx_serialization_core(SerializationExceptions.kt:147)
-	at kotlinx.serialization.internal.JsonInternalDependenciesKt.missingFieldExceptionWithNewMessage(JsonInternalDependencies.kt:21)
-	at kotlinx.serialization.json.internal.StreamingJsonDecoder.decodeSerializableValue(StreamingJsonDecoder.kt:95)
-	at kotlinx.serialization.json.Json.decodeFromString(Json.kt:149)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga._init_$lambda$66(Unknown Source)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga.$r8$lambda$ynuqkMqzxPPJuvWrK8aC3kbS6kc(Unknown Source)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga$$ExternalSyntheticLambda4.call(Unknown Source)
-	at rx.internal.operators.SingleFromCallable.call(SingleFromCallable.java:41)
-	at rx.internal.operators.SingleFromCallable.call(SingleFromCallable.java:29)
-	at rx.Single.subscribe(Single.java:1979)
-	at rx.Single$13$1.call(Single.java:2051)
-	at rx.internal.schedulers.CachedThreadScheduler$EventLoopWorker$1.call(CachedThreadScheduler.java:230)
-	at rx.internal.schedulers.ScheduledAction.run(ScheduledAction.java:55)
-	at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:572)
-	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)
-	at java.base/java.util.concurrent.ScheduledThreadPoolExecutor$ScheduledFutureTask.run(ScheduledThreadPoolExecutor.java:304)
+Caused by: java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode
+	at java.base/java.net.URLClassLoader.findClass(URLClassLoader.java:445)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:593)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+	at java.base/java.lang.Class.forName0(Native Method)
+	at java.base/java.lang.Class.forName(Class.java:536)
+	at java.base/java.lang.Class.forName(Class.java:515)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:447)
+	... 24 common frames omitted
+22:12:19.084 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 26 constructors that R8 removed (extension-16616759203488664493.apk)
+22:12:19.141 [source-host-http] WARN autosourcarr.host.HostApi -- Request POST /v1/extensions/install-url failed
+java.lang.TypeNotPresentException: Type java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode not present
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:449)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isAssignableFrom(SimpleVerifier.java:429)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isSubTypeOf(SimpleVerifier.java:257)
+	at autosourcarr.host.ExtensionBytecodeRepair$HierarchyVerifier.assignable(ExtensionBytecodeRepair.kt:185)
+	at autosourcarr.host.ExtensionBytecodeRepair.castOperand(ExtensionBytecodeRepair.kt:154)
+	at autosourcarr.host.ExtensionBytecodeRepair.repairMethod(ExtensionBytecodeRepair.kt:110)
+	at autosourcarr.host.ExtensionBytecodeRepair.repair(ExtensionBytecodeRepair.kt:59)
+	at suwayomi.tachidesk.manga.impl.util.PackageTools.dex2jar(PackageTools.kt:70)
+	at autosourcarr.host.ExtensionStore.installApkLocked(ExtensionStore.kt:174)
+	at autosourcarr.host.ExtensionStore.installApk$lambda$0(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.exclusive(ExtensionStore.kt:42)
+	at autosourcarr.host.ExtensionStore.installApk(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.installFromUrl(ExtensionStore.kt:126)
+	at autosourcarr.host.HostApi.route(HostApi.kt:183)
+	at autosourcarr.host.HostApi.handle(HostApi.kt:84)
+	at autosourcarr.host.HostApi.start$lambda$1(HostApi.kt:70)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.AuthFilter.doFilter(AuthFilter.java:82)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:101)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange$LinkHandler.handle(ServerImpl.java:969)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange.run(ServerImpl.java:945)
 	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
 	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
 	at java.base/java.lang.Thread.run(Thread.java:1583)
-Caused by: kotlinx.serialization.MissingFieldException: Fields [content, empty, first, last, number, numberOfElements, size, totalElements, totalPages] are required for type with serial name 'eu.kanade.tachiyomi.extension.all.komga.dto.PageWrapperDto', but they were missing
-	at kotlinx.serialization.internal.PluginExceptionsKt.throwMissingFieldException(PluginExceptions.kt:20)
-	at eu.kanade.tachiyomi.extension.all.komga.dto.PageWrapperDto.<init>(Unknown Source)
-	at eu.kanade.tachiyomi.extension.all.komga.dto.PageWrapperDto$$serializer.deserialize(Unknown Source)
-	at eu.kanade.tachiyomi.extension.all.komga.dto.PageWrapperDto$$serializer.deserialize(Unknown Source)
-	at kotlinx.serialization.json.internal.StreamingJsonDecoder.decodeSerializableValue(StreamingJsonDecoder.kt:69)
-	... 16 common frames omitted
-00:03:42.278 [RxIoScheduler-2] ERROR android.util.Log -- [extension.all.komga]: error while decoding JSON for genres filter
-kotlinx.serialization.json.JsonDecodingException: Unexpected JSON token at offset 0: Expected start of the array '[', but had '{' instead at path: $
-JSON input: {"timestamp":"2026-11-23T00:03:42.195+00:00","status":401,"error":"Unauthorized","message":"Unauthorized","path":"/api/v1/genres"}
-	at kotlinx.serialization.json.internal.JsonExceptionsKt.decodingExceptionOf(JsonExceptions.kt:48)
-	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail(AbstractJsonLexer.kt:583)
-	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail$default(AbstractJsonLexer.kt:582)
-	at kotlinx.serialization.json.internal.AbstractJsonLexer.unexpectedToken(AbstractJsonLexer.kt:785)
-	at kotlinx.serialization.json.internal.StringJsonLexer.consumeNextToken(StringJsonLexer.kt:81)
-	at kotlinx.serialization.json.internal.StreamingJsonDecoder.beginStructure(StreamingJsonDecoder.kt:102)
-	at kotlinx.serialization.internal.AbstractCollectionSerializer.merge(CollectionSerializers.kt:29)
-	at kotlinx.serialization.internal.AbstractCollectionSerializer.deserialize(CollectionSerializers.kt:43)
-	at kotlinx.serialization.json.internal.StreamingJsonDecoder.decodeSerializableValue(StreamingJsonDecoder.kt:69)
-	at kotlinx.serialization.json.Json.decodeFromString(Json.kt:149)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga._init_$lambda$66(Unknown Source)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga.$r8$lambda$ynuqkMqzxPPJuvWrK8aC3kbS6kc(Unknown Source)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga$$ExternalSyntheticLambda4.call(Unknown Source)
-	at rx.internal.operators.SingleFromCallable.call(SingleFromCallable.java:41)
-	at rx.internal.operators.SingleFromCallable.call(SingleFromCallable.java:29)
-	at rx.Single.subscribe(Single.java:1979)
-	at rx.Single$13$1.call(Single.java:2051)
-	at rx.internal.schedulers.CachedThreadScheduler$EventLoopWorker$1.call(CachedThreadScheduler.java:230)
-	at rx.internal.schedulers.ScheduledAction.run(ScheduledAction.java:55)
-	at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:572)
-	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)
-	at java.base/java.util.concurrent.ScheduledThreadPoolExecutor$ScheduledFutureTask.run(ScheduledThreadPoolExecutor.java:304)
+Caused by: java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode
+	at java.base/java.net.URLClassLoader.findClass(URLClassLoader.java:445)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:593)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+	at java.base/java.lang.Class.forName0(Native Method)
+	at java.base/java.lang.Class.forName(Class.java:536)
+	at java.base/java.lang.Class.forName(Class.java:515)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:447)
+	... 24 common frames omitted
+22:12:19.421 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 36 constructors that R8 removed (extension-6904723928560315236.apk)
+22:12:19.493 [source-host-http] WARN autosourcarr.host.HostApi -- Request POST /v1/extensions/install-url failed
+java.lang.TypeNotPresentException: Type java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode not present
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:449)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isAssignableFrom(SimpleVerifier.java:429)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isSubTypeOf(SimpleVerifier.java:257)
+	at autosourcarr.host.ExtensionBytecodeRepair$HierarchyVerifier.assignable(ExtensionBytecodeRepair.kt:185)
+	at autosourcarr.host.ExtensionBytecodeRepair.castOperand(ExtensionBytecodeRepair.kt:154)
+	at autosourcarr.host.ExtensionBytecodeRepair.repairMethod(ExtensionBytecodeRepair.kt:110)
+	at autosourcarr.host.ExtensionBytecodeRepair.repair(ExtensionBytecodeRepair.kt:59)
+	at suwayomi.tachidesk.manga.impl.util.PackageTools.dex2jar(PackageTools.kt:70)
+	at autosourcarr.host.ExtensionStore.installApkLocked(ExtensionStore.kt:174)
+	at autosourcarr.host.ExtensionStore.installApk$lambda$0(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.exclusive(ExtensionStore.kt:42)
+	at autosourcarr.host.ExtensionStore.installApk(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.installFromUrl(ExtensionStore.kt:126)
+	at autosourcarr.host.HostApi.route(HostApi.kt:183)
+	at autosourcarr.host.HostApi.handle(HostApi.kt:84)
+	at autosourcarr.host.HostApi.start$lambda$1(HostApi.kt:70)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.AuthFilter.doFilter(AuthFilter.java:82)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:101)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange$LinkHandler.handle(ServerImpl.java:969)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange.run(ServerImpl.java:945)
 	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
 	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
 	at java.base/java.lang.Thread.run(Thread.java:1583)
-00:03:42.762 [RxIoScheduler-3] ERROR android.util.Log -- [extension.all.komga]: error while decoding JSON for genres filter
-kotlinx.serialization.json.JsonDecodingException: Unexpected JSON token at offset 0: Expected start of the array '[', but had '{' instead at path: $
-JSON input: {"timestamp":"2026-11-23T00:03:42.680+00:00","status":401,"error":"Unauthorized","message":"Unauthorized","path":"/api/v1/genres"}
-	at kotlinx.serialization.json.internal.JsonExceptionsKt.decodingExceptionOf(JsonExceptions.kt:48)
-	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail(AbstractJsonLexer.kt:583)
-	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail$default(AbstractJsonLexer.kt:582)
-	at kotlinx.serialization.json.internal.AbstractJsonLexer.unexpectedToken(AbstractJsonLexer.kt:785)
-	at kotlinx.serialization.json.internal.StringJsonLexer.consumeNextToken(StringJsonLexer.kt:81)
-	at kotlinx.serialization.json.internal.StreamingJsonDecoder.beginStructure(StreamingJsonDecoder.kt:102)
-	at kotlinx.serialization.internal.AbstractCollectionSerializer.merge(CollectionSerializers.kt:29)
-	at kotlinx.serialization.internal.AbstractCollectionSerializer.deserialize(CollectionSerializers.kt:43)
-	at kotlinx.serialization.json.internal.StreamingJsonDecoder.decodeSerializableValue(StreamingJsonDecoder.kt:69)
-	at kotlinx.serialization.json.Json.decodeFromString(Json.kt:149)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga._init_$lambda$66(Unknown Source)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga.$r8$lambda$ynuqkMqzxPPJuvWrK8aC3kbS6kc(Unknown Source)
-	at eu.kanade.tachiyomi.extension.all.komga.Komga$$ExternalSyntheticLambda4.call(Unknown Source)
-	at rx.internal.operators.SingleFromCallable.call(SingleFromCallable.java:41)
-	at rx.internal.operators.SingleFromCallable.call(SingleFromCallable.java:29)
-	at rx.Single.subscribe(Single.java:1979)
-	at rx.Single$13$1.call(Single.java:2051)
-	at rx.internal.schedulers.CachedThreadScheduler$EventLoopWorker$1.call(CachedThreadScheduler.java:230)
-	at rx.internal.schedulers.ScheduledAction.run(ScheduledAction.java:55)
-	at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:572)
-	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)
-	at java.base/java.util.concurrent.ScheduledThreadPoolExecutor$ScheduledFutureTask.run(ScheduledThreadPoolExecutor.java:304)
+Caused by: java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode
+	at java.base/java.net.URLClassLoader.findClass(URLClassLoader.java:445)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:593)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+	at java.base/java.lang.Class.forName0(Native Method)
+	at java.base/java.lang.Class.forName(Class.java:536)
+	at java.base/java.lang.Class.forName(Class.java:515)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:447)
+	... 24 common frames omitted
+22:12:19.866 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 68 constructors that R8 removed (extension-52346736761306652.apk)
+22:12:19.915 [source-host-http] WARN autosourcarr.host.HostApi -- Request POST /v1/extensions/install-url failed
+java.lang.TypeNotPresentException: Type java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode not present
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:449)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isAssignableFrom(SimpleVerifier.java:429)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isSubTypeOf(SimpleVerifier.java:257)
+	at autosourcarr.host.ExtensionBytecodeRepair$HierarchyVerifier.assignable(ExtensionBytecodeRepair.kt:185)
+	at autosourcarr.host.ExtensionBytecodeRepair.castOperand(ExtensionBytecodeRepair.kt:154)
+	at autosourcarr.host.ExtensionBytecodeRepair.repairMethod(ExtensionBytecodeRepair.kt:110)
+	at autosourcarr.host.ExtensionBytecodeRepair.repair(ExtensionBytecodeRepair.kt:59)
+	at suwayomi.tachidesk.manga.impl.util.PackageTools.dex2jar(PackageTools.kt:70)
+	at autosourcarr.host.ExtensionStore.installApkLocked(ExtensionStore.kt:174)
+	at autosourcarr.host.ExtensionStore.installApk$lambda$0(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.exclusive(ExtensionStore.kt:42)
+	at autosourcarr.host.ExtensionStore.installApk(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.installFromUrl(ExtensionStore.kt:126)
+	at autosourcarr.host.HostApi.route(HostApi.kt:183)
+	at autosourcarr.host.HostApi.handle(HostApi.kt:84)
+	at autosourcarr.host.HostApi.start$lambda$1(HostApi.kt:70)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.AuthFilter.doFilter(AuthFilter.java:82)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:101)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange$LinkHandler.handle(ServerImpl.java:969)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange.run(ServerImpl.java:945)
 	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
 	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
 	at java.base/java.lang.Thread.run(Thread.java:1583)
-00:03:55.003 [source-host-http] INFO autosourcarr.host.CloudflareWebViewSolver -- WebView passed the Cloudflare check for 127.0.0.1
+Caused by: java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode
+	at java.base/java.net.URLClassLoader.findClass(URLClassLoader.java:445)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:593)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+	at java.base/java.lang.Class.forName0(Native Method)
+	at java.base/java.lang.Class.forName(Class.java:536)
+	at java.base/java.lang.Class.forName(Class.java:515)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:447)
+	... 24 common frames omitted
+22:12:20.276 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 24 constructors that R8 removed (extension-6238776699445195695.apk)
+22:12:20.313 [source-host-http] WARN autosourcarr.host.HostApi -- Request POST /v1/extensions/install-url failed
+java.lang.TypeNotPresentException: Type java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode not present
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:449)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isAssignableFrom(SimpleVerifier.java:429)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isSubTypeOf(SimpleVerifier.java:257)
+	at autosourcarr.host.ExtensionBytecodeRepair$HierarchyVerifier.assignable(ExtensionBytecodeRepair.kt:185)
+	at autosourcarr.host.ExtensionBytecodeRepair.castOperand(ExtensionBytecodeRepair.kt:154)
+	at autosourcarr.host.ExtensionBytecodeRepair.repairMethod(ExtensionBytecodeRepair.kt:110)
+	at autosourcarr.host.ExtensionBytecodeRepair.repair(ExtensionBytecodeRepair.kt:59)
+	at suwayomi.tachidesk.manga.impl.util.PackageTools.dex2jar(PackageTools.kt:70)
+	at autosourcarr.host.ExtensionStore.installApkLocked(ExtensionStore.kt:174)
+	at autosourcarr.host.ExtensionStore.installApk$lambda$0(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.exclusive(ExtensionStore.kt:42)
+	at autosourcarr.host.ExtensionStore.installApk(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.installFromUrl(ExtensionStore.kt:126)
+	at autosourcarr.host.HostApi.route(HostApi.kt:183)
+	at autosourcarr.host.HostApi.handle(HostApi.kt:84)
+	at autosourcarr.host.HostApi.start$lambda$1(HostApi.kt:70)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.AuthFilter.doFilter(AuthFilter.java:82)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:101)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange$LinkHandler.handle(ServerImpl.java:969)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange.run(ServerImpl.java:945)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+Caused by: java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode
+	at java.base/java.net.URLClassLoader.findClass(URLClassLoader.java:445)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:593)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+	at java.base/java.lang.Class.forName0(Native Method)
+	at java.base/java.lang.Class.forName(Class.java:536)
+	at java.base/java.lang.Class.forName(Class.java:515)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:447)
+	... 24 common frames omitted
+22:12:20.436 [webview-start] INFO autosourcarr.host.WebViewEngine -- Downloaded the WebView Chromium build
+22:12:20.684 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 56 constructors that R8 removed (extension-7156038594041853065.apk)
+22:12:20.747 [source-host-http] WARN autosourcarr.host.HostApi -- Request POST /v1/extensions/install-url failed
+java.lang.TypeNotPresentException: Type java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode not present
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:449)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isAssignableFrom(SimpleVerifier.java:429)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isSubTypeOf(SimpleVerifier.java:257)
+	at autosourcarr.host.ExtensionBytecodeRepair$HierarchyVerifier.assignable(ExtensionBytecodeRepair.kt:185)
+	at autosourcarr.host.ExtensionBytecodeRepair.castOperand(ExtensionBytecodeRepair.kt:154)
+	at autosourcarr.host.ExtensionBytecodeRepair.repairMethod(ExtensionBytecodeRepair.kt:110)
+	at autosourcarr.host.ExtensionBytecodeRepair.repair(ExtensionBytecodeRepair.kt:59)
+	at suwayomi.tachidesk.manga.impl.util.PackageTools.dex2jar(PackageTools.kt:70)
+	at autosourcarr.host.ExtensionStore.installApkLocked(ExtensionStore.kt:174)
+	at autosourcarr.host.ExtensionStore.installApk$lambda$0(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.exclusive(ExtensionStore.kt:42)
+	at autosourcarr.host.ExtensionStore.installApk(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.installFromUrl(ExtensionStore.kt:126)
+	at autosourcarr.host.HostApi.route(HostApi.kt:183)
+	at autosourcarr.host.HostApi.handle(HostApi.kt:84)
+	at autosourcarr.host.HostApi.start$lambda$1(HostApi.kt:70)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.AuthFilter.doFilter(AuthFilter.java:82)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:101)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange$LinkHandler.handle(ServerImpl.java:969)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange.run(ServerImpl.java:945)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+Caused by: java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode
+	at java.base/java.net.URLClassLoader.findClass(URLClassLoader.java:445)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:593)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+	at java.base/java.lang.Class.forName0(Native Method)
+	at java.base/java.lang.Class.forName(Class.java:536)
+	at java.base/java.lang.Class.forName(Class.java:515)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:447)
+	... 24 common frames omitted
+22:12:21.058 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 22 constructors that R8 removed (extension-18321807739629971221.apk)
+22:12:21.098 [source-host-http] WARN autosourcarr.host.HostApi -- Request POST /v1/extensions/install-url failed
+java.lang.TypeNotPresentException: Type java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode not present
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:449)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isAssignableFrom(SimpleVerifier.java:429)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isSubTypeOf(SimpleVerifier.java:257)
+	at autosourcarr.host.ExtensionBytecodeRepair$HierarchyVerifier.assignable(ExtensionBytecodeRepair.kt:185)
+	at autosourcarr.host.ExtensionBytecodeRepair.castOperand(ExtensionBytecodeRepair.kt:154)
+	at autosourcarr.host.ExtensionBytecodeRepair.repairMethod(ExtensionBytecodeRepair.kt:110)
+	at autosourcarr.host.ExtensionBytecodeRepair.repair(ExtensionBytecodeRepair.kt:59)
+	at suwayomi.tachidesk.manga.impl.util.PackageTools.dex2jar(PackageTools.kt:70)
+	at autosourcarr.host.ExtensionStore.installApkLocked(ExtensionStore.kt:174)
+	at autosourcarr.host.ExtensionStore.installApk$lambda$0(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.exclusive(ExtensionStore.kt:42)
+	at autosourcarr.host.ExtensionStore.installApk(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.installFromUrl(ExtensionStore.kt:126)
+	at autosourcarr.host.HostApi.route(HostApi.kt:183)
+	at autosourcarr.host.HostApi.handle(HostApi.kt:84)
+	at autosourcarr.host.HostApi.start$lambda$1(HostApi.kt:70)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.AuthFilter.doFilter(AuthFilter.java:82)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:101)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange$LinkHandler.handle(ServerImpl.java:969)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange.run(ServerImpl.java:945)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+Caused by: java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode
+	at java.base/java.net.URLClassLoader.findClass(URLClassLoader.java:445)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:593)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+	at java.base/java.lang.Class.forName0(Native Method)
+	at java.base/java.lang.Class.forName(Class.java:536)
+	at java.base/java.lang.Class.forName(Class.java:515)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:447)
+	... 24 common frames omitted
+[67136:67250:1218/221221.232248:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[67136:67250:1218/221221.287245:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[67136:67246:1218/221221.310060:WARNING:chrome/browser/signin/account_consistency_mode_manager.cc:74] Desktop Identity Consistency cannot be enabled as no OAuth client ID and client secret have been configured.
+[67136:67250:1218/221221.314236:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[67136:67250:1218/221221.337735:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[67136:67246:1218/221221.339729:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[67136:67246:1218/221221.340195:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[67136:67250:1218/221221.341376:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[67136:67246:1218/221221.343299:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[67136:67246:1218/221221.347921:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[67136:67250:1218/221221.348929:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[67136:67246:1218/221221.354309:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[67136:67246:1218/221221.357404:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[67136:67250:1218/221221.357490:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[67136:67246:1218/221221.362483:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.Properties.GetAll: object_path= /org/freedesktop/UPower/devices/DisplayDevice: org.freedesktop.DBus.Error.ServiceUnknown: The name org.freedesktop.UPower was not provided by any .service files
+[67136:67246:1218/221221.362494:WARNING:dbus/property.cc:174] GetAll request failed for: org.freedesktop.UPower.Device
+22:12:21.365 [webview-start] INFO autosourcarr.host.WebViewEngine -- WebView ready (Chromium 144.0.7559.172)
+[67136:67246:1218/221221.367221:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[67136:67250:1218/221221.367304:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[67136:67246:1218/221221.371879:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[67136:67250:1218/221221.372299:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[67136:67246:1218/221221.372803:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[67136:67246:1218/221221.372818:WARNING:ui/base/idle/idle_linux.cc:111] None of the known D-Bus ScreenSaver services could be used.
+22:12:21.453 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 17 constructors that R8 removed (extension-15470779540183798939.apk)
+22:12:21.487 [source-host-http] WARN autosourcarr.host.HostApi -- Request POST /v1/extensions/install-url failed
+java.lang.TypeNotPresentException: Type java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode not present
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:449)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isAssignableFrom(SimpleVerifier.java:429)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.isSubTypeOf(SimpleVerifier.java:257)
+	at autosourcarr.host.ExtensionBytecodeRepair$HierarchyVerifier.assignable(ExtensionBytecodeRepair.kt:185)
+	at autosourcarr.host.ExtensionBytecodeRepair.castOperand(ExtensionBytecodeRepair.kt:154)
+	at autosourcarr.host.ExtensionBytecodeRepair.repairMethod(ExtensionBytecodeRepair.kt:110)
+	at autosourcarr.host.ExtensionBytecodeRepair.repair(ExtensionBytecodeRepair.kt:59)
+	at suwayomi.tachidesk.manga.impl.util.PackageTools.dex2jar(PackageTools.kt:70)
+	at autosourcarr.host.ExtensionStore.installApkLocked(ExtensionStore.kt:174)
+	at autosourcarr.host.ExtensionStore.installApk$lambda$0(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.exclusive(ExtensionStore.kt:42)
+	at autosourcarr.host.ExtensionStore.installApk(ExtensionStore.kt:135)
+	at autosourcarr.host.ExtensionStore.installFromUrl(ExtensionStore.kt:126)
+	at autosourcarr.host.HostApi.route(HostApi.kt:183)
+	at autosourcarr.host.HostApi.handle(HostApi.kt:84)
+	at autosourcarr.host.HostApi.start$lambda$1(HostApi.kt:70)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.AuthFilter.doFilter(AuthFilter.java:82)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:101)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange$LinkHandler.handle(ServerImpl.java:969)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange.run(ServerImpl.java:945)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+Caused by: java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode
+	at java.base/java.net.URLClassLoader.findClass(URLClassLoader.java:445)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:593)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+	at java.base/java.lang.Class.forName0(Native Method)
+	at java.base/java.lang.Class.forName(Class.java:536)
+	at java.base/java.lang.Class.forName(Class.java:515)
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:447)
+	... 24 common frames omitted
+22:12:21.781 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 46 constructors that R8 removed (extension-7658996347798569954.apk)
+22:12:21.810 [source-host-http] WARN autosourcarr.host.HostApi -- Request POST /v1/extensions/install-url failed
+java.lang.TypeNotPresentException: Type java.lang.ClassNotFoundException: eu.kanade.tachiyomi.source.model.SManga$ReadingMode not present
+	at org.objectweb.asm.tree.analysis.SimpleVerifier.getClass(SimpleVerifier.java:449)
