@@ -52,6 +52,7 @@ public sealed class TranslationClient : IDisposable
                 return (url, connection.Value(Core.Connections.Types.TranslationConnectionType.ApiKeyField));
         // An enabled connection with an unusable address never falls back to TRANSLATION_API_URL silently: OffReason names it.
         if (connections.Count > 0) return ("", "");
+        if (Core.Connections.Types.TranslationConnectionType.IsRetiredDefault(settings.TranslationApiUrl, settings.TranslationApiKey, settings.TranslationMode)) return ("", "");
         return Core.Connections.Types.TranslationConnectionType.BaseUrl(settings.TranslationApiUrl) is { } configured ? (configured, settings.TranslationApiKey) : ("", "");
     }
 
@@ -73,6 +74,9 @@ public sealed class TranslationClient : IDisposable
             if (settings.TranslationMode == "builtin" || Uri.TryCreate(settings.TranslationApiUrl.Trim(), UriKind.Absolute, out var url)
                 && Core.Connections.Types.TranslationConnectionType.IsLoopback(url))
                 return "AutoSourcarr 0.5 has no built-in translator (not available yet; the 0.4.x one ran at 127.0.0.1:5000). Add a LibreTranslate connection under Connections to translate titles.";
+            if (Core.Connections.Types.TranslationConnectionType.IsRetiredDefault(settings.TranslationApiUrl, settings.TranslationApiKey, settings.TranslationMode))
+                return "No translator is configured. TRANSLATION_API_URL still holds the 0.4.x default (" + Core.Connections.Types.TranslationConnectionType.RetiredHelperUrl
+                    + "), a helper container this version does not run; if you run that translator yourself, add it as a LibreTranslate connection under Connections.";
             return "No translator is configured: add a LibreTranslate connection under Connections.";
         }
     }

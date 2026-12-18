@@ -29,7 +29,12 @@
       payload=result;
       const stats=Object.fromEntries(result.entries.map(row=>[String(row.id),row.library_stats||{}]));
       subbedData={...result,subscription:{...result.subscription,entry_ids:result.entries.map(row=>row.id),stats_by_entry:stats},discovery_outcomes:[]};
-      fillOptions(byId('subbedSource'),result.sources.map(s=>[s.source_id,`${s.name} (${s.lang||'?'})`]),'All connected sources');
+      // 0.6.0: two source ids can share a name and language (a moved or re-published source); such options also
+      // show their site (or "unavailable" / the id) so they can be told apart.
+      const sourceLabel=s=>`${s.name} (${s.lang||'?'})`,sourceSeen=new Map();
+      for(const s of result.sources)sourceSeen.set(sourceLabel(s),(sourceSeen.get(sourceLabel(s))||0)+1);
+      const sourceSite=s=>{try{return new URL(s.base_url).host;}catch{return '';}};
+      fillOptions(byId('subbedSource'),result.sources.map(s=>[s.source_id,sourceSeen.get(sourceLabel(s))>1?`${sourceLabel(s)} · ${[sourceSite(s)||`id ${String(s.source_id).slice(-6)}`,s.available===false?'unavailable':''].filter(Boolean).join(' · ')}`:sourceLabel(s)]),'All connected sources');
       render();
     }catch(error){if(own===generation&&!controller.signal.aborted){byId('subbedCount').textContent='Library unavailable: '+error.message;byId('subbedNotice').hidden=false;byId('subbedNotice').textContent='Your current page and saved decisions are retained. Refresh to try again.';}}
     finally{if(request===controller)request=null;}

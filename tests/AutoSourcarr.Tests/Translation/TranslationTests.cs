@@ -91,6 +91,37 @@ public static class TranslationTests
             Check.True(refused.OffReason!.Contains("Old translator", StringComparison.Ordinal), "the status names the broken connection");
         });
 
+        suite.Add("translation: the 0.4.x default helper address alone is not a configured translator; config.json is not rewritten (0.6.0)", () =>
+        {
+            using var temp = new Sandbox();
+            using var database = new SqliteDatabase(new AutoSourcarrSettings { DataDir = temp.Path });
+            new SchemaMigrator(database).Initialize();
+            var fake = new FakeLibreTranslate(body => "x");
+            var old = new AutoSourcarrSettings { DataDir = temp.Path, TranslationApiUrl = "http://autosourcarr-translate:5000/" };
+            using (var leftover = new TranslationClient(database, () => old, fake))
+            {
+                Check.True(!leftover.Enabled && leftover.BaseUrl.Length == 0, "the old default address is not a translator");
+                Check.True(leftover.OffReason!.Contains("autosourcarr-translate", StringComparison.Ordinal) && leftover.OffReason.Contains("Connections", StringComparison.Ordinal), "the status says why and where to add one");
+                var snapshot = new TranslationHealthCheck(leftover).Snapshot();
+                Check.True(snapshot["configured"]!.GetValue<bool>() == false && snapshot["url"]!.GetValue<string>().Length == 0, "health: not configured, no address");
+            }
+            // The owner's explicit choices still count: TRANSLATION_MODE=external, or an API key next to the address.
+            using (var chosen = new TranslationClient(database, () => old with { TranslationMode = "external" }, fake))
+                Check.Equal("http://autosourcarr-translate:5000", chosen.BaseUrl);
+            using (var keyed = new TranslationClient(database, () => old with { TranslationApiKey = "k" }, fake))
+                Check.True(keyed.Enabled, "an address with a key was configured by the owner");
+
+            // Connections: the "(Settings)" translator is not listed for the old default; the saved value stays in config.json.
+            var config = Path.Combine(temp.Path, "config"); Directory.CreateDirectory(config);
+            var values = new Dictionary<string, string?> { ["TRANSLATION_API_URL"] = "http://autosourcarr-translate:5000" };
+            var store = new AutoSourcarr.Core.Connections.ConnectionStore(config, new AutoSourcarr.Core.Connections.ConnectionTypes([AutoSourcarr.Core.Connections.Types.TranslationConnectionType.LibreTranslate]), settingValues: () => values);
+            Check.True(store.Enabled("libretranslate").Count == 0, "no translator connection from the old default");
+            values["TRANSLATION_MODE"] = "external";
+            Check.Equal(1, store.Enabled("libretranslate").Count);
+            values["TRANSLATION_MODE"] = "auto"; values["TRANSLATION_API_URL"] = "http://libretranslate:5000";
+            Check.Equal(1, store.Enabled("libretranslate").Count);
+        });
+
         suite.Add("translation: search names gain origin and literal translations, transient and deduplicated", () =>
         {
             using var temp = new Sandbox();

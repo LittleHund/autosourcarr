@@ -549,7 +549,8 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             var libraryManager = owner._libraryManager!;
             owner._apiV1 = new ApiV1Services(() => owner.Settings, startup.ConfigurationRoot, startup.Conversion, startup.Environment,
                 values => owner.Privacy.Register(values), new Core.Catalogue.CatalogueStatusStats(owner.Database, () => owner.Settings,
-                    duplicates: () => owner._duplicates?.SnapshotSummary() ?? new JsonObject { ["ready"] = false }, pausedSources: owner.SourceResults.PausedCount),
+                    duplicates: () => owner._duplicates?.SnapshotSummary() ?? new JsonObject { ["ready"] = false }, pausedSources: owner.SourceResults.PausedCount,
+                    activeJobs: names => owner.Jobs.Active(names), translationEnabled: () => owner._translator?.Enabled ?? false),
                 owner.RequestRestart, health: owner.HealthAsync, databasePaths: () => owner.Database.Paths,
                 moveDatabase: path => DatabaseRelocation.Move(owner.Database, path, directory => owner._apiV1!.Editor.SaveDatabaseDirectory(directory),
                     claimTarget: target => owner.KeepRoot(InstanceRoots.Acquire([target]))))
@@ -934,6 +935,12 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             ["ok"] = null, ["checked"] = false, ["configured"] = configured, ["url"] = url,
             ["warning"] = "Not checked by this version; the check returns with conversion phase " + phase + "."
         };
+        // 0.6.0: the app's own library counts (stats.library, cached with the other counts), so the Status and Statistics
+        // tiles have numbers without a main Suwayomi; null while the counts are not available.
+        var library = LibraryStatus();
+        library["own_entries"] = stats["library"]?["entries"]?.DeepClone();
+        library["own_downloaded_chapters"] = stats["library"]?["downloaded_chapters"]?.DeepClone();
+        library["own_downloaded_bytes"] = stats["library"]?["downloaded_bytes"]?.DeepClone();
         return new JsonObject
         {
             ["ok"] = true,
@@ -947,8 +954,8 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             ["repair_isolation"] = _repairIsolation?.Status(),
             ["main_suwayomi"] = MainSuwayomiHealth(settings),
             ["translation"] = _translationHealth?.Snapshot(_healthStop.Token)
-                ?? NotChecked(settings.TranslationApiUrl, !string.IsNullOrWhiteSpace(settings.TranslationApiUrl), "10"),
-            ["library"] = LibraryStatus(),
+                ?? NotChecked("", false, "10"),
+            ["library"] = library,
             ["stats"] = stats,
             ["errors"] = new JsonObject
             {

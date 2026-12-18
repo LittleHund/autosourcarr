@@ -5252,7 +5252,7 @@
     "/api/v1/internal-services": {
       "get": {
         "operationId": "getInternalServices",
-        "summary": "Status page: the app\u0027s own services (source host, WebView, challenge handling, repair runner and egress proxy, translation, metadata providers, main Suwayomi, reader extension) as {mode, actions, services: {name: {label, state, message}}, reader_build}; read from cached state, never waits on the network.",
+        "summary": "Status page: the app\u0027s own services (source host, WebView, challenge handling, repair runner and egress proxy, translation, metadata providers, main Suwayomi, reader extension) as {mode, actions, services: {name: {label, state, message}}, reader_access: {ready, has_key, address, address_usable, problems, notes}}; read from cached state, never waits on the network.",
         "responses": {
           "200": {
             "description": "Success",

@@ -1621,7 +1621,7 @@ function renderEnvSettings(){
   if(file.errors?.length){groups.innerHTML=`<div class="notice settingsError"><strong>Cannot edit this file.</strong><br>${file.errors.map(esc).join('<br>')}</div>`;return;}
   groups.innerHTML=(file.groups||[]).map((g,index)=>`<details class="settingsGroup" ${index===0?'open':''}><summary class="settingsGroupHeader"><span class="settingsGroupTitle"><span class="settingsChevron" aria-hidden="true">›</span><h3>${esc(g.name)}</h3></span><span class="muted">${g.items.length} setting${g.items.length===1?'':'s'}</span></summary><div class="settingsFieldGrid">${g.items.map(item=>`<label class="settingsField"><span class="settingsFieldTitle"><strong>${esc(item.label)}</strong><code>${esc(item.key)}</code></span>${item.description?`<small>${esc(item.description)}</small>`:''}${settingsInput(item)}${item.resettable?`<button type="button" class="tinyButton" data-env-reset="${esc(item.key)}">${settingsState.resets?.has(item.key)?'Undo':item.secret?'Remove saved value':'Use default'}</button>`:''}</label>`).join('')}</div></details>`).join('')||'<div class="emptyBrowserResult">No settings found.</div>';
   const notice=settingsState.notice;
-  if(notice?.items?.length)groups.insertAdjacentHTML?.('afterbegin',`<div class="notice settingsUpdateNotice"><strong>Updated from ${esc(notice.from_version)} to ${esc(notice.to_version)}</strong><ul>${notice.items.map(item=>`<li><code>${esc(item.key)}</code> ${esc(item.message)}</li>`).join('')}</ul><button type="button" onclick="dismissSettingsUpdateNotice()">Dismiss</button></div>`);
+  if(notice?.items?.length)groups.insertAdjacentHTML?.('afterbegin',`<div class="notice settingsUpdateNotice"><strong>Updated from ${esc(notice.from_version)} to ${esc(notice.to_version)}</strong> <button type="button" onclick="dismissSettingsUpdateNotice()">Dismiss this notice</button><ul>${notice.items.map(item=>`<li><code>${esc(item.key)}</code> ${esc(item.message)}</li>`).join('')}</ul></div>`);
   groups.querySelectorAll('[data-env-reset]').forEach(button=>button.onclick=event=>{event.preventDefault();const key=button.dataset.envReset;settingsState.resets??=new Set();if(settingsState.resets.has(key))settingsState.resets.delete(key);else settingsState.resets.add(key);markSettingsDirty();renderEnvSettings();});
   groups.querySelectorAll('[data-env-key]').forEach(input=>input.addEventListener('input',markSettingsDirty));
   groups.querySelectorAll('[data-env-key]').forEach(input=>input.addEventListener('change',markSettingsDirty));
@@ -1721,7 +1721,7 @@ async function saveEnvSettings(){
   finally{settingsState.saving=false;const f=settingsFile();buttons.forEach(b=>{if(b)b.disabled=!(f?.writable);});updateSettingsDirtyLabel();}
 }
 async function dismissSettingsUpdateNotice(){
-  try{await apiV1().dismissUpdateNotice();settingsState.notice=null;renderEnvSettings();}catch(e){toast(e.message);}
+  try{await apiV1().dismissUpdateNotice();settingsState.notice=null;renderEnvSettings();toast('Notice hidden for good. The conversion record stays in config.json and in support bundles.');}catch(e){toast(e.message);}
 }
 window.goDuplicates=async(entryId=null)=>{globalThis.AutoSourcarrMatchingReview?.showCandidates();switchTab('duplicates',{load:false});await loadDuplicates(entryId);};
 window.goUnavailableSources=()=>{switchTab('sources');if($('#sourceAvailability')){$('#sourceAvailability').value='unavailable';renderSources();}};
@@ -1769,21 +1769,25 @@ function renderStatus(h){
   const downloadSizeNote=downloadSize.available?`${Number(downloadSize.files||0).toLocaleString()} downloaded files counted`:String(downloadSize.error||'Set MAIN_SUWAYOMI_DOWNLOADS_PATH to show real disk usage');
   $('#statusCatalog').innerHTML=[
     simpleMetric('Catalogued entries',entries,'All works currently stored in AutoSourcarr'),
-    // 0.6.0: these two counts come from the main Suwayomi; without one they are left out instead of "Unavailable".
+    // 0.6.0: the app's own library first; the two main Suwayomi counts are left out when none is configured.
+    ...(lib.own_entries!=null?[simpleMetric('Manga in library',Number(lib.own_entries).toLocaleString(),'Works in your AutoSourcarr library'),
+    simpleMetric('Downloaded chapters',Number(lib.own_downloaded_chapters||0).toLocaleString(),'Chapters saved by AutoSourcarr')]:[]),
     ...(mainConfigured||lib.ok===true?[simpleMetric('Subbed entries',lib.ok?Number(lib.subbed_entries||0).toLocaleString():'Unavailable',lib.ok?'AutoSourcarr titles in the main Suwayomi library':(lib.error||'Main Suwayomi library unavailable')),
-    simpleMetric('Downloaded chapters',lib.ok?Number(lib.downloaded_chapters||0).toLocaleString():'Unavailable','Count reported by the main Suwayomi library')]:[]),
+    simpleMetric('Main Suwayomi downloads',lib.ok?Number(lib.downloaded_chapters||0).toLocaleString():'Unavailable','Chapter count reported by the main Suwayomi library')]:[]),
     !duplicateReady?simpleMetric('Duplicate review','Preparing…','The duplicate index is building in the background'):duplicateCount?simpleMetricAction('Duplicate candidates',duplicateCount,`${duplicateGroups} group(s) waiting for review`,'goDuplicates()','warn'):simpleMetric('Duplicate candidates',0,'Nothing waiting for review','good'),
     unmatched?simpleMetricAction('Unmatched',unmatched,'Open the matrix filtered to exactly 0 matches','goUnmatched()','warn'):simpleMetric('Unmatched',0,'Every entry has at least one source','good'),
     simpleMetricAction('Multi-record works',cat.entries_with_additional_matches??0,`${cat.alternate_source_records??0} additional source records contribute coverage`,"switchTab('matrix');$('#matrixStatus').value='multiple_records';renderMatrix('matrix')"),
   ].join('');
+  // 0.6.0: the data folder is counted in the background (storage.scanning until the first count is done).
   $('#statusStorage').innerHTML=[
-    simpleMetric('AutoSourcarr size',fmtBytes(storage.total_bytes||0),`${Number(storage.total_files||0).toLocaleString()} files · app/config/data/deps visible to this container · manga downloads excluded`),
+    simpleMetric('AutoSourcarr size',storage.total_bytes==null?'Counting…':fmtBytes(storage.total_bytes),storage.total_bytes==null?'The data folder is being counted':`${Number(storage.total_files||0).toLocaleString()} files · data folder and databases · downloads excluded`),
     simpleMetric('Database size',fmtBytes(storage.database_bytes||0),`${Number(storage.database_files||0).toLocaleString()} SQLite file(s) including WAL/SHM`),
-    simpleMetric('Downloaded size',downloadSizeValue,downloadSizeNote),
+    simpleMetric('Downloaded size',fmtBytes(storage.library_bytes||0),`${Number(storage.library_files||0).toLocaleString()} chapter file(s) saved by AutoSourcarr`),
+    ...(downloadSize.configured?[simpleMetric('Main Suwayomi downloads',downloadSizeValue,downloadSizeNote)]:[]),
   ].join('');
   const latest=cache.latest_browse_refresh?fmtWhen(cache.latest_browse_refresh):'Not yet';
   const crawler=perf.continuous_catalog_cursor||{};
-  const crawlerValue=perf.continuous_catalog_discovery?(crawler.last_source_name||'Starting…'):'Disabled';
+  const crawlerValue=perf.continuous_catalog_discovery?(perf.continuous_catalog_running===false?'Not running':crawler.last_source_name||'Starting…'):'Disabled';
   const crawlerNote=perf.continuous_catalog_discovery?(crawler.updated_at?`${crawler.last_mode||''} page ${crawler.last_page||1} · ${crawler.last_items||0} seen / ${crawler.last_new_items||0} new · ${fmtWhen(crawler.updated_at)}`:'Low-priority source walk starts after startup'):'Enable CONTINUOUS_CATALOG_DISCOVERY to keep expanding the catalog';
   $('#statusCache').innerHTML=[
     simpleMetric('Saved feeds',cache.persistent_browse_feeds??0,'Popular/Latest/search results can open from SQLite'),
@@ -1803,7 +1807,7 @@ function renderStatus(h){
     metricCard('Interactive source limit',`${perf.interactive_source_timeout??'?'}s`),metricCard('Interactive page limit',`${perf.interactive_overall_timeout??'?'}s`),
     metricCard('Background source limit',`${perf.federated_source_timeout??0}s`),metricCard('Background page limit',`${perf.federated_overall_timeout??0}s`),
     metricCard('Source concurrency',perf.max_source_concurrency??0),metricCard('Source-host workers',perf.source_host_work_concurrency??0),metricCard('Background source slots',perf.background_source_concurrency??0),metricCard('Background task slots',perf.background_task_concurrency??0),metricCard('Import resolve slots',perf.import_resolve_concurrency??0),metricCard('Prefetched pages',perf.browse_prefetch_pages??1),metricCard('Items/source',perf.items_per_source??0),
-    metricCard('Manual title queries',perf.manual_search_alias_limit??0),metricCard('Translation',perf.translation_enabled?'Enabled':'Disabled',perf.translation_target_languages||''),metricCard('Translation concurrency',perf.translation_concurrency??0),metricCard('Cover concurrency',perf.cover_fetch_concurrency??0),
+    metricCard('Manual title queries',perf.manual_search_alias_limit??0),metricCard('Translation',perf.translation_enabled?'Enabled':'Off',perf.translation_enabled?(perf.translation_target_languages||''):'No translator connection'),metricCard('Translation concurrency',perf.translation_concurrency??0),metricCard('Cover concurrency',perf.cover_fetch_concurrency??0),
   ].join('');
   $('#statusJson').textContent=JSON.stringify(h,null,2);
 }

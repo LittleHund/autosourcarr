@@ -162,6 +162,51 @@ public static class SettingsSchemaTests
             Check.True(port.Ready && port.Warnings.Count == 1);
         });
 
+        suite.Add("reader access check: an HTTP or LAN install is not a problem; no key, or an address no phone can reach, is (0.6.0)", () =>
+        {
+            var lan = ReaderConfigCheck.Access("http://192.168.1.10:8282/", null, readerKeys: true);
+            Check.True(lan.Ready && lan.HasKey && lan.AddressUsable && lan.Problems.Count == 0, "HTTP on the LAN with a reader key is ready");
+            Check.Equal("http://192.168.1.10:8282", lan.Address);
+            Check.Equal(1, lan.Notes.Count);
+            Check.True(ReaderConfigCheck.Access("https://manga.example", new string('a', 40), readerKeys: false) is { Ready: true, Notes.Count: 0 }, "HTTPS with the shared token is ready");
+            var noKey = ReaderConfigCheck.Access("http://127.0.0.1:8282", "", readerKeys: false);
+            Check.True(!noKey.Ready && noKey.Problems.Count == 1 && noKey.Problems[0].Code == 12, "without a key only the missing key is told");
+            foreach (var address in new[] { "http://127.0.0.1:8282", "http://localhost:8282", "http://autosourcarr:8282", "", "not an address" })
+            {
+                var unreachable = ReaderConfigCheck.Access(address, null, readerKeys: true);
+                Check.True(!unreachable.Ready && !unreachable.AddressUsable && unreachable.Problems.Single().Key == ReaderConfigCheck.Public, "a phone cannot use: " + address);
+            }
+        });
+
+        suite.Add("status stats storage: the data folder is counted without the library folder; database files are counted (0.6.0)", () =>
+        {
+            using var temp = new Sandbox();
+            var settings = new AutoSourcarrSettings { DataDir = temp.Path };
+            using var database = new SqliteDatabase(settings);
+            new SchemaMigrator(database).Initialize();
+            Directory.CreateDirectory(Path.Combine(temp.Path, "library", "Alpha"));
+            File.WriteAllBytes(Path.Combine(temp.Path, "library", "Alpha", "Ch.001.cbz"), new byte[5000]);
+            Directory.CreateDirectory(Path.Combine(temp.Path, "logs"));
+            File.WriteAllBytes(Path.Combine(temp.Path, "logs", "a.log"), new byte[30]);
+            var stats = new CatalogueStatusStats(database, () => settings);
+            stats.RefreshStorageAsync().GetAwaiter().GetResult();
+            var storage = stats.Build()["storage"]!.AsObject();
+            var files = storage["database_files"]!.GetValue<int>();
+            Check.True(files >= 2, "both databases are counted as files");
+            Check.True(storage["scanning"]!.GetValue<bool>() == false, "counted");
+            // Databases live in the data folder here: total = data folder (databases and the log), never the CBZ.
+            var total = storage["total_bytes"]!.GetValue<long>();
+            Check.Equal(storage["data_bytes"]!.GetValue<long>(), total);
+            Check.True(total >= 30 + storage["database_bytes"]!.GetValue<long>(), "the total includes the databases and the log");
+            Check.Equal(storage["data_files"]!.GetValue<long>(), storage["total_files"]!.GetValue<long>());
+            var withLibrary = new CatalogueStatusStats(database, () => settings with { LibraryDir = Path.Combine(temp.Path, "elsewhere") });
+            withLibrary.RefreshStorageAsync().GetAwaiter().GetResult();
+            var counted = withLibrary.Build()["storage"]!.AsObject();
+            Check.Equal(storage["data_files"]!.GetValue<long>() + 1, counted["data_files"]!.GetValue<long>());
+            Check.True(counted["data_bytes"]!.GetValue<long>() >= storage["data_bytes"]!.GetValue<long>() + 5000 - 64 * 1024, "the same folder counted with its CBZ is larger");
+            Check.Equal(0L, storage["library_bytes"]!.GetValue<long>());
+        });
+
         suite.Add("status stats and runtime metrics: counts from both databases, bounded timing samples", () =>
         {
             using var temp = new Sandbox();

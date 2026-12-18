@@ -3,16 +3,17 @@
   const byId=id=>document.getElementById(id);
   const labels={repair:'Source repair',builder:'Reader extension builder',translation:'Title translation',solver:'Challenge handling'};
   let loading=null,timer=null,mode=null,generation=0,readerHints=[];
-  // 0.6.0: the app no longer builds a reader extension, so the old build check is not shown. The same answer still
-  // says when no reader key exists (code 12); only that is told, in plain words.
+  // 0.6.0: the app no longer builds a reader extension. The server sends a plain reader-access check
+  // (reader_access.problems: no reader key, or an address no phone can reach); HTTP and LAN addresses are not problems.
   function readerKeyHint(target,value){
     if(!target)return;
     target.replaceChildren();
-    const missing=Array.isArray(value?.errors)&&value.errors.some(item=>item&&item.key==='AUTOSOURCARR_READER_API_TOKEN'&&item.code===12);
-    if(!missing)return;
-    const hint=document.createElement('p');hint.className='muted';hint.setAttribute('role','status');
-    hint.textContent='No reader key yet. Create one for each phone under Settings → Security → Keys. Until then Mihon cannot read from this server.';
-    target.append(hint);
+    for(const item of Array.isArray(value?.problems)?value.problems:[]){
+      if(!item?.message)continue;
+      const hint=document.createElement('p');hint.className='muted';hint.setAttribute('role','status');
+      hint.textContent=String(item.message);
+      target.append(hint);
+    }
   }
   function readerSettings(){
     if(window.AutoSourcarrSetup?.openReaders)return window.AutoSourcarrSetup.openReaders();
@@ -25,7 +26,7 @@
   function render(data){
     mode=data.mode;const integrated=mode==='integrated';
     const box=byId('internalServices');box.replaceChildren();readerHints=[];
-    readerKeyHint(byId('readerBuildPreflight'),data.reader_build);
+    readerKeyHint(byId('readerBuildPreflight'),data.reader_access);
     if(!integrated){const p=document.createElement('p');p.textContent='External compatibility mode. Rebuild and redeploy the integrated image to use built-in tools.';box.append(p);}
     const names=data.services&&Object.keys(data.services).length?Object.keys(data.services):Object.keys(labels);
     for(const name of names){
@@ -40,7 +41,7 @@
         button.onclick=()=>{switchTab('sources');setSourceSubtab('maintenance');byId('repairSetupPanel').open=true;};card.append(button);
       }
       if(name==='builder'){
-        const hint=document.createElement('div');readerHints.push(hint);readerKeyHint(hint,data.reader_build);card.append(hint);
+        const hint=document.createElement('div');readerHints.push(hint);readerKeyHint(hint,data.reader_access);card.append(hint);
         const configure=document.createElement('button');configure.type='button';configure.textContent='Review reader settings';configure.onclick=readerSettings;card.append(configure);
       }
       box.append(card);

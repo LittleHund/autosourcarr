@@ -161,9 +161,9 @@
   function renderStatistics(health) {
     if(!health)return;
     const values=core.summarizeHealth(health),root=byId('riStatisticsMetrics');if(!root)return;
-    // 0.6.0: the first two counts come from the main Suwayomi; without one they are left out.
+    // 0.6.0: the app's own library counts come first; the main Suwayomi counts are added only when one is configured.
     const suwayomi=!!health.main_suwayomi?.configured||health.library?.ok===true;
-    const cards=[...(suwayomi?[['Manga in library',values.subscribed,'Current main Suwayomi snapshot','book'],['Downloaded chapters',values.downloaded,'Reported by the main library','import']]:[]),['Catalog entries',values.entries,'Works discovered across sources','grid'],['Enabled sources',values.sources,'Source families available for discovery','source']];
+    const cards=[['Manga in library',values.ownEntries,'Works in your AutoSourcarr library','book'],['Downloaded chapters',values.ownDownloaded,'Chapters saved by AutoSourcarr','import'],...(suwayomi?[['Main Suwayomi library',values.subscribed,'Current main Suwayomi snapshot','book'],['Main Suwayomi downloads',values.downloaded,'Reported by the main library','import']]:[]),['Catalog entries',values.entries,'Works discovered across sources','grid'],['Enabled sources',values.sources,'Source families available for discovery','source']];
     root.innerHTML=cards.map(([label,value,note,name])=>`<article class="riMetricCard">${icon(name)}<span>${esc(label)}</span><strong>${metric(value)}</strong><p>${esc(value===null?'Unavailable in the current snapshot':note)}</p></article>`).join('');
     byId('riStatisticsStatus').textContent=health.reimagined_preview?'Sample library statistics · local preview data':'Statistics from the current instance snapshot. Unavailable values remain unknown.';
     byId('riCoverageChart').innerHTML=`<div class="riCoverageNumber"><strong>${values.matchedPercent===null?'—':values.matchedPercent+'%'}</strong><span>of catalog entries matched</span></div><div class="riCoverageBar"><span style="width:${values.matchedPercent??0}%"></span></div><div class="riChartLegend"><span><i></i>Matched <strong>${metric(values.matched)}</strong></span><span>Unmatched <strong>${metric(values.unmatched)}</strong></span></div><button type="button" data-route="/matching">Review source coverage ${icon('arrow')}</button>`;

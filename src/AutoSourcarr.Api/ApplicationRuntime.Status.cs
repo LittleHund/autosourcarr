@@ -39,10 +39,17 @@ internal sealed partial class ApplicationRuntime
             // No service is started from this panel in 0.5.0: everything starts with the app or on demand.
             ["actions"] = new JsonArray(),
             ["services"] = services,
-            ["reader_build"] = _apiV1 is { } api ? System.Text.Json.JsonSerializer.SerializeToNode(api.Reader(api.Editor.Effective()),
-                Endpoints.ApiJsonContext.Default.ReaderConfigResult) : null,
+            // 0.6.0: was reader_build, the 0.4.x build pre-flight, which called every HTTP or LAN install a problem.
+            ["reader_access"] = _apiV1 is { } api ? ReaderAccessJson(api.ReaderAccess()) : null,
         };
     }
+
+    internal static JsonObject ReaderAccessJson(Core.Settings.ReaderAccessResult access) => new()
+    {
+        ["ready"] = access.Ready, ["has_key"] = access.HasKey, ["address"] = access.Address, ["address_usable"] = access.AddressUsable,
+        ["problems"] = new JsonArray([.. access.Problems.Select(item => (JsonNode)new JsonObject { ["key"] = item.Key, ["code"] = item.Code, ["message"] = item.Message })]),
+        ["notes"] = new JsonArray([.. access.Notes.Select(note => (JsonNode)JsonValue.Create(note))]),
+    };
 
     private static JsonObject Service(string label, string state, string message) =>
         new() { ["label"] = label, ["state"] = state, ["message"] = message };
