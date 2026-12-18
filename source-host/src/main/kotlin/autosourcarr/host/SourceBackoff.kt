@@ -8,9 +8,11 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Per-source back-off: after [threshold] failed calls in a row a source is paused for 30 min, then 2 h, 6 h and
- * 12 h on each further failed round. One successful call ends the pause ladder. Wrong requests
- * (IllegalArgumentException), missing items and local pacing deferrals ([LocalPacingDeferred], also when wrapped) do not
- * count; network errors, HTTP errors and parse failures do.
+ * 12 h on each further failed round. One successful call ends the pause ladder. Local pacing deferrals
+ * ([LocalPacingDeferred], also when wrapped) do not count; everything else thrown inside the call does: network errors,
+ * HTTP errors and parse failures, including the NoSuchElementException or IllegalArgumentException an extension throws
+ * after a site layout change (0.6.0; they were passed through as "not found"/"bad request" and never counted). The
+ * host's own "not installed" and "bad request" answers are HostApi.HttpError and are raised outside [run].
  */
 class SourceBackoff(
     private val threshold: Int = 3,
@@ -19,6 +21,14 @@ class SourceBackoff(
     class BackedOff(
         message: String,
     ) : RuntimeException(message)
+
+    /**
+     * 0.6.0: an extension's NoSuchElementException or IllegalArgumentException under a type of its own, so the HTTP layer
+     * answers it as a source error (502) and never as the host's own 404/400.
+     */
+    class SourceFailure(
+        cause: Throwable,
+    ) : RuntimeException("${cause.javaClass.simpleName}: ${cause.message ?: "no message"}", cause)
 
     private data class State(
         var failures: Int = 0,
@@ -48,10 +58,6 @@ class SourceBackoff(
                     state.until = null
                 }
             }
-        } catch (error: IllegalArgumentException) {
-            throw error
-        } catch (error: NoSuchElementException) {
-            throw error
         } catch (error: Throwable) {
             // A local capacity deferral says nothing about the source.
             if (LocalPacingDeferred.of(error) != null) throw error
@@ -64,6 +70,7 @@ class SourceBackoff(
                     state.failures = 0
                 }
             }
+            if (error is IllegalArgumentException || error is NoSuchElementException) throw SourceFailure(error)
             throw error
         }
     }

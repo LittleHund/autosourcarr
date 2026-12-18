@@ -31,6 +31,19 @@ class ExtensionStore(
     private val logger = KotlinLogging.logger {}
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
     private val gate = Any()
+
+    // 0.6.0: one lock for install, reload and uninstall. They share the <jar>.tmp/.assets paths, the class-loader map
+    // and the source registry, so two of them on one package (or an install during a user-agent reload) must not overlap.
+    private val operations = java.util.concurrent.locks.ReentrantLock()
+
+    private fun <T> exclusive(block: () -> T): T {
+        operations.lock()
+        try {
+            return block()
+        } finally {
+            operations.unlock()
+        }
+    }
     private val installed = linkedMapOf<String, InstalledExtension>()
     private val index = File(root, "installed.json")
 
@@ -60,7 +73,9 @@ class ExtensionStore(
     fun installed(): List<InstalledExtension> = synchronized(gate) { installed.values.toList() }
 
     /** Loads every extension of installed.json; one broken extension never stops the others. */
-    fun loadInstalled() {
+    fun loadInstalled(): Unit = exclusive { loadInstalledLocked() }
+
+    private fun loadInstalledLocked() {
         val saved =
             if (!index.isFile) {
                 emptyList()
@@ -117,6 +132,11 @@ class ExtensionStore(
     fun installApk(
         apk: File,
         apkUrl: String? = null,
+    ): InstalledExtension = exclusive { installApkLocked(apk, apkUrl) }
+
+    private fun installApkLocked(
+        apk: File,
+        apkUrl: String?,
     ): InstalledExtension {
         indexError?.let { throw IllegalStateException(it) }
         val info = PackageTools.getPackageInfo(apk.toPath())
@@ -211,6 +231,11 @@ class ExtensionStore(
     fun installJar(
         pkg: String,
         upload: File,
+    ): InstalledExtension = exclusive { installJarLocked(pkg, upload) }
+
+    private fun installJarLocked(
+        pkg: String,
+        upload: File,
     ): InstalledExtension {
         indexError?.let { throw IllegalStateException(it) }
         val previous = synchronized(gate) { installed[pkg] } ?: throw NoSuchElementException("$pkg is not installed")
@@ -253,10 +278,18 @@ class ExtensionStore(
     }
 
     /** Rebuilds the sources of one package (after a preference change). */
-    fun reload(pkg: String) {
-        val extension = synchronized(gate) { installed[pkg] } ?: return
-        load(pkg, File(root, extension.jar).toPath(), extension.className, extension.contentWarning)
-    }
+    fun reload(pkg: String): Unit =
+        exclusive {
+            val extension = synchronized(gate) { installed[pkg] } ?: return@exclusive
+            val ids = load(pkg, File(root, extension.jar).toPath(), extension.className, extension.contentWarning)
+            // 0.6.0: a successful reload is the current state: an error left by an earlier failed reload (or by the
+            // start) is cleared and the source ids follow the sources just built. In memory, like loadInstalled.
+            synchronized(gate) {
+                installed[pkg]?.takeIf { it.jar == extension.jar }?.let {
+                    installed[pkg] = it.copy(sourceIds = ids.map { id -> id.toString() }, loadError = null)
+                }
+            }
+        }
 
     /** Rebuilds every package's sources; answers the packages that failed (logged, and kept as their loadError). */
     fun reloadAll(): Map<String, String> {
@@ -274,13 +307,14 @@ class ExtensionStore(
         return failures
     }
 
-    fun uninstall(pkg: String): Boolean {
-        indexError?.let { throw IllegalStateException(it) }
-        val extension = synchronized(gate) { installed.remove(pkg)?.also { save() } } ?: return false
-        unload(extension)
-        File(root, extension.jar).delete()
-        return true
-    }
+    fun uninstall(pkg: String): Boolean =
+        exclusive {
+            indexError?.let { throw IllegalStateException(it) }
+            val extension = synchronized(gate) { installed.remove(pkg)?.also { save() } } ?: return@exclusive false
+            unload(extension)
+            File(root, extension.jar).delete()
+            true
+        }
 
     private fun unload(extension: InstalledExtension) {
         SourceRegistry.unregisterPackage(extension.pkg)

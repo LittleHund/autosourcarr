@@ -149,7 +149,8 @@ object PackageTools {
             .expireAfterAccess(10.minutes)
             .build()
 
-    val jarLoaderMap = mutableMapOf<String, URLClassLoader>()
+    // AutoSourcarr 0.6.0: read and written from HTTP threads and the user-agent reload, so not a plain HashMap.
+    val jarLoaderMap: MutableMap<String, URLClassLoader> = java.util.concurrent.ConcurrentHashMap()
 
     suspend fun <T> blockJarUsageWhile(
         jars: List<Path>,

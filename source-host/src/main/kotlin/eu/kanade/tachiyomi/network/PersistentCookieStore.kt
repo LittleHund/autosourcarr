@@ -102,10 +102,13 @@ class PersistentCookieStore(
 
     fun get(url: HttpUrl): List<Cookie> =
         lock.withLock {
+            // AutoSourcarr 0.6.0: the stored domain must be the host or a parent of it on a dot boundary (example.com
+            // cookies no longer go to notexample.com), and each cookie must match the address (path, secure, host-only).
             cookieMap.entries
                 .filter {
-                    url.host.endsWith(it.key)
+                    url.host == it.key || url.host.endsWith("." + it.key)
                 }.flatMap { it.value }
+                .filter { it.matches(url) }
         }
 
     override fun add(
