@@ -78,6 +78,13 @@ public sealed class RepairIsolation
     private readonly Func<string> _runnerPath;
     private readonly Func<IsolatedRunRequest, CancellationToken, Task<IsolatedRunResult>> _run;
     private readonly Action<string>? _log;
+    // 0.6.0 (audit 06 #2): the last self-check's answer; the cheap probe cannot see a runner that refuses to start.
+    private volatile JsonObject? _lastCheck;
+
+    /// <summary>What the owner does when the runner is installed but refuses to start (the usual cause under Docker).</summary>
+    public const string RefusedAdvice = " The runner needs the pidfd_getfd system call, which Docker's default seccomp profile allows only with CAP_SYS_PTRACE: "
+        + "start the container with a seccomp profile that allows pidfd_getfd (security_opt: seccomp=<file>, applied as TRUENAS.md shows for security/repair-seccomp.json; "
+        + "that file still has the same restriction), then run Check again. Domain-move repairs do not use the runner and keep working.";
 
     public RepairIsolation(string instanceDataRoot, Action<string>? log = null, IRepairIsolationHost? host = null, Func<string>? runnerPath = null,
         Func<IsolatedRunRequest, CancellationToken, Task<IsolatedRunResult>>? run = null)
@@ -101,6 +108,27 @@ public sealed class RepairIsolation
                 + "; isolated repairs need ABI 6 (Linux 6.12 or newer with Landlock enabled). Repairs that run code are unavailable.", path, abi);
         return new(true, "ready", "Repair code runs in the Landlock repair runner (ABI " + abi.ToString(System.Globalization.CultureInfo.InvariantCulture)
             + ") with the egress proxy as its only network path.", path, abi);
+    }
+
+    /// <summary>0.6.0 (audit 06 #2): what the status page and the repair control show. The probe's refusal stands; a probe
+    /// that passes is "available" only as far as it was verified: the answer of the last self-check replaces it (with what
+    /// the owner must do when the runner refused), and without a self-check it says that nothing was verified yet.</summary>
+    public JsonObject Status()
+    {
+        var state = Probe();
+        var answer = state.Json();
+        if (!state.Available) return answer;
+        if (_lastCheck is not { } last)
+        {
+            answer["checked"] = false;
+            answer["message"] = state.Message + " Not verified on this host yet: run Check under Tasks → Repairs.";
+            return answer;
+        }
+        answer = last.DeepClone().AsObject();
+        answer["checked"] = true;
+        if (answer["ok"]?.GetValue<bool>() != true)
+            answer["message"] = (answer["message"]?.GetValue<string>() ?? "The repair runner self-check failed.") + RefusedAdvice;
+        return answer;
     }
 
     /// <summary>Runs one program isolated, or throws <see cref="RepairIsolationUnavailableException"/> (nothing ran unisolated).</summary>
@@ -128,7 +156,7 @@ public sealed class RepairIsolation
         var state = Probe();
         var answer = state.Json();
         answer["ok"] = false;
-        if (!state.Available) return answer;
+        if (!state.Available) { _lastCheck = null; return answer; }
         var program = new[] { "/usr/bin/true", "/bin/true" }.FirstOrDefault(_host.Executable) ?? "/usr/bin/true";
         try
         {
@@ -149,6 +177,7 @@ public sealed class RepairIsolation
             answer["available"] = false; answer["state"] = "unavailable"; answer["reason"] = "runner-failed";
             answer["message"] = "The isolated repair runner could not be started: " + error.Message;
         }
+        _lastCheck = answer.DeepClone().AsObject();
         return answer;
     }
 

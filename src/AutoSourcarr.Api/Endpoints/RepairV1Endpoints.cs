@@ -352,17 +352,20 @@ internal static class RepairV1Endpoints
                 if (Find(services, Route(context, "jobId")) is not { } job) return Task.FromResult(Problem(404, "Repair job not found"));
                 var state = RepairState(job.Row, job.Report);
                 if (state is "queued" or "waiting" or "running") return Task.FromResult(Problem(409, "This repair is still running; cancel it instead"));
-                if (job.Kind == "rollback" || state != "repaired")
+                // 0.6.0 (audit 06 #4): an interrupted repair recorded no outcome but may have left its unchecked jar installed.
+                var pending = job.Kind != "rollback" && services.SourceRepair?.Domain.HasPending(job.Package) == true;
+                if (!pending && (job.Kind == "rollback" || state != "repaired"))
                     return Task.FromResult(Answer(new JsonObject
                     {
                         ["discarded"] = true, ["queued"] = false, ["id"] = job.Id, ["message"] = "This job left no repair installed; nothing was changed.",
                     }));
                 if (!Integrated()) return Task.FromResult(Problem(409, "Integrated engine required"));
-                var handle = QueueRollback(services, job.Package, "manual");
+                // 0.6.0 (audit 06 #1, hard rule 5): the jar this job kept, not the newest kept jar.
+                var handle = QueueRollback(services, job.Package, "manual", pending ? null : KeptSha(job.Report));
                 return Task.FromResult(Answer(new JsonObject
                 {
                     ["discarded"] = true, ["queued"] = true, ["id"] = job.Id, ["task_id"] = handle.Id, ["merged"] = handle.Merged,
-                    ["message"] = "Restoring the jar kept before this repair.",
+                    ["message"] = pending ? "Restoring the jar that was installed before this interrupted repair." : "Restoring the jar kept before this repair.",
                 }, 202));
             })))
             .WithName("discardSourceRepairJob")
@@ -394,6 +397,15 @@ internal static class RepairV1Endpoints
                     catch (Exception error) when (!context.RequestAborted.IsCancellationRequested) { return Problem(503, "The installed jar could not be read (" + error.Message + "); nothing was recorded."); }
                     if (!string.Equals(running, installed, StringComparison.OrdinalIgnoreCase))
                         return Problem(409, "Another jar of this source is installed now (updated or uploaded); this repair is no longer the installed code. Refresh Tasks.");
+                    // 0.6.0 (audit 06 #3, hard rules 5 and 6): the confirmed jar becomes the last working one, so a later
+                    // bad update can be rolled back to it. Nothing is recorded when it cannot be kept.
+                    if (services.SourceRepair?.Domain is { } keeper)
+                    {
+                        try { await keeper.KeepConfirmedAsync(job.Package, installed, context.RequestAborted).ConfigureAwait(false); }
+                        catch (DomainRepairException error) { return Problem(error.Status, error.Message); }
+                        catch (Exception error) when (!context.RequestAborted.IsCancellationRequested)
+                        { return Problem(503, "The repaired jar could not be kept as the last working one (" + error.Message + "); nothing was recorded."); }
+                    }
                 }
                 var text = body["feedback"]?.GetValue<string>() ?? "";
                 if (text.Length > FeedbackTextLimit) text = text[..FeedbackTextLimit];
@@ -413,7 +425,7 @@ internal static class RepairV1Endpoints
                     // sha, so a verdict file that cannot be rewritten never blocks Revert: hard rule 5).
                     try { services.Repair?.Confirmations?.Clear(job.Package); }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { _ = error; }
-                    var handle = QueueRollback(services, job.Package, "manual");
+                    var handle = QueueRollback(services, job.Package, "manual", KeptSha(job.Report));
                     return Answer(new JsonObject { ["recorded"] = true, ["queued"] = true, ["task_id"] = handle.Id, ["merged"] = handle.Merged }, 202);
                 }
                 return Answer(new JsonObject
@@ -455,7 +467,7 @@ internal static class RepairV1Endpoints
     }
 
     /// <summary>Queues the rollback to the last kept working jar (same job type and key as /source-repairs/{pkg}/rollback).</summary>
-    internal static JobHandle QueueRollback(ApiV1Services services, string package, string origin)
+    internal static JobHandle QueueRollback(ApiV1Services services, string package, string origin, string? keptSha = null)
     {
         var domain = services.SourceRepair?.Domain ?? throw new ApiProblem(503, "Source repairs are not available in this host.");
         var jobs = services.Jobs ?? throw new ApiProblem(503, "The job queue is not available in this host.");
@@ -466,9 +478,10 @@ internal static class RepairV1Endpoints
             return jobs.Enqueue(SourceRepairV1Endpoints.RollbackJob, package, async job =>
             {
                 job.Report(message: "Installing the last kept jar of " + package);
-                var report = await domain.RollbackAsync(package, job.CancellationToken).ConfigureAwait(false);
+                var report = await domain.RollbackAsync(package, job.CancellationToken, keptSha).ConfigureAwait(false);
                 var message = report["message"]?.GetValue<string>() ?? "";
-                if (report["state"]?.GetValue<string>() != "rolled_back") throw new InvalidOperationException(message);
+                // "unchanged": that jar is the installed one already; the task says so and is not a rollback.
+                if (report["state"]?.GetValue<string>() is not ("rolled_back" or "unchanged")) throw new InvalidOperationException(message);
                 job.Result(message);
             }, origin: origin, title: "Restore source jar " + package, context: package);
         }
@@ -501,9 +514,23 @@ internal static class RepairV1Endpoints
         var task = JsonSerializer.SerializeToNode(record, TaskRegistry.JsonOptions)!.AsObject();
         var package = record.Context;
         var report = DomainRepair.IsPackageName(package) ? LastReport(services, package) : null;
-        var matching = Matches(task, kind, report) ? report : null;
-        return new RepairJob(id, kind, package, task, matching, matching is not null && Latest(services, record));
+        var matching = ReportOf(task, kind, report, out var carried);
+        return new RepairJob(id, kind, package, task, matching, matching is not null && (carried || Latest(services, record)));
     }
+
+    /// <summary>0.6.0 (audit 06 #1): a task's report is the package's last report, or the installed repair's report that a
+    /// later run which changed nothing carries (<paramref name="carried"/>: that repair is still the installed one).</summary>
+    private static JsonObject? ReportOf(JsonObject task, string kind, JsonObject? last, out bool carried)
+    {
+        carried = false;
+        if (Matches(task, kind, last)) return last;
+        if (last?["installed_repair"] is not JsonObject installed || !Matches(task, kind, installed)) return null;
+        carried = true;
+        return installed;
+    }
+
+    private static string? KeptSha(JsonObject? report) =>
+        (report?["kept"] as JsonObject)?["sha256"] is JsonValue value && value.TryGetValue<string>(out var sha) && Sha256.IsMatch(sha) ? sha : null;
 
     /// <summary>Whether no newer repair task of the same package exists (the last report then describes this one).</summary>
     private static bool Latest(ApiV1Services services, TaskRecord record)
@@ -618,14 +645,14 @@ internal static class RepairV1Endpoints
             var jobKind = Text(row, "kind");
             var kind = RepairKinds[jobKind];
             var package = Text(row, "context");
-            JsonObject? report = null;
+            JsonObject? report = null; var carried = false;
             if (DomainRepair.IsPackageName(package))
             {
-                if (!reports.TryGetValue(package, out report)) reports[package] = report = LastReport(services, package);
-                if (!Matches(row, kind, report)) report = null;
+                if (!reports.TryGetValue(package, out var last)) reports[package] = last = LastReport(services, package);
+                report = ReportOf(row, kind, last, out carried);
             }
             var state = RepairState(row, report);
-            var current = report is not null && kind != "rollback" && state == "repaired" && newest.GetValueOrDefault(package) == Text(row, "created_at");
+            var current = report is not null && kind != "rollback" && state == "repaired" && (carried || newest.GetValueOrDefault(package) == Text(row, "created_at"));
             var installed = report?["installed_sha256"] is JsonValue sha && sha.TryGetValue<string>(out var digest) ? digest : "";
             var kept = report?["kept"]?["sha256"] is JsonValue keptSha && keptSha.TryGetValue<string>(out var keptDigest) && Sha256.IsMatch(keptDigest);
             row["repair_job_type"] = jobKind;

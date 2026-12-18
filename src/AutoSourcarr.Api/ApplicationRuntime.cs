@@ -454,6 +454,20 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             { Jobs = owner.Jobs };
             if (useHost)
             {
+                // 0.6.0 (audit 06 #4, hard rule 5): a repair that was interrupted after its jar was installed recorded no
+                // outcome; once the source host answers, the jar from before that repair is installed again.
+                var stop = owner._healthStop.Token;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        while (!owner._source.Cached().Ready) await Task.Delay(TimeSpan.FromSeconds(5), stop).ConfigureAwait(false);
+                        foreach (var report in await domainRepair.RecoverInterruptedAsync(stop).ConfigureAwait(false))
+                            owner.Logs.Record("Source repair", "Interrupted repair of " + (report["package"]?.GetValue<string>() ?? "") + ": " + (report["message"]?.GetValue<string>() ?? ""));
+                    }
+                    catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+                    catch (Exception error) { owner.Errors.Record("Source repair", "Restoring after an interrupted repair failed: " + error.Message, "source-repair-recovery|" + error.GetType().Name); }
+                }, CancellationToken.None);
                 owner._autoRepair = AutoSourcarr.Core.Repair.Migration.AutoRepairWatcher.Create(maintenanceRoot, maintenance, healthStore, orphans, domainRepair,
                     owner._publicFetcher, ready: () => owner._source.Cached().Ready,
                     record: summary => owner.Logs.Record("Source repair", "Automatic repair pass: " + (summary["message"]?.GetValue<string>() ?? "")),
@@ -592,7 +606,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                     ReadInstalledJar = (package, token) => owner._source.Client.ReadExtensionJarAsync(package, token),
                     Raws = rawRoutes,
                     RunnerCheck = owner._repairIsolation is { } isolation ? isolation.SelfCheckAsync : null,
-                    Isolation = owner._repairIsolation is { } probe ? () => probe.Probe().Json() : null,
+                    Isolation = owner._repairIsolation is { } probe ? probe.Status : null,
                     // Hard rule 6: the user-confirmed "Fixed" verdicts survive restarts (Tasks → Repairs).
                     Confirmations = repairConfirmations,
                 },
@@ -930,7 +944,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             // SRC-5 / phase 13: what the source host and its WebView run under (Landlock sandbox, user); never blocks sources.
             ["source_sandbox"] = _hostProcess?.SandboxState.Json(),
             ["sign_in"] = new JsonObject { ["method"] = settings.AuthMethod, ["problem"] = SignInProblem },
-            ["repair_isolation"] = _repairIsolation?.Probe().Json(),
+            ["repair_isolation"] = _repairIsolation?.Status(),
             ["main_suwayomi"] = MainSuwayomiHealth(settings),
             ["translation"] = _translationHealth?.Snapshot(_healthStop.Token)
                 ?? NotChecked(settings.TranslationApiUrl, !string.IsNullOrWhiteSpace(settings.TranslationApiUrl), "10"),

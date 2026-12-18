@@ -102,13 +102,15 @@ internal sealed partial class ApplicationRuntime
     private JsonObject RepairService(bool integrated)
     {
         if (!integrated) return Service("Source repair", "unavailable", "Repairs run against the built-in source host (integrated mode only).");
-        var isolation = _repairIsolation?.Probe();
+        // 0.6.0 (audit 06 #2): the last runner self-check, not only the cheap probe.
+        var isolation = _repairIsolation?.Status();
+        var message = isolation?["message"]?.GetValue<string>();
         return Service("Source repair", "ready", "Domain-move repairs are available (Tasks → Repairs). "
-            + (isolation is { Available: true } ? isolation.Message : "Isolation unavailable: " + (isolation?.Message ?? "repairs that run code are unavailable.")));
+            + (isolation?["available"]?.GetValue<bool>() == true ? message : "Isolation unavailable: " + (message ?? "repairs that run code are unavailable.")));
     }
 
     private JsonObject EgressService(bool integrated) =>
-        integrated && _repairIsolation?.Probe() is { Available: true }
+        integrated && _repairIsolation?.Status()["available"]?.GetValue<bool>() == true
             ? Service("Repair egress proxy", "idle", "Started for each isolated repair run; it is that run's only network path and allows listed domains only.")
             : Service("Repair egress proxy", "unavailable", "Only used by the isolated repair runner, which is not available here.");
 

@@ -58,6 +58,15 @@ public static class RepairIsolationRuntimeTests
             Check.Equal(0, proven.RunAsync(Request, CancellationToken.None).GetAwaiter().GetResult().ExitCode);
             var check = proven.SelfCheckAsync(CancellationToken.None).GetAwaiter().GetResult();
             Check.True(check["ok"]!.GetValue<bool>() && check["proof"]!["landlock_abi"]!.GetValue<int>() == 6, check.ToJsonString());
+            // 0.6.0 (audit 06 #2): the status shows the last self-check, not only the cheap probe.
+            Check.True(proven.Status()["available"]!.GetValue<bool>() && proven.Status()["checked"]!.GetValue<bool>(), proven.Status().ToJsonString());
+            var unchecked_ = refusing.Status();
+            Check.True(unchecked_["available"]!.GetValue<bool>() && !unchecked_["checked"]!.GetValue<bool>() && unchecked_["message"]!.GetValue<string>().Contains("Not verified", StringComparison.Ordinal), unchecked_.ToJsonString());
+            Check.Equal(false, refusing.SelfCheckAsync(CancellationToken.None).GetAwaiter().GetResult()["ok"]!.GetValue<bool>());
+            var refused = refusing.Status();
+            Check.Equal("unavailable", refused["state"]!.GetValue<string>());
+            Check.Equal("runner-refused", refused["reason"]!.GetValue<string>());
+            Check.True(refused["message"]!.GetValue<string>().Contains("pidfd_getfd", StringComparison.Ordinal) && refused["message"]!.GetValue<string>().Contains("repair-seccomp.json", StringComparison.Ordinal), refused["message"]!.GetValue<string>());
         });
 
         suite.Add("repair isolation: rebuilding a source is refused with 'Isolation unavailable' before anything else when the runner is missing", () =>

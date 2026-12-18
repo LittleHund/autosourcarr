@@ -193,6 +193,97 @@ public sealed class DomainRepair
         catch (JsonException) { return null; }
     }
 
+    /// <summary>0.6.0: the report of the repair whose jar is still the installed one: the last report when it is a passed
+    /// repair, else the one a later run that changed nothing carries as <c>installed_repair</c> (a refused second run must not
+    /// lose the report, and with it the kept jar, that a rollback of the first needs: hard rule 5). Null when there is none.</summary>
+    public JsonObject? InstalledRepair(string packageName)
+    {
+        var last = LastReport(packageName);
+        if (last is null) return null;
+        if (SourceResponseContract.Text(last["kind"]) == "domain-repair" && SourceResponseContract.Text(last["state"]) == "repaired") return last;
+        return last["installed_repair"] as JsonObject;
+    }
+
+    private JsonObject? SafeInstalledRepair(string packageName)
+    {
+        try { return InstalledRepair(packageName); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static string KeptShaOf(JsonObject? report) => SourceResponseContract.Text((report?["kept"] as JsonObject)?["sha256"]);
+    private static bool SameSha(string first, string second) => first.Length > 0 && string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+
+    // ------------------------------------------------------------------ pending marker (0.6.0, audit 06 #4)
+    // Written before the repaired jar is sent to the host and removed when the run recorded its outcome. A marker without
+    // a recorded outcome means the app stopped while an unchecked jar may be installed: nothing is kept as working and no
+    // new repair runs until the jar from before the repair is installed again (at start-up, by Discard or by rollback).
+
+    private string PendingPath(string packageName, string extension = ".json") =>
+        Path.Combine(_root, "domain-repairs-pending", RequirePackage(packageName) + extension);
+
+    private void ClearPending(string packageName)
+    {
+        TryDelete(PendingPath(packageName));
+        TryDelete(PendingPath(packageName, ".jar"));
+    }
+
+    /// <summary>The marker of a repair that did not record its outcome, or null. A marker whose run did record a final
+    /// outcome (the app stopped between the report and the marker's removal) is removed here.</summary>
+    private JsonObject? Unresolved(string packageName)
+    {
+        JsonObject? marker;
+        try
+        {
+            if (ReadBounded(PendingPath(packageName), 1024 * 1024) is not { } bytes) return null;
+            marker = JsonNode.Parse(bytes) as JsonObject ?? new JsonObject();
+        }
+        catch (Exception error) when (error is JsonException or IOException or InvalidDataException or UnauthorizedAccessException) { marker = new JsonObject(); }
+        JsonObject? last;
+        try { last = LastReport(packageName); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { last = null; }
+        var started = SourceResponseContract.Text(marker["started_at"]);
+        if (last is not null && started.Length > 0 && SourceResponseContract.Text(last["kind"]) == "domain-repair"
+            && SourceResponseContract.Text(last["started_at"]) == started && SourceResponseContract.Text(last["state"]) is "repaired" or "rolled_back")
+        {
+            ClearPending(packageName);
+            return null;
+        }
+        return marker;
+    }
+
+    /// <summary>True when an interrupted repair of the package may have left its unchecked jar installed (no repair or
+    /// rollback of it is running and its marker has no recorded outcome).</summary>
+    public bool HasPending(string packageName) => IsPackageName(packageName) && !_changing.ContainsKey(packageName) && Unresolved(packageName) is not null;
+
+    /// <summary>The exact jar that was installed before the interrupted repair (the kept copy, or the copy saved beside the marker).</summary>
+    private (string Sha, JsonObject Record, byte[] Jar) PendingTarget(string packageName, JsonObject marker)
+    {
+        var sha = SourceResponseContract.Text(marker["restore_sha256"]);
+        if (Digest.IsMatch(sha))
+            foreach (var path in new[] { Path.Combine(LastWorkingDirectory(packageName), sha + ".jar"), PendingPath(packageName, ".jar") })
+                if (ReadBounded(path, SuwayomiClient.MaximumExtensionJar) is { } jar && DomainMigration.Sha(jar) == sha)
+                    return (sha, marker["kept"] is JsonObject kept && KeptShaOf(marker) == sha ? (JsonObject)kept.DeepClone() : new JsonObject { ["package"] = packageName, ["sha256"] = sha }, jar);
+        throw new DomainRepairException(409, "kept_damaged", "The jar that was installed before the interrupted repair of " + packageName
+            + " is missing or damaged; nothing was installed. Install a working version by hand.");
+    }
+
+    /// <summary>0.6.0 (audit 06 #4): start-up recovery. For every package whose repair did not record its outcome, the jar
+    /// from before the repair is installed again when the repaired jar is the installed one. Answers the rollback reports.</summary>
+    public async Task<IReadOnlyList<JsonObject>> RecoverInterruptedAsync(CancellationToken cancellationToken = default)
+    {
+        var reports = new List<JsonObject>();
+        var directory = Path.Combine(_root, "domain-repairs-pending");
+        if (!Directory.Exists(directory)) return reports;
+        foreach (var package in Directory.EnumerateFiles(directory, "*.json").Select(path => Path.GetFileNameWithoutExtension(path)).Where(IsPackageName).ToList())
+        {
+            if (!HasPending(package)) continue;
+            try { reports.Add(await RollbackAsync(package, cancellationToken).ConfigureAwait(false)); }
+            catch (DomainRepairException error)
+            { reports.Add(new JsonObject { ["kind"] = "domain-repair-rollback", ["package"] = package, ["state"] = "rollback_failed", ["message"] = error.Message }); }
+        }
+        return reports;
+    }
+
     private async Task<T> UnderAdminLockAsync<T>(Func<Task<T>> work, CancellationToken cancellationToken)
     {
         await _adminLock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -218,6 +309,17 @@ public sealed class DomainRepair
             report["message"] = "A repair or rollback of " + packageName + " is already running.";
             return report;
         }
+        // 0.6.0 (audit 06 #4): never build on an unchecked jar. Not saved either: the marker names what to restore.
+        if (Unresolved(packageName) is not null)
+        {
+            _changing.TryRemove(packageName, out _);
+            report["state"] = "refused"; report["reason"] = "interrupted_repair"; report["finished_at"] = Now();
+            report["message"] = "An earlier repair of " + packageName + " was interrupted and may have left an unchecked jar installed. Discard that repair (or use rollback) first.";
+            return report;
+        }
+        // 0.6.0 (audit 06 #1): the repair whose jar is installed now; a run that leaves that jar installed carries its report.
+        var previous = SafeInstalledRepair(packageName);
+        var jarSha = ""; var marked = false; var sent = false;
         void Say(string text)
         {
             report["message"] = text;
@@ -227,7 +329,12 @@ public sealed class DomainRepair
         JsonObject Finish(string state, string message)
         {
             report["state"] = state; report["message"] = message; report["finished_at"] = Now();
+            if (state is "refused" or "failed" or "rolled_back" && previous is not null
+                && (jarSha.Length == 0 || SameSha(SourceResponseContract.Text(previous["installed_sha256"]), jarSha)))
+                report["installed_repair"] = previous.DeepClone();
             SaveReport(packageName, report);
+            // A failed restore keeps the marker: start-up, Discard or rollback install the exact earlier jar.
+            if (marked && state != "rollback_failed") ClearPending(packageName);
             return report;
         }
 
@@ -237,7 +344,7 @@ public sealed class DomainRepair
         Task<JsonObject> Restore(byte[] kept, string reason)
         {
             installed = false;
-            return RestoreAsync(packageName, kept, keptSha, report, reason, Finish);
+            return RestoreAsync(packageName, kept, jarSha, report, reason, Finish);
         }
         try
         {
@@ -278,7 +385,14 @@ public sealed class DomainRepair
             var sources = (extension["source"] as JsonObject)?["nodes"] is JsonArray nodes ? nodes.OfType<JsonObject>().ToList() : [];
             report["version"] = SourceResponseContract.Text(extension["versionName"]);
             report["sources_before"] = Sources(sources);
-            var kept = Keep(packageName, jar, extension, "before-domain-repair");
+            jarSha = DomainMigration.Sha(jar);
+            // 0.6.0 (audit 06 #1, hard rules 5 and 6): the jar of the last repair is not stamped as a new "last working"
+            // copy by a later run. A copy the user confirmed as fixed is used as it is; otherwise this run's kept jar is
+            // the one that repair kept, so rollback still reaches the jar from before the first repair.
+            JsonObject? kept = null;
+            if (previous is not null && SameSha(SourceResponseContract.Text(previous["installed_sha256"]), jarSha))
+                kept = KeptRecord(packageName, jarSha) ?? KeptRecord(packageName, KeptShaOf(previous));
+            kept ??= Keep(packageName, jar, extension, "before-domain-repair");
             report["kept"] = kept;
             keptSha = SourceResponseContract.Text(kept["sha256"]);
 
@@ -336,13 +450,21 @@ public sealed class DomainRepair
             // (d) install (admin lock)
             Say("Installing the repaired extension");
             keptJar = jar;
+            // 0.6.0 (audit 06 #4): what to restore is on disk before the host gets the repaired jar.
+            if (jarSha != keptSha) ConfigFiles.WriteAtomic(PendingPath(packageName, ".jar"), jar);
+            ConfigFiles.WriteAtomic(PendingPath(packageName), Encoding.UTF8.GetBytes(new JsonObject
+            {
+                ["package"] = packageName, ["started_at"] = report["started_at"]!.DeepClone(), ["kept"] = kept.DeepClone(),
+                ["restore_sha256"] = jarSha, ["repaired_sha256"] = migration.Report["output_sha256"]?.DeepClone(),
+            }.ToJsonString(Indented)));
+            marked = true;
             JsonObject repaired;
             try
             {
                 repaired = await UnderAdminLockAsync(async () =>
                 {
                     // From the first byte sent the host may have the repaired jar: a cancellation restores.
-                    installed = true;
+                    installed = true; sent = true;
                     return await _host.InstallJarAsync(packageName, migration.Jar, cancellationToken).ConfigureAwait(false);
                 }, cancellationToken).ConfigureAwait(false);
             }
@@ -405,50 +527,98 @@ public sealed class DomainRepair
         }
         finally
         {
+            // Nothing was sent to the host (a cancel while waiting for the lock): no unchecked jar can be installed.
+            if (marked && !sent) ClearPending(packageName);
             _keptVersions.TryRemove(packageName, out _);
             _changing.TryRemove(packageName, out _);
         }
     }
 
-    /// <summary>Installs the most recently kept jar of a package again (the last working code before a repair). A damaged
-    /// newest copy refuses instead of falling back to an older version (hard rule 5).</summary>
-    public async Task<JsonObject> RollbackAsync(string packageName, CancellationToken cancellationToken = default)
+    /// <summary>Installs a kept jar of a package again. 0.6.0 (audit 06 #1, hard rule 5): never just "the newest kept
+    /// jar". In this order: the jar from before an interrupted repair (pending marker); the jar named by
+    /// <paramref name="keptSha"/> (a job's own <c>kept.sha256</c>); the jar kept by the repair whose jar is installed now;
+    /// else the newest kept working jar (after a bad update). A missing or damaged copy refuses instead of falling back to
+    /// another version. When that jar is the installed one already, nothing is installed or saved and the answer's state
+    /// is "unchanged".</summary>
+    public async Task<JsonObject> RollbackAsync(string packageName, CancellationToken cancellationToken = default, string? keptSha = null)
     {
         RequirePackage(packageName);
-        var (sha, record, jar) = LatestKept(packageName) ?? throw new DomainRepairException(404, "nothing_kept", "No working jar of " + packageName + " has been kept.");
-        var report = new JsonObject { ["kind"] = "domain-repair-rollback", ["package"] = packageName, ["started_at"] = Now(), ["kept"] = record.DeepClone() };
+        if (keptSha is not null && !Digest.IsMatch(keptSha)) throw new DomainRepairException(400, "invalid_sha", "A kept jar is named by its sha256.");
         if (!_changing.TryAdd(packageName, 0))
             throw new DomainRepairException(409, "busy", "A repair or rollback of " + packageName + " is already running.");
+        var report = new JsonObject { ["kind"] = "domain-repair-rollback", ["package"] = packageName, ["started_at"] = Now() };
+        var locked = false;
         try
         {
+            var marker = Unresolved(packageName);
             await _adminLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            _changing.TryRemove(packageName, out _);
-            throw;
-        }
-        _keptVersions.TryRemove(packageName, out _);
-        try
-        {
-            var answer = await _host.InstallJarAsync(packageName, jar, cancellationToken).ConfigureAwait(false);
-            report["sources_after"] = Sources((answer["source"] as JsonObject)?["nodes"] is JsonArray nodes ? nodes.OfType<JsonObject>().ToList() : []);
-            var loadError = SourceResponseContract.Text(answer["loadError"]);
-            report["state"] = loadError.Length == 0 ? "rolled_back" : "rollback_failed";
-            report["message"] = loadError.Length == 0 ? "The kept jar " + sha[..12] + " is installed again." : "The kept jar does not load: " + loadError;
-        }
-        catch (Exception error) when (error is not OperationCanceledException)
-        {
-            report["state"] = "rollback_failed"; report["message"] = "The kept jar could not be installed: " + error.Message;
+            locked = true;
+            _keptVersions.TryRemove(packageName, out _);
+            // The installed jar, when the host can read it (a jar that does not load is rolled back all the same).
+            var installed = "";
+            try { installed = DomainMigration.Sha(await _host.ReadJarAsync(packageName, cancellationToken).ConfigureAwait(false)); }
+            catch (Exception error) when (error is not OperationCanceledException) { _ = error; }
+            var current = marker is null && keptSha is null && installed.Length > 0 ? SafeInstalledRepair(packageName) : null;
+            var (sha, record, jar) = marker is not null ? PendingTarget(packageName, marker)
+                : keptSha is not null ? KeptBySha(packageName, keptSha)
+                : current is not null && SameSha(SourceResponseContract.Text(current["installed_sha256"]), installed) && Digest.IsMatch(KeptShaOf(current))
+                    ? KeptBySha(packageName, KeptShaOf(current))
+                : LatestKept(packageName) ?? throw new DomainRepairException(404, "nothing_kept", "No working jar of " + packageName + " has been kept.");
+            report["kept"] = record.DeepClone();
+            // An interrupted repair whose jar never reached the host (another jar is installed) left nothing to undo.
+            var repairedSha = SourceResponseContract.Text(marker?["repaired_sha256"]);
+            var untouched = marker is not null && installed.Length > 0 && repairedSha.Length > 0 && !SameSha(repairedSha, installed);
+            if (installed == sha || untouched)
+            {
+                if (marker is not null) ClearPending(packageName);
+                report["state"] = "unchanged"; report["reason"] = untouched && installed != sha ? "not_installed" : "already_installed"; report["finished_at"] = Now();
+                report["message"] = untouched && installed != sha ? "The interrupted repair of " + packageName + " did not leave its jar installed; nothing was changed."
+                    : "The kept jar " + sha[..12] + " is already the installed jar of " + packageName + "; nothing was changed.";
+                return report;
+            }
+            if (marker is not null) report["reason"] = "interrupted";
+            try
+            {
+                var answer = await _host.InstallJarAsync(packageName, jar, cancellationToken).ConfigureAwait(false);
+                report["sources_after"] = Sources((answer["source"] as JsonObject)?["nodes"] is JsonArray nodes ? nodes.OfType<JsonObject>().ToList() : []);
+                var loadError = SourceResponseContract.Text(answer["loadError"]);
+                report["state"] = loadError.Length == 0 ? "rolled_back" : "rollback_failed";
+                report["message"] = loadError.Length == 0 ? "The kept jar " + sha[..12] + " is installed again." : "The kept jar does not load: " + loadError;
+                if (loadError.Length == 0) ClearPending(packageName);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                report["state"] = "rollback_failed"; report["message"] = "The kept jar could not be installed: " + error.Message;
+            }
         }
         finally
         {
-            _adminLock.Release();
+            if (locked) _adminLock.Release();
             _changing.TryRemove(packageName, out _);
         }
         report["finished_at"] = Now();
         SaveReport(packageName, report);
         return report;
+    }
+
+    /// <summary>0.6.0 (audit 06 #3, hard rule 6): "Fixed" is the user's confirmation that the installed jar works, so that
+    /// jar is kept as the newest last working one and a later bad update can be rolled back to it. Refuses (409) when
+    /// another jar is installed now or a repair of the package is running or was interrupted.</summary>
+    public async Task<JsonObject> KeepConfirmedAsync(string packageName, string sha, CancellationToken cancellationToken = default)
+    {
+        RequirePackage(packageName);
+        if (_changing.ContainsKey(packageName) || Unresolved(packageName) is not null)
+            throw new DomainRepairException(409, "busy", "A repair or rollback of " + packageName + " is running or was interrupted; nothing was kept.");
+        await _adminLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var extension = await _host.ExtensionAsync(packageName, cancellationToken).ConfigureAwait(false);
+            var jar = extension is null ? null : await _host.ReadJarAsync(packageName, cancellationToken).ConfigureAwait(false);
+            if (extension is null || jar is null || !SameSha(DomainMigration.Sha(jar), sha))
+                throw new DomainRepairException(409, "jar_changed", "Another jar of " + packageName + " is installed now; nothing was kept.");
+            return Keep(packageName, jar, extension, "confirmed-fixed");
+        }
+        finally { _adminLock.Release(); }
     }
 
     /// <summary>
@@ -466,6 +636,8 @@ public sealed class DomainRepair
         try
         {
             if (_changing.ContainsKey(packageName)) return null;
+            // 0.6.0 (audit 06 #4): neither is the jar an interrupted repair may have left installed.
+            if (Unresolved(packageName) is not null) return null;
             var extension = await _host.ExtensionAsync(packageName, cancellationToken).ConfigureAwait(false);
             if (extension is null || !(SourceResponseContract.Boolean(extension["isInstalled"], out var installed) && installed)) return null;
             if (SourceResponseContract.Text(extension["loadError"]).Length > 0) return null;
@@ -475,7 +647,7 @@ public sealed class DomainRepair
             var sha = DomainMigration.Sha(jar);
             // The jar of the last repair is not "last working" code before a repair: keeping it would make Revert reinstall
             // the repaired jar instead of the pre-repair one (hard rule 5). Only the user's verdict confirms a repair.
-            if (LastReport(packageName) is { } last && SourceResponseContract.Text(last["state"]) == "repaired"
+            if (InstalledRepair(packageName) is { } last
                 && string.Equals(SourceResponseContract.Text(last["installed_sha256"]), sha, StringComparison.OrdinalIgnoreCase))
             {
                 _keptVersions[packageName] = version;
@@ -570,6 +742,26 @@ public sealed class DomainRepair
             TryDelete(Path.Combine(directory, sha + ".jar"));
             TryDelete(Path.Combine(directory, sha + ".json"));
         }
+    }
+
+    /// <summary>The record of a kept jar whose bytes still match its digest, or null. Nothing is written (no new kept_at).</summary>
+    private JsonObject? KeptRecord(string packageName, string sha)
+    {
+        if (!Digest.IsMatch(sha)) return null;
+        var directory = LastWorkingDirectory(packageName);
+        if (ReadBounded(Path.Combine(directory, sha + ".jar"), SuwayomiClient.MaximumExtensionJar) is not { } jar || DomainMigration.Sha(jar) != sha) return null;
+        return Records(directory).Where(item => item.Sha == sha).Select(item => item.Record).FirstOrDefault();
+    }
+
+    /// <summary>The kept jar with this digest; throws when it is no longer kept or damaged (never another version).</summary>
+    private (string Sha, JsonObject Record, byte[] Jar) KeptBySha(string packageName, string sha)
+    {
+        var directory = LastWorkingDirectory(packageName);
+        var jar = ReadBounded(Path.Combine(directory, sha + ".jar"), SuwayomiClient.MaximumExtensionJar);
+        if (jar is null || DomainMigration.Sha(jar) != sha)
+            throw new DomainRepairException(409, "kept_damaged", "The jar " + sha[..12] + " that was kept before this repair of " + packageName
+                + " is missing or damaged; nothing was installed. Install a working version by hand.");
+        return (sha, Records(directory).Where(item => item.Sha == sha).Select(item => item.Record).FirstOrDefault() ?? new JsonObject { ["package"] = packageName, ["sha256"] = sha }, jar);
     }
 
     /// <summary>The newest kept jar; throws when that copy is damaged (its bytes do not match its digest) rather than
