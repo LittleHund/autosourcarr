@@ -49,7 +49,7 @@ internal sealed partial class ApplicationRuntime
         _apiV1 = new ApiV1Services(() => Settings, startup.ConfigurationRoot, startup.Conversion, startup.Environment,
             values => Privacy.Register(values), status: null, stop: RequestRestart, health: SafeHealthAsync, databasePaths: () => Database.Paths)
         {
-            Tasks = Tasks, Jobs = Jobs, Events = Events, Errors = Errors, Access = _access,
+            Tasks = Tasks, Jobs = Jobs, Events = Events, Errors = Errors, Access = _access, InstanceId = Identity.InstanceId,
             Diagnostics = new DiagnosticExporter(Io, Identity, Errors, Logs, () => Settings, new RuntimeDiagnosticSources(this)),
             Backups = BackupServices(null),
         };

@@ -169,7 +169,9 @@
    * @property {Array<{revision: number, version: string, notes: Array<string>}>} changes
    * @property {boolean} fresh
    * @property {boolean} ask
+   * @property {boolean} forwarded
    * @property {(string|null)} remote_address
+   * @property {string} instance_id
    */
 
   /**

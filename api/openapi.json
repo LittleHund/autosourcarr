@@ -12872,11 +12872,17 @@
           "ask": {
             "type": "boolean"
           },
+          "forwarded": {
+            "type": "boolean"
+          },
           "remote_address": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "instance_id": {
+            "type": "string"
           }
         },
         "required": [
@@ -12893,7 +12899,9 @@
           "changes",
           "fresh",
           "ask",
-          "remote_address"
+          "forwarded",
+          "remote_address",
+          "instance_id"
         ]
       },
       "TaskActionResponse": {

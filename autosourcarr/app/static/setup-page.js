@@ -121,7 +121,7 @@
   async function loadFacts(){
     await load('setup','settings','repositories','keys','connections','imports');
     // The extension list can take a while (the sources engine may still be starting): it never holds the page.
-    loadExtensions().then(()=>{drawSide();if(current().key==='sources'&&!view.dirty&&!busy)draw(false);}).catch(()=>{});
+    loadExtensions().then(()=>{drawSide();}).catch(()=>{});
   }
   /* A step whose own data could not be loaded says so and offers to try again. */
   function problemNote(names){
@@ -134,11 +134,19 @@
 
   /* ---- progress kept for a reload (no secrets: step number and the summary lines) ---- */
   function remember(){
-    try{sessionStorage.setItem(PROGRESS_KEY,JSON.stringify({position,results,after,restart}));}catch(_){}
+    // Kept for this run of this instance only; without an instance id (not signed in yet) nothing is kept.
+    const instance=String(state.setup?.instance_id||'');
+    if(!instance)return;
+    try{sessionStorage.setItem(PROGRESS_KEY,JSON.stringify({instance,position,results,after,restart}));}catch(_){}
   }
+  function forget(){try{sessionStorage.removeItem(PROGRESS_KEY);}catch(_){}}
   function restore(){
     let saved=null;try{saved=JSON.parse(sessionStorage.getItem(PROGRESS_KEY)||'null');}catch(_){saved=null;}
     if(!saved||typeof saved!=='object')return;
+    // Progress of another instance on this address (a reinstall, a second container), or of any instance when this
+    // one is new and has no owner, is not ours: drop it and start at Welcome.
+    const instance=String(state.setup?.instance_id||'');
+    if(state.auth?.setup_required||!instance||saved.instance!==instance){forget();return;}
     if(Number.isInteger(saved.position))position=saved.position;
     if(saved.results&&typeof saved.results==='object'){
       for(const [key,item] of Object.entries(saved.results))if(S.step(key)&&item?.status==='done'&&typeof item.text==='string')results[key]={status:'done',text:item.text.slice(0,400)};
@@ -259,13 +267,13 @@
         await client.createOwner({username,password,setup_code:auth.setup_code_required?value('setupOwnerCode'):''});
         done('owner',`Owner account ${username} created.`);
         if(auth.method==='basic'){
-          // The browser asks for the new account on the start page; the app then returns here at the next step.
-          position=S.index('owner')+1;remember();location.assign('/');return 'leave';
+          // The browser asks for the new account on the start page; the app then returns to the setup.
+          location.assign('/');return 'leave';
         }
         state.auth=await client.getAuthStatus();
         if(!state.auth?.signed_in){
           // The account exists, so creating it again would fail: sign in instead.
-          position=S.index('owner')+1;remember();location.assign('/login?next=%2Fsetup');return 'leave';
+          location.assign('/login?next=%2Fsetup%23reach');return 'leave';
         }
         await loadFacts();
         return true;
@@ -275,19 +283,17 @@
     reach(card){
       const note=problemNote(['settings','setup']);if(note)card.append(note);
       const address=state.settings.AUTOSOURCARR_PUBLIC_URL||{},proxies=state.settings.AUTH_TRUSTED_PROXIES||{};
-      card.append(field('setupPublicUrl','Public address',{type:'url',inputmode:'url',autocomplete:'url',maxlength:'2048',placeholder:'https://manga.example.org',value:address.value||''},
+      // The built-in default (http://127.0.0.1:8282) is not something the owner set: the field then stays empty.
+      const shown=address.environment||address.saved?String(address.value||''):'',trustedNow=proxies.environment||proxies.saved?String(proxies.value||''):'';
+      card.append(field('setupPublicUrl','Public address',{type:'url',inputmode:'url',autocomplete:'url',maxlength:'2048',placeholder:'https://manga.example.org',value:shown},
         'The address you type to open AutoSourcarr from your phone, for example https://manga.example.org. The reader app needs it. Environment variable: AUTOSOURCARR_PUBLIC_URL.'));
       if(address.environment)card.append(p('This address is set by the environment variable AUTOSOURCARR_PUBLIC_URL. A value you save here is used instead.','setupHint'));
-      const remote=String(state.setup?.remote_address||'');
-      const hint=remote?(S.loopback(remote)?`This request came straight from this machine (${remote}), so no proxy is in front of AutoSourcarr right now.`:`This request came from ${remote}. If that is your reverse proxy, this is the address to trust.`):'';
-      card.append(field('setupProxies','Trusted proxy',{maxlength:'1024',placeholder:'172.18.0.3',value:proxies.value||'',autocomplete:'off',spellcheck:'false'},
-        'Only when a reverse proxy such as Nginx Proxy Manager or Authelia sits in front of AutoSourcarr: its address. Leave empty otherwise. Environment variable: AUTH_TRUSTED_PROXIES.'));
-      if(hint){
-        const row=el('div',{class:'setupRow'},el('span',{class:'setupHint','data-testid':'setup-remote',text:hint}));
-        if(remote&&!S.loopback(remote)&&!String(proxies.value||'').split(',').map(part=>part.trim()).includes(remote))
-          row.append(el('button',{type:'button',text:'Use this address',on:{click:()=>{const input=$('setupProxies');input.value=[input.value.trim(),remote].filter(Boolean).join(', ');input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();}}}));
-        card.append(row);
-      }
+      card.append(field('setupProxies','Trusted proxy',{maxlength:'1024',placeholder:'172.18.0.3',value:trustedNow,autocomplete:'off',spellcheck:'false'},
+        'Only when a reverse proxy such as Nginx Proxy Manager or Authelia sits in front of AutoSourcarr: the address of that one proxy. Leave empty otherwise. Environment variable: AUTH_TRUSTED_PROXIES.'));
+      card.append(p('Trusting a proxy means the app believes the user name this address sends. Enter only the address of the proxy itself, never a whole network or a gateway address that other containers share.','setupHint'));
+      // Shown as information only, and only when this request passed through a proxy; you type the address yourself.
+      const remote=state.setup?.forwarded?String(state.setup.remote_address||''):'';
+      if(remote)card.append(el('p',{class:'setupHint','data-testid':'setup-remote',text:`This request reached AutoSourcarr through a proxy, from ${remote}. Check in your proxy's settings that this is its own address before you enter it.`}));
       if(proxies.environment)card.append(p('The trusted proxy is set by the environment variable AUTH_TRUSTED_PROXIES. A value you save here is used instead.','setupHint'));
       card.append(p('A change here takes effect after AutoSourcarr restarts.','setupNote'));
       action=async()=>{
@@ -295,8 +301,8 @@
         const problem=S.addressProblem(url);
         if(problem){error(problem);$('setupPublicUrl').focus();return false;}
         const values={};
-        if(url!==String(address.value||''))values.AUTOSOURCARR_PUBLIC_URL=url;
-        if(trusted!==String(proxies.value||''))values.AUTH_TRUSTED_PROXIES=trusted;
+        if(url!==shown)values.AUTOSOURCARR_PUBLIC_URL=url;
+        if(trusted!==trustedNow)values.AUTH_TRUSTED_PROXIES=trusted;
         if(!Object.keys(values).length){
           if(!url){error('Enter the public address, or skip this step.');$('setupPublicUrl').focus();return false;}
           return true;
@@ -330,7 +336,7 @@
       const list=el('div',{id:'setupExtensions'});card.append(list);
       if(state.repositories.length)drawExtensions(list);
       action=async()=>{
-        const other=value('setupRepository'),wanted=[];
+        const other=value('setupRepository'),wanted=[];let added=0;
         if(!hasDefault&&$('setupKeiyoushi').checked&&!state.repositories.some(S.isKeiyoushi))wanted.push(S.KEIYOUSHI);
         if(other){
           const problem=S.addressProblem(other);
@@ -343,10 +349,12 @@
           try{
             found=found||await client.previewSourceRepository({url},{timeoutMs:15000});
             if(state.repositories.includes(found.url))continue;
-            const saved=await client.addSourceRepository({url:found.url,revision:state.repositoryRevision},{timeoutMs:15000});
+            added++;
+            const saved=await withRevision('repositories',()=>client.addSourceRepository({url:found.url,revision:state.repositoryRevision},{timeoutMs:15000}));
             if(Array.isArray(saved?.repositories))state.repositories=saved.repositories.map(item=>String(item?.url||'')).filter(Boolean);
             else state.repositories.push(found.url);
             if(saved?.revision)state.repositoryRevision=String(saved.revision);
+            if(saved?.restart_required)pendingSources=true;
           }catch(problem){
             // A stale revision means the list changed elsewhere: read it again so the next try works.
             await load('repositories');
@@ -357,8 +365,9 @@
         sourcesDone();
         const input=$('setupRepository');if(input)input.value='';
         const box=$('setupKeiyoushi');if(box&&state.repositories.some(S.isKeiyoushi)){box.checked=true;box.disabled=true;const text=$('setupKeiyoushiHint');if(text)text.textContent='Already added.';}
-        checked=null;preview.textContent=wanted.length?'Added. Loading the extension list…':'';
-        await drawExtensions(list,wanted.length>0);
+        checked=null;preview.textContent=added?'Added.':'';
+        if(added)pendingSources=true;
+        await drawExtensions(list);
         preview.textContent='';
         return 'stay';
       };
@@ -423,7 +432,7 @@
         const problem=S.addressProblem(values.url);
         if(problem){error(problem);$('setupSuwayomiUrl').focus();return false;}
         let saved;
-        try{saved=await client.addConnection({revision:String(state.connections?.revision||''),type:'suwayomi',values},{timeoutMs:25000});}
+        try{saved=await withRevision('connections',()=>client.addConnection({revision:String(state.connections?.revision||''),type:'suwayomi',values},{timeoutMs:25000}));}
         catch(failure){await load('connections');throw failure;}
         await load('connections');
         after=wantsImport?'imports':'';
@@ -450,11 +459,9 @@
           const saved=(state.connections?.connections||[]).find(item=>item.type===type);
           try{
             if(saved&&saved.editable!==false&&!!saved.enabled!==wanted){
-              const answer=await client.updateConnection(saved.id,{revision:String(state.connections.revision||''),enabled:wanted},{timeoutMs:25000});
-              if(answer?.revision)state.connections.revision=answer.revision;
+              await withRevision('connections',()=>client.updateConnection(saved.id,{revision:String(state.connections?.revision||''),enabled:wanted},{timeoutMs:25000}));
             }else if(!saved&&wanted){
-              const answer=await client.addConnection({revision:String(state.connections?.revision||''),type,enabled:true,values:{}},{timeoutMs:25000});
-              if(answer?.revision&&state.connections)state.connections.revision=answer.revision;
+              await withRevision('connections',()=>client.addConnection({revision:String(state.connections?.revision||''),type,enabled:true,values:{}},{timeoutMs:25000}));
             }
           }catch(problem){
             await load('connections');
@@ -475,7 +482,7 @@
       const group=el('fieldset',{class:'setupIcons'},el('legend',{text:'Icon'}));
       for(const [set,name] of S.ICON_SETS){
         const input=el('input',{type:'radio',name:'setupIconSet',id:'setupIcon_'+set,value:set,checked:set===chosen});input.checked=set===chosen;
-        group.append(el('label',{class:'setupIconChoice',for:'setupIcon_'+set},input,el('img',{src:iconPath(set,'app-icon-64.png'),width:'64',height:'64',alt:''}),el('span',{text:name})));
+        group.append(el('label',{class:'setupIconChoice',for:'setupIcon_'+set},el('img',{src:iconPath(set,'app-icon-64.png'),width:'64',height:'64',alt:''}),el('span',{class:'setupIconName'},input,document.createTextNode(name))));
       }
       card.append(group);
       if(saved.environment)card.append(p('The icon is set by the environment variable APP_ICON. An icon you choose here is used instead.','setupHint'));
@@ -521,15 +528,26 @@
   };
 
   /* ---- step helpers ---- */
+  /* Every save names the revision it is based on, and another step (or another tab) may have saved since this page
+     read it. So: read the current revision, save, and on a conflict read again and try once more before giving up. */
+  async function withRevision(name,send){
+    for(let attempt=0;;attempt++){
+      await load(name);
+      if(state.problems[name])throw state.problems[name];
+      try{return await send();}
+      catch(problem){
+        if(problem?.status!==409||attempt>0)throw problem;
+      }
+    }
+  }
   async function saveSettings(values){
-    if(!state.settingsRevision)await load('settings');
     try{
-      const saved=await client.saveSettings({revision:state.settingsRevision,values},{timeoutMs:20000});
+      const saved=await withRevision('settings',()=>client.saveSettings({revision:state.settingsRevision,values},{timeoutMs:20000}));
       await load('settings');
       return saved||{};
     }catch(problem){
       await load('settings');
-      if(problem.status===409){const failure=new Error('The settings were changed somewhere else in the meantime, so nothing was saved. Check the values and save again.');failure.status=409;throw failure;}
+      if(problem.status===409){const failure=new Error('The settings kept changing somewhere else while this was saved, so nothing was saved. Close other AutoSourcarr tabs, then save again.');failure.status=409;throw failure;}
       throw problem;
     }
   }
@@ -554,18 +572,44 @@
     for(const link of document.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon]'))link.href=link.getAttribute('href').split('?')[0]+stamp;
   }
   /* The searchable extension list: a first few installs here, everything else later under Sources. */
-  async function drawExtensions(target,refresh=false){
-    const own=drawn;
-    target.replaceChildren(el('h2',{text:'Install your first extensions'}),el('p',{class:'setupHint',role:'status',text:'Loading the extension list…'}));
-    let extensions=state.extensions;
-    if(!extensions||refresh){
-      try{extensions=await loadExtensions(refresh);}
-      catch(problem){
-        if(own!==drawn)return;
-        const retry=el('button',{type:'button',text:'Try again',on:{click:()=>drawExtensions(target,refresh)}});
-        target.replaceChildren(el('h2',{text:'Install your first extensions'}),p('The extension list could not be loaded: '+problem.message+' The sources engine may still be starting. Try again in a moment, or continue and install extensions later under Sources.','setupHint'),retry);
-        return;
+  /* The sources engine reads the repository list only when it is told to: after a repository was added it is applied
+     with the same call as "Restart sources" on the Sources page, and the list is asked for until it has extensions. */
+  let pendingSources=false,appliedSources=false;
+  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  async function applySources(alive){
+    let unread=[];
+    const answer=await client.restartSources({timeoutMs:120000});
+    pendingSources=false;appliedSources=true;
+    if(answer?.store_errors&&typeof answer.store_errors==='object')unread=Object.keys(answer.store_errors);
+    const deadline=Date.now()+60000;
+    for(;;){
+      let extensions=[];
+      try{extensions=await loadExtensions(true);}catch(_){extensions=[];}
+      if(extensions.length||Date.now()>=deadline||!alive())return unread;
+      await pause(3000);
+    }
+  }
+  async function drawExtensions(target){
+    const own=drawn,alive=()=>own===drawn,title=()=>el('h2',{text:'Install your first extensions'});
+    const retry=()=>el('button',{type:'button',text:'Try again',on:{click:()=>{pendingSources=true;drawExtensions(target);}}});
+    target.replaceChildren(title(),el('p',{class:'setupHint',role:'status',text:'Loading the extension list…'}));
+    let extensions=state.extensions,unread=[];
+    try{
+      if(!extensions&&!pendingSources)extensions=await loadExtensions();
+      // A list that is still empty although repositories are saved: the engine has not been told about them yet.
+      if(pendingSources||(!appliedSources&&state.repositories.length&&!(extensions||[]).length)){
+        unread=await applySources(alive);extensions=state.extensions||[];
       }
+    }catch(problem){
+      if(!alive())return;
+      target.replaceChildren(title(),p('The extension list could not be loaded: '+problem.message+' Your repositories are saved. The sources engine may still be starting: try again in a moment, or continue and install extensions later under Sources.','setupHint'),retry());
+      return;
+    }
+    if(!alive())return;
+    if(!extensions.length&&state.repositories.length){
+      const why=unread.length?'The sources engine could not read '+unread.join(', ')+'. Check the address, or try again later.':'The sources engine has not listed any extensions after a minute. It may still be reading the repository.';
+      target.replaceChildren(title(),p(why+' Your repositories are saved: try again, or continue and install extensions later under Sources.','setupHint'),retry());
+      drawSide();return;
     }
     if(own!==drawn)return;
     drawSide();
@@ -633,9 +677,13 @@
     if(completing)return completing;
     completing=(async()=>{
       try{
-        // Finish names the settings revision it is based on; read the current one first.
-        const fresh=await client.getSetup();
-        await client.finishSetup({revision:fresh.revision,transaction:uuid(),changes:{}},{timeoutMs:20000});
+        // Finish names the settings revision it is based on: read the current one first, and once more after a conflict.
+        let fresh;
+        for(let attempt=0;;attempt++){
+          fresh=await client.getSetup();
+          try{await client.finishSetup({revision:fresh.revision,transaction:uuid(),changes:{}},{timeoutMs:20000});break;}
+          catch(problem){if(problem?.status!==409||attempt>0)throw problem;}
+        }
         completed=true;state.setup={...fresh,fresh:false,completed:true};
         if(status?.isConnected)status.textContent='Setup is finished.';
         drawSide();

@@ -35,11 +35,14 @@ function rulesTests(){
   assert.match(S.already('owner',{auth:{method:'external',signed_in:true,user:'ada',role:'owner'}}).line,/sign-in portal names the user; AUTH_METHOD is set to external/);
   assert.match(S.already('owner',{auth:{method:'basic',signed_in:true,user:'ada',role:'owner'}}).line,/browser's sign-in window .*AUTH_METHOD is basic/);
   // A value from an environment variable counts as done and names the variable.
+  // The built-in default address is nobody's choice: not "already set" until it is saved or set by a variable.
+  assert.equal(S.already('reach',{...signed,settings:{AUTOSOURCARR_PUBLIC_URL:{value:'http://127.0.0.1:8282',environment:false,saved:false}}}).done,false);
+  assert.equal(S.mainLabel('reach',{...signed,settings:{AUTOSOURCARR_PUBLIC_URL:{value:'http://127.0.0.1:8282',environment:false,saved:false}}},{}),'Save address');
   const env={...signed,settings:{AUTOSOURCARR_PUBLIC_URL:{value:'https://manga.example.org',environment:true},APP_ICON:{value:'gold',environment:true,saved:false},AUTOSOURCARR_READER_API_TOKEN:{set:true,environment:true}}};
   assert.equal(S.already('reach',env).line,'Already set: https://manga.example.org. It is set by the environment variable AUTOSOURCARR_PUBLIC_URL.');
   assert.equal(S.already('icon',env).line,'Already set: Gold gear. It is set by the environment variable APP_ICON.');
   assert.equal(S.already('reader',env).line,'Already set: a reader key is saved. It is set by the environment variable AUTOSOURCARR_READER_API_TOKEN.');
-  assert.equal(S.already('reach',{...signed,settings:{AUTOSOURCARR_PUBLIC_URL:{value:'http://nas:8282',environment:false}}}).line,'Already set: http://nas:8282.');
+  assert.equal(S.already('reach',{...signed,settings:{AUTOSOURCARR_PUBLIC_URL:{value:'http://nas:8282',environment:false,saved:true}}}).line,'Already set: http://nas:8282.');
   // The default icon that nobody chose is not "already set"; a saved choice is.
   assert.equal(S.already('icon',{...signed,settings:{APP_ICON:{value:'classic',environment:false,saved:false}}}).done,false);
   assert.equal(S.already('icon',{...signed,settings:{APP_ICON:{value:'classic',environment:false,saved:true}}}).line,'Already set: Book and star.');
@@ -153,33 +156,38 @@ function page(routes,options={}){
 const settingItem=(key,value,extra={})=>({key,value,secret:false,is_set:!!value,overridden_by_environment:false,saved_in_app:false,...extra});
 function instance(overrides={}){
   // A new forms instance: no owner, nothing set; the test answers change as the setup acts.
-  const world={owner:false,signedIn:false,completed:false,settings:{AUTOSOURCARR_PUBLIC_URL:settingItem('AUTOSOURCARR_PUBLIC_URL',''),AUTH_TRUSTED_PROXIES:settingItem('AUTH_TRUSTED_PROXIES',''),APP_ICON:settingItem('APP_ICON','classic'),
+  const world={owner:false,signedIn:false,completed:false,instance:'inst-A',forwarded:false,hostKnows:false,conflicts:0,settings:{AUTOSOURCARR_PUBLIC_URL:settingItem('AUTOSOURCARR_PUBLIC_URL','http://127.0.0.1:8282'),AUTH_TRUSTED_PROXIES:settingItem('AUTH_TRUSTED_PROXIES',''),APP_ICON:settingItem('APP_ICON','classic'),
     AUTOSOURCARR_READER_API_TOKEN:{...settingItem('AUTOSOURCARR_READER_API_TOKEN',''),secret:true},MAIN_SUWAYOMI_URL:settingItem('MAIN_SUWAYOMI_URL','')},
     repositories:[],keys:[],connections:[],extensions:[{pkgName:'eu.kanade.tachiyomi.extension.all.mangadex',name:'MangaDex',lang:'all',isInstalled:false},{pkgName:'x.comick',name:'Comick',lang:'en',isInstalled:false}],revision:1,...overrides};
   const routes={
     'GET /api/v1/auth/status':()=>({method:'forms',setup_required:!world.owner,setup_code_required:!world.owner,signed_in:world.signedIn,user:world.signedIn?'ada':'',role:world.signedIn?'owner':'none',notice:null}),
     'POST /api/v1/auth/setup':request=>{if(request.body.setup_code!=='4711')return {__status:400,detail:'The setup code is not right.'};world.owner=true;world.signedIn=true;return {ok:true};},
-    'GET /api/v1/setup':()=>({completed:world.completed,revision:'config-'+world.revision,fields:[],setup_revision:1,completed_revision:world.completed?(world.completedRevision??1):null,changes:world.completed?(world.changes||[]):[{revision:1,notes:['Setup is now a full page.']}],fresh:!world.completed,ask:false,remote_address:'172.18.0.3',can_restart:false}),
+    'GET /api/v1/setup':()=>({completed:world.completed,revision:'config-'+world.revision,fields:[],setup_revision:1,completed_revision:world.completed?(world.completedRevision??1):null,changes:world.completed?(world.changes||[]):[{revision:1,notes:['Setup is now a full page.']}],fresh:!world.completed,ask:false,forwarded:world.forwarded,remote_address:world.forwarded?'172.18.0.3':null,instance_id:world.instance,can_restart:false}),
     'GET /api/v1/settings':()=>({revision:'config-'+world.revision,groups:[{name:'All',items:Object.values(world.settings)}]}),
     'PUT /api/v1/settings':request=>{
       if(world.failSettings){const error=world.failSettings;world.failSettings=null;return error;}
+      // As the server: a save must name the current revision, and anything that writes config.json moves it on.
+      if(world.conflicts>0){world.conflicts--;world.revision++;return {__status:409,detail:'Settings changed elsewhere. Reload before saving; your changes were not applied.'};}
+      if(request.body.revision!=='config-'+world.revision)return {__status:409,detail:'Settings changed elsewhere. Reload before saving; your changes were not applied.'};
       for(const [key,value] of Object.entries(request.body.values)){world.settings[key]={...world.settings[key],value,is_set:!!value,saved_in_app:true,overridden_by_environment:false};}
-      world.revision++;return {revision:'config-'+world.revision,restart_required:true,changed_keys:Object.keys(request.body.values)};
+      world.revision_before_last=world.revision;world.revision++;return {revision:'config-'+world.revision,restart_required:true,changed_keys:Object.keys(request.body.values)};
     },
     'GET /api/v1/source-repositories':()=>({revision:'repo-1',repositories:world.repositories.map(url=>({url,name:'Repository'}))}),
     'POST /api/v1/source-repositories/preview':request=>({url:request.body.url,name:'Keiyoushi',format:'index.pb',extension_count:2}),
-    'POST /api/v1/source-repositories':request=>{world.repositories.push(request.body.url);return {revision:'repo-2',repositories:world.repositories.map(url=>({url}))};},
-    'GET /api/v1/source-extensions':()=>({extensions:world.extensions}),
-    'GET /api/v1/source-extensions?refresh=true':()=>({extensions:world.extensions}),
+    'POST /api/v1/source-repositories':request=>{world.repositories.push(request.body.url);return {revision:'repo-2',restart_required:true,repositories:world.repositories.map(url=>({url}))};},
+    // The sources engine lists extensions only after it was told about the repositories.
+    'GET /api/v1/source-extensions':()=>({extensions:world.hostKnows?world.extensions:[]}),
+    'GET /api/v1/source-extensions?refresh=true':()=>({extensions:world.hostKnows?world.extensions:[]}),
+    'POST /api/v1/source-browser/restart':()=>{world.hostKnows=true;return {__status:202,queued:true};},
     'POST /api/v1/source-extensions/eu.kanade.tachiyomi.extension.all.mangadex/action':()=>{world.extensions[0].isInstalled=true;return {extension:world.extensions[0]};},
     'GET /api/v1/keys':()=>({keys:world.keys}),
     'POST /api/v1/keys':request=>{const key={id:'k1',name:request.body.name,kind:request.body.kind,revoked:false};world.keys.push(key);return {...key,secret:'reader-secret-123'};},
     'GET /api/v1/reader-extension/setup':()=>({repository_url:'https://manga.example.org/api/reader/repo/index.min.json',mihon_link:'mihon://extension-store?url=x',tachiyomi_link:'tachiyomi://add-repo?url=x',slots:[{slot:1,source_name:'AutoSourcarr (1)',settings_text:'Address: https://manga.example.org\nKey: '}],warnings:[]}),
     'GET /api/v1/connections':()=>({revision:'conn-'+world.connections.length,types:[{type:'anilist',purpose:'Looks up AniList titles.'}],connections:world.connections}),
-    'POST /api/v1/connections':request=>{const connection={id:request.body.type+'-1',type:request.body.type,enabled:request.body.enabled!==false,editable:true,source:'saved',values:request.body.values||{}};world.connections.push(connection);return {revision:'conn-'+world.connections.length,connection,notice:''};},
+    'POST /api/v1/connections':request=>{const connection={id:request.body.type+'-1',type:request.body.type,enabled:request.body.enabled!==false,editable:true,source:'saved',values:request.body.values||{}};world.connections.push(connection);world.revision++;return {revision:'conn-'+world.connections.length,connection,notice:''};},
     'PUT /api/v1/connections/anilist-1':request=>{world.connections.find(item=>item.id==='anilist-1').enabled=request.body.enabled;return {revision:'conn-x'};},
     'GET /api/v1/imports':()=>({runs:[]}),
-    'POST /api/v1/setup/finish':request=>{if(world.failFinish){world.failFinish=false;return {__status:409,detail:'Settings changed elsewhere.'};}world.completed=true;world.completedRevision=1;return {completed:true,changed:[],restart_required:false,transaction:request.body.transaction};}
+    'POST /api/v1/setup/finish':request=>{if(world.failFinish){world.failFinish=false;return {__status:409,detail:'Settings changed elsewhere.'};}if(world.finishDown){world.finishDown=false;return {__status:500,detail:'The disk is full.'};}world.completed=true;world.completedRevision=1;return {completed:true,changed:[],restart_required:false,transaction:request.body.transaction};}
   };
   return {world,routes};
 }
@@ -206,13 +214,17 @@ async function firstRun(){
   assert.match(p.text('setupError'),/The setup code is not right\. Try again\./);assert.equal(p.$('setupNext').disabled,false);assert.equal(p.state().title,'Owner account');
   await p.type('setupOwnerCode','4711');await p.next();
   assert.deepEqual(p.sent('POST','/api/v1/auth/setup')[1].body,{username:'ada',password:'correct horse',setup_code:'4711'});
-  // How you reach the app: skippable now; the address this request came from is the hint for the trusted proxy.
+  // How you reach the app: skippable now. The built-in default address is not shown as set: the field is empty.
   assert.deepEqual(p.state(),{title:'How you reach the app',next:'Save address',skip:true,back:true,progress:'Step 3 of 9'});
-  assert(p.card().includes('This request came from 172.18.0.3.')&&p.card().includes('AUTOSOURCARR_PUBLIC_URL')&&p.card().includes('AUTH_TRUSTED_PROXIES')&&p.card().includes('takes effect after AutoSourcarr restarts'));
+  assert.equal(p.$('setupPublicUrl').value,'');assert.equal(p.$('setupPublicUrl').getAttribute('placeholder'),'https://manga.example.org');
+  assert(!p.card().includes('Already set')&&!p.card().includes('127.0.0.1'));
+  assert(p.card().includes('AUTOSOURCARR_PUBLIC_URL')&&p.card().includes('AUTH_TRUSTED_PROXIES')&&p.card().includes('takes effect after AutoSourcarr restarts'));
+  // No address is offered to trust with one click, and none is shown for a direct request.
+  assert.equal(p.button('Use this address'),null);assert(!p.card().includes('172.18.0.3'));
+  assert(p.card().includes('the app believes the user name this address sends')&&p.card().includes('never a whole network or a gateway address'));
   await p.next();assert.equal(p.text('setupError'),'Enter the public address, or skip this step.');
   await p.type('setupPublicUrl','manga.example.org');await p.next();assert.match(p.text('setupError'),/starts with http/);
-  await p.type('setupPublicUrl','https://manga.example.org');
-  await p.button('Use this address').emit('click');assert.equal(p.$('setupProxies').value,'172.18.0.3');
+  await p.type('setupPublicUrl','https://manga.example.org');await p.type('setupProxies','172.18.0.3');
   // A failed save keeps the step, explains, and never leaves the buttons disabled.
   world.failSettings={__status:500,detail:'The disk is full.'};await p.next();
   assert.equal(p.text('setupError'),'The disk is full. Try again, or skip this step and do it later in Settings.');
@@ -226,6 +238,10 @@ async function firstRun(){
   assert.deepEqual(p.sent('POST','/api/v1/source-repositories/preview')[0].body,{url:S.KEIYOUSHI});
   assert.deepEqual(p.sent('POST','/api/v1/source-repositories')[0].body,{url:S.KEIYOUSHI,revision:'repo-1'});
   assert.deepEqual(p.state(),{title:'Sources',next:'Continue',skip:true,back:true,progress:'Step 4 of 9'});
+  // The new repository is applied to the sources engine, and only then does the list have extensions.
+  assert.equal(p.sent('POST','/api/v1/source-browser/restart').length,1);
+  assert(p.requests.findIndex(r=>r.path==='/api/v1/source-browser/restart')>p.requests.findIndex(r=>r.method==='POST'&&r.path==='/api/v1/source-repositories'));
+  assert(!p.card().includes('No extensions were found'));
   assert.equal(p.$('setupKeiyoushi').disabled,true);assert(p.card().includes('MangaDex')&&p.card().includes('Comick'));
   // The list is searchable, and a search is not something to save.
   await p.type('setupExtensionSearch','dex');assert(p.card().includes('MangaDex')&&!p.card().includes('Comick'));assert.equal(p.state().next,'Continue');
@@ -254,12 +270,20 @@ async function firstRun(){
   assert.deepEqual(p.state(),{title:'App icon',next:'Use this icon',skip:true,back:true,progress:'Step 8 of 9'});
   const previews=p.body.all(node=>node.tagName==='IMG'&&node.parent?.getAttribute('class')==='setupIconChoice').map(node=>node.getAttribute('src'));
   assert.deepEqual(previews,['/static/icons/app-icon-64.png','/static/icons/gold/app-icon-64.png','/static/icons/gear10/app-icon-64.png']);
+  // The three icons are radio buttons of one group.
+  const radios=p.body.all(node=>node.tagName==='INPUT'&&node.type==='radio');
+  assert.deepEqual(radios.map(node=>[node.name,node.value,node.checked]),[['setupIconSet','classic',true],['setupIconSet','gold',false],['setupIconSet','gear10',false]]);
+  assert.equal(radios[0].parent.parent.parent.tagName,'FIELDSET');
+  // The metadata step saved since this page read the settings: the icon save reads the current revision first.
+  // Another tab saving in between is a conflict: the setup reads again and tries once more, without an error.
+  world.conflicts=1;const before=p.sent('PUT','/api/v1/settings').length;
   p.$('setupIcon_classic').checked=false;await p.tick('setupIcon_gold',true);await p.next();
-  assert.deepEqual(p.sent('PUT','/api/v1/settings').at(-1).body.values,{APP_ICON:'gold'});
+  assert.equal(p.sent('PUT','/api/v1/settings').length,before+2);assert.equal(p.text('setupError'),'');
+  assert.deepEqual(p.sent('PUT','/api/v1/settings').at(-1).body,{revision:'config-'+world.revision_before_last,values:{APP_ICON:'gold'}});
   // Finish: reaching it completes setup; one line per step with what was done or a Skipped mark.
   assert.deepEqual(p.state(),{title:'Finish',next:'Open AutoSourcarr',skip:false,back:true,progress:'Step 9 of 9'});
   assert.equal(p.sent('POST','/api/v1/setup/finish').length,1);
-  assert.deepEqual(p.sent('POST','/api/v1/setup/finish')[0].body,{revision:'config-3',transaction:'11111111-2222-4333-8444-555555555555',changes:{}});
+  assert.deepEqual(p.sent('POST','/api/v1/setup/finish')[0].body,{revision:'config-'+world.revision,transaction:'11111111-2222-4333-8444-555555555555',changes:{}});
   const lines=p.body.all(node=>node.tagName==='LI'&&node.getAttribute('data-step')).map(node=>[node.getAttribute('data-step'),node.getAttribute('data-status')]);
   assert.deepEqual(lines,[['owner','done'],['reach','done'],['sources','done'],['reader','done'],['library','skipped'],['metadata','done'],['icon','done']]);
   const card=p.card();
@@ -280,7 +304,7 @@ async function secondRun(){
   world.settings.AUTOSOURCARR_PUBLIC_URL=settingItem('AUTOSOURCARR_PUBLIC_URL','https://manga.example.org',{overridden_by_environment:true});
   world.settings.APP_ICON=settingItem('APP_ICON','gear10',{overridden_by_environment:true});
   world.settings.MAIN_SUWAYOMI_URL=settingItem('MAIN_SUWAYOMI_URL','http://suwayomi:4567',{overridden_by_environment:true});
-  world.extensions[0].isInstalled=true;
+  world.extensions[0].isInstalled=true;world.hostKnows=true;world.forwarded=true;
   const p=page(routes);await settle();
   // Welcome says what changed since the setup this instance completed, and leaving is offered.
   assert(p.card().includes('What changed in setup')&&p.card().includes('New step: choose the app icon.'));assert.equal(p.$('setupLeave').hidden,false);
@@ -291,10 +315,13 @@ async function secondRun(){
   // Set by an environment variable: shown as done, not asked again, and continuing saves nothing.
   assert.equal(p.state().next,'Continue');
   assert(p.card().includes('Already set: https://manga.example.org. It is set by the environment variable AUTOSOURCARR_PUBLIC_URL.'));
+  // Behind a proxy the address the request came from is shown as information, never as a button.
+  assert.match(p.body.find(node=>node.getAttribute('data-testid')==='setup-remote').textContent,/through a proxy, from 172\.18\.0\.3\. Check in your proxy's settings/);
+  assert.equal(p.button('Use this address'),null);
   await p.next();assert.equal(p.sent('PUT','/api/v1/settings').length,0);
   assert.deepEqual(p.state(),{title:'Sources',next:'Continue',skip:true,back:true,progress:'Step 4 of 9'});
   assert(p.card().includes('Already set: 1 repository and 1 installed extension.'));assert.equal(p.$('setupKeiyoushi').disabled,true);
-  await p.next();assert.equal(p.sent('POST','/api/v1/source-repositories').length,0);
+  await p.next();assert.equal(p.sent('POST','/api/v1/source-repositories').length,0);assert.equal(p.sent('POST','/api/v1/source-browser/restart').length,0);
   assert(p.card().includes('Already set: 1 reader key.'));assert.equal(p.state().next,'Continue');
   // Editing a done step brings the action back.
   await p.type('setupReaderName','Tablet');assert.equal(p.state().next,'Create reader key');
@@ -313,15 +340,44 @@ async function secondRun(){
   assert.equal(stepButtons.length,7);assert.equal(stepButtons[2].getAttribute('aria-label'),'Go back to Address (done)');
   assert.equal(p.$('setupSteps').find(node=>node.getAttribute('aria-current')==='step').textContent,'8App icon');
   await stepButtons[2].emit('click');assert.equal(p.state().title,'How you reach the app');
-  await p.session.set('autosourcarr.setup.progress',JSON.stringify({position:7,results:{library:{status:'done',text:'The backup import opens when you finish setup.'}},after:'imports',restart:false}));
-  // A reload continues where the setup was; a failed Finish says so and "Open AutoSourcarr" tries again.
+  await p.session.set('autosourcarr.setup.progress',JSON.stringify({instance:'inst-A',position:7,results:{library:{status:'done',text:'The backup import opens when you finish setup.'}},after:'imports',restart:false}));
+  // A reload continues where the setup was. A revision conflict at Finish is retried once without bothering the owner;
+  // any other failure says so, and "Open AutoSourcarr" tries again.
   world.failFinish=true;
-  const again=page(routes,{session:Object.fromEntries(p.session)});await settle();
+  let again=page(routes,{session:Object.fromEntries(p.session)});await settle();
   assert.equal(again.state().title,'App icon');await again.next();
-  assert.equal(again.state().title,'Finish');assert.match(again.text('setupFinishStatus'),/could not be marked as finished yet: Settings changed elsewhere\./);
+  assert.equal(again.state().title,'Finish');assert.equal(again.text('setupFinishStatus'),'Setup is finished.');assert.equal(again.sent('POST','/api/v1/setup/finish').length,2);
+  world.finishDown=true;
+  again=page(routes,{session:Object.fromEntries(p.session)});await settle();await again.next();
+  assert.match(again.text('setupFinishStatus'),/could not be marked as finished yet: The disk is full\./);
   assert(again.card().includes('The backup import opens next.'));
   await again.next();
   assert.equal(again.sent('POST','/api/v1/setup/finish').length,2);assert.equal(again.location.assigned,'/');assert.equal(again.session.get('autosourcarr.setup.after'),'imports');
+}
+
+async function conflictsAndProgress(){
+  // A conflict that does not go away is reported after exactly one retry, and the buttons work again.
+  const {world,routes}=instance({owner:true,signedIn:true,completed:true});
+  const progress=position=>({'autosourcarr.setup.progress':JSON.stringify({instance:'inst-A',position,results:{},after:'',restart:false})});
+  let p=page(routes,{session:progress(7)});await settle();
+  assert.equal(p.state().title,'App icon','progress of this instance is resumed');
+  world.conflicts=2;await p.tick('setupIcon_gold',true);await p.next();
+  assert.equal(p.sent('PUT','/api/v1/settings').length,2);assert.match(p.text('setupError'),/kept changing somewhere else .* nothing was saved\. Close other AutoSourcarr tabs, then save again\./);
+  assert.equal(p.state().title,'App icon');assert.equal(p.$('setupNext').disabled,false);
+  await p.next();assert.equal(p.state().title,'Finish');
+  // Progress the browser kept for another instance on the same address is dropped.
+  world.instance='inst-B';
+  p=page(routes,{session:progress(7)});await settle();
+  assert.equal(p.state().title,'Welcome');assert(!p.session.has('autosourcarr.setup.progress'));
+  // So is any progress when the instance is new and has no owner, even with a matching id.
+  const fresh=instance();
+  p=page(fresh.routes,{session:progress(1)});await settle();
+  assert.equal(p.state().title,'Welcome');assert(!p.session.has('autosourcarr.setup.progress'));
+  // Nothing is kept before sign-in (there is no instance to key it by); after the owner is created it is keyed.
+  await p.next();assert(!p.session.has('autosourcarr.setup.progress'));
+  await p.type('setupOwnerName','ada');await p.type('setupOwnerPassword','correct horse');await p.type('setupOwnerConfirm','correct horse');await p.type('setupOwnerCode','4711');await p.next();
+  assert.equal(JSON.parse(p.session.get('autosourcarr.setup.progress')).instance,'inst-A');
+  // A list that stays empty after the restart says so and offers to try again (no endless wait is tested here).
 }
 
 async function signedOut(){
@@ -362,6 +418,7 @@ function files(){
   files();
   await firstRun();
   await secondRun();
+  await conflictsAndProgress();
   await signedOut();
   console.log('PASS first-boot setup: step order, skipping, already-set state, summary, a first run, a second run and the signed-out case');
 })().catch(error=>{console.error(error);process.exitCode=1;});

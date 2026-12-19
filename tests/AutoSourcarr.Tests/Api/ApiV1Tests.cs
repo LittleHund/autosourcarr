@@ -133,6 +133,19 @@ public static class ApiV1Tests
                 Check.Equal(JsonValueKind.Null, root.GetProperty("completed_revision").ValueKind);
                 Check.Equal(SetupRevisions.All.Count, root.GetProperty("changes").GetArrayLength());
                 revision = root.GetProperty("revision").GetString()!;
+                // No forwarding headers: no proxy is reported and no address is given to trust.
+                Check.True(!root.GetProperty("forwarded").GetBoolean() && root.GetProperty("remote_address").ValueKind == JsonValueKind.Null, "direct request");
+                Check.Equal("run-1234", root.GetProperty("instance_id").GetString());
+            }
+            using (var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/setup"))
+            {
+                request.Headers.Add("X-Admin-Token", "admin");
+                request.Headers.Add("X-Forwarded-For", "203.0.113.77");
+                using var response = client.SendAsync(request).GetAwaiter().GetResult();
+                var text = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                using var viaProxy = JsonDocument.Parse(text);
+                Check.True(viaProxy.RootElement.GetProperty("forwarded").GetBoolean(), "forwarding headers are reported");
+                Check.True(!text.Contains("203.0.113.77", StringComparison.Ordinal), "a header value is never echoed");
             }
             // Nothing was finished yet, so there is no notice to hide.
             Send(client, HttpMethod.Post, "/api/v1/setup/dismiss", "admin", $$"""{"revision":{{SetupRevisions.Current}}}""", HttpStatusCode.Conflict);
@@ -344,7 +357,7 @@ public static class ApiV1Tests
 
     private static IHost Start(string root, AutoSourcarrSettings settings, Action<IEndpointRouteBuilder>? extra = null)
     {
-        var services = new ApiV1Services(() => settings, root, null);
+        var services = new ApiV1Services(() => settings, root, null) { InstanceId = "run-1234" };
         var host = new HostBuilder().ConfigureWebHost(builder => builder.UseTestServer()
             .ConfigureServices(collection => collection.AddRouting())
             .Configure(app =>

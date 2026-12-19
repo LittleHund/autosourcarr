@@ -52,7 +52,11 @@ public sealed record UpdateNoticeResponse(bool Present, UpdateNotice? Notice);
 public sealed record SetupView(bool Completed, string Revision, IReadOnlyList<JsonObject> Fields, JsonObject? Cleanup,
     bool RestartRequired, bool Integrated, bool CanRestart, ReaderConfigResult ReaderBuild,
     // 0.6.0 first-boot setup. Revision above is the config.json revision; these describe the setup itself.
-    int SetupRevision, int? CompletedRevision, IReadOnlyList<SetupRevisionNote> Changes, bool Fresh, bool Ask, string? RemoteAddress);
+    int SetupRevision, int? CompletedRevision, IReadOnlyList<SetupRevisionNote> Changes, bool Fresh, bool Ask,
+    // Forwarded: this request carried forwarding headers, so a reverse proxy is in front; only then is the address it
+    // came from (RemoteAddress) given, as information. InstanceId: this run of the app, so progress the browser kept
+    // for another instance on the same address is not resumed.
+    bool Forwarded, string? RemoteAddress, string InstanceId);
 
 public sealed record SetupDismissRequest(int Revision);
 
@@ -149,6 +153,9 @@ public sealed class ApiV1Services
     public Func<string, DatabaseMoveResult>? MoveDatabase { get; }
     /// <summary>Checks a move target before the move is queued (absolute, mounted, empty, writable, not linked).</summary>
     public Func<string, string>? CheckDatabaseTarget { get; init; }
+
+    /// <summary>0.6.0: the id of this run (RuntimeIdentity.InstanceId, as in /api/v1/health); empty in hosts without one.</summary>
+    public string InstanceId { get; init; } = "";
     /// <summary>Phase 3: the task list, job queue, single event stream, grouped errors and diagnostics download.</summary>
     public TaskRegistry? Tasks { get; init; }
     /// <summary>Source engine, browser, attention and compatibility routes (phase 4); null answers 503.</summary>
@@ -270,7 +277,7 @@ public sealed class ApiV1Services
     /// 0.6.0: fresh = setup was never finished (the full-page setup opens); ask = it was finished at an older
     /// revision that the owner has not declined yet (a notice offers it, with the changes since then).
     /// </summary>
-    public SetupView Setup(string? remoteAddress = null)
+    public SetupView Setup(string? remoteAddress = null, bool forwarded = false)
     {
         var revision = Editor.Revision();
         var effective = Editor.Effective();
@@ -304,7 +311,7 @@ public sealed class ApiV1Services
         return new(state?.Completed == true, revision, fields, state?.Completed == true ? Backups?.Cleanup?.Last() : null, state?.RestartRequired == true,
             Settings().AppServicesMode == "integrated", CanRestart, Reader(effective),
             SetupRevisions.Current, completed, SetupRevisions.Since(completed ?? 0), completed is null,
-            SetupRevisions.Seen(state) is { } seen && seen < SetupRevisions.Current, remoteAddress);
+            SetupRevisions.Seen(state) is { } seen && seen < SetupRevisions.Current, forwarded, forwarded ? remoteAddress : null, InstanceId);
     }
 
     public ReaderConfigResult Reader(IReadOnlyDictionary<string, string?> values) => ReaderConfigCheck.Evaluate(values,
@@ -362,6 +369,9 @@ public sealed class ApiContractMetadata
 
 public static class ApiV1Endpoints
 {
+    /// <summary>0.6.0: headers a reverse proxy adds; the setup only reports whether one of them was there.</summary>
+    private static readonly string[] ForwardingHeaders = ["X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host", "Forwarded", "X-Real-IP"];
+
     public static RouteGroupBuilder MapApiV1(this IEndpointRouteBuilder endpoints, ApiV1Services services)
     {
         var group = endpoints.MapGroup("/api/v1")
@@ -469,7 +479,9 @@ public static class ApiV1Endpoints
                 context.Response.Headers.CacheControl = "no-store";
                 // The address this request came from, as the app sees it: the hint for AUTH_TRUSTED_PROXIES in the setup.
                 var remote = context.Connection.RemoteIpAddress is { } address ? (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString() : null;
-                return Guarded(() => Results.Json(services.Setup(remote), json.SetupView));
+                // Only the presence of forwarding headers is reported, never what they say.
+                var forwarded = ForwardingHeaders.Any(context.Request.Headers.ContainsKey);
+                return Guarded(() => Results.Json(services.Setup(remote, forwarded), json.SetupView));
             }))
             .WithName("getSetup")
             .WithSummary("Setup state: the setup revision, the one this instance completed, what changed since (changes), fresh and ask; plus the settings fields with their current values (secrets show only whether one is saved).")

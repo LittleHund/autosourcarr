@@ -54,7 +54,8 @@
     }
     if(key==='reach'){
       const item=setting(state,'AUTOSOURCARR_PUBLIC_URL');
-      if(!item?.value)return none;
+      // The built-in default is not the owner's choice: only a saved value or an environment variable counts.
+      if(!item?.value||!(item.environment||item.saved))return none;
       return {done:true,line:`Already set: ${item.value}.${fromEnvironment(item,'AUTOSOURCARR_PUBLIC_URL')}`};
     }
     if(key==='sources'){

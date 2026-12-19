@@ -557,6 +557,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             {
                 CheckDatabaseTarget = path => DatabaseRelocation.CheckTarget(owner.Database, path),
                 Tasks = owner.Tasks, Jobs = owner.Jobs, Events = owner.Events, Errors = owner.Errors, Access = owner._access,
+                InstanceId = owner.Identity.InstanceId,
                 Updates = owner._updates,
                 SourceInventory = new SourceInventoryServices
                 {
