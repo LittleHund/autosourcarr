@@ -90,7 +90,9 @@ public sealed class SecurityLog
 /// 50 different names in the window or the whole table is full. Then no new entry is created; the attempt is counted
 /// on the address entry and the name entry when they exist, and it is checked after the longest delay (30 s), so a
 /// shared proxy address is not locked out by a flood from other addresses. It is refused only when that address's
-/// own attempts in the window pass 100, or the name already has 20 attempts (the limit a pair has): one address
+/// own attempts made at capacity pass 100. Attempts on one name from addresses it never signed in from take turns
+/// (one per 30 s, refused when the queue would pass 5 minutes), so a name cannot be guessed without limit; an address
+/// the name signed in from before is exempt from that queue, so its owner is not locked out: one address
 /// cannot guess without limit. Names an address already tried keep their own limit; the admin token, API keys and
 /// open sessions are not affected. Expired entries are removed at most once a minute, not in a full pass on every attempt.
 /// </summary>
@@ -101,6 +103,20 @@ public sealed class LoginThrottle(Func<DateTimeOffset>? clock = null)
     public const int AttemptLimit = 20;
     /// <summary>At capacity: attempts of one address in the window after which its new pairs are refused.</summary>
     public const int AddressLimitAtCapacity = 100;
+    /// <summary>At capacity: how far ahead attempts on one name may be queued before further ones are refused.</summary>
+    public static readonly TimeSpan NameQueueLimit = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan NameSlot = TimeSpan.FromSeconds(30);
+    private const int Slots = 1 << 16, RememberedAddresses = 8;
+    // Fixed-size, so they can never be "full": an attempt made at capacity is always counted. The index is salted per
+    // process, so an attacker cannot aim at somebody else's slot; a collision only makes two keys share a count.
+    private readonly long _salt = Random.Shared.NextInt64();
+    private readonly (int Count, long Since)[] _addressSlots = new (int, long)[Slots];
+    private readonly long[] _nameNext = new long[Slots];
+    // Addresses a name signed in from successfully (newest last). Only a correct password adds one, so nobody can fill it.
+    private readonly Dictionary<string, List<string>> _goodAddresses = new(StringComparer.Ordinal);
+
+    private int Slot(string key) => (int)((uint)HashCode.Combine(key, _salt) % Slots);
+
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(15), PruneEvery = TimeSpan.FromMinutes(1);
     private readonly Dictionary<string, string> _pairAddress = new(StringComparer.Ordinal); // pair bucket -> its address
     private readonly Dictionary<string, int> _names = new(StringComparer.Ordinal);          // address -> pair buckets it holds
@@ -128,11 +144,20 @@ public sealed class LoginThrottle(Func<DateTimeOffset>? clock = null)
                 // At capacity the table does not grow, but nobody is locked out by other people's attempts (a shared proxy
                 // address, a flood): the attempt is counted where an entry exists and checked at the longest delay. Only
                 // this address's own volume, or a name that is itself under attack, refuses it.
-                var named = Count("n:" + key);
-                var own = Count("a:" + address);
-                if (_attempts.TryGetValue("a:" + address, out var known)) { known.Add(now); own++; }
-                if (_attempts.TryGetValue("n:" + key, out var sameName)) sameName.Add(now);
-                return own > AddressLimitAtCapacity || named >= AttemptLimit ? null : TimeSpan.FromSeconds(30);
+                // The address is always counted, and refused on its own volume.
+                ref var mine = ref _addressSlots[Slot("a:" + address)];
+                if (now.Ticks - mine.Since >= Window.Ticks || now.Ticks < mine.Since) mine = (0, now.Ticks);
+                if (++mine.Count > AddressLimitAtCapacity) return null;
+                // An address this name signed in from before is never held up by other people's attempts on the name.
+                if (_goodAddresses.TryGetValue(key, out var good) && good.Contains(address)) return NameSlot;
+                // Everyone else takes turns on the name: one attempt per 30 s whatever the number of addresses, so
+                // guessing one name is bounded, and the owner of the name (see above) is not locked out by it.
+                ref var next = ref _nameNext[Slot("n:" + key)];
+                var start = Math.Max(next, now.Ticks);
+                var wait = TimeSpan.FromTicks(start - now.Ticks) + NameSlot;
+                if (wait > NameQueueLimit) return null;
+                next = start + NameSlot.Ticks;
+                return wait;
             }
             var count = Math.Max(Count("a:" + address), Count("n:" + key));
             foreach (var bucket in new[] { "a:" + address, "n:" + key, pair })
@@ -164,7 +189,13 @@ public sealed class LoginThrottle(Func<DateTimeOffset>? clock = null)
     public void Succeeded(string address, string name)
     {
         var key = NameKey(name);
-        lock (_gate) { _attempts.Remove("a:" + address); _attempts.Remove("n:" + key); Drop("p:" + key + "|" + address); }
+        lock (_gate)
+        {
+            _attempts.Remove("a:" + address); _attempts.Remove("n:" + key); Drop("p:" + key + "|" + address);
+            if (!_goodAddresses.TryGetValue(key, out var good)) _goodAddresses[key] = good = [];
+            good.Remove(address); good.Add(address);
+            if (good.Count > RememberedAddresses) good.RemoveAt(0);
+        }
     }
 
     private int Count(string key)

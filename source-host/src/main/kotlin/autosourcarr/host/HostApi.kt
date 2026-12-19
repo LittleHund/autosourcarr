@@ -501,7 +501,10 @@ class HostApi(
         when {
             parts.size == 3 && parts[2] == "thumbnail" -> {
                 val url = manga.thumbnailUrl ?: throw NoSuchElementException("This title has no cover")
-                sendImage(exchange, backoff.run(source.id) { runBlocking { source.getImage(Page(0, imageUrl = url)) } })
+                // 0.6.0: a cover is a plain GET with the source's client and headers (as Suwayomi does). It must not go
+                // through getImage: sources build page requests from their own page url format (MangaDex splits it and
+                // failed every cover with "Index: 1, Size: 1").
+                sendImage(exchange, backoff.run(source.id) { source.client.newCall(eu.kanade.tachiyomi.network.GET(url, source.headers)).execute() })
             }
             parts.size == 6 && parts[2] == "chapter" && parts[4] == "page" -> {
                 val order = parts[3].toIntOrNull() ?: throw IllegalArgumentException("Bad chapter index")
