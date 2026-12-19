@@ -34,7 +34,7 @@ public static class AccessControlTests
             for (var i = 0; i < LoginThrottle.MaxNamesPerAddress; i++) Check.True(throttle.Before("10.0.0.1", "name" + i) is not null);
             // At capacity: slowed to the longest delay and the table does not grow; the address's own attempts are still counted,
             // so past 100 in the window its further new names are refused (it cannot guess without limit).
-            var free = LoginThrottle.AddressLimitAtCapacity - LoginThrottle.MaxNamesPerAddress;
+            var free = LoginThrottle.AddressLimitAtCapacity; // at-capacity attempts are counted in their own bounded table
             for (var i = 0; i < 500; i++)
                 Check.Equal(i < free ? TimeSpan.FromSeconds(30) : (TimeSpan?)null, throttle.Before("10.0.0.1", "new" + i));
             Check.Equal(1 + 2 * LoginThrottle.MaxNamesPerAddress, throttle.Buckets);
@@ -50,6 +50,14 @@ public static class AccessControlTests
             Check.Equal(TimeSpan.FromSeconds(30), shared.Before("10.0.9.9", "OWNER "));
             Check.Equal(TimeSpan.FromSeconds(30), shared.Before("10.0.9.9", "owner")); // a full name entry slows, it never locks the name out for other addresses
             Check.Equal(held, shared.Buckets);
+            // A name is refused at capacity only far above the pair limit, so it cannot be guessed without limit from one
+            // address that is itself at capacity, and cannot be locked out cheaply from elsewhere.
+            var flood = new LoginThrottle(() => now);
+            for (var i = 0; i < LoginThrottle.MaxNamesPerAddress; i++) flood.Before("10.3.0.1", "fill" + i);
+            var refused = 0;
+            for (var i = 0; i < LoginThrottle.AddressLimitAtCapacity; i++) if (flood.Before("10.3.0.1", "victim" + (i % 2)) is null) refused++;
+            Check.Equal(0, refused);
+            Check.True(flood.Before("10.3.0.1", "victim0") is null, "the address's own volume refuses it");
             Check.True(throttle.Before("10.0.0.1", "NAME3") is not null, "a name this address already tried keeps its own limit");
             Check.True(throttle.Before("10.0.0.2", "new1") is not null, "another address is not affected");
             throttle.Succeeded("10.0.0.1", "name3");
