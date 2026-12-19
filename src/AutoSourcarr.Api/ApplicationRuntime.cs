@@ -557,6 +557,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             {
                 CheckDatabaseTarget = path => DatabaseRelocation.CheckTarget(owner.Database, path),
                 Tasks = owner.Tasks, Jobs = owner.Jobs, Events = owner.Events, Errors = owner.Errors, Access = owner._access,
+                InstanceId = owner.Identity.InstanceId,
                 Updates = owner._updates,
                 SourceInventory = new SourceInventoryServices
                 {
@@ -722,6 +723,23 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                 context.Response.Headers.CacheControl = "no-store";
                 return Results.File(Path.Combine(_static.Root, "login.html"), "text/html; charset=utf-8");
             });
+            // 0.6.0: the full-page first-boot setup. The page itself is public like /login (no owner exists yet on a
+            // fresh install); every API call it makes keeps its own access check.
+            endpoints.MapGet("/setup", (HttpContext context) =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return Results.File(Path.Combine(_static.Root, "setup.html"), "text/html; charset=utf-8");
+            });
+            // 0.6.0: the icon set chosen with APP_ICON, read from the saved settings so a change shows on the next reload.
+            IResult Icon(HttpContext context, string file)
+            {
+                var set = _apiV1 is { } api ? api.Editor.Effective().GetValueOrDefault("APP_ICON") : Settings.AppIcon;
+                if (AutoSourcarr.Api.Http.AppIcons.Resolve(_static.Root, set, file) is not { } icon) return Results.NotFound();
+                context.Response.Headers.CacheControl = "no-cache";
+                return Results.File(icon.Path, icon.ContentType, enableRangeProcessing: false, lastModified: File.GetLastWriteTimeUtc(icon.Path));
+            }
+            endpoints.MapMethods("/favicon.ico", ["GET", "HEAD"], (HttpContext context) => Icon(context, "favicon.ico"));
+            endpoints.MapMethods("/app-icon/{file}", ["GET", "HEAD"], (HttpContext context, string file) => Icon(context, file));
             if (_upgrade?.SafeMode == true)
             {
                 // Minimal safe mode: sign-in, status/health, diagnostics, settings reads and System → Backups only.

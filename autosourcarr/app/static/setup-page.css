@@ -1,0 +1,86 @@
+/* 0.6.0 first-boot setup (setup.html). A page of its own: it loads ui.css for the theme colours and the base
+   control styles, and this file for its layout. It is not part of the generated ui.css. */
+body.setupPage{margin:0;min-height:100vh;background:var(--bg);color:var(--text);overflow:auto}
+/* ui.css styles the app's own <main>, inputs and buttons; these lines undo what does not fit this page. */
+.setupPage [hidden]{display:none!important}
+.setupLayout{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);min-height:100vh}
+.setupSide{background:var(--chrome);border-right:1px solid var(--line);padding:24px 20px;display:flex;flex-direction:column;gap:12px}
+.setupBrand{display:flex;align-items:center;gap:10px;margin:0 0 8px;font-weight:700;font-size:1.05rem}
+.setupProgressText{margin:0;color:var(--muted);font-size:.9rem}
+.setupBar{height:6px;border-radius:999px;background:var(--control);overflow:hidden}
+.setupBar span{display:block;height:100%;width:0;background:var(--accent-fill,var(--accent));border-radius:999px;transition:width .2s ease}
+.setupSteps{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:2px}
+.setupSteps li{display:flex}
+.setupSteps button,.setupSteps span.setupStepName{flex:1;display:flex;align-items:center;gap:10px;min-height:40px;padding:6px 10px;border-radius:8px;text-align:left;font:inherit;color:var(--muted)}
+.setupSteps button{background:transparent!important;border:1px solid transparent!important;color:var(--text);cursor:pointer}
+.setupSteps button:hover{background:var(--control)!important}
+.setupSteps [aria-current=step]{background:var(--sidebar-active,var(--control));color:var(--text);font-weight:600}
+.setupStepMark{flex:0 0 22px;height:22px;border-radius:50%;border:1px solid var(--control-border);display:inline-grid;place-items:center;font-size:.75rem}
+.setupStepMark[data-state=done]{background:var(--good);border-color:var(--good);color:var(--bg)}
+.setupStepMark[data-state=current]{border-color:var(--accent);color:var(--accent)}
+.setupLeave{margin-top:auto;color:var(--muted)}
+.setupMain{display:flex;flex-direction:column;align-items:center;padding:clamp(20px,6vh,64px) 20px 40px!important;min-width:0;width:auto;box-sizing:border-box}
+.setupMain>*{width:100%;max-width:620px;box-sizing:border-box}
+.setupStepIcon{font-size:2.6rem;line-height:1;text-align:center;min-height:2.6rem}
+.setupStepIcon img{width:64px;height:64px}
+.setupMain h1{margin:14px 0 6px;text-align:center;font-size:1.6rem;outline:none}
+.setupMain h1:focus-visible{text-decoration:underline;text-decoration-color:var(--focus);text-underline-offset:6px}
+.setupLead{margin:0 0 20px;text-align:center;color:var(--muted);line-height:1.5}
+.setupCard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;display:grid;gap:16px;min-width:0;overflow-wrap:anywhere}
+.setupCard:empty{display:none}
+.setupCard p,.setupCard ul,.setupCard ol{margin:0;line-height:1.5}
+.setupCard ul,.setupCard ol{padding-left:20px}
+.setupCard h2{margin:0;font-size:1rem}
+.setupField{display:grid;gap:6px;min-width:0}
+.setupField>label,.setupField>span.setupLabel{font-weight:600}
+.setupField input{min-width:0}
+.setupField input[type=text],.setupField input[type=url],.setupField input[type=password],.setupField input[type=search]{width:100%;box-sizing:border-box;min-height:40px;padding:8px 10px;font-size:1rem;border:1px solid var(--control-border);border-radius:8px}
+.setupHint{color:var(--muted);font-size:.9rem}
+.setupCheck{display:flex;gap:10px;align-items:flex-start}
+.setupCheck input{width:20px;height:20px;min-width:0;min-height:0;padding:0;margin:2px 0 0;flex:0 0 auto}
+.setupCheck label{font-weight:600}
+.setupCheck .setupHint{display:block;font-weight:400}
+.setupAlready{border-left:3px solid var(--good);padding:8px 12px;background:var(--panel2);border-radius:0 8px 8px 0}
+.setupNote{border-left:3px solid var(--warn);padding:8px 12px;background:var(--panel2);border-radius:0 8px 8px 0}
+.setupRow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.setupCard button,.setupActions button{min-height:40px;padding:8px 14px;border:1px solid var(--control-border);border-radius:8px;font:inherit;cursor:pointer}
+.setupCard button:disabled,.setupActions button:disabled{opacity:.6;cursor:default}
+.setupError{margin:12px 0 0;color:var(--bad);min-height:1.3em;overflow-wrap:anywhere}
+.setupError:empty{min-height:0;margin:0}
+.setupActions{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px}
+.setupActionsEnd{display:flex;gap:8px;margin-left:auto}
+.setupActions .setupQuiet{background:transparent!important;border-color:transparent!important;color:var(--muted)}
+.setupActions .setupQuiet:hover{color:var(--text)}
+.setupActions .setupMainButton{background:var(--accent-fill,var(--accent))!important;border-color:var(--accent-fill,var(--accent))!important;color:var(--on-accent-fill,var(--on-accent,#111))!important;font-weight:600}
+.setupPage :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.setupList{list-style:none;padding:0!important;display:grid;gap:6px;max-height:320px;overflow:auto}
+.setupList li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 8px;border:1px solid var(--line);border-radius:8px}
+.setupList small{color:var(--muted)}
+.setupIcons{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;border:0;margin:0;padding:0;min-width:0}
+.setupIcons legend{padding:0;margin-bottom:8px;font-weight:600}
+.setupIconChoice{display:grid;justify-items:center;gap:8px;padding:14px 8px;border:1px solid var(--line);border-radius:10px;cursor:pointer;text-align:center}
+.setupIconChoice input{width:18px;height:18px;min-width:0;min-height:0;padding:0;margin:0;flex:0 0 auto;cursor:pointer}
+.setupIconName{display:inline-flex;align-items:center;gap:8px}
+.setupIconChoice:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.setupIconChoice img{width:64px;height:64px}
+.setupCodes{display:flex;flex-wrap:wrap;gap:16px}
+.setupCode{margin:0;flex:1 1 240px;min-width:0;display:grid;gap:6px;justify-items:start}
+.setupCode svg{width:200px;height:200px;max-width:100%;background:#fff;border-radius:6px}
+.setupCode pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.8rem;max-width:100%}
+.setupSummary{list-style:none;padding:0!important;display:grid;gap:10px}
+.setupSummary li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;align-items:start}
+.setupSummary strong{display:block}
+.setupSummary [data-status=skipped] .setupStepMark{border-style:dashed}
+@media (max-width:720px){
+  .setupLayout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+  .setupSide{border-right:0;border-bottom:1px solid var(--line);padding:14px 16px;gap:8px}
+  .setupBrand{margin:0}
+  /* The step list collapses to the progress line and its bar. */
+  .setupSteps{display:none}
+  .setupLeave{margin-top:0}
+  .setupMain{padding:20px 14px 32px!important}
+  .setupMain h1{font-size:1.35rem}
+  .setupActions{flex-wrap:wrap}
+  .setupActions .setupMainButton{flex:1 1 auto}
+}
+@media (prefers-reduced-motion:reduce){.setupBar span{transition:none}}

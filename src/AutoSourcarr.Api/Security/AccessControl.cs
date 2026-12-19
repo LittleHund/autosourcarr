@@ -26,7 +26,7 @@ public enum AccessLevel { Public, Guest, Admin, Owner }
 public static class AccessPolicy
 {
     private static readonly string[] PublicPaths =
-        ["/login", "/api/v1/live", "/api/v1/auth/status", "/api/v1/auth/login", "/api/v1/auth/setup", "/api/v1/auth/logout", "/favicon.ico",
+        ["/login", "/setup", "/api/v1/live", "/api/v1/auth/status", "/api/v1/auth/login", "/api/v1/auth/setup", "/api/v1/auth/logout", "/favicon.ico",
             // The WebView WebSocket: a browser cannot send the admin token there; its one-time ticket from the
             // admin-only POST /api/v1/source-webview/session is checked by the route (SourceWebViewEndpoints).
             "/api/v1/source-webview/socket"];
@@ -52,6 +52,8 @@ public static class AccessPolicy
     {
         path = Canonical(path);
         if (PublicPaths.Contains(path) || path.StartsWith("/static/", StringComparison.Ordinal)) return AccessLevel.Public;
+        // 0.6.0: the chosen app icon (APP_ICON); the login page shows it before anyone is signed in.
+        if (method is "GET" or "HEAD" && path.StartsWith("/app-icon/", StringComparison.Ordinal)) return AccessLevel.Public;
         // READ-1: Mihon adds the reader extension repository by URL without headers, so its files are public reads.
         // It is not the reader API: /api/reader/v1 keeps its key check (ReaderAuthorizationMiddleware).
         if (method is "GET" or "HEAD" && path.StartsWith("/api/reader/repo/", StringComparison.Ordinal)) return AccessLevel.Public;

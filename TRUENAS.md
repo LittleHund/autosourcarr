@@ -26,7 +26,7 @@
    services for a single instance; the main Suwayomi service is optional.
 3. Keep `restart: unless-stopped` (or `always`/`on-failure`): the app exits with code 75 when it restarts itself
    (setup changes, an armed restore). Keep `cap_drop: [ALL]` and `no-new-privileges`; no Docker socket, no helpers.
-4. Open `http://NAS:8282`, finish the setup wizard, connect your own Suwayomi under **Connections → Suwayomi**
+4. Open `http://NAS:8282`, go through the first-boot setup (every step after the owner account can be skipped), connect your own Suwayomi under **Connections → Suwayomi**
    (`http://suwayomi:30058` inside the Compose network) if you use one.
 5. Reverse proxy: see [Authelia](docs/reverse-proxy/authelia.md) and
    [Nginx Proxy Manager](docs/reverse-proxy/nginx-proxy-manager.md). Keep the `^/api/reader/v1([/?].*)?$` bypass,

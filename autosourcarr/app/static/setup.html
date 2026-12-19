@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/>
+<title>Setup · AutoSourcarr</title>
+<link href="/static/ui.css?v=0.6.0" rel="stylesheet"/>
+<link href="/static/setup-page.css?v=0.6.0" rel="stylesheet"/>
+<link rel="icon" type="image/x-icon" href="/app-icon/favicon.ico"/>
+<link rel="icon" type="image/png" sizes="32x32" href="/app-icon/app-icon-32.png"/>
+<link rel="apple-touch-icon" sizes="192x192" href="/app-icon/app-icon-192.png"/>
+</head>
+<body class="setupPage">
+<div class="setupLayout">
+<aside class="setupSide" aria-label="Setup progress">
+  <p class="setupBrand"><img id="setupBrandIcon" src="/app-icon/app-icon-64.png" width="32" height="32" alt=""/>AutoSourcarr setup</p>
+  <p id="setupProgressText" class="setupProgressText" data-testid="setup-progress">Step 1 of 9</p>
+  <div id="setupBar" class="setupBar" role="progressbar" aria-labelledby="setupProgressText" aria-valuemin="1" aria-valuemax="9" aria-valuenow="1"><span id="setupBarFill"></span></div>
+  <ol id="setupSteps" class="setupSteps" data-testid="setup-steps"></ol>
+  <a id="setupLeave" class="setupLeave" href="/" hidden>Leave setup</a>
+</aside>
+<main class="setupMain">
+  <div id="setupIcon" class="setupStepIcon" aria-hidden="true"></div>
+  <h1 id="setupTitle" tabindex="-1" data-testid="setup-title">Setup</h1>
+  <p id="setupLead" class="setupLead">Loading…</p>
+  <form id="setupForm" novalidate>
+    <section id="setupCard" class="setupCard" aria-labelledby="setupTitle" data-testid="setup-card"></section>
+    <p id="setupError" class="setupError" role="alert"></p>
+    <div class="setupActions">
+      <button id="setupBack" class="setupQuiet" type="button" data-testid="setup-back">Back</button>
+      <span class="setupActionsEnd">
+        <button id="setupSkip" type="button" data-testid="setup-skip">Skip</button>
+        <button id="setupNext" class="setupMainButton" type="submit" data-testid="setup-next">Start setup</button>
+      </span>
+    </div>
+  </form>
+</main>
+</div>
+<noscript><p class="setupError">Setup needs JavaScript. Turn it on for this address and reload the page.</p></noscript>
+<script src="/static/generated/api-client.js?v=0.6.0"></script>
+<script src="/static/vendor/qrcode-generator-1.4.4.js?v=0.6.0"></script>
+<script src="/static/setup-steps.js?v=0.6.0"></script>
+<script src="/static/setup-page.js?v=0.6.0"></script>
+</body>
+</html>

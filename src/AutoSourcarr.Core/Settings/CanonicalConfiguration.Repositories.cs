@@ -40,6 +40,7 @@ public sealed partial class CanonicalConfiguration
         }
     }
 
-    private byte[] RepositoryBytes() => _files.Read("source-host.env")
-        ?? throw new FileNotFoundException("Private source host settings file is not mounted");
+    // 0.6.0: a fresh install has no source-host.env yet. That is an empty repository list, not an error (the Sources
+    // page and the first-boot setup could not load or add a repository until some other save had created the file).
+    private byte[] RepositoryBytes() => _files.Read("source-host.env") ?? [];
 }

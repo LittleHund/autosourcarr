@@ -369,7 +369,7 @@ function initializeOverlayDismissal(){
   let pressed=null;
   document.addEventListener('pointerdown',event=>{pressed=event.target;},true);
   document.addEventListener('pointercancel',()=>{pressed=null;},true);
-  const dismiss=element=>{if(element.id==='setupModal')window.AutoSourcarrSetup?.cancel();else if(element.id==='sourcePreferencesModal')window.closeSourcePreferences?.();else closers[element.id]?.();syncModalScrollLock();};
+  const dismiss=element=>{if(element.id==='sourcePreferencesModal')window.closeSourcePreferences?.();else closers[element.id]?.();syncModalScrollLock();};
   document.addEventListener('click',event=>{
     const overlay=top(),origin=pressed;pressed=null;
     if(overlay){if(event.target===overlay&&(!origin||origin===overlay)){event.preventDefault();event.stopImmediatePropagation();dismiss(overlay);}return;}

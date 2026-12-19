@@ -2,11 +2,11 @@
 
 Generated from the settings schema (`src/AutoSourcarr.Core/Settings`); do not edit by hand. CI regenerates this file and fails when it differs.
 
-Settings are stored in `config.json` in the config folder and edited on the Settings page or in the setup wizard. Secrets are stored encrypted with `config.key`; keep both files together in backups.
+Settings are stored in `config.json` in the config folder and edited on the Settings page or in the setup. Secrets are stored encrypted with `config.key`; keep both files together in backups.
 
 ## Compose overrides
 
-Any setting can be set by an environment variable with the same name in Compose. A Compose variable wins over the built-in default and over values in `config.json` that you never changed in the app; a value you saved on the Settings page or in the setup wizard wins over Compose (as wizard values did in 0.4.x), and the Settings page shows which settings Compose currently decides. Use the page's *Use default* to hand a setting back to Compose. Settings marked *Compose only* can only be set in Compose, because they name container folders or identities. Keep Compose small: set only the variables marked *Compose* or *Compose only*, and remove the old `env_file:` line once `autosourcarr.env` has been converted.
+Any setting can be set by an environment variable with the same name in Compose. A Compose variable wins over the built-in default and over values in `config.json` that you never changed in the app; a value you saved on the Settings page or in the setup wins over Compose (as wizard values did in 0.4.x), and the Settings page shows which settings Compose currently decides. Use the page's *Use default* to hand a setting back to Compose. Settings marked *Compose only* can only be set in Compose, because they name container folders or identities. Keep Compose small: set only the variables marked *Compose* or *Compose only*, and remove the old `env_file:` line once `autosourcarr.env` has been converted.
 
 Precedence, lowest first: built-in default, `config.json`, Compose environment variable, value saved in the app.
 
@@ -14,6 +14,7 @@ Precedence, lowest first: built-in default, `config.json`, Compose environment v
 
 | Variable | Type | Default | Description | Compose | Wizard step |
 | --- | --- | --- | --- | --- | --- |
+| `APP_ICON` | choice (classic, gold, gear10) | `classic` | The icon AutoSourcarr shows in the browser tab, on a phone's home screen and on its own pages: classic (book and star, the default), gold (gold gear) or gear10 (blue gear). A change shows after you reload the page. |  |  |
 | `APP_SERVICES_MODE` | choice (integrated, external) | `external` | integrated runs the bundled helper services inside this container; external keeps separately deployed helpers (0.4.x layouts). | Compose only |  |
 | `DATABASE_DIR` | path | empty | Folder for the SQLite databases. Empty uses the data folder. Set it in Compose only, pointing at a mounted folder that already holds the databases; moving them from the app arrives with the new data layer (conversion phase 2). | Compose only |  |
 | `DATA_DIR` | path | `/data` | Folder inside the container for covers, caches and runtime data. Mount it as a persistent volume. | Compose only |  |

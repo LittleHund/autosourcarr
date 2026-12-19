@@ -457,6 +457,10 @@ public sealed partial record AutoSourcarrSettings
     [System.Text.Json.Serialization.JsonPropertyName("update_image_tag")]
     public string UpdateImageTag { get; init; } = "auto";
 
+    /// <summary>0.6.0: the icon set for the browser tab, the home-screen icon and the app's own pages (AppIcons).</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("app_icon")]
+    public string AppIcon { get; init; } = "classic";
+
     [System.Text.Json.Serialization.JsonPropertyName("background_idle_seconds")]
     public double BackgroundIdleSeconds { get; init; } = 2.0;
 
@@ -650,6 +654,7 @@ public sealed partial record AutoSourcarrSettings
         new("UPDATE_CHECK_ENABLED", nameof(UpdateCheckEnabled), SettingKind.Boolean, false, []),
         new("UPDATE_CHECK_MINUTES", nameof(UpdateCheckMinutes), SettingKind.Integer, false, []),
         new("UPDATE_IMAGE_TAG", nameof(UpdateImageTag), SettingKind.Text, false, ["auto", "latest", "pinned"]),
+        new("APP_ICON", nameof(AppIcon), SettingKind.Text, false, ["classic", "gold", "gear10"]),
         new("BACKGROUND_IDLE_SECONDS", nameof(BackgroundIdleSeconds), SettingKind.Number, false, []),
         new("SQLITE_CACHE_MB", nameof(SqliteCacheMb), SettingKind.Integer, false, []),
         new("SQLITE_BUSY_TIMEOUT_MS", nameof(SqliteBusyTimeoutMs), SettingKind.Integer, false, []),

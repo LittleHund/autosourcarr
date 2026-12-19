@@ -52,8 +52,8 @@ public sealed partial class DurableConfigurationFiles
             throw new ArgumentException("Mode preservation is only supported for an existing source-host.env.", nameof(name));
         var path = FixedPath(name);
         var current = Read(name);
-        if (preserveSourceHostMode && current is null)
-            throw new FileNotFoundException("Private source host settings file is not mounted");
+        // 0.6.0: on a fresh install the file does not exist yet; it is then created with the private default mode.
+        if (preserveSourceHostMode && current is null) preserveSourceHostMode = false;
         var mode = !OperatingSystem.IsWindows() && preserveSourceHostMode
             ? File.GetUnixFileMode(path) & (UnixFileMode)0x1ff
             : UnixFileMode.UserRead | UnixFileMode.UserWrite;

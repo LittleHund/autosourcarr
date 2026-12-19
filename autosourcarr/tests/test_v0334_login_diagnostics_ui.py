@@ -21,25 +21,6 @@ def test_source_account_failure_displays_and_copies_only_selected_facts():
 ''')
 
 
-def test_wizard_error_survives_return_from_popup_and_copies_safe_details():
-    node(r'''
-const {harness,tick}=require('./autosourcarr/tests/ui_setup.js');const assert=require('assert/strict');
-(async()=>{
- const h=harness();let copied;h.context.navigator={clipboard:{writeText:async value=>{copied=value;}}};
- h.data.fields.push({key:'REPAIR_AI_PROVIDER',step:'repair',kind:'choice',label:'AI',options:[['chatgpt','ChatGPT']],value:'chatgpt'});
- const base=h.context.api,state={action:'login',state:'failed',busy:false,message:'Invalid response',diagnostics:{reason:'invalid-response',phase:'requesting-code',exit_code:1,http_status:null,code_received:false,raw_output:'private-secret'}};
- h.context.api=async(path,opts)=>path.endsWith('/control')?state:base(path,opts);
- await h.context.AutoSourcarrSetup.openRepairAI();await tick();
- h.context.document.hidden=true;h.context.document.events.visibilitychange();
- h.context.document.hidden=false;h.context.document.events.visibilitychange();await tick();await tick();
- const details=h.nodes.get('setupAccountDiagnostics').children[0];assert(details.open);
- await details.children[2].events.click();assert.equal(JSON.parse(copied).reason,'invalid-response');assert(!copied.includes('private-secret'));
- assert(h.nodes.get('setupAccountStatus').textContent.includes('Invalid response'));
- assert.equal(h.nodes.get('setupDeviceCode').innerHTML,'');
-})().catch(e=>{console.error(e);process.exitCode=1});
-''')
-
-
 def test_diagnostic_renderer_rejects_unexpected_text_and_hides_stale_states():
     helper=(STATIC/'repair-login.js').read_text()
     node(DOM+helper+r'''

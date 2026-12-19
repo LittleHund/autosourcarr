@@ -85,18 +85,6 @@
    */
 
   /**
-   * @typedef {Object} ReaderPreflightRequest
-   * @property {string} revision
-   * @property {(Object<string, *>|null)} changes
-   */
-
-  /**
-   * @typedef {Object} ReaderPreflightResponse
-   * @property {string} revision
-   * @property {{ready: boolean, exit_code: number, errors: Array<{key: string, code: number, message: string}>, warnings: Array<items>}} reader_build
-   */
-
-  /**
    * @typedef {Object} RestartResponse
    * @property {boolean} restarting
    */
@@ -138,6 +126,17 @@
    */
 
   /**
+   * @typedef {Object} SetupDismissRequest
+   * @property {number} revision
+   */
+
+  /**
+   * @typedef {Object} SetupDismissResponse
+   * @property {boolean} dismissed
+   * @property {number} setup_revision
+   */
+
+  /**
    * @typedef {Object} SetupFinishRequest
    * @property {string} revision
    * @property {string} transaction
@@ -165,6 +164,14 @@
    * @property {boolean} integrated
    * @property {boolean} can_restart
    * @property {{ready: boolean, exit_code: number, errors: Array<{key: string, code: number, message: string}>, warnings: Array<items>}} reader_build
+   * @property {number} setup_revision
+   * @property {(number|null)} completed_revision
+   * @property {Array<{revision: number, version: string, notes: Array<string>}>} changes
+   * @property {boolean} fresh
+   * @property {boolean} ask
+   * @property {boolean} forwarded
+   * @property {(string|null)} remote_address
+   * @property {string} instance_id
    */
 
   /**
@@ -411,14 +418,6 @@
        * @returns {Promise<JsonObject>}
        */
       checkReleaseUpdate(options) { return call('POST', '/api/v1/system/update/check', undefined, options); },
-      /**
-       * Check draft reader addresses and key without saving them.
-       * POST /api/v1/setup/reader-preflight
-       * @param {ReaderPreflightRequest} body
-       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
-       * @returns {Promise<ReaderPreflightResponse>}
-       */
-      checkSetupReader(body, options) { return call('POST', '/api/v1/setup/reader-preflight', body, options); },
       /**
        * Report the Cloudflare handlers now. The source host solves challenges when a source meets one; queued is true when a handler is ready.
        * POST /api/v1/source-engine/challenges
@@ -677,6 +676,14 @@
        * @returns {Promise<JsonObject>}
        */
       dismissReleaseUpdate(options) { return call('POST', '/api/v1/system/update/dismiss', undefined, options); },
+      /**
+       * 0.6.0: remember "Not now" for the notice of a changed setup; it stays hidden until the setup changes again.
+       * POST /api/v1/setup/dismiss
+       * @param {SetupDismissRequest} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<SetupDismissResponse>}
+       */
+      dismissSetupNotice(body, options) { return call('POST', '/api/v1/setup/dismiss', body, options); },
       /**
        * Hide the update notice.
        * POST /api/v1/settings/update-notice/dismiss
@@ -1200,7 +1207,7 @@
        */
       getSettingsSchema(options) { return call('GET', '/api/v1/settings/schema', undefined, options); },
       /**
-       * Setup wizard fields with the current values; secrets show only whether one is saved.
+       * Setup state: the setup revision, the one this instance completed, what changed since (changes), fresh and ask; plus the settings fields with their current values (secrets show only whether one is saved).
        * GET /api/v1/setup
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<SetupView>}

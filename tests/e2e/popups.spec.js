@@ -40,21 +40,50 @@ test('search dialog closes on Escape and outside click', async ({page, problems,
   expectNoErrors(problems, 'search dialog');
 });
 
-test('setup wizard closes on Escape and outside click and keeps the draft', async ({page, problems, theme}) => {
+test('Run setup again opens the full-page setup, which works with the keyboard and can be left', async ({page, problems, theme}) => {
   await signIn(page, theme);
   await openSidebar(page);
   await page.locator('#riSidebar button[data-tab="settings"]').click();
   if (await page.evaluate(() => document.documentElement.classList.contains('riSidebarOpen'))) await page.locator('#riMenuToggle').click();
-  const modal = page.locator('#setupModal');
   await page.locator('#runSetup').click();
-  await expect(modal).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(modal).toBeHidden();
-  await page.locator('#runSetup').click();
-  await expect(modal).toBeVisible();
-  if (await clickOutside(page, modal.locator('.setupShell'), 'setup wizard'))
-    await expect(modal, 'a click outside the wizard closes it').toBeHidden();
-  expectNoErrors(problems, 'setup wizard');
+  await page.waitForURL(url => url.pathname === '/setup');
+  const title = page.locator('#setupTitle'), next = page.locator('#setupNext');
+  await expect(title).toHaveText('Welcome');
+  await expect(title, 'focus moves to the step title').toBeFocused();
+  await expect(page.locator('#setupProgressText')).toHaveText('Step 1 of 9');
+  await expect(page.locator('#setupBack')).toBeHidden();
+  await expect(page.locator('#setupSkip'), 'Welcome cannot be skipped').toBeHidden();
+  await expect(next).toHaveText('Start setup');
+  // The step list shows beside the step on a wide screen and collapses to the progress line on a phone.
+  if (page.viewportSize().width <= 720) await expect(page.locator('#setupSteps')).toBeHidden();
+  else await expect(page.locator('#setupSteps li')).toHaveCount(9);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'the setup page does not scroll sideways').toBe(true);
+  // Keyboard only: Enter on the main button goes on, and focus is on the new step's title, never trapped.
+  await next.focus();
+  await page.keyboard.press('Enter');
+  await expect(title).toHaveText('Owner account');
+  await expect(title).toBeFocused();
+  await expect(page.locator('[data-testid="setup-already"]'), 'an existing owner shows as already set').toContainText('owner account already exists');
+  await expect(next, 'a step that is already set simply continues').toHaveText('Continue');
+  await expect(page.locator('#setupSkip'), 'the owner step has no Skip').toBeHidden();
+  await next.focus();
+  await page.keyboard.press('Enter');
+  await expect(title).toHaveText('How you reach the app');
+  await expect(page.locator('#setupProgressText')).toHaveText('Step 3 of 9');
+  await expect(next).toHaveText('Save address');
+  await page.locator('#setupSkip').click();
+  await expect(title).toHaveText('Sources');
+  await page.locator('#setupBack').click();
+  await expect(title).toHaveText('How you reach the app');
+  // Tab leaves the last button of the step instead of cycling inside it.
+  await next.focus();
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement && document.activeElement.id), 'focus is not trapped in the step').not.toBe('setupNext');
+  // Setup was finished before, so it can be left.
+  await page.locator('#setupLeave').click();
+  await page.waitForURL(url => url.pathname === '/');
+  await page.locator('#riSidebar').waitFor({state: 'attached'});
+  expectNoErrors(problems, 'setup page');
 });
 
 test('navigation drawer closes on Escape and outside click', async ({page, problems, theme}) => {

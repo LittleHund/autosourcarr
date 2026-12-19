@@ -109,15 +109,15 @@ if command -v node >/dev/null 2>&1; then
   node --check autosourcarr/app/static/source-health.js
   node autosourcarr/tests/ui_v0341_source_health.js
   node --check autosourcarr/app/static/setup.js
+  node --check autosourcarr/app/static/setup-steps.js
+  node --check autosourcarr/app/static/setup-page.js
   node autosourcarr/tests/ui_setup.js
-  node autosourcarr/tests/ui_setup_connections.js
-  node autosourcarr/tests/ui_v0321.js
+  node autosourcarr/tests/ui_first_boot_setup.js
   node --check autosourcarr/app/static/matching-review.js
   node autosourcarr/tests/ui_matching_review.js
   node autosourcarr/tests/ui_v0325_matching_state.js
   node autosourcarr/tests/ui_v0325_duplicate_poll.js
   node autosourcarr/tests/ui_v0326_response_ownership.js
-  node autosourcarr/tests/ui_v0327_reader_preflight.js
   node --check autosourcarr/app/static/repair-isolation.js
   node --check autosourcarr/app/static/reimagined-core.js
   node --check autosourcarr/app/static/reimagined.js

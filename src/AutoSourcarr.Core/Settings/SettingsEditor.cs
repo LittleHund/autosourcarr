@@ -66,6 +66,27 @@ public sealed partial class SettingsEditor
     }
 
     /// <summary>
+    /// 0.6.0: remembers "Not now" for the notice of a changed setup. Only an instance that finished setup before can
+    /// decline; a fresh instance has nothing to decline and gets false. Settings are not touched.
+    /// </summary>
+    public bool DismissSetup(int revision)
+    {
+        if (revision < 1 || revision > SetupRevisions.Current)
+            throw new SettingsValidationException("Unknown setup revision.");
+        lock (_gate)
+        {
+            var document = _store.ReadDocument();
+            if (document?.Setup is not { Completed: true } setup)
+                return false;
+            if ((setup.DismissedRevision ?? 0) >= revision)
+                return true;
+            setup.DismissedRevision = revision;
+            _store.WriteDocument(document);
+            return true;
+        }
+    }
+
+    /// <summary>
     /// True when a Compose variable decides the value: one is set and you have not saved this setting in the app
     /// (a value saved in the app wins over Compose, see ConfigDocument.ManagedKeys).
     /// </summary>
@@ -198,7 +219,10 @@ public sealed partial class SettingsEditor
                         CompletedAt = (now ?? DateTimeOffset.UtcNow).UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
                         Transaction = transaction,
                         Changed = changedKeys.ToList(),
-                        RestartRequired = restart
+                        RestartRequired = restart,
+                        // 0.6.0: finishing the setup completes the revision this build ships.
+                        Revision = SetupRevisions.Current,
+                        DismissedRevision = document.Setup?.DismissedRevision
                     };
                 if (legacyRepositories)
                     new CanonicalConfiguration(_store.Root).SetExtensionStores(repositories!);
