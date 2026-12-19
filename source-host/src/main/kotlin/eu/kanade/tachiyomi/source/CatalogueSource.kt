@@ -17,6 +17,15 @@ interface CatalogueSource : Source {
      */
     override val lang: String
 
+    // 0.6.0: related-manga members of the extensions' stub library (used by Komikku); the host does not call them.
+    val supportsRelatedMangas: Boolean get() = false
+
+    val disableRelatedMangasBySearch: Boolean get() = false
+
+    val disableRelatedMangas: Boolean get() = false
+
+    suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> = throw UnsupportedOperationException("Unsupported!")
+
     @Suppress("DEPRECATION")
     override suspend fun getPopularManga(page: Int): MangasPage = fetchPopularManga(page).awaitSingle()
 

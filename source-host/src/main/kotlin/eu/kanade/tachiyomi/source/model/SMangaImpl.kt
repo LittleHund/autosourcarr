@@ -12,15 +12,23 @@ class SMangaImpl : SManga {
 
     override var thumbnail_url: String? = null
 
+    override var banner: String? = null
+
     override var artist: String? = null
 
     override var author: String? = null
 
     override var status: Int = 0
 
+    override var contentRating: SManga.ContentRating? = null
+
     override var description: String? = null
 
     override var genre: String? = null
+
+    override var trackers: Map<SManga.Tracker, String> = emptyMap()
+
+    override var readingMode: SManga.ReadingMode? = null
 
     override var update_strategy: UpdateStrategy = UpdateStrategy.ALWAYS_UPDATE
 

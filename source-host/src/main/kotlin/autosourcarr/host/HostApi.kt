@@ -14,6 +14,8 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.sourcePreferences
 import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -424,21 +426,33 @@ class HostApi(
                     }
                 val known = db.chapters(id).map { row -> row.toSChapter() }
                 // tachiyomix 1.6 combined call; CatalogueSource bridges older extensions to their fetch* methods.
-                val update = backoff.run(source.id) { runBlocking { source.getMangaUpdate(input, known, fetchManga, fetchChapters) } }
+                // 0.6.0: since tachiyomix 1.7 the result holds callbacks; only the parts asked for are run, side by side
+                // (as extensions did themselves before), inside the same backoff bookkeeping as the call.
+                val (fetchedManga, fetchedChapters) =
+                    backoff.run(source.id) {
+                        runBlocking {
+                            val update = source.getMangaUpdate(input, known, fetchManga, fetchChapters)
+                            coroutineScope {
+                                val details = if (fetchManga) async { update.manga() } else null
+                                val list = if (fetchChapters) async { update.chapters() } else null
+                                details?.await() to list?.await()
+                            }
+                        }
+                    }
                 // 0.6.0: an empty list where chapters were stored is a broken answer (changed layout, block page), as in
                 // Mihon and Suwayomi: nothing is written, the stored chapters stay and the app gets a source error (502).
-                if (fetchChapters && update.chapters.isEmpty() && known.isNotEmpty()) {
+                if (fetchedChapters != null && fetchedChapters.isEmpty() && known.isNotEmpty()) {
                     throw IllegalStateException("The source returned no chapters for this title; the ${known.size} stored chapters are kept")
                 }
                 val http = source as? HttpSource
                 var stored = manga
-                if (fetchManga) {
-                    val details = update.manga.also { it.url = manga.url }
+                if (fetchedManga != null) {
+                    val details = fetchedManga.also { it.url = manga.url }
                     stored = db.updateDetails(id, details, http?.let { runCatching { it.getMangaUrl(details) }.getOrNull() })
                 }
                 val chapters =
-                    if (fetchChapters) {
-                        db.replaceChapters(id, update.chapters) { chapter -> http?.let { runCatching { it.getChapterUrl(chapter) }.getOrNull() } }
+                    if (fetchedChapters != null) {
+                        db.replaceChapters(id, fetchedChapters) { chapter -> http?.let { runCatching { it.getChapterUrl(chapter) }.getOrNull() } }
                     } else {
                         db.chapters(id)
                     }
@@ -542,9 +556,10 @@ class HostApi(
         val pages = backoff.run(source.id) { runBlocking { source.getPageList(input) } }
         val text =
             JsonArray(
-                pages.map { page ->
+                pages.mapIndexed { position, page ->
                     buildJsonObject {
-                        put("index", page.index)
+                        // 0.6.0: a tachiyomix 1.7 page may have no index of its own; its place in the list is used then.
+                        put("index", runCatching { page.index }.getOrDefault(position))
                         put("url", page.url)
                         put("imageUrl", page.imageUrl)
                     }
