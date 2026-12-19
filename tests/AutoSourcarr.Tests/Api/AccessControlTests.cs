@@ -34,30 +34,25 @@ public static class AccessControlTests
             for (var i = 0; i < LoginThrottle.MaxNamesPerAddress; i++) Check.True(throttle.Before("10.0.0.1", "name" + i) is not null);
             // At capacity: slowed to the longest delay and the table does not grow; the address's own attempts are still counted,
             // so past 100 in the window its further new names are refused (it cannot guess without limit).
-            var free = LoginThrottle.AddressLimitAtCapacity; // at-capacity attempts are counted in their own bounded table
+            // At capacity the table does not grow, but every attempt is still counted for its address in a fixed-size
+            // table: past 100 in the window the address's further new names are refused (it cannot guess without limit).
             for (var i = 0; i < 500; i++)
-                Check.Equal(i < free ? TimeSpan.FromSeconds(30) : (TimeSpan?)null, throttle.Before("10.0.0.1", "new" + i));
+                Check.Equal(i < LoginThrottle.AddressLimitAtCapacity, throttle.Before("10.0.0.1", "new" + i) is not null);
             Check.Equal(1 + 2 * LoginThrottle.MaxNamesPerAddress, throttle.Buckets);
-            // A shared proxy address at capacity is not locked out by other addresses' attempts, but a name that already
-            // has the pair limit of attempts is refused for a new pair, and those attempts are counted on the name.
-            var shared = new LoginThrottle(() => now);
-            for (var i = 0; i < LoginThrottle.MaxNamesPerAddress; i++) shared.Before("10.0.9.9", "user" + i);
-            for (var i = 0; i < 300; i++) shared.Before("10.1.0." + i, "other" + i);
-            Check.Equal(TimeSpan.FromSeconds(30), shared.Before("10.0.9.9", "someone"));
-            for (var i = 0; i < LoginThrottle.AttemptLimit - 2; i++) shared.Before("10.2.0." + i, "owner");
-            var held = shared.Buckets;
-            Check.Equal(TimeSpan.FromSeconds(30), shared.Before("10.0.9.9", "owner"));
-            Check.Equal(TimeSpan.FromSeconds(30), shared.Before("10.0.9.9", "OWNER "));
-            Check.Equal(TimeSpan.FromSeconds(30), shared.Before("10.0.9.9", "owner")); // a full name entry slows, it never locks the name out for other addresses
-            Check.Equal(held, shared.Buckets);
-            // A name is refused at capacity only far above the pair limit, so it cannot be guessed without limit from one
-            // address that is itself at capacity, and cannot be locked out cheaply from elsewhere.
-            var flood = new LoginThrottle(() => now);
-            for (var i = 0; i < LoginThrottle.MaxNamesPerAddress; i++) flood.Before("10.3.0.1", "fill" + i);
-            var refused = 0;
-            for (var i = 0; i < LoginThrottle.AddressLimitAtCapacity; i++) if (flood.Before("10.3.0.1", "victim" + (i % 2)) is null) refused++;
-            Check.Equal(0, refused);
-            Check.True(flood.Before("10.3.0.1", "victim0") is null, "the address's own volume refuses it");
+            // Attempts on one name from an address it never signed in from take turns, one per 30 s, and are refused when
+            // the queue would pass five minutes: the name cannot be guessed without limit.
+            var queue = new LoginThrottle(() => now);
+            for (var i = 0; i < LoginThrottle.MaxNamesPerAddress; i++) queue.Before("10.3.0.1", "fill" + i);
+            for (var turn = 1; turn <= 10; turn++) Check.Equal(TimeSpan.FromSeconds(30 * turn), queue.Before("10.3.0.1", "owner"));
+            Check.True(queue.Before("10.3.0.1", "OWNER ") is null, "the queue on a name is bounded");
+            // The owner of the name is not locked out by that: an address the name signed in from before skips the queue.
+            queue.Before("10.3.0.2", "owner"); queue.Succeeded("10.3.0.2", "owner");
+            for (var i = 0; i < LoginThrottle.MaxNamesPerAddress; i++) queue.Before("10.3.0.2", "other" + i);
+            Check.Equal(TimeSpan.FromSeconds(30), queue.Before("10.3.0.2", "owner"));
+            Check.True(queue.Before("10.3.0.9", "owner") is not null, "an address without the name's attempts on record uses the normal limits");
+            now = now.AddMinutes(6);
+            Check.Equal(TimeSpan.FromSeconds(30), queue.Before("10.3.0.1", "owner")); // the queue drains with time
+            now = now.AddMinutes(-6);
             Check.True(throttle.Before("10.0.0.1", "NAME3") is not null, "a name this address already tried keeps its own limit");
             Check.True(throttle.Before("10.0.0.2", "new1") is not null, "another address is not affected");
             throttle.Succeeded("10.0.0.1", "name3");
