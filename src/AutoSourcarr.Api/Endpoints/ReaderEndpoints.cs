@@ -64,6 +64,10 @@ public static class ReaderEndpoints
                 // The full reason stays in the app's redacted error list (pagesFailed); a reader client only learns the kind
                 // of failure, never a raw exception text that could name internal hosts or paths.
                 var kind = error.GetType().Name;
+                // 0.6.0 (hard rule 3): a failure inside the app (busy database, local file, internal state) is not the source's
+                // answer: 503 "try again", never 502.
+                if (AppSide(error))
+                    throw new ApiProblem(503, "AutoSourcarr could not resolve this chapter's pages right now (" + kind + "); try again, and see the error list in AutoSourcarr");
                 throw SourceResultTracker.IsLocal(error)
                     ? new ApiProblem(503, "Private source host unavailable while resolving chapter pages (" + kind + "); see the error list in AutoSourcarr")
                     : new ApiProblem(502, "The source could not provide this chapter's pages (" + kind + "); see the error list in AutoSourcarr");
@@ -151,6 +155,12 @@ public static class ReaderEndpoints
             return Json(new() { ["detail"] = "The AutoSourcarr catalog is preparing this page. Retry shortly.", ["preparing"] = true }, 503);
         }
     }
+    /// <summary>0.6.0: a failure of the app itself while resolving pages (catalogue database, a local file, internal state),
+    /// as opposed to the source host's answer (SuwayomiException, an HTTP status) or the engine link (SourceResultTracker.IsLocal).</summary>
+    internal static bool AppSide(Exception error) => !SourceResultTracker.IsLocal(error) && error is not SuwayomiException and not HttpRequestException
+        && (error is Microsoft.Data.Sqlite.SqliteException or IOException or InvalidOperationException
+            || error.InnerException is { } inner && AppSide(inner));
+
     private static long Identity(HttpContext context, string name) => long.TryParse(context.Request.RouteValues[name]?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : throw new ApiProblem(422, "Invalid " + name + " integer");
     private static IResult Json(JsonObject value, int status = 200) => new ReaderJsonResult(value, status);
     private sealed class ReaderJsonResult(JsonObject value, int status) : IResult

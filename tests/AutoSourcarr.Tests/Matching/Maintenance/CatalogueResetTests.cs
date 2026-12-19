@@ -111,6 +111,118 @@ public static class CatalogueResetTests
             Check.Equal(0L, ManualFixture.Count(f.Database, "SELECT COUNT(*) FROM settings WHERE key='" + LibraryStore.ResetDownloadKeys + "'"));
             Check.Equal(0, store.AdoptResetDownloads(rebuilt));
         });
+
+        // 0.6.0 second review (hard rule 1): what the owner did after a reset is never undone by finishing that reset.
+        suite.Add("catalogue reset: a merge or deletion made after a reset survives a resume", () =>
+        {
+            using var f = new Setup();
+            f.Database.Write(DatabaseFile.Catalog, c => c.Execute("INSERT INTO entries(id,preferred_title,created_at,updated_at) VALUES(41,'Work','now','now')"));
+            ManualFixture.Record(f.Database, 41, "a", 10, "Work");
+            var seed = new JsonObject
+            {
+                ["entry_id"] = 41, ["canonical_entry_id"] = 41, ["title"] = "Work", ["manual_title"] = false,
+                ["rebuild_hints"] = new JsonArray(new JsonObject { ["source_id"] = "a", ["source_manga_id"] = 10 }),
+            };
+            f.Maintenance().ClearTables(full: false, Owner, [seed]);
+            // First start: the restore runs, the rebuild cannot reach its sources, so the reset stays open.
+            f.Fail = true;
+            var first = f.Maintenance().ResumePendingReset();
+            Check.Equal(1, first["subbed_restored"]!.GetValue<int>());
+            Check.True(SpinWait.SpinUntil(() => Volatile.Read(ref f.Rechecks) == 1, TimeSpan.FromSeconds(20)), "the first rebuild job ended");
+            Thread.Sleep(200);
+            Check.Equal(1L, ManualFixture.Count(f.Database, "SELECT COUNT(*) FROM settings WHERE key='" + CatalogueMaintenance.PendingSetting + "' AND json_extract(value,'$.restored')=1"));
+            // The owner merges the subscribed work into another one.
+            f.Database.Write(DatabaseFile.Catalog, c => c.Execute("""
+                INSERT INTO entries(id,preferred_title,created_at,updated_at) VALUES(50,'Other','now','now');
+                DELETE FROM titles WHERE entry_id=41; DELETE FROM entries WHERE id=41;
+                INSERT INTO entry_aliases(old_entry_id,canonical_entry_id,reason,merged_at) VALUES(41,50,'manual-merge','now');
+                """));
+            f.Fail = false;
+            var second = f.Maintenance().ResumePendingReset();
+            Check.Equal("already-done", second["restore"]!.GetValue<string>());
+            Check.True(second["subbed_restored"] is null, "the seeds are not applied a second time");
+            f.WaitForRebuild();
+            Check.Equal(0L, ManualFixture.Count(f.Database, "SELECT COUNT(*) FROM entries WHERE id=41"));
+            Check.Equal(50L, ManualFixture.Count(f.Database, "SELECT canonical_entry_id FROM entry_aliases WHERE old_entry_id=41"));
+            Check.Equal(1, f.Rebuilt.Count);
+            // Applying the seeds directly (a restore that stopped half-way) leaves a merged or deleted work alone as well.
+            Check.Equal(0, f.Library.RestoreResetSeeds([seed]));
+            Check.Equal(0L, ManualFixture.Count(f.Database, "SELECT COUNT(*) FROM entries WHERE id=41"));
+            f.Database.Write(DatabaseFile.Catalog, c => c.Execute("DELETE FROM entry_aliases; INSERT INTO deleted_entries_history(old_entry_id,preferred_title,source_records,deleted_at) VALUES(41,'Work',1,'now')"));
+            Check.Equal(0, f.Library.RestoreResetSeeds([seed]));
+            Check.Equal(0L, ManualFixture.Count(f.Database, "SELECT COUNT(*) FROM entries WHERE id=41"));
+        });
+
+        suite.Add("catalogue reset: a refused reset writes nothing, also with an unfinished reset before it", () =>
+        {
+            using var f = new Setup();
+            f.Database.Write(DatabaseFile.Catalog, c => c.Execute("INSERT INTO entries(id,preferred_title,created_at,updated_at) VALUES(41,'Work','now','now')"));
+            ManualFixture.Record(f.Database, 41, "a", 10, "Work");
+            var seed = new JsonObject { ["entry_id"] = 41, ["canonical_entry_id"] = 41, ["title"] = "Work", ["manual_title"] = false, ["rebuild_hints"] = new JsonArray() };
+            // An earlier reset stopped right after its clearing: its restore has not run.
+            f.Maintenance().ClearTables(full: false, Owner, [seed]);
+            string State() => string.Join("|", f.Database.Read(DatabaseFile.Catalog, c => c.QueryAs<string>(
+                "SELECT 'e'||id FROM entries UNION ALL SELECT 'a'||old_entry_id FROM entry_aliases UNION ALL SELECT 't'||id FROM titles UNION ALL SELECT key||'='||value FROM settings ORDER BY 1")));
+            var before = State(); var logged = f.Log.Kinds.Count;
+            var refused = Check.Throws<InvalidOperationException>(() => f.Maintenance().ResetAsync(full: false, Owner, previewToken: "not-the-preview").GetAwaiter().GetResult());
+            Check.True(refused.Message.Contains("nothing was reset", StringComparison.Ordinal), refused.Message);
+            Check.Equal(before, State());
+            Check.Equal(logged, f.Log.Kinds.Count);
+            // With the confirmed preview the earlier reset is settled first and the new one runs.
+            var token = f.Manual.PreviewReset(ManualResetScope.All)["preview_token"]!.GetValue<string>();
+            var result = f.Maintenance().ResetAsync(full: false, Owner, previewToken: token).GetAwaiter().GetResult();
+            Check.True(result["reset"]!.GetValue<bool>() && result["subbed_rebrowse_queued"]!.GetValue<bool>(), result.ToJsonString());
+            f.WaitForRebuild();
+        });
+
+        suite.Add("catalogue reset: download keys left after a work's rebuild are dropped and counted", () =>
+        {
+            using var f = new Setup();
+            var work = ManualFixture.Entry(f.Database, "Work"); ManualFixture.Record(f.Database, work, "a", 10, "Work");
+            long Chapter(string key) => f.Database.Write(DatabaseFile.Origins, o =>
+            {
+                o.Execute("INSERT INTO virtual_chapters(entry_id,chapter_key,chapter_number,volume_number,display_name,created_at,updated_at) VALUES($e,$k,1,0,'Chapter','t','t')", ("$e", work), ("$k", key));
+                return Convert.ToInt64(o.Scalar("SELECT last_insert_rowid()"), System.Globalization.CultureInfo.InvariantCulture);
+            });
+            var one = Chapter("c:1"); var nine = Chapter("c:9");
+            f.Database.Write(DatabaseFile.Catalog, c => c.Execute("INSERT INTO library_downloads(chapter_id,entry_id,file,downloaded_at) VALUES($a,$e,'Work/Ch.001.cbz','t'),($b,$e,'Work/Ch.009.cbz','t')", ("$a", one), ("$b", nine), ("$e", work)));
+            var seed = new JsonObject { ["entry_id"] = work, ["canonical_entry_id"] = work, ["title"] = "Work", ["manual_title"] = false, ["rebuild_hints"] = new JsonArray() };
+            f.Maintenance().ClearTables(full: false, Owner, [seed]);
+            f.Database.Write(DatabaseFile.Catalog, c => c.Execute("INSERT INTO entries(id,preferred_title,created_at,updated_at) VALUES($e,'Work','t','t')", ("$e", work)));
+            // Chapter 9 comes back under another key (its number changed).
+            var fresh = Chapter("c:1"); Chapter("c:9.5");
+            var store = new LibraryStore(f.Database);
+            // While the reset is unfinished nothing counts as left over.
+            Check.Equal(1, store.AdoptResetDownloads(work, rebuilt: true, out var early));
+            Check.Equal(0, early);
+            Check.Equal(1L, ManualFixture.Count(f.Database, "SELECT COUNT(*) FROM settings WHERE key='" + LibraryStore.ResetDownloadKeys + "'"));
+            f.Database.Write(DatabaseFile.Catalog, c => c.Execute("DELETE FROM settings WHERE key='" + CatalogueMaintenance.PendingSetting + "'"));
+            Check.Equal(0, store.AdoptResetDownloads(work));
+            Check.Equal(1L, ManualFixture.Count(f.Database, "SELECT COUNT(*) FROM settings WHERE key='" + LibraryStore.ResetDownloadKeys + "'"));
+            Check.Equal(0, store.AdoptResetDownloads(work, rebuilt: true, out var dropped));
+            Check.Equal(1, dropped);
+            Check.Equal(0L, ManualFixture.Count(f.Database, "SELECT COUNT(*) FROM settings WHERE key='" + LibraryStore.ResetDownloadKeys + "'"));
+            Check.Equal("Work/Ch.001.cbz", store.Downloaded(work)[fresh]);
+            Check.Equal(2L, ManualFixture.Count(f.Database, "SELECT COUNT(*) FROM library_downloads"));
+        });
+
+        suite.Add("catalogue reset: decisions of a work that came back split are listed, and no owner is picked", () =>
+        {
+            using var f = new Setup();
+            var work = ManualFixture.Entry(f.Database, "Work");
+            ManualFixture.Record(f.Database, work, "a", 10, "Work"); ManualFixture.Record(f.Database, work, "b", 20, "Work");
+            f.Database.Write(DatabaseFile.Catalog, c => c.Execute("INSERT INTO preferred_title_overrides(entry_id,title,updated_at) VALUES($e,'My title','t')", ("$e", work)));
+            var maintenance = f.Maintenance();
+            maintenance.ClearTables(full: false, Owner);
+            var left = ManualFixture.Entry(f.Database, "Work A"); ManualFixture.Record(f.Database, left, "a", 10, "Work");
+            var right = ManualFixture.Entry(f.Database, "Work B"); ManualFixture.Record(f.Database, right, "b", 20, "Work");
+            var result = maintenance.RekeyKeptDecisions();
+            Check.Equal(1, result["waiting_split_works"]!.GetValue<int>());
+            Check.Equal("Work A,Work B", string.Join(",", result["waiting_split"]![0]!["works"]!.AsArray().Select(item => item!["title"]!.GetValue<string>())));
+            Check.True(CatalogueMaintenance.WaitingSplitText(result).Contains("Work A / Work B", StringComparison.Ordinal), CatalogueMaintenance.WaitingSplitText(result));
+            Check.Equal((long)work, ManualFixture.Count(f.Database, "SELECT entry_id FROM preferred_title_overrides"));
+            Check.Equal(0L, ManualFixture.Count(f.Database, "SELECT COUNT(*) FROM entry_aliases"));
+        });
     }
 
     private sealed class Setup : IDisposable
@@ -126,6 +238,8 @@ public static class CatalogueResetTests
         public JobQueue Jobs { get; } = new(new TaskRegistry());
         public List<string> Rebuilt { get; } = [];
         public int Discovery;
+        public int Rechecks;
+        public volatile bool Fail;
 
         public Setup()
         {
@@ -146,8 +260,9 @@ public static class CatalogueResetTests
             RebuildSubscribedEntry = (entry, hints, _) =>
             {
                 lock (Rebuilt) Rebuilt.Add(entry + ":" + string.Join("|", hints.OfType<JsonObject>().Select(hint => hint["source_id"] + ":" + hint["source_manga_id"])));
-                return Task.FromResult(1L);
+                return Fail ? throw new InvalidOperationException("no source record yet; 1 source request(s) were not answered") : Task.FromResult(1L);
             },
+            AfterResetRebuild = _ => { Interlocked.Increment(ref Rechecks); return new JsonObject(); },
         }, Library, Jobs);
 
         public void WaitForRebuild() => Check.True(SpinWait.SpinUntil(() => ManualFixture.Count(Database, "SELECT COUNT(*) FROM settings WHERE key='" + CatalogueMaintenance.PendingSetting + "'") == 0,

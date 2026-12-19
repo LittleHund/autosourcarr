@@ -87,9 +87,16 @@ public sealed partial class SuwayomiLibrary
     private static long SeedLong(JsonObject seed, string key) => SourceResponseContract.TryLong(seed[key], out var value) ? value : 0;
     private static string SeedText(JsonObject seed, string key) => SourceResponseContract.Text(seed[key]);
 
+    /// <summary>0.6.0 (hard rule 1): true when the owner (or a merge) disposed of this id after the reset: it is aliased to
+    /// another entry or was deleted. Both tables are emptied by the reset, so a row there is newer than the seed.</summary>
+    private static bool SeedOverruled(DatabaseSession session, long id)
+        => session.Scalar("SELECT 1 FROM entry_aliases WHERE old_entry_id=$id AND canonical_entry_id<>$id", ("$id", id)) is not null
+            || session.Scalar("SELECT 1 FROM deleted_entries_history WHERE old_entry_id=$id", ("$id", id)) is not null;
+
     /// <summary>
     /// restore_subbed_reset_seeds (after the reset): recreates one entry per canonical id with its trusted title (a kept
     /// manual title override wins) and a main-library title row, and aliases every other raw library id to it.
+    /// 0.6.0: a seed whose entry was merged away or deleted since is skipped, and an alias that already exists is not re-pointed.
     /// </summary>
     public int RestoreResetSeeds(IReadOnlyList<JsonObject> seeds)
     {
@@ -109,8 +116,9 @@ public sealed partial class SuwayomiLibrary
                 .ThenByDescending(row => SeedText(row, "description").Length).ThenByDescending(row => SeedText(row, "thumbnail_url").Trim().Length > 0).First();
             var title = SeedText(seed, "title").Trim();
             if (title.Length == 0) continue;
-            _database.Write(DatabaseFile.Catalog, session =>
+            if (!_database.Write(DatabaseFile.Catalog, session =>
             {
+                if (SeedOverruled(session, canonical)) return false;
                 var overrideTitle = (session.Scalar("SELECT title FROM preferred_title_overrides WHERE entry_id=$id", ("$id", canonical)) as string ?? "").Trim();
                 var chosen = overrideTitle.Length > 0 ? overrideTitle : title;
                 var manual = overrideTitle.Length > 0 || seed["manual_title"] is JsonValue flag && flag.TryGetValue<bool>(out var isManual) && isManual;
@@ -128,10 +136,10 @@ public sealed partial class SuwayomiLibrary
                 foreach (var raw in rows.Select(row => SeedLong(row, "entry_id")).Where(raw => raw > 0 && raw != canonical).Distinct())
                     session.Execute("""
                         INSERT INTO entry_aliases(old_entry_id,canonical_entry_id,reason,merged_at) VALUES($old,$id,'reset-preserved-library-alias',$stamp)
-                        ON CONFLICT(old_entry_id) DO UPDATE SET canonical_entry_id=excluded.canonical_entry_id,reason=excluded.reason,merged_at=excluded.merged_at
+                        ON CONFLICT(old_entry_id) DO NOTHING
                         """, ("$old", raw), ("$id", canonical), ("$stamp", stamp));
-                return 0;
-            });
+                return true;
+            })) continue;
             restored++;
         }
         Invalidate();
@@ -141,36 +149,56 @@ public sealed partial class SuwayomiLibrary
     /// <summary>
     /// rebrowse_subbed_reset_seeds: rebuilds each subscribed entry once (several raw ids can share one canonical entry,
     /// their hints are merged) through <paramref name="rebuild"/>, which answers the entry's match count afterwards.
-    /// Answers {"searched", "recovered", "errors"}.
+    /// Answers {"searched", "recovered", "errors", "skipped"}. 0.6.0 (hard rule 1): a seed whose entry was merged into another
+    /// work or deleted after the reset, or that is no longer subscribed in the main library, is skipped, never recreated.
     /// </summary>
     public async Task<JsonObject> RebrowseResetSeedsAsync(IReadOnlyList<JsonObject> seeds, Func<long, JsonArray, CancellationToken, Task<long>> rebuild,
         Action<int, int, string>? report = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(seeds); ArgumentNullException.ThrowIfNull(rebuild);
         var canonical = new Dictionary<long, (JsonObject Seed, JsonArray Hints, HashSet<string> Seen)>();
+        var rawIds = new Dictionary<long, HashSet<long>>();
         foreach (var seed in seeds)
         {
             var id = SeedLong(seed, "canonical_entry_id");
             if (id <= 0) id = SeedLong(seed, "entry_id");
             if (id <= 0) continue;
-            if (!canonical.TryGetValue(id, out var item)) canonical[id] = item = (seed, new JsonArray(), new HashSet<string>(StringComparer.Ordinal));
+            if (!canonical.TryGetValue(id, out var item)) { canonical[id] = item = (seed, new JsonArray(), new HashSet<string>(StringComparer.Ordinal)); rawIds[id] = []; }
+            rawIds[id].Add(SeedLong(seed, "entry_id") is > 0 and var raw ? raw : id);
             foreach (var hint in (seed["rebuild_hints"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
                 if (item.Seen.Add(SeedText(hint, "source_id") + ":" + SeedLong(hint, "source_manga_id").ToString(CultureInfo.InvariantCulture)))
                     item.Hints.Add(hint.DeepClone());
         }
-        int searched = 0, recovered = 0, done = 0;
+        int searched = 0, recovered = 0, done = 0, skipped = 0;
         var errors = new List<string>();
+        // The subscriptions as they are now; when the main library cannot be read nothing counts as unsubscribed (hard rule 3).
+        HashSet<long>? subscribed = null;
+        if (_main() is { } main)
+        {
+            try
+            {
+                var sources = AutoSourcarrSourceIds(await main.SourcesAsync(cancellationToken).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
+                if (sources.Count > 0)
+                    subscribed = (await main.LibraryMangasAsync(cancellationToken: cancellationToken).ConfigureAwait(false))
+                        .Where(manga => SourceResponseContract.Identity(manga["sourceId"]) is { } source && sources.Contains(source))
+                        .Select(manga => UrlEntryId(SourceResponseContract.Text(manga["url"]))).OfType<long>().ToHashSet();
+            }
+            catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { subscribed = null; }
+        }
         foreach (var (id, item) in canonical)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var title = SeedText(item.Seed, "title").Trim();
+            var gone = subscribed is not null && !rawIds[id].Overlaps(subscribed)
+                || await _io.RunAsync(() => _database.Read(DatabaseFile.Catalog, session => SeedOverruled(session, id)
+                    || session.Scalar("SELECT 1 FROM entries WHERE id=$id", ("$id", id)) is null), cancellationToken).ConfigureAwait(false);
+            if (gone) { skipped++; report?.Invoke(++done, canonical.Count, "Skipped: no longer subscribed, merged or deleted since the reset"); continue; }
             if (title.Length > 0)
             {
                 searched++;
                 try
                 {
-                    var entry = await _io.RunAsync(() => _database.Read(DatabaseFile.Catalog, session => Canonical(session, id)), cancellationToken).ConfigureAwait(false);
-                    if (await rebuild(entry, item.Hints, cancellationToken).ConfigureAwait(false) > 0) recovered++;
+                    if (await rebuild(id, item.Hints, cancellationToken).ConfigureAwait(false) > 0) recovered++;
                 }
                 catch (Exception error) when (error is not OperationCanceledException) { errors.Add(title + ": " + error.Message); }
             }
@@ -179,7 +207,7 @@ public sealed partial class SuwayomiLibrary
         Invalidate();
         return new JsonObject
         {
-            ["searched"] = searched, ["recovered"] = recovered,
+            ["searched"] = searched, ["recovered"] = recovered, ["skipped"] = skipped,
             ["errors"] = new JsonArray(errors.Take(20).Select(error => (JsonNode?)error).ToArray()),
         };
     }

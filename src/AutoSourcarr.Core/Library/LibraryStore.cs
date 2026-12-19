@@ -316,23 +316,35 @@ public sealed class LibraryStore
     /// (same chapter key) is moved to the new chapter id, so its CBZ counts as downloaded and is not fetched a second time.
     /// Rows whose chapter is not back yet keep waiting; the saved keys go once every row was moved.
     /// </summary>
-    public int AdoptResetDownloads(long entryId)
+    public int AdoptResetDownloads(long entryId) => AdoptResetDownloads(entryId, rebuilt: false, out _);
+
+    /// <param name="rebuilt">0.6.0: the work's chapters were just read again from every record and no reset is unfinished.
+    /// A key still left then names a chapter that did not come back under that key (its number changed): it is dropped and
+    /// counted in <paramref name="dropped"/>, so the saved keys do not stay for ever. The download row and its file stay.</param>
+    public int AdoptResetDownloads(long entryId, bool rebuilt, out int dropped)
     {
+        dropped = 0;
         if (database.Read(DatabaseFile.Catalog, c => c.Scalar("SELECT 1 FROM settings WHERE key=$key", ("$key", ResetDownloadKeys))) is null) return 0;
         var chapters = database.Read(DatabaseFile.Origins, o => o.Query("SELECT chapter_key,MIN(id) id FROM virtual_chapters WHERE entry_id=$entry GROUP BY chapter_key", ("$entry", entryId))
             .ToDictionary(row => row.Text("chapter_key"), row => row.Integer("id"), StringComparer.Ordinal));
-        if (chapters.Count == 0) return 0;
-        return database.Write(DatabaseFile.Catalog, c =>
+        if (chapters.Count == 0 && !rebuilt) return 0;
+        var (adopted, leftover) = database.Write(DatabaseFile.Catalog, c =>
         {
             JsonObject? keys;
             try { keys = c.Scalar("SELECT value FROM settings WHERE key=$key", ("$key", ResetDownloadKeys)) is string raw ? JsonNode.Parse(raw) as JsonObject : null; }
             catch (System.Text.Json.JsonException) { keys = null; }
-            if (keys is null) return 0;
-            var moved = 0; var answered = 0;
+            if (keys is null) return (0, 0);
+            var moved = 0; var answered = 0; var dead = 0;
+            // While a reset is unfinished (its rebuild still runs or waits for the next start) no key counts as left over.
+            var final = rebuilt && c.Scalar("SELECT 1 FROM settings WHERE key=$key", ("$key", Catalogue.Maintenance.CatalogueMaintenance.PendingSetting)) is null;
             foreach (var old in c.Query("SELECT chapter_id FROM library_downloads WHERE entry_id=$entry", ("$entry", entryId)).Select(row => row.Integer("chapter_id")).ToList())
             {
                 var name = old.ToString(CultureInfo.InvariantCulture);
-                if (keys[name] is not JsonValue saved || !saved.TryGetValue<string>(out var key) || !chapters.TryGetValue(key, out var fresh)) continue;
+                if (keys[name] is not JsonValue saved || !saved.TryGetValue<string>(out var key) || !chapters.TryGetValue(key, out var fresh))
+                {
+                    if (final && keys.Remove(name)) { dead++; answered++; }
+                    continue;
+                }
                 // A chapter that already has its own download keeps it; the old row stays with its file.
                 if (fresh != old && c.Scalar("SELECT 1 FROM library_downloads WHERE chapter_id=$chapter", ("$chapter", fresh)) is null)
                 {
@@ -342,11 +354,19 @@ public sealed class LibraryStore
                 }
                 keys.Remove(name); answered++;
             }
-            if (answered == 0) return 0;
+            if (final)
+            {
+                // Keys without a download row belong to no waiting work (the row was forgotten or its work removed).
+                var rows = c.QueryAs<long>("SELECT chapter_id FROM library_downloads").Select(id => id.ToString(CultureInfo.InvariantCulture)).ToHashSet(StringComparer.Ordinal);
+                foreach (var orphan in keys.Select(pair => pair.Key).Where(name => !rows.Contains(name)).ToList()) { keys.Remove(orphan); answered++; }
+            }
+            if (answered == 0) return (0, 0);
             if (keys.Count == 0) c.Execute("DELETE FROM settings WHERE key=$key", ("$key", ResetDownloadKeys));
             else c.Execute("UPDATE settings SET value=$value WHERE key=$key", ("$value", keys.ToJsonString()), ("$key", ResetDownloadKeys));
-            return moved;
+            return (moved, dead);
         });
+        dropped = leftover;
+        return adopted;
     }
 
     /// <summary>The chapter that owns a relative file, if any.</summary>

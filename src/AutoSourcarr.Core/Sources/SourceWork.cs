@@ -17,6 +17,8 @@ public sealed class SourceBudgetExceededException() : SourceWorkDeferredExceptio
 public interface IManagedSourceRuntime
 {
     bool BrowserMaintenance { get; }
+    /// <summary>0.6.0: the engine answered a request of the app (response headers arrived). The source host's watchdog uses it.</summary>
+    void Answered() { }
     Task EnsureAvailableAsync(string requestPath, CancellationToken cancellationToken);
 }
 

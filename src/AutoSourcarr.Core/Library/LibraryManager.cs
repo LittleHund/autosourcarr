@@ -216,13 +216,15 @@ public sealed class LibraryManager : IAsyncDisposable
         var started = _time.GetUtcNow();
         if (refresh) await _catalogue.RefreshAsync(entryId, cancellationToken).ConfigureAwait(false);
         var chapters = _catalogue.Chapters(entryId);
-        var downloaded = PresentDownloads(entryId);
-        var queued = _store.Queue().Where(item => item.EntryId == entryId).Select(item => item.ChapterId).ToHashSet();
-        var missing = chapters.Count(chapter => !downloaded.Contains(chapter.ChapterId));
         var coverage = _catalogue.Coverage(entryId);
         var coverageChecked = coverage.Checked;
         if (refresh && coverageChecked)
             coverageChecked = DateTimeOffset.TryParse(coverage.CheckedAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var checkedAt) && checkedAt >= started.AddSeconds(-1);
+        // 0.6.0: after a fresh, complete chapter read the work's rebuild is finished: download keys of a reset that still
+        // match no chapter are dropped and counted (reset_downloads_unmatched).
+        var downloaded = PresentDownloads(entryId, out var unmatched, rebuilt: refresh && coverageChecked);
+        var queued = _store.Queue().Where(item => item.EntryId == entryId).Select(item => item.ChapterId).ToHashSet();
+        var missing = chapters.Count(chapter => !downloaded.Contains(chapter.ChapterId));
         var observation = new JsonObject
         {
             ["download_state"] = "checked", ["chapter_count"] = chapters.Count, ["downloaded"] = chapters.Count - missing,
@@ -230,6 +232,7 @@ public sealed class LibraryManager : IAsyncDisposable
             ["coverage_state"] = coverageChecked ? "checked" : "verification", ["source_gaps"] = coverage.SourceGaps,
             ["coverage_checked_at"] = coverage.CheckedAt, ["series_folder"] = place.Folder,
         };
+        if (unmatched > 0) observation["reset_downloads_unmatched"] = unmatched;
         _store.SaveTracking(entryId, observation: observation);
         return observation;
     }
@@ -237,13 +240,15 @@ public sealed class LibraryManager : IAsyncDisposable
     /// <summary>Downloaded chapters whose CBZ is still on disk; vanished files are forgotten so they download again. Only
     /// while the library folder itself can be read: an unmounted LIBRARY_DIR (or a permission problem) makes every file
     /// look vanished, and forgetting them would download the whole library again and lose its provenance.</summary>
-    private HashSet<long> PresentDownloads(long entryId)
+    private HashSet<long> PresentDownloads(long entryId) => PresentDownloads(entryId, out _);
+
+    private HashSet<long> PresentDownloads(long entryId, out int unmatched, bool rebuilt = false)
     {
         var present = new HashSet<long>();
         var root = new DirectoryInfo(_options.Root);
         bool Readable(DirectoryInfo folder) { try { folder.Refresh(); return folder.Exists && folder.EnumerateFileSystemInfos().Take(1).Any(); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; } }
         // 0.6.0: downloads from before a database reset follow their rebuilt chapters before anything counts as missing.
-        _store.AdoptResetDownloads(entryId);
+        _store.AdoptResetDownloads(entryId, rebuilt, out unmatched);
         var recorded = _store.Downloaded(entryId).ToList();
         if (recorded.Count != 0 && !Readable(root))
             throw new IOException("The library folder " + _options.Root + " is missing, empty or cannot be read (not mounted?) while it holds recorded downloads; they are not checked until it is back.");

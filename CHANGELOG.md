@@ -3,6 +3,9 @@
 0.6.0 is in development. This section lists what has changed since 0.5.5 so far. It starts with a pass over the
 whole app that fixed what did not work correctly.
 
+- **Extensions install again:** extensions from the Keiyoushi repository built since mid-December 2026 failed to
+  install, because they expect a newer extension interface. The source host now provides it; older extensions keep
+  working.
 - **Covers are back:** the web UI and Mihon show covers again. The cover addresses were missing since 0.5.0. A busy or
   restarting source host now gives "try again" instead of "no cover". Source and extension icons are not served yet.
 - **Reset database really rebuilds your library:** after a reset the subscribed works are rebuilt (their old records
@@ -38,6 +41,9 @@ whole app that fixed what did not work correctly.
 - **Status and Statistics** show your own library and download counts, real storage sizes and the real crawler state
   without a main Suwayomi. The warnings about a reader "build", an unconnected main Suwayomi and a translator that was
   never set up are gone, and sign-in buttons for a repair AI that does not exist yet are hidden.
+- **Finishing an interrupted reset never undoes your later changes:** works you merged or deleted after the reset
+  stay that way, a refused reset changes nothing, and decisions that wait because a work came back split over several
+  works are listed in the rebuild result.
 - **Editions:** a series is labelled monochrome or webtoon only from at least two readable pages.
 
 ## 0.5.5 - 2026-11-23

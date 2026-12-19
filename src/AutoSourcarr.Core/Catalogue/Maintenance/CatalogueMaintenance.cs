@@ -214,8 +214,16 @@ public sealed partial class CatalogueMaintenance
     {
         ArgumentNullException.ThrowIfNull(actor);
         var name = full ? "Full reset" : "Database reset";
+        // 0.6.0: the confirmed preview is checked before anything is written (hard rule 1): a refused reset has changed nothing.
+        string Token() => _manual.PreviewReset(ManualResetScope.All)["preview_token"]?.GetValue<string>() ?? "";
+        const string Changed = " not started: the saved decisions changed after the preview; nothing was reset. Open the preview again.";
+        if (previewToken is not null && Token() != previewToken) throw new InvalidOperationException(name + Changed);
         // 0.6.0: a reset interrupted earlier is restored first, so its subscriptions and kept decisions are part of this one.
-        var earlier = RestorePending(report)?.Seeds ?? [];
+        // That restore re-keys the kept decisions (the same decisions under new ids), which changes the token: the later
+        // checks compare with the state right after it.
+        var settled = RestorePending(report);
+        var earlier = settled?.Seeds ?? [];
+        if (previewToken is not null && settled is { Ran: true }) previewToken = Token();
         report?.Invoke("Saving main-library subscriptions");
         var seeds = new List<JsonObject>();
         if (_library is { } library)
@@ -272,8 +280,7 @@ public sealed partial class CatalogueMaintenance
         }
         report?.Invoke("Clearing covers and the catalogue");
         // The token is checked before the covers go too (and again inside the clearing).
-        if (previewToken is not null && (_manual.PreviewReset(ManualResetScope.All)["preview_token"]?.GetValue<string>() ?? "") != previewToken)
-            throw new InvalidOperationException(name + " not started: the saved decisions changed after the preview; nothing was reset. Open the preview again.");
+        if (previewToken is not null && Token() != previewToken) throw new InvalidOperationException(name + Changed);
         var covers = _hooks.ClearCovers is { } clear ? await clear(cancellationToken).ConfigureAwait(false) : 0;
         var result = ClearTables(full, actor, seeds, previewToken);
         result["cover_cache_files_removed"] = covers;
@@ -293,6 +300,7 @@ public sealed partial class CatalogueMaintenance
         if (!full) result["source_preferences_restored"] = preferences is not null && _hooks.RestoreSourcePreferences is { } restore ? restore(preferences) : 0;
         result["subbed_snapshot"] = seeds.Count;
         Restore(full, seeds, actor, report, result);
+        MarkRestored();
         if (!full) result["rebuild_hint_records"] = Integer(hints?["records"]);
         var rebuildQueued = seeds.Count > 0 && ScheduleSubscribedRebuild(seeds, actor, discoveryAfter: true);
         // With subscriptions but no queued rebuild (the queue is stopping) the saved reset stays and is finished at the next start.
@@ -318,7 +326,7 @@ public sealed partial class CatalogueMaintenance
         result["kept_decisions"] = RekeyKeptDecisions();
     }
 
-    private (bool Full, List<JsonObject> Seeds, DecisionActor Actor)? ReadPending()
+    private (bool Full, List<JsonObject> Seeds, DecisionActor Actor, bool Restored)? ReadPending()
     {
         if (Read(c => c.Scalar("SELECT value FROM settings WHERE key=$p0", P(PendingSetting))) is not string raw) return null;
         JsonObject? pending;
@@ -327,18 +335,34 @@ public sealed partial class CatalogueMaintenance
         if (pending is null) return null;
         var kind = Text(pending["actor_kind"]); var actor = Text(pending["actor_name"]);
         return (pending["full"]?.GetValue<bool>() == true, (pending["seeds"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Select(seed => (JsonObject)seed.DeepClone()).ToList(),
-            kind.Length > 0 ? new DecisionActor(kind, actor) : DecisionActor.Automatic);
+            kind.Length > 0 ? new DecisionActor(kind, actor) : DecisionActor.Automatic, pending["restored"]?.GetValue<bool>() == true);
     }
+
+    /// <summary>0.6.0: notes in the pending row that the restore step ran. From then on a resume only queues the rebuild again:
+    /// the seeds are never applied a second time, so a work the owner deleted or merged after the reset stays as they left it (hard rule 1).</summary>
+    private void MarkRestored() => Write(c =>
+    {
+        if (c.Scalar("SELECT value FROM settings WHERE key=$p0", P(PendingSetting)) is not string raw) return 0;
+        JsonObject? saved;
+        try { saved = JsonNode.Parse(raw) as JsonObject; }
+        catch (JsonException) { saved = null; }
+        if (saved is null) return 0;
+        saved["restored"] = true;
+        return c.Execute("UPDATE settings SET value=$p0 WHERE key=$p1", P(saved.ToJsonString(), PendingSetting));
+    });
 
     private void ClearPending() => Write(c => c.Execute("DELETE FROM settings WHERE key=$p0", P(PendingSetting)));
 
-    /// <summary>The restore of a reset that was interrupted after its clearing (null when there is none).</summary>
-    private (bool Full, List<JsonObject> Seeds, DecisionActor Actor, JsonObject Result)? RestorePending(Action<string>? report = null)
+    /// <summary>The restore of a reset that was interrupted after its clearing (null when there is none). 0.6.0: it runs
+    /// once; when the pending row says it already ran (Ran=false) nothing is written here.</summary>
+    private (bool Full, List<JsonObject> Seeds, DecisionActor Actor, JsonObject Result, bool Ran)? RestorePending(Action<string>? report = null)
     {
         if (ReadPending() is not { } pending) return null;
         var result = new JsonObject { ["full_reset"] = pending.Full, ["subbed_snapshot"] = pending.Seeds.Count };
+        if (pending.Restored) { result["restore"] = "already-done"; return (pending.Full, pending.Seeds, pending.Actor, result, false); }
         Restore(pending.Full, pending.Seeds, pending.Actor, report, result);
-        return (pending.Full, pending.Seeds, pending.Actor, result);
+        MarkRestored();
+        return (pending.Full, pending.Seeds, pending.Actor, result, true);
     }
 
     /// <summary>
@@ -348,6 +372,8 @@ public sealed partial class CatalogueMaintenance
     public JsonObject ResumePendingReset()
     {
         if (RestorePending() is not { } pending) return new JsonObject { ["pending"] = false, ["kept_decisions"] = RekeyKeptDecisions() };
+        // The restore ran at an earlier start: only the kept decisions whose work came back since are re-attached.
+        if (!pending.Ran && !pending.Full) pending.Result["kept_decisions"] = RekeyKeptDecisions();
         // A rebuild that keeps failing is not repeated for ever: the third resume closes the reset whatever it finds.
         var resumes = Write(c =>
         {
@@ -405,13 +431,16 @@ public sealed partial class CatalogueMaintenance
                 // 0.6.0: the reset is finished (a stopped rebuild is queued again at the next start); decisions of the rebuilt works re-attach.
                 var again = retryAtNextStart && result["errors"] is JsonArray { Count: > 0 };
                 if (!again) ClearPending();
-                RekeyKeptDecisions();
+                var waitingSplit = WaitingSplitText(RekeyKeptDecisions());
+                var skipped = Integer(result["skipped"]);
                 // IMP-9: the import recheck runs once the rebuild finished; its failure is part of this job's result.
                 var recheck = resetActor is not null ? AfterRebuild(resetActor) : null;
                 var recheckError = recheck is JsonObject failed && failed["error"] is JsonValue message ? message.ToString() : null;
                 job.Result("Recovered " + Integer(result["recovered"]).ToString(CultureInfo.InvariantCulture) + " of " + Integer(result["searched"]).ToString(CultureInfo.InvariantCulture) + " subscribed entries"
                     + (recheckError is null ? "" : " · the accepted imports were not rechecked: " + recheckError)
-                    + (again ? " · some works could not be searched; the rebuild runs again at the next start" : ""));
+                    + (again ? " · some works could not be searched; the rebuild runs again at the next start" : "")
+                    + (skipped > 0 ? " · " + skipped.ToString(CultureInfo.InvariantCulture) + " left as they are (no longer subscribed, merged or deleted since the reset)" : "")
+                    + (waitingSplit.Length > 0 ? " · " + waitingSplit : ""));
             }, origin: "automatic", context: "reset");
             return true;
         }

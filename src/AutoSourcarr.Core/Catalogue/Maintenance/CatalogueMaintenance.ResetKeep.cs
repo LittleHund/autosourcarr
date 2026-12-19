@@ -112,6 +112,16 @@ public sealed partial class CatalogueMaintenance
     /// (its row and the carry stay; the next pass tries again); one whose work held no record and did not come back is
     /// dropped. Answers kept/dropped/waiting counts per kind; a no-op without a carry.
     /// </summary>
+    /// <summary>0.6.0: one sentence for a job result about decisions that wait because their work came back split ("" when none).</summary>
+    public static string WaitingSplitText(JsonObject rekey)
+    {
+        ArgumentNullException.ThrowIfNull(rekey);
+        if (rekey["waiting_split"] is not JsonArray { Count: > 0 } split) return "";
+        var groups = split.OfType<JsonObject>().Take(5).Select(item => string.Join(" / ", (item["works"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Select(work => Text(work["title"]))));
+        return "kept decisions of " + split.Count.ToString(CultureInfo.InvariantCulture) + " work(s) wait because the work came back as several works ("
+            + string.Join("; ", groups) + (split.Count > 5 ? "; …" : "") + "): merge those works to re-attach them";
+    }
+
     public JsonObject RekeyKeptDecisions()
     {
         var result = Write(c =>
@@ -125,6 +135,9 @@ public sealed partial class CatalogueMaintenance
             var resolved = new Dictionary<long, long?>();
             // 0.6.0: old entry ids whose records are known but attached nowhere (or to several works) yet.
             var waiting = new SortedSet<long>(); var changed = carry["passes"] is null;
+            // 0.6.0: of those, the ones whose records came back split over several works. No owner is picked for them (hard
+            // rule 1: that would move a saved decision by guess); they are listed in the result so the owner can merge the works.
+            var split = new SortedDictionary<long, long[]>();
             long? Resolve(long id)
             {
                 if (id <= 0) return null;
@@ -143,7 +156,7 @@ public sealed partial class CatalogueMaintenance
                             c.Execute("INSERT INTO entry_aliases(old_entry_id,canonical_entry_id,reason,merged_at) VALUES($p0,$p1,'reset-rekey',$p2)", P(id, answer.Value, stamp));
                         changed = true;
                     }
-                    else if (held.Count > 0) waiting.Add(id);
+                    else if (held.Count > 0) { waiting.Add(id); if (owners.Length > 1) split[id] = owners; }
                 }
                 resolved[id] = answer;
                 return answer;
@@ -261,7 +274,15 @@ public sealed partial class CatalogueMaintenance
                 ["title_scopes"] = new JsonObject { ["kept"] = scopesKept, ["dropped"] = scopesDropped },
                 ["manual_aliases"] = new JsonObject { ["kept"] = aliasesKept, ["dropped"] = aliasesDropped },
                 ["library_works"] = new JsonObject { ["kept"] = libraryKept, ["dropped"] = libraryDropped },
+                ["waiting_split_works"] = split.Count,
+                ["waiting_split"] = new JsonArray(split.Select(pair => (JsonNode)new JsonObject
+                {
+                    ["old_entry_id"] = pair.Key,
+                    ["works"] = new JsonArray(pair.Value.Order().Select(owner => (JsonNode)new JsonObject
+                        { ["entry_id"] = owner, ["title"] = c.Scalar("SELECT preferred_title FROM entries WHERE id=$p0", P(owner)) as string ?? "" }).ToArray()),
+                }).ToArray()),
                 ["note"] = "Waiting decisions stay saved and are re-attached when their work's source records are matched again. "
+                    + "Works under waiting_split came back as several works: their decisions wait until you merge those works (or decide otherwise); nothing is chosen for you. "
                     + "Dropped decisions named works without any source record that were not restored as subscriptions, or were replaced by the decision already on the rebuilt work.",
             };
             // Later passes are logged only when they changed something.

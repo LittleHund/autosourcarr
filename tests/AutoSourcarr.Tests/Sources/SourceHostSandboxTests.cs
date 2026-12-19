@@ -192,6 +192,18 @@ public static class SourceHostSandboxTests
             Check.Equal(3, watch.Limit);
         });
 
+        suite.Add("source host: failed health probes count four times slower while the host still answers other requests (0.6.0)", () =>
+        {
+            var watch = new SourceHostProcess.AnswerWatch();
+            var limit = watch.Limit * SourceHostProcess.AnswerWatch.BusyFactor;
+            for (var probe = 1; probe < limit; probe++) Check.True(!watch.Missed(busy: true), "a busy host is not recycled at the normal limit");
+            Check.True(watch.Missed(busy: true), "a host that fails its probe for that long is recycled all the same");
+            // Once the other answers stop, the misses already counted apply to the normal limit at once.
+            var hung = new SourceHostProcess.AnswerWatch();
+            for (var probe = 0; probe < 5; probe++) Check.True(!hung.Missed(busy: true));
+            Check.True(hung.Missed(busy: false));
+        });
+
         // Linux CI (probe): the real launcher confines writes to the data folder and reports its proof.
         var launcher = Environment.GetEnvironmentVariable("AUTOSOURCARR_SOURCE_HOST_SANDBOX") is { Length: > 0 } configured ? configured : SourceHostSandboxOptions.DefaultLauncher;
         if (OperatingSystem.IsLinux() && File.Exists(launcher) && File.Exists("/bin/sh"))

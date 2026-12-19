@@ -3,6 +3,7 @@
   const byId=id=>document.getElementById(id);
   const labels={repair:'Source repair',builder:'Reader extension builder',translation:'Title translation',solver:'Challenge handling'};
   let loading=null,timer=null,mode=null,generation=0,readerHints=[];
+  const visible=()=>!document.hidden&&(byId('about')?.classList.contains('active')||(byId('settings')?.classList.contains('active')&&!byId('settingsServicesPane')?.hidden));
   // 0.6.0: the app no longer builds a reader extension. The server sends a plain reader-access check
   // (reader_access.problems: no reader key, or an address no phone can reach); HTTP and LAN addresses are not problems.
   function readerKeyHint(target,value){
