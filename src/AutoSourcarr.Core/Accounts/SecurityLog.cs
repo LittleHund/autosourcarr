@@ -90,7 +90,7 @@ public sealed class SecurityLog
 /// 50 different names in the window or the whole table is full. Then no new entry is created; the attempt is counted
 /// on the address entry and the name entry when they exist, and it is checked after the longest delay (30 s), so a
 /// shared proxy address is not locked out by a flood from other addresses. It is refused only when that address's
-/// own attempts made at capacity pass 100, or the name got more than 200 attempts at capacity: one address
+/// own attempts made at capacity pass 100, or when the attempt cannot be counted at all (fail closed): one address
 /// cannot guess without limit. Names an address already tried keep their own limit; the admin token, API keys and
 /// open sessions are not affected. Expired entries are removed at most once a minute, not in a full pass on every attempt.
 /// </summary>
@@ -101,20 +101,21 @@ public sealed class LoginThrottle(Func<DateTimeOffset>? clock = null)
     public const int AttemptLimit = 20;
     /// <summary>At capacity: attempts of one address in the window after which its new pairs are refused.</summary>
     public const int AddressLimitAtCapacity = 100;
-    /// <summary>At capacity: attempts on one name in the window, from any address, after which it is refused.</summary>
-    public const int NameLimitAtCapacity = 200;
     private const int OverflowEntries = 20_000;
     private readonly Dictionary<string, (int Count, DateTimeOffset Since)> _overflow = new(StringComparer.Ordinal);
 
-    /// <summary>Counts one at-capacity attempt for a key inside the window; the table is bounded by evicting its oldest entry.</summary>
+    /// <summary>
+    /// Counts one at-capacity attempt for a key inside the window, or -1 when it cannot be counted because this table is
+    /// full too. Live entries are never evicted (that would reset a counter); expired ones go in the periodic prune.
+    /// </summary>
     private int Overflow(string key, DateTimeOffset now)
     {
-        var entry = _overflow.TryGetValue(key, out var found) && now - found.Since < Window && now >= found.Since ? found : (Count: 0, Since: now);
-        if (!_overflow.ContainsKey(key) && _overflow.Count >= OverflowEntries)
-            _overflow.Remove(_overflow.MinBy(pair => pair.Value.Since).Key);
-        _overflow[key] = (entry.Count + 1, entry.Since);
-        return entry.Count + 1;
+        if (_overflow.TryGetValue(key, out var found) && now - found.Since < Window && now >= found.Since)
+        { _overflow[key] = (found.Count + 1, found.Since); return found.Count + 1; }
+        if (!_overflow.ContainsKey(key) && _overflow.Count >= OverflowEntries) return -1;
+        _overflow[key] = (1, now); return 1;
     }
+
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(15), PruneEvery = TimeSpan.FromMinutes(1);
     private readonly Dictionary<string, string> _pairAddress = new(StringComparer.Ordinal); // pair bucket -> its address
     private readonly Dictionary<string, int> _names = new(StringComparer.Ordinal);          // address -> pair buckets it holds
@@ -142,14 +143,12 @@ public sealed class LoginThrottle(Func<DateTimeOffset>? clock = null)
                 // At capacity the table does not grow, but nobody is locked out by other people's attempts (a shared proxy
                 // address, a flood): the attempt is counted where an entry exists and checked at the longest delay. Only
                 // this address's own volume, or a name that is itself under attack, refuses it.
-                // Counted separately from the full table, in a small table of its own that evicts its oldest entry, so
-                // an attempt made at capacity is always counted for its address and its name.
+                // Counted separately from the full table. The decision rests only on what the requester owns: its own
+                // address count refuses it; an attempt that cannot be counted at all is refused (fail closed). The name
+                // is not counted for refusal here, because any address could raise it and lock that name out; guessing
+                // one name from many addresses stays bounded by each address's own cap and the 30 s delay.
                 var own = Overflow("a:" + address, now);
-                var named = Overflow("n:" + key, now);
-                // The address is refused on its own volume. A name is refused only at a much higher count than a pair
-                // (it takes ten times the attempts to lock a name out from elsewhere, and only for the window), so
-                // guessing one name from many addresses is still bounded.
-                return own > AddressLimitAtCapacity || named > NameLimitAtCapacity ? null : TimeSpan.FromSeconds(30);
+                return own < 0 || own > AddressLimitAtCapacity ? null : TimeSpan.FromSeconds(30);
             }
             var count = Math.Max(Count("a:" + address), Count("n:" + key));
             foreach (var bucket in new[] { "a:" + address, "n:" + key, pair })
@@ -199,6 +198,8 @@ public sealed class LoginThrottle(Func<DateTimeOffset>? clock = null)
             _attempts[key].RemoveAll(at => now - at > Window);
             if (_attempts[key].Count == 0) Drop(key);
         }
+        foreach (var key in _overflow.Where(pair => now - pair.Value.Since >= Window || now < pair.Value.Since).Select(pair => pair.Key).ToArray())
+            _overflow.Remove(key);
     }
 
     private void Drop(string bucket)
