@@ -37,7 +37,7 @@ runner, reader extension repository and Web UI inside. A main Suwayomi is option
 2. Give UID/GID **568:568** the data and config folders. The image runs as 568:568 without a Docker socket or
    helper services. Keep `restart: unless-stopped`: the app exits with code 75 when it restarts itself.
 3. Start it (`docker compose -f docker-compose.0.5.0.yml up -d`; on TrueNAS: **Apps → Install via YAML**) and open
-   `http://YOUR-SERVER:8282`. The setup wizard writes `config.json`; an old `/config/autosourcarr.env` is converted
+   `http://YOUR-SERVER:8282`. The first-boot setup opens by itself and saves to `config.json`; an old `/config/autosourcarr.env` is converted
    on first start and kept as a backup.
 4. Install your sources under **Sources**. Connect your own Suwayomi under **Connections → Suwayomi** if you use one.
 5. Readers: open **System → Reader setup**. Each server slot shows a QR code and link that add the extension

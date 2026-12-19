@@ -15,7 +15,8 @@ public static class ConfigurationTests
             var actual = SettingsLoader.ToEnvironment(SettingsLoader.Load(), includeSecrets: true);
             // Phase 12 (SET-4) removed KOMF_BROWSER_URL and REPAIR_AI_BROWSER_URL (158 before); the 2026-11-04 re-audit added
             // AUTH_GROUPS_HEADER; 0.5.1 added SOURCE_WEBVIEW_ENABLED; 0.5.4 added UPDATE_CHECK_ENABLED/_MINUTES and UPDATE_IMAGE_TAG.
-            Check.Equal(161, AutoSourcarrSettings.Definitions.Count);
+            // 0.6.0 added APP_ICON.
+            Check.Equal(162, AutoSourcarrSettings.Definitions.Count);
             foreach (var field in expected.RootElement.EnumerateObject())
             {
                 if (field.Value.ValueKind == JsonValueKind.Null)

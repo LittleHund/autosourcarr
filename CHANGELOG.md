@@ -3,6 +3,14 @@
 0.6.0 is in development. This section lists what has changed since 0.5.5 so far. It starts with a pass over the
 whole app that fixed what did not work correctly.
 
+- **New first-boot setup:** setup is now a full page that takes you through the owner account, the address,
+  sources, the reader app, your library, metadata providers and the app icon. Every step after the owner account can
+  be skipped, and anything already set (also by an environment variable) shows as done. After an update that changes
+  the setup, AutoSourcarr tells you what changed and asks whether you want to go through it again; it is never
+  forced. "Run setup again" in Settings opens it.
+- **App icon:** choose between three icons (`APP_ICON`: `classic`, `gold` or `gear10`).
+- **A fresh install can manage repositories:** the repository list could not be loaded or changed until some other
+  save had created its settings file.
 - **Extensions install again:** extensions from the Keiyoushi repository built since mid-December 2026 failed to
   install, because they expect a newer extension interface. The source host now provides it; older extensions keep
   working.

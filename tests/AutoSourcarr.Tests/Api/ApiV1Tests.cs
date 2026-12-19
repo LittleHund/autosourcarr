@@ -115,11 +115,124 @@ public static class ApiV1Tests
                 $$"""{"revision":"{{current}}","transaction":"{{Guid.NewGuid()}}","changes":{"MAIN_SUWAYOMI_URL":"http://other:4567"} }""", HttpStatusCode.BadRequest);
             Check.True(moved.Contains("saved credential", StringComparison.Ordinal), moved);
             Send(client, HttpMethod.Post, "/api/v1/setup/restart", "admin", "{}", HttpStatusCode.Conflict);
-            var reader = Send(client, HttpMethod.Post, "/api/v1/setup/reader-preflight", "admin",
-                $$"""{"revision":"{{current}}","changes":{"AUTOSOURCARR_PUBLIC_URL":"https://manga.example.org","AUTOSOURCARR_READER_API_TOKEN":"{{new string('k', 40)}}"} }""", HttpStatusCode.OK);
-            using (var check = JsonDocument.Parse(reader))
-                Check.True(check.RootElement.GetProperty("reader_build").GetProperty("ready").GetBoolean(), reader);
-            Check.True(!File.ReadAllText(Path.Combine(temp.Path, ConfigStore.FileName)).Contains("kkkkkkkk", StringComparison.Ordinal), "Preflight never saves.");
+            // 0.6.0: the reader pre-flight of the old wizard is gone with the wizard.
+            Send(client, HttpMethod.Post, "/api/v1/setup/reader-preflight", "admin", "{}", HttpStatusCode.NotFound);
+        });
+
+        suite.Add("api v1: setup revision: a fresh instance, finishing completes the current revision", () =>
+        {
+            using var temp = new Sandbox();
+            using var host = Start(temp.Path, new AutoSourcarrSettings { AdminToken = "admin" });
+            var client = host.GetTestClient();
+            string revision;
+            using (var setup = JsonDocument.Parse(Send(client, HttpMethod.Get, "/api/v1/setup", "admin", null, HttpStatusCode.OK)))
+            {
+                var root = setup.RootElement;
+                Check.True(root.GetProperty("fresh").GetBoolean() && !root.GetProperty("ask").GetBoolean(), "A new instance is fresh and is not asked.");
+                Check.Equal(SetupRevisions.Current, root.GetProperty("setup_revision").GetInt32());
+                Check.Equal(JsonValueKind.Null, root.GetProperty("completed_revision").ValueKind);
+                Check.Equal(SetupRevisions.All.Count, root.GetProperty("changes").GetArrayLength());
+                revision = root.GetProperty("revision").GetString()!;
+            }
+            // Nothing was finished yet, so there is no notice to hide.
+            Send(client, HttpMethod.Post, "/api/v1/setup/dismiss", "admin", $$"""{"revision":{{SetupRevisions.Current}}}""", HttpStatusCode.Conflict);
+            Send(client, HttpMethod.Post, "/api/v1/setup/finish", "admin", $$"""{"revision":"{{revision}}","transaction":"{{Guid.NewGuid()}}","changes":{} }""", HttpStatusCode.OK);
+            using (var setup = JsonDocument.Parse(Send(client, HttpMethod.Get, "/api/v1/setup", "admin", null, HttpStatusCode.OK)))
+            {
+                var root = setup.RootElement;
+                Check.True(!root.GetProperty("fresh").GetBoolean() && !root.GetProperty("ask").GetBoolean() && root.GetProperty("completed").GetBoolean(), "Finished: neither fresh nor asked.");
+                Check.Equal(SetupRevisions.Current, root.GetProperty("completed_revision").GetInt32());
+                Check.Equal(0, root.GetProperty("changes").GetArrayLength());
+            }
+            Check.Equal(SetupRevisions.Current, new ConfigStore(temp.Path).ReadDocument()!.Setup!.Revision);
+        });
+
+        suite.Add("api v1: setup revision: the old wizard counts as revision 0 and is asked once; Not now is remembered", () =>
+        {
+            using var temp = new Sandbox();
+            // config.json as 0.5.x left it: setup finished, no revision recorded.
+            var store = new ConfigStore(temp.Path);
+            store.WriteDocument(new ConfigDocument { Setup = new ConfigSetupRecord { Completed = true, CompletedAt = "2026-11-06T00:00:00Z", Transaction = Guid.NewGuid().ToString() } });
+            using var host = Start(temp.Path, new AutoSourcarrSettings { AdminToken = "admin" });
+            var client = host.GetTestClient();
+            using (var setup = JsonDocument.Parse(Send(client, HttpMethod.Get, "/api/v1/setup", "admin", null, HttpStatusCode.OK)))
+            {
+                var root = setup.RootElement;
+                Check.True(!root.GetProperty("fresh").GetBoolean() && root.GetProperty("ask").GetBoolean(), "The old wizard is asked, not sent through setup.");
+                Check.Equal(0, root.GetProperty("completed_revision").GetInt32());
+                var changes = root.GetProperty("changes");
+                Check.Equal(SetupRevisions.All.Count, changes.GetArrayLength());
+                Check.Equal(1, changes[0].GetProperty("revision").GetInt32());
+                Check.True(changes[0].GetProperty("notes").GetArrayLength() > 0 && changes[0].GetProperty("notes")[0].GetString()!.Length > 0, "Every revision says what changed.");
+            }
+            Send(client, HttpMethod.Post, "/api/v1/setup/dismiss", "admin", """{"revision":0}""", HttpStatusCode.BadRequest);
+            Send(client, HttpMethod.Post, "/api/v1/setup/dismiss", "admin", $$"""{"revision":{{SetupRevisions.Current + 1}}}""", HttpStatusCode.BadRequest);
+            Send(client, HttpMethod.Post, "/api/v1/setup/dismiss", "admin", $$"""{"revision":{{SetupRevisions.Current}}}""", HttpStatusCode.OK);
+            using (var setup = JsonDocument.Parse(Send(client, HttpMethod.Get, "/api/v1/setup", "admin", null, HttpStatusCode.OK)))
+            {
+                var root = setup.RootElement;
+                Check.True(!root.GetProperty("ask").GetBoolean() && !root.GetProperty("fresh").GetBoolean(), "Not now is remembered for this revision.");
+                // Declining is not completing: the changes stay listed for "Run setup again".
+                Check.Equal(0, root.GetProperty("completed_revision").GetInt32());
+                Check.Equal(SetupRevisions.All.Count, root.GetProperty("changes").GetArrayLength());
+            }
+            var saved = new ConfigStore(temp.Path).ReadDocument()!.Setup!;
+            Check.True(saved.Revision is null && saved.DismissedRevision == SetupRevisions.Current && saved.Completed, "Only the dismissed revision is written.");
+        });
+
+        suite.Add("setup revisions: numbered from 1 without gaps; changes since a revision; completed and seen", () =>
+        {
+            Check.True(SetupRevisions.Current >= 1 && SetupRevisions.All.Select(note => note.Revision).SequenceEqual(Enumerable.Range(1, SetupRevisions.Current)), "revisions count up");
+            Check.True(SetupRevisions.All.All(note => note.Notes.Count > 0 && note.Version.Length > 0), "every revision has notes and a version");
+            Check.Equal(SetupRevisions.All.Count, SetupRevisions.Since(0).Count);
+            Check.Equal(0, SetupRevisions.Since(SetupRevisions.Current).Count);
+            Check.True(SetupRevisions.Completed(null) is null && SetupRevisions.Completed(new ConfigSetupRecord()) is null, "never finished");
+            Check.Equal(0, SetupRevisions.Completed(new ConfigSetupRecord { Completed = true })!.Value);
+            // A config.json from a newer build never claims more than this build knows.
+            Check.Equal(SetupRevisions.Current, SetupRevisions.Completed(new ConfigSetupRecord { Completed = true, Revision = 999 })!.Value);
+            Check.Equal(SetupRevisions.Current, SetupRevisions.Seen(new ConfigSetupRecord { Completed = true, DismissedRevision = SetupRevisions.Current })!.Value);
+            Check.True(SetupRevisions.Seen(new ConfigSetupRecord { DismissedRevision = 1 }) is null, "a dismissal without a finished setup means nothing");
+        });
+
+        suite.Add("app icon: APP_ICON is a setting with the three sets; the icon routes serve the chosen set and only icon files", () =>
+        {
+            Check.Equal("classic", SettingsLoader.Load().AppIcon);
+            Check.Equal("gold", SettingsLoader.Load(configuration: new Dictionary<string, string?> { ["APP_ICON"] = "gold" }).AppIcon);
+            Check.Equal("classic,gold,gear10", string.Join(',', SettingsSchema.ByKey["APP_ICON"].AllowedValues));
+            Check.True(SettingsSchema.ByKey["APP_ICON"].Editable && !SettingsSchema.ByKey["APP_ICON"].Secret, "editable in the app and by Compose variable");
+            try { SettingsLoader.Load(configuration: new Dictionary<string, string?> { ["APP_ICON"] = "../secret" }); Check.True(false, "An unknown icon set must be refused."); }
+            catch (ConfigurationException) { }
+
+            using var temp = new Sandbox();
+            var icons = Directory.CreateDirectory(Path.Combine(temp.Path, "icons")).FullName;
+            Directory.CreateDirectory(Path.Combine(icons, "gold"));
+            foreach (var file in AutoSourcarr.Api.Http.AppIcons.Files.Keys) File.WriteAllText(Path.Combine(icons, file), "classic");
+            File.WriteAllText(Path.Combine(icons, "gold", "favicon.ico"), "gold");
+            File.WriteAllText(Path.Combine(icons, "gold", "secret.txt"), "no");
+            string? Served(string? set, string file) => AutoSourcarr.Api.Http.AppIcons.Resolve(temp.Path, set, file) is { } icon ? File.ReadAllText(icon.Path) : null;
+            Check.Equal("classic", Served("classic", "favicon.ico"));
+            Check.Equal("gold", Served("gold", "favicon.ico"));
+            // A set that lacks a file, an unknown set and no set at all fall back to the classic file.
+            Check.Equal("classic", Served("gold", "app-icon-192.png"));
+            Check.Equal("classic", Served("..", "app-icon-32.png"));
+            Check.Equal("classic", Served(null, "app-icon-64.png"));
+            Check.True(Served("gold", "secret.txt") is null && Served("gold", "../config.json") is null && Served("classic", "index.html") is null, "only the four icon files");
+            Check.Equal("image/x-icon", AutoSourcarr.Api.Http.AppIcons.Resolve(temp.Path, "gold", "favicon.ico")!.Value.ContentType);
+            Check.Equal("image/png", AutoSourcarr.Api.Http.AppIcons.Resolve(temp.Path, "gold", "app-icon-32.png")!.Value.ContentType);
+
+            // The shipped UI has every file of every set.
+            var shipped = Path.Combine(RepositoryRoot(), "autosourcarr", "app", "static");
+            foreach (var set in AutoSourcarr.Api.Http.AppIcons.Sets)
+                foreach (var file in AutoSourcarr.Api.Http.AppIcons.Files.Keys)
+                    Check.True(File.Exists(set == "classic" ? Path.Combine(shipped, "icons", file) : Path.Combine(shipped, "icons", set, file)), "missing icon " + set + "/" + file);
+
+            // The icon and the setup page are readable before anyone is signed in; nothing else under those names is.
+            Check.Equal(AutoSourcarr.Api.Security.AccessLevel.Public, AutoSourcarr.Api.Security.AccessPolicy.Required("GET", "/app-icon/favicon.ico"));
+            Check.Equal(AutoSourcarr.Api.Security.AccessLevel.Public, AutoSourcarr.Api.Security.AccessPolicy.Required("GET", "/favicon.ico"));
+            Check.Equal(AutoSourcarr.Api.Security.AccessLevel.Public, AutoSourcarr.Api.Security.AccessPolicy.Required("GET", "/setup"));
+            Check.Equal(AutoSourcarr.Api.Security.AccessLevel.Guest, AutoSourcarr.Api.Security.AccessPolicy.Required("POST", "/app-icon/favicon.ico"));
+            Check.Equal(AutoSourcarr.Api.Security.AccessLevel.Admin, AutoSourcarr.Api.Security.AccessPolicy.Required("GET", "/api/v1/setup"));
+            Check.Equal(AutoSourcarr.Api.Security.AccessLevel.Admin, AutoSourcarr.Api.Security.AccessPolicy.Required("POST", "/api/v1/setup/dismiss"));
         });
 
         suite.Add("api v1: admin endpoints are not reachable through the reader alias", () =>
@@ -151,7 +264,7 @@ public static class ApiV1Tests
             Check.True(overview.ContainsKey("groups") && overview.ContainsKey("config_file_exists"), "Schema uses the snake_case wire names.");
             Check.Equal("#/components/schemas/SettingsSaveRequest",
                 paths["/api/v1/settings"]!["put"]!["requestBody"]!["content"]!["application/json"]!["schema"]!["$ref"]!.GetValue<string>());
-            foreach (var path in new[] { "/api/v1/setup", "/api/v1/setup/finish", "/api/v1/setup/reader-preflight", "/api/v1/setup/restart",
+            foreach (var path in new[] { "/api/v1/setup", "/api/v1/setup/finish", "/api/v1/setup/dismiss", "/api/v1/setup/restart",
                          "/api/v1/settings/schema", "/api/v1/settings/update-notice", "/api/v1/config", "/api/v1/storage/database",
                          "/api/v1/status/stats", "/api/v1/diagnostics/metrics", "/api/v1/health" })
                 Check.True(paths.ContainsKey(path), "OpenAPI misses " + path);
@@ -202,6 +315,13 @@ public static class ApiV1Tests
         File.WriteAllText(path, SettingsSchema.Markdown());
         Console.WriteLine("Wrote " + path);
         return 0;
+    }
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "AutoSourcarr.slnx"))) directory = directory.Parent;
+        return directory?.FullName ?? throw new InvalidOperationException("The repository root was not found above the test output.");
     }
 
     private static string Revision(HttpClient client)

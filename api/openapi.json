@@ -8243,7 +8243,7 @@
     "/api/v1/setup": {
       "get": {
         "operationId": "getSetup",
-        "summary": "Setup wizard fields with the current values; secrets show only whether one is saved.",
+        "summary": "Setup state: the setup revision, the one this instance completed, what changed since (changes), fresh and ask; plus the settings fields with their current values (secrets show only whether one is saved).",
         "responses": {
           "200": {
             "description": "Success",
@@ -8251,6 +8251,57 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SetupView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/setup/dismiss": {
+      "post": {
+        "operationId": "dismissSetupNotice",
+        "summary": "0.6.0: remember \u0022Not now\u0022 for the notice of a changed setup; it stays hidden until the setup changes again.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupDismissRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupDismissResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
                 }
               }
             }
@@ -8282,57 +8333,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SetupFinishResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Invalid admin token"
-          }
-        }
-      }
-    },
-    "/api/v1/setup/reader-preflight": {
-      "post": {
-        "operationId": "checkSetupReader",
-        "summary": "Check draft reader addresses and key without saving them.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReaderPreflightRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReaderPreflightResponse"
                 }
               }
             }
@@ -12166,81 +12166,6 @@
           "detail"
         ]
       },
-      "ReaderPreflightRequest": {
-        "type": "object",
-        "properties": {
-          "revision": {
-            "type": "string"
-          },
-          "changes": {
-            "type": [
-              "object",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "revision",
-          "changes"
-        ]
-      },
-      "ReaderPreflightResponse": {
-        "type": "object",
-        "properties": {
-          "revision": {
-            "type": "string"
-          },
-          "reader_build": {
-            "type": "object",
-            "properties": {
-              "ready": {
-                "type": "boolean"
-              },
-              "exit_code": {
-                "type": "integer"
-              },
-              "errors": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "key": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "integer"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "key",
-                    "code",
-                    "message"
-                  ]
-                }
-              },
-              "warnings": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/properties/reader_build/properties/errors/items"
-                }
-              }
-            },
-            "required": [
-              "ready",
-              "exit_code",
-              "errors",
-              "warnings"
-            ]
-          }
-        },
-        "required": [
-          "revision",
-          "reader_build"
-        ]
-      },
       "RestartResponse": {
         "type": "object",
         "properties": {
@@ -12681,6 +12606,32 @@
           "settings"
         ]
       },
+      "SetupDismissRequest": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision"
+        ]
+      },
+      "SetupDismissResponse": {
+        "type": "object",
+        "properties": {
+          "dismissed": {
+            "type": "boolean"
+          },
+          "setup_revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dismissed",
+          "setup_revision"
+        ]
+      },
       "SetupFinishRequest": {
         "type": "object",
         "properties": {
@@ -12880,6 +12831,52 @@
               "errors",
               "warnings"
             ]
+          },
+          "setup_revision": {
+            "type": "integer"
+          },
+          "completed_revision": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "notes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "revision",
+                "version",
+                "notes"
+              ]
+            }
+          },
+          "fresh": {
+            "type": "boolean"
+          },
+          "ask": {
+            "type": "boolean"
+          },
+          "remote_address": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -12890,7 +12887,13 @@
           "restart_required",
           "integrated",
           "can_restart",
-          "reader_build"
+          "reader_build",
+          "setup_revision",
+          "completed_revision",
+          "changes",
+          "fresh",
+          "ask",
+          "remote_address"
         ]
       },
       "TaskActionResponse": {

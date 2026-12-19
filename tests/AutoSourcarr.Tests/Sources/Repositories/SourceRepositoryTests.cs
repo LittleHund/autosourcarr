@@ -125,7 +125,11 @@ public static class SourceRepositoryTests
     private static void FileBoundaries()
     {
         using var temp = new Sandbox(); var store = new SourceRepositoryStore(new CanonicalConfiguration(temp.Path)); var path = Path.Combine(temp.Path, "source-host.env");
-        Check.Throws<FileNotFoundException>(() => store.Snapshot()); Check.True(!File.Exists(path));
+        // 0.6.0: a fresh install has no file yet: that reads as an empty list (and reading creates nothing); the first
+        // change creates the file.
+        Check.Equal(0, store.Snapshot()["repositories"]!.AsArray().Count); Check.True(!File.Exists(path));
+        var added = store.Change(SourceRepositoryStore.KeiyoushiUrl, store.Snapshot()["revision"]!.GetValue<string>());
+        Check.Equal(1, added["repositories"]!.AsArray().Count); Check.True(File.Exists(path)); File.Delete(path);
         var oversized = Enumerable.Repeat((byte)'x', DurableConfigurationFiles.FileLimit + 1).ToArray(); File.WriteAllBytes(path, oversized);
         Check.Throws<InvalidDataException>(() => store.Snapshot()); Check.True(oversized.SequenceEqual(File.ReadAllBytes(path)));
         var files = new DurableConfigurationFiles(temp.Path);

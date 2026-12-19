@@ -319,40 +319,6 @@ async def test_host_policy_download_remains_authenticated_and_does_not_call_work
     worker.assert_not_called()
 
 
-def test_setup_presets_cover_every_provider_and_clear_foreign_credentials():
-    from app.setup_schema import FIELDS
-    from test_v086_ui import node
-    settings=Settings()
-    fields=[{**f,'value':getattr(settings,f['key'].lower()),'configured':f['key']=='REPAIR_AI_API_KEY'} for f in FIELDS if f['step']=='repair']
-    source=r'''
-const {harness,tick}=require('./autosourcarr/tests/ui_setup.js');const assert=require('node:assert/strict');
-(async()=>{
- const h=harness();h.data.fields.push(...FIELDS);await h.context.AutoSourcarrSetup.openRepairAI();await tick();
- const presets={openai:['https://api.openai.com/v1','responses'],claude:['https://api.anthropic.com/v1','anthropic'],gemini:['https://generativelanguage.googleapis.com/v1beta/openai','chat_completions'],openrouter:['https://openrouter.ai/api/v1','chat_completions'],ollama:['','chat_completions']};
- for(const [provider,[base,kind]] of Object.entries(presets)){
-   const select=h.nodes.get('setup-REPAIR_AI_PROVIDER');select.value=provider;select.events.change();
-   assert.equal(h.nodes.get('setup-REPAIR_AI_BASE_URL').value,base);assert.equal(h.nodes.get('setup-REPAIR_AI_API_KEY').value,'');
-   assert.equal(h.nodes.get('setup-REPAIR_AI_MODEL').value,'');
-   const body=h.nodes.get('setupBody').innerHTML;assert(body.includes('tool call'));assert(body.includes('target="_blank"'));
-   assert.equal(body.includes('id="setup-REPAIR_AI_WORKSPACE_ID"'),provider==='claude');
-   if(provider==='claude')h.nodes.get('setup-REPAIR_AI_WORKSPACE_ID').value='wrkspc_old';
-   if(provider==='ollama'){assert(body.includes('TrueNAS/Linux'));assert(body.includes('MODEL-SERVER-IP'));}
- }
- let select=h.nodes.get('setup-REPAIR_AI_PROVIDER');select.value='custom';select.events.change();
- let protocol=h.nodes.get('setup-REPAIR_AI_PROTOCOL');protocol.value='anthropic';protocol.events.change();
- assert(h.nodes.get('setupBody').innerHTML.includes('id="setup-REPAIR_AI_WORKSPACE_ID"'));
- assert.equal(h.nodes.get('setup-REPAIR_AI_WORKSPACE_ID').value,'');
- protocol=h.nodes.get('setup-REPAIR_AI_PROTOCOL');protocol.value='responses';protocol.events.change();
- assert(!h.nodes.get('setupBody').innerHTML.includes('id="setup-REPAIR_AI_WORKSPACE_ID"'));
- select=h.nodes.get('setup-REPAIR_AI_PROVIDER');select.value='chatgpt';select.events.change();await tick();
- assert(h.nodes.get('setupBody').innerHTML.includes('Repair tools and ChatGPT account'));
- assert(!h.nodes.get('setupBody').innerHTML.includes('id="setup-REPAIR_AI_API_KEY"'));
- assert(!h.calls.some(([p,o])=>o?.method==='POST'));h.context.AutoSourcarrSetup.cancel();
-})().catch(e=>{console.error(e);process.exitCode=1;});
-'''
-    node(source.replace('...FIELDS','...'+json.dumps(fields)))
-
-
 def test_host_diagnostics_open_and_download_the_authenticated_policy_bundle():
     from test_v0315_repair_ui import DOM, STATIC
     from test_v086_ui import node

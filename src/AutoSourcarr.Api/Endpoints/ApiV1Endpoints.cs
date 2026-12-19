@@ -50,16 +50,20 @@ public sealed record ConversionSummary(
 public sealed record UpdateNoticeResponse(bool Present, UpdateNotice? Notice);
 
 public sealed record SetupView(bool Completed, string Revision, IReadOnlyList<JsonObject> Fields, JsonObject? Cleanup,
-    bool RestartRequired, bool Integrated, bool CanRestart, ReaderConfigResult ReaderBuild);
+    bool RestartRequired, bool Integrated, bool CanRestart, ReaderConfigResult ReaderBuild,
+    // 0.6.0 first-boot setup. Revision above is the config.json revision; these describe the setup itself.
+    int SetupRevision, int? CompletedRevision, IReadOnlyList<SetupRevisionNote> Changes, bool Fresh, bool Ask, string? RemoteAddress);
+
+public sealed record SetupDismissRequest(int Revision);
+
+public sealed record SetupDismissResponse(bool Dismissed, int SetupRevision);
 
 public sealed record SetupFinishRequest(string Revision, string Transaction, Dictionary<string, JsonElement>? Changes);
 
 public sealed record SetupFinishResponse(bool Completed, IReadOnlyList<string> Changed, bool RestartRequired, string Transaction,
     ReaderConfigResult ReaderBuild, bool CanRestart, IReadOnlyList<SettingChangeItem> Changes);
 
-public sealed record ReaderPreflightRequest(string Revision, Dictionary<string, JsonElement>? Changes);
 
-public sealed record ReaderPreflightResponse(string Revision, ReaderConfigResult ReaderBuild);
 
 public sealed record RestartResponse(bool Restarting);
 
@@ -94,9 +98,9 @@ public sealed record TaskActionResponse(string TaskId, string State, string Mess
 [JsonSerializable(typeof(UpdateNoticeResponse))]
 [JsonSerializable(typeof(SetupView))]
 [JsonSerializable(typeof(SetupFinishRequest))]
+[JsonSerializable(typeof(SetupDismissRequest))]
+[JsonSerializable(typeof(SetupDismissResponse))]
 [JsonSerializable(typeof(SetupFinishResponse))]
-[JsonSerializable(typeof(ReaderPreflightRequest))]
-[JsonSerializable(typeof(ReaderPreflightResponse))]
 [JsonSerializable(typeof(RestartResponse))]
 [JsonSerializable(typeof(ConfigView))]
 [JsonSerializable(typeof(DatabaseStorageView))]
@@ -262,7 +266,11 @@ public sealed class ApiV1Services
             report.EncryptedKeys, report.InvalidKeys, report.KeysWithoutValue)
         : new(false, null, null, [], [], [], [], [], []);
 
-    public SetupView Setup()
+    /// <summary>
+    /// 0.6.0: fresh = setup was never finished (the full-page setup opens); ask = it was finished at an older
+    /// revision that the owner has not declined yet (a notice offers it, with the changes since then).
+    /// </summary>
+    public SetupView Setup(string? remoteAddress = null)
     {
         var revision = Editor.Revision();
         var effective = Editor.Effective();
@@ -292,8 +300,11 @@ public sealed class ApiV1Services
             }
             fields.Add(field);
         }
+        var completed = SetupRevisions.Completed(state);
         return new(state?.Completed == true, revision, fields, state?.Completed == true ? Backups?.Cleanup?.Last() : null, state?.RestartRequired == true,
-            Settings().AppServicesMode == "integrated", CanRestart, Reader(effective));
+            Settings().AppServicesMode == "integrated", CanRestart, Reader(effective),
+            SetupRevisions.Current, completed, SetupRevisions.Since(completed ?? 0), completed is null,
+            SetupRevisions.Seen(state) is { } seen && seen < SetupRevisions.Current, remoteAddress);
     }
 
     public ReaderConfigResult Reader(IReadOnlyDictionary<string, string?> values) => ReaderConfigCheck.Evaluate(values,
@@ -456,36 +467,27 @@ public static class ApiV1Endpoints
         group.MapGet("/setup", (Func<HttpContext, IResult>)(context =>
             {
                 context.Response.Headers.CacheControl = "no-store";
-                return Guarded(() => Results.Json(services.Setup(), json.SetupView));
+                // The address this request came from, as the app sees it: the hint for AUTH_TRUSTED_PROXIES in the setup.
+                var remote = context.Connection.RemoteIpAddress is { } address ? (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString() : null;
+                return Guarded(() => Results.Json(services.Setup(remote), json.SetupView));
             }))
             .WithName("getSetup")
-            .WithSummary("Setup wizard fields with the current values; secrets show only whether one is saved.")
+            .WithSummary("Setup state: the setup revision, the one this instance completed, what changed since (changes), fresh and ask; plus the settings fields with their current values (secrets show only whether one is saved).")
             .Produces<SetupView>(StatusCodes.Status200OK);
 
-        group.MapPost("/setup/reader-preflight", (Func<HttpContext, Task<IResult>>)(async context =>
+        group.MapPost("/setup/dismiss", (Func<HttpContext, Task<IResult>>)(async context =>
             {
                 context.Response.Headers.CacheControl = "no-store";
-                var body = await Read(context, json.ReaderPreflightRequest).ConfigureAwait(false);
-                if (body?.Revision is null) return Problem(400, "Send the revision and the draft changes.");
-                return Guarded(() =>
-                {
-                    if (body.Revision != services.Editor.Revision())
-                        throw new SettingsConflictException("Settings changed elsewhere. Reload setup before checking the reader draft.");
-                    var values = new Dictionary<string, string?>(services.Editor.Effective(), StringComparer.Ordinal);
-                    foreach (var (key, raw) in body.Changes ?? new Dictionary<string, JsonElement>())
-                    {
-                        if (!SetupFields.ByKey.ContainsKey(key))
-                            throw new SettingsValidationException("Reader check contains an unsupported setting.");
-                        if (ReaderConfigCheck.Keys.Contains(key))
-                            values[key] = SettingsEditor.Normalize(SettingsSchema.ByKey[key], raw) ?? "";
-                    }
-                    return Results.Json(new ReaderPreflightResponse(body.Revision, services.Reader(values)), json.ReaderPreflightResponse);
-                });
+                var body = await Read(context, json.SetupDismissRequest).ConfigureAwait(false);
+                if (body is null) return Problem(400, "Send the setup revision the notice was for.");
+                return Guarded(() => services.Editor.DismissSetup(body.Revision)
+                    ? Results.Json(new SetupDismissResponse(true, SetupRevisions.Current), json.SetupDismissResponse)
+                    : Problem(409, "Setup was never finished on this instance, so there is no notice to hide."));
             }))
-            .WithName("checkSetupReader")
-            .WithSummary("Check draft reader addresses and key without saving them.")
-            .Accepts<ReaderPreflightRequest>("application/json")
-            .Produces<ReaderPreflightResponse>(StatusCodes.Status200OK)
+            .WithName("dismissSetupNotice")
+            .WithSummary("0.6.0: remember \"Not now\" for the notice of a changed setup; it stays hidden until the setup changes again.")
+            .Accepts<SetupDismissRequest>("application/json")
+            .Produces<SetupDismissResponse>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status409Conflict);
 

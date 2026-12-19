@@ -114,12 +114,12 @@ public static class SettingsSchema
         var text = new StringBuilder();
         text.Append("# AutoSourcarr settings\n\n");
         text.Append("Generated from the settings schema (`src/AutoSourcarr.Core/Settings`); do not edit by hand. CI regenerates this file and fails when it differs.\n\n");
-        text.Append("Settings are stored in `config.json` in the config folder and edited on the Settings page or in the setup wizard. ");
+        text.Append("Settings are stored in `config.json` in the config folder and edited on the Settings page or in the setup. ");
         text.Append("Secrets are stored encrypted with `config.key`; keep both files together in backups.\n\n");
         text.Append("## Compose overrides\n\n");
         text.Append("Any setting can be set by an environment variable with the same name in Compose. ");
         text.Append("A Compose variable wins over the built-in default and over values in `config.json` that you never changed in the app; ");
-        text.Append("a value you saved on the Settings page or in the setup wizard wins over Compose (as wizard values did in 0.4.x), and the Settings page shows which settings Compose currently decides. ");
+        text.Append("a value you saved on the Settings page or in the setup wins over Compose (as wizard values did in 0.4.x), and the Settings page shows which settings Compose currently decides. ");
         text.Append("Use the page's *Use default* to hand a setting back to Compose. ");
         text.Append("Settings marked *Compose only* can only be set in Compose, because they name container folders or identities. ");
         text.Append("Keep Compose small: set only the variables marked *Compose* or *Compose only*, and remove the old `env_file:` line once `autosourcarr.env` has been converted.\n\n");

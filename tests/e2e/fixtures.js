@@ -47,7 +47,8 @@ async function signIn(page, theme) {
   await page.waitForURL(url => !url.pathname.startsWith('/login'));
   await page.locator('#riSidebar').waitFor({state: 'attached'});
   await page.waitForLoadState('networkidle').catch(() => {});
-  base.expect(await page.locator('#setupModal').isHidden(), 'setup is finished, so the wizard stays closed').toBe(true);
+  base.expect(page.url(), 'setup is finished, so the app does not go to the setup page').not.toContain('/setup');
+  base.expect(await page.locator('#setupNotice').isHidden(), 'setup is finished at the current revision, so no notice asks about it').toBe(true);
   if (theme) {
     const applied = await appliedTheme(page);
     base.expect(applied.accent, 'theme accent applied').toBe(theme.accent);

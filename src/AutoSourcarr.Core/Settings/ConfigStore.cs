@@ -136,6 +136,16 @@ public sealed class ConfigSetupRecord
 
     [JsonPropertyName("restart_required")]
     public bool RestartRequired { get; set; }
+
+    /// <summary>0.6.0: the setup revision that was finished (SetupRevisions). Absent: the 0.5.x wizard, which counts as revision 0.</summary>
+    [JsonPropertyName("revision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Revision { get; set; }
+
+    /// <summary>0.6.0: the newest setup revision the owner answered "Not now" to; the notice for it is not shown again.</summary>
+    [JsonPropertyName("dismissed_revision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DismissedRevision { get; set; }
 }
 
 /// <summary>What the last start knew, so the next version can say exactly what an update changed (ARC-7).</summary>

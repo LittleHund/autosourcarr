@@ -302,24 +302,13 @@ html{scrollbar-gutter:stable}
 .importPager {display:flex; align-items:center; justify-content:center; gap:12px; flex-wrap:wrap; margin:12px 0;}
 .discoveryOutcome {display:block; max-width:160px; margin:6px auto; overflow-wrap:anywhere; opacity:.8;}
 
-/* Progressive setup: one topic, short field help, optional detail. */
-#setupModal{z-index:1200;padding:clamp(8px,2vw,24px)}
-.setupShell{height:auto;overflow:hidden;width:min(760px,100%);max-height:calc(100dvh - 32px);display:flex;flex-direction:column;gap:12px}
-#setupTitle{margin:.3rem 0;outline:none}#setupProgress{color:var(--muted)}
-#setupBody{overflow-y:auto;min-height:0;overscroll-behavior:contain;overflow-wrap:anywhere;padding-right:4px}
-.setupField{margin:18px 0;display:grid;gap:7px;min-width:0}
-.setupField label{font-weight:600}.setupField input,.setupField select,.setupField textarea{max-width:100%;min-width:0;width:100%;box-sizing:border-box}
-.setupField p{margin:0;font-size:.9rem;line-height:1.45}.setupToggle{grid-template-columns:1fr auto}
-.setupToggle input{width:20px;height:20px}.setupToggle p{grid-column:1 / -1}
-.setupNotice{border:1px solid var(--line);border-radius:8px;padding:14px;margin:12px 0}
-.setupActions{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:12px}
-.setupActions #setupNext{margin-left:auto}#setupError{margin:0;color:var(--bad);overflow-wrap:anywhere}
-.setupAdvanced{margin:16px 0}#setupBody summary{cursor:pointer;padding:10px 0}#setupBody pre{white-space:pre-wrap}
-.setupLink{display:inline-block;margin:5px 12px 5px 0;padding:4px 0;text-decoration:underline;text-underline-offset:3px}
-#setupAccountControls{gap:8px}#setupDeviceCode strong{letter-spacing:.12em;font-size:1.2rem}
-
-.setupShell,.setupShell .modalHeader{background:var(--panel)}
-.setupShell>.modalHeader,.setupShell>.setupActions{flex-shrink:0}
+/* 0.6.0: the notice after an update that changed the setup (setup.js). It asks, never blocks: no backdrop, no focus trap. */
+.setupNotice{position:fixed;right:16px;bottom:16px;z-index:1100;width:min(420px,calc(100vw - 32px));max-height:min(70vh,560px);overflow:auto;box-sizing:border-box;padding:16px;border:1px solid var(--control-border);border-radius:12px;background:var(--panel);box-shadow:0 8px 30px rgba(0,0,0,.35);overflow-wrap:anywhere}
+.setupNotice[hidden]{display:none}
+.setupNotice h2{margin:0 0 8px;font-size:1.05rem}.setupNotice p{margin:0 0 8px;line-height:1.45}
+.setupNotice ul{margin:0 0 12px;padding-left:20px;line-height:1.45}
+.setupNoticeError{color:var(--bad)}.setupNoticeError:empty{display:none}
+.setupNoticeActions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.setupNoticeActions button{min-height:40px}
 .repairTaskTools{align-items:flex-start}.repairTaskTools p{margin:8px 0;min-width:0;overflow-wrap:anywhere}
 .repairTaskCard .taskCardHead{flex-direction:column}.repairTaskCard .taskCardHead>div{min-width:0;max-width:100%}
 .repairTaskCard .muted{overflow-wrap:anywhere}.repairTaskCard .taskCardActions{flex-wrap:wrap}

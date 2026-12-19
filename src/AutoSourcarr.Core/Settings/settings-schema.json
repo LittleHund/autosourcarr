@@ -696,6 +696,11 @@
       "description": "How your Compose file names the image, so the update notice says what to do: latest (restart to update), pinned (a fixed version such as 0.5.4: change the tag) or auto (shows both).",
       "compose": "allowed"
     },
+    "APP_ICON": {
+      "group": "Runtime",
+      "description": "The icon AutoSourcarr shows in the browser tab, on a phone's home screen and on its own pages: classic (book and star, the default), gold (gold gear) or gear10 (blue gear). A change shows after you reload the page.",
+      "compose": "allowed"
+    },
     "BACKGROUND_IDLE_SECONDS": {
       "group": "Performance & resilience",
       "description": "Quiet time after your last action before background work resumes, in seconds.",

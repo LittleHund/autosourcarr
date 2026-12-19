@@ -1,0 +1,17 @@
+{
+  "comment": "First-boot setup revisions (0.6.0). Raise the number by adding an entry whenever the setup gains, loses or changes a step; the notes are shown to the owner after the update, in plain words. Revision 0 is the 0.5.x setup wizard and has no entry.",
+  "revisions": [
+    {
+      "revision": 1,
+      "version": "0.6.0",
+      "notes": [
+        "Setup is now a full page with one subject per step, and every step except the owner account can be skipped.",
+        "New step: choose the sources repository and install your first extensions.",
+        "New step: create a reader key and scan a code to connect Mihon.",
+        "New step: switch the metadata providers AniList, MangaUpdates and MangaDex on or off.",
+        "New step: choose the app icon.",
+        "A main Suwayomi is optional; you can also import a Mihon backup."
+      ]
+    }
+  ]
+}

@@ -96,21 +96,3 @@ renderRepairIsolation(target,{available:true});assert.equal(target.children.leng
 ''')
 
 
-def test_direct_ai_setup_enters_repair_step_and_keeps_draft_cancelable():
-    from test_v086_ui import node
-    node(r'''
-const {harness,tick}=require('./autosourcarr/tests/ui_setup.js');
-const assert=require('node:assert/strict');
-(async()=>{
- const h=harness();
- h.data.fields.push({key:'REPAIR_AI_PROVIDER',step:'repair',kind:'choice',label:'AI',options:[['chatgpt','ChatGPT']],value:'chatgpt',description:''});
- const base=h.context.api;
- h.context.api=(path,opts)=>path.endsWith('/control')?Promise.resolve({busy:false}):base(path,opts);
- await h.context.AutoSourcarrSetup.openRepairAI();await tick();
- assert.equal(h.nodes.get('setupTitle').textContent,'Repair and AI');
- assert(!h.nodes.get('setupCancel').hidden);assert(h.nodes.get('setupAccount-login'));
- h.context.AutoSourcarrSetup.cancel();await tick();
- assert(h.nodes.get('setupModal').hidden);
- assert(!h.calls.some(([p,o])=>o?.method==='POST'));
-})().catch(e=>{console.error(e);process.exitCode=1;});
-''')

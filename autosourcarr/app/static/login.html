@@ -4,7 +4,7 @@
 <meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/>
 <title>Sign in · AutoSourcarr</title>
 <link href="/static/ui.css?v=0.6.0" rel="stylesheet"/>
-<link rel="icon" type="image/x-icon" href="/static/icons/favicon.ico?v=0.6.0"/>
+<link rel="icon" type="image/x-icon" href="/app-icon/favicon.ico"/>
 <style>
   body{min-height:100vh;display:grid;place-items:center;margin:0;padding:16px;box-sizing:border-box}
   .loginCard{width:100%;max-width:380px;display:grid;gap:12px;padding:24px;border-radius:12px;background:var(--panel,#1c2230);box-shadow:0 8px 30px rgba(0,0,0,.25)}
@@ -17,14 +17,12 @@
 </head>
 <body>
 <main class="loginCard" aria-labelledby="loginTitle">
-  <h1 id="loginTitle"><img src="/static/icons/app-icon-64.png?v=0.6.0" width="32" height="32" alt=""/>AutoSourcarr</h1>
+  <h1 id="loginTitle"><img src="/app-icon/app-icon-64.png" width="32" height="32" alt=""/>AutoSourcarr</h1>
   <p id="loginIntro" class="muted">Sign in to continue.</p>
   <form id="loginForm" novalidate>
     <div style="display:grid;gap:12px">
       <label>Name<input id="loginName" name="username" autocomplete="username" required maxlength="64"/></label>
       <label>Password<input id="loginPassword" name="password" type="password" autocomplete="current-password" required maxlength="1024"/></label>
-      <label id="confirmRow" hidden>Repeat password<input id="loginConfirm" type="password" autocomplete="new-password" maxlength="1024"/></label>
-      <label id="codeRow" hidden>Setup code from the server log<input id="loginCode" autocomplete="one-time-code" maxlength="32"/></label>
       <button id="loginSubmit" class="goodAction" type="submit">Sign in</button>
       <p id="loginError" class="loginError" role="alert" aria-live="assertive"></p>
     </div>
@@ -33,7 +31,6 @@
 <script>
 (() => {
   const $ = id => document.getElementById(id);
-  let setup = false;
   // Only paths on this site: "/\\evil", "//evil" and absolute URLs fall back to the start page.
   const next = (() => {
     const value = new URLSearchParams(location.search).get('next') || '/';
@@ -51,24 +48,18 @@
       const status = await (await fetch('/api/v1/auth/status', { credentials: 'same-origin', cache: 'no-store' })).json();
       if (status.signed_in) { location.replace(next); return; }
       if (status.method === 'external') { $('loginIntro').textContent = status.notice || 'This instance uses your sign-in portal. Open AutoSourcarr through it.'; $('loginForm').hidden = true; return; }
-      setup = !!status.setup_required;
-      if (status.method === 'basic' && !setup) { $('loginIntro').textContent = 'This instance uses the browser sign-in window. Open the start page to sign in.'; $('loginForm').hidden = true; return; }
-      $('codeRow').hidden = !status.setup_code_required;
-      if (setup) {
-        $('loginIntro').textContent = 'First start: create the owner account. The owner is the first admin and manages accounts and keys.';
-        $('confirmRow').hidden = false; $('loginPassword').autocomplete = 'new-password'; $('loginSubmit').textContent = 'Create owner account';
-      }
+      // 0.6.0: no owner yet means a first start; the setup page creates the owner account as its second step.
+      if (status.setup_required) { location.replace('/setup'); return; }
+      if (status.method === 'basic') { $('loginIntro').textContent = 'This instance uses the browser sign-in window. Open the start page to sign in.'; $('loginForm').hidden = true; return; }
     } catch (error) { $('loginError').textContent = 'AutoSourcarr is not answering: ' + error.message; }
   }
   $('loginForm').addEventListener('submit', async event => {
     event.preventDefault(); $('loginError').textContent = '';
     const username = $('loginName').value.trim(), password = $('loginPassword').value;
     if (!username || !password) { $('loginError').textContent = 'Enter a name and a password.'; return; }
-    if (setup && password !== $('loginConfirm').value) { $('loginError').textContent = 'The passwords differ.'; return; }
-    if (setup && password.length < 8) { $('loginError').textContent = 'Use at least 8 characters.'; return; }
     $('loginSubmit').disabled = true;
     try {
-      await post(setup ? '/api/v1/auth/setup' : '/api/v1/auth/login', setup ? { username, password, setup_code: $('loginCode').value.trim() } : { username, password });
+      await post('/api/v1/auth/login', { username, password });
       location.replace(next);
     }
     catch (error) { $('loginError').textContent = error.message; }

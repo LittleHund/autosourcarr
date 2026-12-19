@@ -1,0 +1,367 @@
+// 0.6.0 first-boot setup. Part 1: the step rules of setup-steps.js (order, which steps can be skipped, the
+// "already set" state, the main button, the summary, the notice after an update). Part 2: setup-page.js driven through
+// a whole first run and a second run on a small stand-in for the page, with every request answered by the test.
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
+const staticDir=__dirname+'/../app/static/';
+const read=name=>fs.readFileSync(staticDir+name,'utf8');
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const settle=async()=>{for(let i=0;i<8;i++)await tick();};
+
+/* ---------- part 1: the rules ---------- */
+const rules={URL};vm.createContext(rules);vm.runInContext(read('setup-steps.js'),rules);
+const S=rules.AutoSourcarrSetupSteps;
+const plain=value=>JSON.parse(JSON.stringify(value));
+function rulesTests(){
+  assert.deepEqual(plain(S.STEPS.map(step=>step.key)),['welcome','owner','reach','sources','reader','library','metadata','icon','finish']);
+  assert.deepEqual(plain(S.STEPS.map(step=>step.title)),['Welcome','Owner account','How you reach the app','Sources','Reader app','Your library','Metadata providers','App icon','Finish']);
+  // Every step has one main button named after what it does.
+  assert.deepEqual(plain(S.STEPS.map(step=>step.action)),['Start setup','Create account','Save address','Add sources','Create reader key','Connect Suwayomi','Save providers','Use this icon','Open AutoSourcarr']);
+  assert.throws(()=>{S.STEPS[0].key='x';S.STEPS.push({});});
+
+  const fresh={auth:{method:'forms',setup_required:true,signed_in:false}};
+  const signed={auth:{method:'forms',setup_required:false,signed_in:true,user:'ada',role:'owner'},settings:{},repositories:[],installed:0,readerKeys:0,suwayomi:null,imports:0,providers:{}};
+  // Skipping: never Welcome, Owner account or Finish; nothing can be skipped while the owner is missing.
+  assert.deepEqual(plain(S.STEPS.filter(step=>S.canSkip(step.key,signed)).map(step=>step.key)),['reach','sources','reader','library','metadata','icon']);
+  assert.deepEqual(plain(S.STEPS.filter(step=>S.canSkip(step.key,fresh)).map(step=>step.key)),[]);
+  assert.equal(S.canSkip('owner',signed),false);assert.equal(S.canSkip('nothing',signed),false);
+  // Without an owner, or signed out, nothing behind the owner step opens.
+  assert.equal(S.lastReachable(fresh),1);assert.equal(S.lastReachable({auth:{setup_required:false,signed_in:false}}),1);assert.equal(S.lastReachable(signed),8);
+
+  // "Already set": nothing on a new instance.
+  for(const step of S.STEPS)if(step.key!=='owner')assert.equal(S.already(step.key,signed).done,false,step.key);
+  assert.equal(S.already('owner',fresh).done,false);assert.equal(S.already('reach',null).done,false);
+  // The owner: forms, the browser window, and the sign-in portal each say where the account comes from.
+  assert.match(S.already('owner',signed).line,/owner account already exists\. You are signed in as ada \(owner\)\./);
+  assert.match(S.already('owner',{auth:{method:'external',signed_in:true,user:'ada',role:'owner'}}).line,/sign-in portal names the user; AUTH_METHOD is set to external/);
+  assert.match(S.already('owner',{auth:{method:'basic',signed_in:true,user:'ada',role:'owner'}}).line,/browser's sign-in window .*AUTH_METHOD is basic/);
+  // A value from an environment variable counts as done and names the variable.
+  const env={...signed,settings:{AUTOSOURCARR_PUBLIC_URL:{value:'https://manga.example.org',environment:true},APP_ICON:{value:'gold',environment:true,saved:false},AUTOSOURCARR_READER_API_TOKEN:{set:true,environment:true}}};
+  assert.equal(S.already('reach',env).line,'Already set: https://manga.example.org. It is set by the environment variable AUTOSOURCARR_PUBLIC_URL.');
+  assert.equal(S.already('icon',env).line,'Already set: Gold gear. It is set by the environment variable APP_ICON.');
+  assert.equal(S.already('reader',env).line,'Already set: a reader key is saved. It is set by the environment variable AUTOSOURCARR_READER_API_TOKEN.');
+  assert.equal(S.already('reach',{...signed,settings:{AUTOSOURCARR_PUBLIC_URL:{value:'http://nas:8282',environment:false}}}).line,'Already set: http://nas:8282.');
+  // The default icon that nobody chose is not "already set"; a saved choice is.
+  assert.equal(S.already('icon',{...signed,settings:{APP_ICON:{value:'classic',environment:false,saved:false}}}).done,false);
+  assert.equal(S.already('icon',{...signed,settings:{APP_ICON:{value:'classic',environment:false,saved:true}}}).line,'Already set: Book and star.');
+  // Sources need a repository and at least one installed extension.
+  assert.equal(S.already('sources',{...signed,repositories:['https://x/index.min.json'],installed:0}).done,false);
+  assert.equal(S.already('sources',{...signed,repositories:['a','b'],installed:1}).line,'Already set: 2 repositories and 1 installed extension.');
+  assert.equal(S.already('reader',{...signed,readerKeys:2}).line,'Already set: 2 reader keys. Create another one for each extra phone.');
+  assert.match(S.already('library',{...signed,suwayomi:{url:'http://suwayomi:4567',environment:true}}).line,/main Suwayomi is connected \(http:\/\/suwayomi:4567\)\. It is set by the environment variable MAIN_SUWAYOMI_URL\./);
+  assert.equal(S.already('library',{...signed,imports:1}).line,'Already set: 1 backup import on this instance.');
+  assert.equal(S.already('metadata',{...signed,providers:{anilist:true,mangadex:false}}).line,'Already set: AniList is on.');
+  assert.equal(S.already('metadata',{...signed,providers:{anilist:false,mangaupdates:false,mangadex:false}}).line,'Already set: all three are off.');
+
+  // The main button: named after the action; "Continue" when the step is already done or was just done; the action again after an edit.
+  assert.equal(S.mainLabel('reach',signed,{}),'Save address');
+  assert.equal(S.mainLabel('reach',env,{}),'Continue');
+  assert.equal(S.mainLabel('reach',env,{dirty:true}),'Save address');
+  assert.equal(S.mainLabel('reader',signed,{acted:true}),'Continue');
+  assert.equal(S.mainLabel('reader',signed,{acted:true,dirty:true}),'Create reader key');
+  assert.equal(S.mainLabel('welcome',env,{}),'Start setup');assert.equal(S.mainLabel('finish',env,{acted:true}),'Open AutoSourcarr');
+
+  assert.deepEqual(plain(S.progress(0)),{text:'Step 1 of 9',percent:11});assert.deepEqual(plain(S.progress(8)),{text:'Step 9 of 9',percent:100});
+  assert.equal(S.progress(99).text,'Step 9 of 9');
+
+  // The summary: a line per step between Welcome and Finish: done here, already set, or Skipped.
+  const summary=plain(S.summary({owner:{status:'done',text:'Owner account ada created.'},icon:{status:'done',text:'App icon: Gold gear.'}},{...signed,readerKeys:1}));
+  assert.deepEqual(summary.map(item=>item.key),['owner','reach','sources','reader','library','metadata','icon']);
+  assert.deepEqual(summary.map(item=>item.status),['done','skipped','skipped','already','skipped','skipped','done']);
+  assert.equal(summary[0].text,'Owner account ada created.');assert.match(summary[1].text,/^Skipped\./);assert.match(summary[3].text,/^Already set: 1 reader key\./);
+  assert.equal(plain(S.summary(null,signed))[0].status,'already');
+
+  // The notice after an update.
+  const changes=[{revision:1,notes:['First.',' Second. ']},{revision:2,notes:['Third.','',7]},null];
+  assert.deepEqual(plain(S.changeNotes(changes)),['First.','Second.','Third.']);assert.deepEqual(plain(S.changeNotes(undefined)),[]);
+  assert.equal(S.decide({fresh:true,ask:true,changes}),'setup');assert.equal(S.decide({fresh:false,ask:true,changes}),'ask');
+  assert.equal(S.decide({fresh:false,ask:true,changes:[]}),'none');assert.equal(S.decide({fresh:false,ask:false,changes}),'none');
+  assert.equal(S.decide({completed:true}),'none');assert.equal(S.decide(null),'none');
+
+  assert.equal(S.validPassword('',''),'Enter a password.');assert.equal(S.validPassword('short','short'),'Use at least 8 characters.');
+  assert.equal(S.validPassword('long-enough','long-enougH'),'The two passwords are not the same.');assert.equal(S.validPassword('long-enough','long-enough'),'');
+  assert.equal(S.addressProblem(''),'');assert.equal(S.addressProblem('https://manga.example.org/'),'');
+  assert.match(S.addressProblem('manga.example.org'),/starts with http/);assert.match(S.addressProblem('ftp://x'),/must start with http/);assert.match(S.addressProblem('https://me:pw@x'),/Leave the user name and password out/);
+  assert(S.isKeiyoushi(S.KEIYOUSHI)&&S.isKeiyoushi('https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json')&&!S.isKeiyoushi('https://evil.example/keiyoushi/extensions/'));
+  assert(S.loopback('127.0.0.1')&&S.loopback('::1')&&!S.loopback('172.18.0.3'));
+}
+
+/* ---------- part 2: the page ---------- */
+class FakeNode{
+  constructor(tag){this.tagName=String(tag).toUpperCase();this.children=[];this.parent=null;this.attributes={};this.listeners={};this.style={};this.hidden=false;this.disabled=false;this.value='';this.checked=false;this.text='';this.id='';this.type='';this.name='';this.focused=0;}
+  setAttribute(key,value){
+    this.attributes[key]=String(value);
+    if(key==='id')this.id=String(value);else if(key==='value')this.value=String(value);else if(key==='type')this.type=String(value);else if(key==='name')this.name=String(value);
+    else if(key==='checked')this.checked=true;else if(key==='disabled')this.disabled=true;else if(key==='hidden')this.hidden=true;
+  }
+  getAttribute(key){return key in this.attributes?this.attributes[key]:null;}
+  append(...items){for(const item of items){const node=item instanceof FakeNode?item:Object.assign(new FakeNode('#text'),{text:String(item)});node.parent=this;this.children.push(node);}}
+  replaceChildren(...items){this.children=[];this.text='';this.append(...items);}
+  get textContent(){return this.text+this.children.map(child=>child.textContent).join('');}
+  set textContent(value){this.children=[];this.text=String(value);}
+  set innerHTML(value){this.children=[];this.text='';this.html=String(value);}
+  get isConnected(){let node=this;while(node.parent)node=node.parent;return node.tagName==='BODY';}
+  addEventListener(name,handler){(this.listeners[name]||=[]).push(handler);}
+  dispatchEvent(event){event.target||=this;return this.emit(event.type,event);}
+  async emit(name,event={}){
+    event.type=name;event.target||=this;event.preventDefault||=()=>{};
+    for(let node=this;node;node=node.parent)for(const handler of node.listeners[name]||[])await handler(event);
+  }
+  focus(){this.focused++;FakeNode.active=this;}
+  contains(other){for(let node=other;node;node=node.parent)if(node===this)return true;return false;}
+  find(test){if(test(this))return this;for(const child of this.children){const found=child.find(test);if(found)return found;}return null;}
+  all(test,out=[]){if(test(this))out.push(this);for(const child of this.children)child.all(test,out);return out;}
+}
+const STATIC_IDS=['setupBrandIcon','setupProgressText','setupBar','setupBarFill','setupSteps','setupLeave','setupIcon','setupTitle','setupLead','setupForm','setupCard','setupError','setupBack','setupSkip','setupNext'];
+function page(routes,options={}){
+  const body=new FakeNode('body'),requests=[],session=new Map(Object.entries(options.session||{}));
+  for(const id of STATIC_IDS){const node=new FakeNode(id==='setupForm'?'form':'div');node.setAttribute('id',id);body.append(node);}
+  // As in setup.html: the card and the buttons are inside the form.
+  const form=body.find(node=>node.id==='setupForm');
+  for(const id of ['setupCard','setupError','setupBack','setupSkip','setupNext']){const node=body.find(item=>item.id===id);body.children.splice(body.children.indexOf(node),1);form.append(node);}
+  const location={hash:options.hash||'',assigned:'',assign(url){this.assigned=url;},reload(){}};
+  const context={console,setTimeout,clearTimeout,AbortController,URL,Date,Math,JSON,
+    Event:class{constructor(type,init){this.type=type;Object.assign(this,init);}},
+    document:{title:'',getElementById:id=>body.find(node=>node.id===id),createElement:tag=>new FakeNode(tag),createTextNode:text=>Object.assign(new FakeNode('#text'),{text:String(text)}),
+      querySelector:selector=>{const name=/input\[name=(\w+)\]:checked/.exec(selector)?.[1];return name?body.find(node=>node.name===name&&node.checked):null;},querySelectorAll:()=>[]},
+    scrollTo(){},location,navigator:{clipboard:{writeText:async()=>{}}},crypto:{randomUUID:()=>'11111111-2222-4333-8444-555555555555'},
+    sessionStorage:{getItem:key=>session.has(key)?session.get(key):null,setItem:(key,value)=>session.set(key,String(value)),removeItem:key=>session.delete(key)},
+    localStorage:{getItem:()=>null,setItem(){throw new Error('setup must not write to localStorage');}},
+    qrcode:Object.assign(()=>({addData(){},make(){},createSvgTag:()=>'<svg></svg>'}),{stringToBytesFuncs:{'UTF-8':()=>[]}}),
+    fetch:async(path,init)=>{
+      const method=init.method||'GET',request={method,path,body:init.body?JSON.parse(init.body):undefined,headers:init.headers};requests.push(request);
+      const route=routes[`${method} ${path}`];
+      const answer=typeof route==='function'?route(request):route;
+      if(answer===undefined)return {ok:false,status:404,text:async()=>JSON.stringify({detail:`No route in the test for ${method} ${path}`})};
+      if(answer instanceof Error)throw answer;
+      const status=answer?.__status||200;
+      return {ok:status<400,status,text:async()=>JSON.stringify(answer)};
+    }};
+  context.globalThis=context;context.window=context;vm.createContext(context);
+  for(const file of ['generated/api-client.js','setup-steps.js','setup-page.js'])vm.runInContext(read(file),context,{filename:file});
+  const $=id=>body.find(node=>node.id===id);
+  const api={body,requests,session,location,$,
+    text:id=>$(id)?.textContent||'',card:()=>$('setupCard').textContent,
+    next:async()=>{await $('setupForm').emit('submit');await settle();},
+    click:async id=>{await $(id).emit('click');await settle();},
+    type:async(id,value)=>{const node=$(id);assert(node,'no field '+id);node.value=value;await node.emit('input');},
+    tick:async(id,on)=>{const node=$(id);assert(node,'no box '+id);node.checked=on;await node.emit('change');},
+    button:label=>body.find(node=>node.tagName==='BUTTON'&&node.textContent===label),
+    sent:(method,path)=>requests.filter(request=>request.method===method&&request.path===path),
+    state:()=>({title:api.text('setupTitle'),next:api.text('setupNext'),skip:!$('setupSkip').hidden,back:!$('setupBack').hidden,progress:api.text('setupProgressText')})};
+  return api;
+}
+const settingItem=(key,value,extra={})=>({key,value,secret:false,is_set:!!value,overridden_by_environment:false,saved_in_app:false,...extra});
+function instance(overrides={}){
+  // A new forms instance: no owner, nothing set; the test answers change as the setup acts.
+  const world={owner:false,signedIn:false,completed:false,settings:{AUTOSOURCARR_PUBLIC_URL:settingItem('AUTOSOURCARR_PUBLIC_URL',''),AUTH_TRUSTED_PROXIES:settingItem('AUTH_TRUSTED_PROXIES',''),APP_ICON:settingItem('APP_ICON','classic'),
+    AUTOSOURCARR_READER_API_TOKEN:{...settingItem('AUTOSOURCARR_READER_API_TOKEN',''),secret:true},MAIN_SUWAYOMI_URL:settingItem('MAIN_SUWAYOMI_URL','')},
+    repositories:[],keys:[],connections:[],extensions:[{pkgName:'eu.kanade.tachiyomi.extension.all.mangadex',name:'MangaDex',lang:'all',isInstalled:false},{pkgName:'x.comick',name:'Comick',lang:'en',isInstalled:false}],revision:1,...overrides};
+  const routes={
+    'GET /api/v1/auth/status':()=>({method:'forms',setup_required:!world.owner,setup_code_required:!world.owner,signed_in:world.signedIn,user:world.signedIn?'ada':'',role:world.signedIn?'owner':'none',notice:null}),
+    'POST /api/v1/auth/setup':request=>{if(request.body.setup_code!=='4711')return {__status:400,detail:'The setup code is not right.'};world.owner=true;world.signedIn=true;return {ok:true};},
+    'GET /api/v1/setup':()=>({completed:world.completed,revision:'config-'+world.revision,fields:[],setup_revision:1,completed_revision:world.completed?(world.completedRevision??1):null,changes:world.completed?(world.changes||[]):[{revision:1,notes:['Setup is now a full page.']}],fresh:!world.completed,ask:false,remote_address:'172.18.0.3',can_restart:false}),
+    'GET /api/v1/settings':()=>({revision:'config-'+world.revision,groups:[{name:'All',items:Object.values(world.settings)}]}),
+    'PUT /api/v1/settings':request=>{
+      if(world.failSettings){const error=world.failSettings;world.failSettings=null;return error;}
+      for(const [key,value] of Object.entries(request.body.values)){world.settings[key]={...world.settings[key],value,is_set:!!value,saved_in_app:true,overridden_by_environment:false};}
+      world.revision++;return {revision:'config-'+world.revision,restart_required:true,changed_keys:Object.keys(request.body.values)};
+    },
+    'GET /api/v1/source-repositories':()=>({revision:'repo-1',repositories:world.repositories.map(url=>({url,name:'Repository'}))}),
+    'POST /api/v1/source-repositories/preview':request=>({url:request.body.url,name:'Keiyoushi',format:'index.pb',extension_count:2}),
+    'POST /api/v1/source-repositories':request=>{world.repositories.push(request.body.url);return {revision:'repo-2',repositories:world.repositories.map(url=>({url}))};},
+    'GET /api/v1/source-extensions':()=>({extensions:world.extensions}),
+    'GET /api/v1/source-extensions?refresh=true':()=>({extensions:world.extensions}),
+    'POST /api/v1/source-extensions/eu.kanade.tachiyomi.extension.all.mangadex/action':()=>{world.extensions[0].isInstalled=true;return {extension:world.extensions[0]};},
+    'GET /api/v1/keys':()=>({keys:world.keys}),
+    'POST /api/v1/keys':request=>{const key={id:'k1',name:request.body.name,kind:request.body.kind,revoked:false};world.keys.push(key);return {...key,secret:'reader-secret-123'};},
+    'GET /api/v1/reader-extension/setup':()=>({repository_url:'https://manga.example.org/api/reader/repo/index.min.json',mihon_link:'mihon://extension-store?url=x',tachiyomi_link:'tachiyomi://add-repo?url=x',slots:[{slot:1,source_name:'AutoSourcarr (1)',settings_text:'Address: https://manga.example.org\nKey: '}],warnings:[]}),
+    'GET /api/v1/connections':()=>({revision:'conn-'+world.connections.length,types:[{type:'anilist',purpose:'Looks up AniList titles.'}],connections:world.connections}),
+    'POST /api/v1/connections':request=>{const connection={id:request.body.type+'-1',type:request.body.type,enabled:request.body.enabled!==false,editable:true,source:'saved',values:request.body.values||{}};world.connections.push(connection);return {revision:'conn-'+world.connections.length,connection,notice:''};},
+    'PUT /api/v1/connections/anilist-1':request=>{world.connections.find(item=>item.id==='anilist-1').enabled=request.body.enabled;return {revision:'conn-x'};},
+    'GET /api/v1/imports':()=>({runs:[]}),
+    'POST /api/v1/setup/finish':request=>{if(world.failFinish){world.failFinish=false;return {__status:409,detail:'Settings changed elsewhere.'};}world.completed=true;world.completedRevision=1;return {completed:true,changed:[],restart_required:false,transaction:request.body.transaction};}
+  };
+  return {world,routes};
+}
+
+async function firstRun(){
+  const {world,routes}=instance();
+  const p=page(routes);await settle();
+  // Welcome: what will happen and the list of steps; no Back, no Skip.
+  assert.deepEqual(p.state(),{title:'Welcome',next:'Start setup',skip:false,back:false,progress:'Step 1 of 9'});
+  for(const step of S.STEPS.slice(1))assert(p.card().includes(step.title),step.title);
+  assert.equal(p.$('setupTitle').focused,1,'focus moves to the step title');
+  assert.equal(p.sent('GET','/api/v1/settings').length,0,'nothing behind sign-in is asked for before an owner exists');
+  await p.next();
+  // Owner account: cannot be skipped while the owner is missing; the setup code is asked because /auth/status says so.
+  assert.deepEqual(p.state(),{title:'Owner account',next:'Create account',skip:false,back:true,progress:'Step 2 of 9'});
+  assert.equal(p.$('setupTitle').focused,2);
+  assert(p.$('setupOwnerCode'),'the setup code field shows when the server asks for a code');
+  assert.equal(p.$('setupOwnerPassword').type,'password');
+  await p.next();assert.equal(p.text('setupError'),'Enter a name for the owner account.');assert.equal(p.state().title,'Owner account');
+  await p.type('setupOwnerName','ada');await p.type('setupOwnerPassword','short');await p.type('setupOwnerConfirm','short');await p.next();
+  assert.equal(p.text('setupError'),'Use at least 8 characters.');assert.equal(p.sent('POST','/api/v1/auth/setup').length,0);
+  await p.type('setupOwnerPassword','correct horse');await p.type('setupOwnerConfirm','correct horse');await p.type('setupOwnerCode','0000');await p.next();
+  // A refused request says what happened and what to do, and the buttons work again.
+  assert.match(p.text('setupError'),/The setup code is not right\. Try again\./);assert.equal(p.$('setupNext').disabled,false);assert.equal(p.state().title,'Owner account');
+  await p.type('setupOwnerCode','4711');await p.next();
+  assert.deepEqual(p.sent('POST','/api/v1/auth/setup')[1].body,{username:'ada',password:'correct horse',setup_code:'4711'});
+  // How you reach the app: skippable now; the address this request came from is the hint for the trusted proxy.
+  assert.deepEqual(p.state(),{title:'How you reach the app',next:'Save address',skip:true,back:true,progress:'Step 3 of 9'});
+  assert(p.card().includes('This request came from 172.18.0.3.')&&p.card().includes('AUTOSOURCARR_PUBLIC_URL')&&p.card().includes('AUTH_TRUSTED_PROXIES')&&p.card().includes('takes effect after AutoSourcarr restarts'));
+  await p.next();assert.equal(p.text('setupError'),'Enter the public address, or skip this step.');
+  await p.type('setupPublicUrl','manga.example.org');await p.next();assert.match(p.text('setupError'),/starts with http/);
+  await p.type('setupPublicUrl','https://manga.example.org');
+  await p.button('Use this address').emit('click');assert.equal(p.$('setupProxies').value,'172.18.0.3');
+  // A failed save keeps the step, explains, and never leaves the buttons disabled.
+  world.failSettings={__status:500,detail:'The disk is full.'};await p.next();
+  assert.equal(p.text('setupError'),'The disk is full. Try again, or skip this step and do it later in Settings.');
+  assert.equal(p.state().title,'How you reach the app');for(const id of ['setupBack','setupSkip','setupNext'])assert.equal(p.$(id).disabled,false,id);
+  await p.next();
+  assert.deepEqual(p.sent('PUT','/api/v1/settings').at(-1).body,{revision:'config-1',values:{AUTOSOURCARR_PUBLIC_URL:'https://manga.example.org',AUTH_TRUSTED_PROXIES:'172.18.0.3'}});
+  // Sources: the default repository is ticked; adding it shows the extension list in the same step.
+  assert.deepEqual(p.state(),{title:'Sources',next:'Add sources',skip:true,back:true,progress:'Step 4 of 9'});
+  assert.equal(p.$('setupKeiyoushi').checked,true);
+  await p.next();
+  assert.deepEqual(p.sent('POST','/api/v1/source-repositories/preview')[0].body,{url:S.KEIYOUSHI});
+  assert.deepEqual(p.sent('POST','/api/v1/source-repositories')[0].body,{url:S.KEIYOUSHI,revision:'repo-1'});
+  assert.deepEqual(p.state(),{title:'Sources',next:'Continue',skip:true,back:true,progress:'Step 4 of 9'});
+  assert.equal(p.$('setupKeiyoushi').disabled,true);assert(p.card().includes('MangaDex')&&p.card().includes('Comick'));
+  // The list is searchable, and a search is not something to save.
+  await p.type('setupExtensionSearch','dex');assert(p.card().includes('MangaDex')&&!p.card().includes('Comick'));assert.equal(p.state().next,'Continue');
+  await p.body.find(node=>node.tagName==='BUTTON'&&node.getAttribute('aria-label')==='Install MangaDex').emit('click');await settle();
+  assert.deepEqual(p.sent('POST','/api/v1/source-extensions/eu.kanade.tachiyomi.extension.all.mangadex/action')[0].body,{action:'install'});
+  await p.next();
+  // Reader app: a named key, then the codes; the key is never stored in the browser.
+  assert.deepEqual(p.state(),{title:'Reader app',next:'Create reader key',skip:true,back:true,progress:'Step 5 of 9'});
+  await p.type('setupReaderName','Pixel');await p.next();
+  assert.deepEqual(p.sent('POST','/api/v1/keys')[0].body,{name:'Pixel',kind:'reader',role:'reader'});
+  assert(p.card().includes('reader-secret-123')&&p.card().includes('1. Add AutoSourcarr to Mihon')&&p.card().includes('2. Address and key'));
+  assert.equal(p.state().next,'Continue');
+  assert(![...p.session.values()].some(value=>value.includes('reader-secret-123')||value.includes('correct horse')),'no key or password in sessionStorage');
+  await p.next();
+  // Your library: both ways are optional; skipped here.
+  assert.deepEqual(p.state(),{title:'Your library',next:'Connect Suwayomi',skip:true,back:true,progress:'Step 6 of 9'});
+  assert(p.card().includes('Both ways are optional'));
+  await p.next();assert.match(p.text('setupError'),/Enter your Suwayomi address, tick the backup import, or skip this step\./);
+  await p.click('setupSkip');
+  // Metadata providers: all three offered on a new instance, switched through the connections routes.
+  assert.deepEqual(p.state(),{title:'Metadata providers',next:'Save providers',skip:true,back:true,progress:'Step 7 of 9'});
+  await p.tick('setupProvider_mangaupdates',false);await p.next();
+  assert.deepEqual(p.sent('POST','/api/v1/connections').map(request=>request.body.type),['anilist','mangadex']);
+  assert.deepEqual(p.sent('POST','/api/v1/connections')[0].body,{revision:'conn-0',type:'anilist',enabled:true,values:{}});
+  // App icon: a small preview of each set.
+  assert.deepEqual(p.state(),{title:'App icon',next:'Use this icon',skip:true,back:true,progress:'Step 8 of 9'});
+  const previews=p.body.all(node=>node.tagName==='IMG'&&node.parent?.getAttribute('class')==='setupIconChoice').map(node=>node.getAttribute('src'));
+  assert.deepEqual(previews,['/static/icons/app-icon-64.png','/static/icons/gold/app-icon-64.png','/static/icons/gear10/app-icon-64.png']);
+  p.$('setupIcon_classic').checked=false;await p.tick('setupIcon_gold',true);await p.next();
+  assert.deepEqual(p.sent('PUT','/api/v1/settings').at(-1).body.values,{APP_ICON:'gold'});
+  // Finish: reaching it completes setup; one line per step with what was done or a Skipped mark.
+  assert.deepEqual(p.state(),{title:'Finish',next:'Open AutoSourcarr',skip:false,back:true,progress:'Step 9 of 9'});
+  assert.equal(p.sent('POST','/api/v1/setup/finish').length,1);
+  assert.deepEqual(p.sent('POST','/api/v1/setup/finish')[0].body,{revision:'config-3',transaction:'11111111-2222-4333-8444-555555555555',changes:{}});
+  const lines=p.body.all(node=>node.tagName==='LI'&&node.getAttribute('data-step')).map(node=>[node.getAttribute('data-step'),node.getAttribute('data-status')]);
+  assert.deepEqual(lines,[['owner','done'],['reach','done'],['sources','done'],['reader','done'],['library','skipped'],['metadata','done'],['icon','done']]);
+  const card=p.card();
+  for(const expected of ['Owner account ada created.','Public address: https://manga.example.org. Trusted proxy: 172.18.0.3. Restart AutoSourcarr to apply it.','1 repository added, 1 extension installed.','Reader key "Pixel" created.','Your library · Skipped','On: AniList, MangaDex. Off: MangaUpdates.','App icon: Gold gear.','Some changes take effect after AutoSourcarr restarts.','Setup is finished.'])
+    assert(card.includes(expected),expected+'\n'+card);
+  await p.next();
+  assert.equal(p.location.assigned,'/');assert.equal(p.sent('POST','/api/v1/setup/finish').length,1);
+  assert.equal(p.session.get('autosourcarr.setup.complete'),'1');assert(!p.session.has('autosourcarr.setup.progress'));
+  // Earlier steps are buttons in the step list (clicking goes back); the current and later ones are not.
+  return world;
+}
+
+async function secondRun(){
+  // "Run setup again" on an instance where everything is set, some of it by environment variable.
+  const {world,routes}=instance({owner:true,signedIn:true,completed:true,completedRevision:0,changes:[{revision:1,notes:['New step: choose the app icon.']}],
+    repositories:[S.KEIYOUSHI],keys:[{id:'k',name:'Pixel',kind:'reader',revoked:false},{id:'old',name:'Old',kind:'reader',revoked:true}],
+    connections:[{id:'anilist-1',type:'anilist',enabled:true,editable:true,source:'saved',values:{}},{id:'suwayomi',type:'suwayomi',enabled:true,editable:false,source:'settings',values:{url:'http://suwayomi:4567'}}]});
+  world.settings.AUTOSOURCARR_PUBLIC_URL=settingItem('AUTOSOURCARR_PUBLIC_URL','https://manga.example.org',{overridden_by_environment:true});
+  world.settings.APP_ICON=settingItem('APP_ICON','gear10',{overridden_by_environment:true});
+  world.settings.MAIN_SUWAYOMI_URL=settingItem('MAIN_SUWAYOMI_URL','http://suwayomi:4567',{overridden_by_environment:true});
+  world.extensions[0].isInstalled=true;
+  const p=page(routes);await settle();
+  // Welcome says what changed since the setup this instance completed, and leaving is offered.
+  assert(p.card().includes('What changed in setup')&&p.card().includes('New step: choose the app icon.'));assert.equal(p.$('setupLeave').hidden,false);
+  await p.next();
+  assert.deepEqual(p.state(),{title:'Owner account',next:'Continue',skip:false,back:true,progress:'Step 2 of 9'});
+  assert(p.card().includes('The owner account already exists. You are signed in as ada (owner).'));
+  await p.next();
+  // Set by an environment variable: shown as done, not asked again, and continuing saves nothing.
+  assert.equal(p.state().next,'Continue');
+  assert(p.card().includes('Already set: https://manga.example.org. It is set by the environment variable AUTOSOURCARR_PUBLIC_URL.'));
+  await p.next();assert.equal(p.sent('PUT','/api/v1/settings').length,0);
+  assert.deepEqual(p.state(),{title:'Sources',next:'Continue',skip:true,back:true,progress:'Step 4 of 9'});
+  assert(p.card().includes('Already set: 1 repository and 1 installed extension.'));assert.equal(p.$('setupKeiyoushi').disabled,true);
+  await p.next();assert.equal(p.sent('POST','/api/v1/source-repositories').length,0);
+  assert(p.card().includes('Already set: 1 reader key.'));assert.equal(p.state().next,'Continue');
+  // Editing a done step brings the action back.
+  await p.type('setupReaderName','Tablet');assert.equal(p.state().next,'Create reader key');
+  await p.click('setupBack');assert.equal(p.state().title,'Sources');await p.next();await p.next();
+  assert.equal(p.sent('POST','/api/v1/keys').length,0);
+  assert.deepEqual(p.state(),{title:'Your library',next:'Continue',skip:true,back:true,progress:'Step 6 of 9'});
+  assert(p.card().includes('It is set by the environment variable MAIN_SUWAYOMI_URL.'));assert.equal(p.$('setupSuwayomiUrl'),null);
+  // The backup import can still be chosen: it opens after setup.
+  await p.tick('setupImportAfter',true);await p.next();
+  assert.equal(p.state().title,'Metadata providers');assert.equal(p.$('setupProvider_anilist').checked,true);assert.equal(p.$('setupProvider_mangadex').checked,false);
+  await p.tick('setupProvider_anilist',false);await p.next();
+  assert.deepEqual(p.sent('PUT','/api/v1/connections/anilist-1')[0].body,{revision:'conn-2',enabled:false});assert.equal(p.sent('POST','/api/v1/connections').length,0);
+  assert(p.card().includes('Already set: Blue gear. It is set by the environment variable APP_ICON.'));
+  // The step list: earlier steps are buttons that go back.
+  const stepButtons=p.$('setupSteps').all(node=>node.tagName==='BUTTON');
+  assert.equal(stepButtons.length,7);assert.equal(stepButtons[2].getAttribute('aria-label'),'Go back to Address (done)');
+  assert.equal(p.$('setupSteps').find(node=>node.getAttribute('aria-current')==='step').textContent,'8App icon');
+  await stepButtons[2].emit('click');assert.equal(p.state().title,'How you reach the app');
+  await p.session.set('autosourcarr.setup.progress',JSON.stringify({position:7,results:{library:{status:'done',text:'The backup import opens when you finish setup.'}},after:'imports',restart:false}));
+  // A reload continues where the setup was; a failed Finish says so and "Open AutoSourcarr" tries again.
+  world.failFinish=true;
+  const again=page(routes,{session:Object.fromEntries(p.session)});await settle();
+  assert.equal(again.state().title,'App icon');await again.next();
+  assert.equal(again.state().title,'Finish');assert.match(again.text('setupFinishStatus'),/could not be marked as finished yet: Settings changed elsewhere\./);
+  assert(again.card().includes('The backup import opens next.'));
+  await again.next();
+  assert.equal(again.sent('POST','/api/v1/setup/finish').length,2);assert.equal(again.location.assigned,'/');assert.equal(again.session.get('autosourcarr.setup.after'),'imports');
+}
+
+async function signedOut(){
+  // An owner exists but nobody is signed in: the setup stops at the owner step and sends you to sign in.
+  const {routes}=instance({owner:true,signedIn:false});
+  const p=page(routes,{hash:'#reader'});await settle();
+  assert.equal(p.state().title,'Owner account','a link to a later step never gets past the owner step');
+  assert.equal(p.state().next,'Sign in');assert.equal(p.state().skip,false);
+  await p.next();assert.equal(p.location.assigned,'/login?next=%2Fsetup');
+  // Signed in, /setup#reader opens that step.
+  const {routes:open}=instance({owner:true,signedIn:true,completed:true});
+  const q=page(open,{hash:'#reader'});await settle();assert.equal(q.state().title,'Reader app');
+}
+
+function files(){
+  const html=read('setup.html'),script=read('setup-page.js'),login=read('login.html'),css=read('setup-page.css');
+  for(const id of STATIC_IDS)assert(html.includes(`id="${id}"`),'setup.html lacks #'+id);
+  assert(/<h1 id="setupTitle" tabindex="-1"/.test(html),'the step title can take focus');
+  assert(/<button id="setupNext"[^>]*type="submit"/.test(html)&&/<button id="setupBack"[^>]*type="button"/.test(html)&&/<button id="setupSkip"[^>]*type="button"/.test(html));
+  assert(html.indexOf('setup-steps.js')<html.indexOf('setup-page.js')&&html.includes('/static/generated/api-client.js')&&html.includes('qrcode-generator'));
+  // No inline handlers, no page-built HTML from data, nothing kept in localStorage.
+  for(const [name,text] of [['setup.html',html],['index.html',read('index.html').slice(read('index.html').indexOf('id="setupNotice"'),read('index.html').indexOf('id="riSearchDialog"'))]])assert(!/\son[a-z]+\s*=/.test(text),name+' has an inline handler');
+  assert.equal((script.match(/innerHTML/g)||[]).length,1,'only the QR drawing is set as HTML');assert(script.includes('art.innerHTML=qr(text)'));
+  assert(!/localStorage\.setItem|document\.write|eval\(/.test(script));
+  assert(!/sessionStorage\.setItem\([^)]*(secret|password)/i.test(script));
+  // At phone width the step list collapses to the progress line.
+  assert(/@media \(max-width:720px\)\{[\s\S]*\.setupSteps\{display:none\}/.test(css));
+  // The app icon follows the setting on every page; the login page sends a first start to the setup.
+  for(const [name,text] of [['setup.html',html],['login.html',login],['index.html',read('index.html')],['source-webview.html',read('source-webview.html')]]){
+    assert(text.includes('href="/app-icon/favicon.ico"'),name+' favicon');assert(!/(?:href|src)="\/static\/icons\//.test(text),name+' still names a fixed icon file');
+  }
+  assert(login.includes("if (status.setup_required) { location.replace('/setup'); return; }")&&!login.includes('/api/v1/auth/setup'));
+  for(const [set] of S.ICON_SETS)for(const file of S.ICON_FILES)assert(fs.existsSync(staticDir+'icons/'+(set==='classic'?'':set+'/')+file),set+'/'+file);
+}
+
+(async()=>{
+  rulesTests();
+  files();
+  await firstRun();
+  await secondRun();
+  await signedOut();
+  console.log('PASS first-boot setup: step order, skipping, already-set state, summary, a first run, a second run and the signed-out case');
+})().catch(error=>{console.error(error);process.exitCode=1;});
