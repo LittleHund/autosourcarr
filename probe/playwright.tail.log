@@ -1,366 +1,187 @@
-ferenceError: visible is not defined
-    +     at http://127.0.0.1:18282/static/internal-services.js?v=0.6.0:93:127
-    +     at http://127.0.0.1:18282/static/internal-services.js?v=0.6.0:95:3",
-    + ]
 
-       at fixtures.js:179
+Running 180 tests using 2 workers
+
+[WebServer] UI test host listening on http://127.0.0.1:18282 (static /home/runner/work/autosourcarr/autosourcarr/autosourcarr/app/static, catalogue fixture, setup finished)
+  ✓    2 [phone-blue-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (4.2s)
+  ✓    3 [phone-blue-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (4.2s)
+  ✓    4 [phone-blue-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.1s)
+  ✓    5 [phone-blue-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click (2.5s)
+  ✓    1 [phone-blue-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (14.4s)
+  ✓    6 [phone-blue-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (4.1s)
+  ✓    8 [phone-blue-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.7s)
+  ✓    9 [phone-blue-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.0s)
+  ✓   10 [phone-blue-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click (2.9s)
+  ✓    7 [phone-blue-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (15.2s)
+  ✓   11 [phone-amber-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.8s)
+  ✓   13 [phone-amber-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.6s)
+  ✓   14 [phone-amber-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.1s)
+  ✓   15 [phone-amber-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click (2.5s)
+  ✓   12 [phone-amber-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (14.2s)
+  ✓   16 [phone-amber-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (4.0s)
+  ✓   18 [phone-amber-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.8s)
+  ✓   19 [phone-amber-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.1s)
+  ✓   20 [phone-amber-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click (2.9s)
+  ✓   17 [phone-amber-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (14.6s)
+  ✓   21 [phone-emerald-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (4.4s)
+  ✓   23 [phone-emerald-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.2s)
+  ✓   24 [phone-emerald-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (2.9s)
+  ✓   25 [phone-emerald-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click (2.7s)
+  ✓   26 [phone-emerald-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.8s)
+  ✓   22 [phone-emerald-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (15.0s)
+  ✓   28 [phone-emerald-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.8s)
+  ✓   29 [phone-emerald-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.1s)
+  ✓   30 [phone-emerald-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click (2.5s)
+  ✓   27 [phone-emerald-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (13.9s)
+  ✓   31 [phone-violet-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (4.0s)
+  ✓   33 [phone-violet-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.4s)
+  ✓   34 [phone-violet-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.0s)
+  ✓   35 [phone-violet-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click (2.5s)
+  ✓   36 [phone-violet-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.9s)
+  ✓   32 [phone-violet-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (14.3s)
+  ✓   38 [phone-violet-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.6s)
+  ✓   39 [phone-violet-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.1s)
+  ✓   40 [phone-violet-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click (2.5s)
+  ✓   37 [phone-violet-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (13.9s)
+  ✓   41 [phone-rose-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (4.0s)
+  ✓   42 [phone-rose-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.5s)
+  ✓   44 [phone-rose-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (4.1s)
+  ✓   45 [phone-rose-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click (2.6s)
+  ✓   46 [phone-rose-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.8s)
+  ✓   43 [phone-rose-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (14.3s)
+  ✓   48 [phone-rose-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.8s)
+  ✓   49 [phone-rose-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.1s)
+  ✓   50 [phone-rose-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click (2.7s)
+  ✓   47 [phone-rose-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (14.5s)
+  ✓   51 [phone-cyan-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (4.1s)
+  ✓   52 [phone-cyan-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.4s)
+  ✓   54 [phone-cyan-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (4.0s)
+  ✓   55 [phone-cyan-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click (2.6s)
+  ✓   56 [phone-cyan-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.9s)
+  ✓   53 [phone-cyan-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (14.7s)
+  ✓   58 [phone-cyan-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.8s)
+  ✓   59 [phone-cyan-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.1s)
+  ✓   60 [phone-cyan-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click (2.6s)
+  ✓   57 [phone-cyan-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (14.6s)
+  ✓   61 [tablet-blue-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.7s)
+  ✓   62 [tablet-blue-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.8s)
+  ✓   64 [tablet-blue-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (2.9s)
+  -   65 [tablet-blue-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓   63 [tablet-blue-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (10.4s)
+  ✓   66 [tablet-blue-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.7s)
+  ✓   68 [tablet-blue-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.9s)
+  ✓   69 [tablet-blue-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.0s)
+  ✓   67 [tablet-blue-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (9.7s)
+  -   70 [tablet-blue-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓   71 [tablet-amber-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.6s)
+  ✓   73 [tablet-amber-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.9s)
+  ✓   74 [tablet-amber-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.0s)
+  ✓   72 [tablet-amber-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (10.6s)
+  -   75 [tablet-amber-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓   76 [tablet-amber-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.7s)
+  ✓   78 [tablet-amber-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.1s)
+  ✓   79 [tablet-amber-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (2.9s)
+  ✓   77 [tablet-amber-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (10.5s)
+  -   80 [tablet-amber-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓   81 [tablet-emerald-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.4s)
+  ✓   83 [tablet-emerald-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.6s)
+  ✓   84 [tablet-emerald-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.1s)
+  ✓   82 [tablet-emerald-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (10.5s)
+  -   85 [tablet-emerald-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓   86 [tablet-emerald-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.6s)
+  ✓   88 [tablet-emerald-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.2s)
+  ✓   89 [tablet-emerald-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (2.9s)
+  ✓   87 [tablet-emerald-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (10.2s)
+  -   90 [tablet-emerald-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓   91 [tablet-violet-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.3s)
+  ✓   93 [tablet-violet-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.6s)
+  ✓   94 [tablet-violet-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.0s)
+  ✓   92 [tablet-violet-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (10.5s)
+  -   95 [tablet-violet-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓   96 [tablet-violet-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.7s)
+  ✓   98 [tablet-violet-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.0s)
+  ✓   99 [tablet-violet-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.0s)
+  ✓   97 [tablet-violet-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (10.5s)
+  -  100 [tablet-violet-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓  101 [tablet-rose-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.3s)
+  ✓  103 [tablet-rose-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.8s)
+  ✓  104 [tablet-rose-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.1s)
+  ✓  102 [tablet-rose-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (9.8s)
+  -  105 [tablet-rose-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓  106 [tablet-rose-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.7s)
+  ✓  108 [tablet-rose-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.1s)
+  ✓  109 [tablet-rose-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.1s)
+  ✓  107 [tablet-rose-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (10.2s)
+  -  110 [tablet-rose-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓  111 [tablet-cyan-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.3s)
+  ✓  113 [tablet-cyan-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.9s)
+  ✓  114 [tablet-cyan-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.1s)
+  ✓  112 [tablet-cyan-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (9.7s)
+  -  115 [tablet-cyan-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓  116 [tablet-cyan-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.7s)
+  ✓  118 [tablet-cyan-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.0s)
+  ✓  119 [tablet-cyan-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.0s)
+  ✓  117 [tablet-cyan-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (10.6s)
+  -  120 [tablet-cyan-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓  121 [desktop-blue-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.3s)
+  ✓  123 [desktop-blue-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.9s)
+  ✓  124 [desktop-blue-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.0s)
+  ✓  122 [desktop-blue-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (9.6s)
+  -  125 [desktop-blue-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓  126 [desktop-blue-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.6s)
+  ✓  128 [desktop-blue-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.0s)
+  ✓  129 [desktop-blue-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.1s)
+  ✓  127 [desktop-blue-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (10.3s)
+  -  130 [desktop-blue-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓  131 [desktop-amber-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.2s)
+  ✓  133 [desktop-amber-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.8s)
+  ✓  134 [desktop-amber-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.1s)
+  ✓  132 [desktop-amber-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (9.6s)
+  -  135 [desktop-amber-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓  136 [desktop-amber-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.5s)
+  ✓  138 [desktop-amber-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.0s)
+  ✓  139 [desktop-amber-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.2s)
+  ✓  137 [desktop-amber-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (10.5s)
+  -  140 [desktop-amber-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓  141 [desktop-emerald-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.3s)
+  ✓  143 [desktop-emerald-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.9s)
+  ✓  142 [desktop-emerald-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (9.2s)
+  ✓  144 [desktop-emerald-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.3s)
+  -  145 [desktop-emerald-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓  146 [desktop-emerald-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.5s)
+  ✓  148 [desktop-emerald-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.6s)
+  ✓  149 [desktop-emerald-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.1s)
+  ✓  147 [desktop-emerald-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (9.8s)
+  -  150 [desktop-emerald-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓  151 [desktop-violet-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.2s)
+  ✓  153 [desktop-violet-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.8s)
+  ✓  154 [desktop-violet-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.2s)
+  ✓  152 [desktop-violet-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (9.7s)
+  -  155 [desktop-violet-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓  156 [desktop-violet-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.7s)
+  ✓  158 [desktop-violet-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.9s)
+  ✓  159 [desktop-violet-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (2.9s)
+  ✓  157 [desktop-violet-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (10.3s)
+  -  160 [desktop-violet-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓  161 [desktop-rose-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.2s)
+  ✓  163 [desktop-rose-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.8s)
+  ✓  164 [desktop-rose-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.1s)
+  ✓  162 [desktop-rose-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (9.6s)
+  -  165 [desktop-rose-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓  166 [desktop-rose-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.6s)
+  ✓  168 [desktop-rose-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.8s)
+  ✓  169 [desktop-rose-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.1s)
+  ✓  167 [desktop-rose-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (10.8s)
+  -  170 [desktop-rose-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓  171 [desktop-cyan-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.6s)
+  ✓  173 [desktop-cyan-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.9s)
+  ✓  174 [desktop-cyan-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (2.9s)
+  ✓  172 [desktop-cyan-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (10.3s)
+  -  175 [desktop-cyan-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
+  ✓  176 [desktop-cyan-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (3.6s)
+  ✓  178 [desktop-cyan-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.0s)
+  ✓  179 [desktop-cyan-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft (3.0s)
+  ✓  177 [desktop-cyan-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (10.1s)
+  -  180 [desktop-cyan-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click
 
-      177 |
-      178 | function expectNoErrors(problems, where) {
-    > 179 |   base.expect(problems.page, `${where}: uncaught page errors`).toEqual([]);
-          |                                                                ^
-      180 |   base.expect(problems.console, `${where}: console errors`).toEqual([]);
-      181 | }
-      182 |
-        at expectNoErrors (/home/runner/work/autosourcarr/autosourcarr/tests/e2e/fixtures.js:179:64)
-        at checkLayout (/home/runner/work/autosourcarr/autosourcarr/tests/e2e/pages.spec.js:16:3)
-        at /home/runner/work/autosourcarr/autosourcarr/tests/e2e/pages.spec.js:38:3
-
-    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
-    test-results/pages-every-page-and-sub-tab-keeps-the-layout-desktop-cyan-light/test-failed-1.png
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-    Error Context: test-results/pages-every-page-and-sub-tab-keeps-the-layout-desktop-cyan-light/error-context.md
-
-    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
-    test-results/pages-every-page-and-sub-tab-keeps-the-layout-desktop-cyan-light/trace.zip
-    Usage:
-
-        npx playwright show-trace test-results/pages-every-page-and-sub-tab-keeps-the-layout-desktop-cyan-light/trace.zip
-
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
-
-    Error: start page: uncaught page errors
-
-    expect(received).toEqual(expected) // deep equality
-
-    - Expected  - 1
-    + Received  + 5
-
-    - Array []
-    + Array [
-    +   "ReferenceError: visible is not defined
-    +     at http://127.0.0.1:18282/static/internal-services.js?v=0.6.0:93:127
-    +     at http://127.0.0.1:18282/static/internal-services.js?v=0.6.0:95:3",
-    + ]
-
-       at fixtures.js:179
-
-      177 |
-      178 | function expectNoErrors(problems, where) {
-    > 179 |   base.expect(problems.page, `${where}: uncaught page errors`).toEqual([]);
-          |                                                                ^
-      180 |   base.expect(problems.console, `${where}: console errors`).toEqual([]);
-      181 | }
-      182 |
-        at expectNoErrors (/home/runner/work/autosourcarr/autosourcarr/tests/e2e/fixtures.js:179:64)
-        at checkLayout (/home/runner/work/autosourcarr/autosourcarr/tests/e2e/pages.spec.js:16:3)
-        at /home/runner/work/autosourcarr/autosourcarr/tests/e2e/pages.spec.js:38:3
-
-    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
-    test-results/pages-every-page-and-sub-tab-keeps-the-layout-desktop-cyan-light-retry1/test-failed-1.png
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-    Error Context: test-results/pages-every-page-and-sub-tab-keeps-the-layout-desktop-cyan-light-retry1/error-context.md
-
-    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
-    test-results/pages-every-page-and-sub-tab-keeps-the-layout-desktop-cyan-light-retry1/trace.zip
-    Usage:
-
-        npx playwright show-trace test-results/pages-every-page-and-sub-tab-keeps-the-layout-desktop-cyan-light-retry1/trace.zip
-
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-  119) [desktop-cyan-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-
-    Error: search dialog: uncaught page errors
-
-    expect(received).toEqual(expected) // deep equality
-
-    - Expected  - 1
-    + Received  + 5
-
-    - Array []
-    + Array [
-    +   "ReferenceError: visible is not defined
-    +     at http://127.0.0.1:18282/static/internal-services.js?v=0.6.0:93:127
-    +     at http://127.0.0.1:18282/static/internal-services.js?v=0.6.0:95:3",
-    + ]
-
-       at fixtures.js:179
-
-      177 |
-      178 | function expectNoErrors(problems, where) {
-    > 179 |   base.expect(problems.page, `${where}: uncaught page errors`).toEqual([]);
-          |                                                                ^
-      180 |   base.expect(problems.console, `${where}: console errors`).toEqual([]);
-      181 | }
-      182 |
-        at expectNoErrors (/home/runner/work/autosourcarr/autosourcarr/tests/e2e/fixtures.js:179:64)
-        at /home/runner/work/autosourcarr/autosourcarr/tests/e2e/popups.spec.js:40:3
-
-    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
-    test-results/popups-search-dialog-closes-on-Escape-and-outside-click-desktop-cyan-light/test-failed-1.png
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-    Error Context: test-results/popups-search-dialog-closes-on-Escape-and-outside-click-desktop-cyan-light/error-context.md
-
-    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
-    test-results/popups-search-dialog-closes-on-Escape-and-outside-click-desktop-cyan-light/trace.zip
-    Usage:
-
-        npx playwright show-trace test-results/popups-search-dialog-closes-on-Escape-and-outside-click-desktop-cyan-light/trace.zip
-
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
-
-    Error: search dialog: uncaught page errors
-
-    expect(received).toEqual(expected) // deep equality
-
-    - Expected  - 1
-    + Received  + 5
-
-    - Array []
-    + Array [
-    +   "ReferenceError: visible is not defined
-    +     at http://127.0.0.1:18282/static/internal-services.js?v=0.6.0:93:127
-    +     at http://127.0.0.1:18282/static/internal-services.js?v=0.6.0:95:3",
-    + ]
-
-       at fixtures.js:179
-
-      177 |
-      178 | function expectNoErrors(problems, where) {
-    > 179 |   base.expect(problems.page, `${where}: uncaught page errors`).toEqual([]);
-          |                                                                ^
-      180 |   base.expect(problems.console, `${where}: console errors`).toEqual([]);
-      181 | }
-      182 |
-        at expectNoErrors (/home/runner/work/autosourcarr/autosourcarr/tests/e2e/fixtures.js:179:64)
-        at /home/runner/work/autosourcarr/autosourcarr/tests/e2e/popups.spec.js:40:3
-
-    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
-    test-results/popups-search-dialog-closes-on-Escape-and-outside-click-desktop-cyan-light-retry1/test-failed-1.png
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-    Error Context: test-results/popups-search-dialog-closes-on-Escape-and-outside-click-desktop-cyan-light-retry1/error-context.md
-
-    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
-    test-results/popups-search-dialog-closes-on-Escape-and-outside-click-desktop-cyan-light-retry1/trace.zip
-    Usage:
-
-        npx playwright show-trace test-results/popups-search-dialog-closes-on-Escape-and-outside-click-desktop-cyan-light-retry1/trace.zip
-
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-  120) [desktop-cyan-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-
-    Error: setup wizard: uncaught page errors
-
-    expect(received).toEqual(expected) // deep equality
-
-    - Expected  - 1
-    + Received  + 5
-
-    - Array []
-    + Array [
-    +   "ReferenceError: visible is not defined
-    +     at http://127.0.0.1:18282/static/internal-services.js?v=0.6.0:93:127
-    +     at http://127.0.0.1:18282/static/internal-services.js?v=0.6.0:95:3",
-    + ]
-
-       at fixtures.js:179
-
-      177 |
-      178 | function expectNoErrors(problems, where) {
-    > 179 |   base.expect(problems.page, `${where}: uncaught page errors`).toEqual([]);
-          |                                                                ^
-      180 |   base.expect(problems.console, `${where}: console errors`).toEqual([]);
-      181 | }
-      182 |
-        at expectNoErrors (/home/runner/work/autosourcarr/autosourcarr/tests/e2e/fixtures.js:179:64)
-        at /home/runner/work/autosourcarr/autosourcarr/tests/e2e/popups.spec.js:57:3
-
-    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
-    test-results/popups-setup-wizard-closes-31547-e-click-and-keeps-the-draft-desktop-cyan-light/test-failed-1.png
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-    Error Context: test-results/popups-setup-wizard-closes-31547-e-click-and-keeps-the-draft-desktop-cyan-light/error-context.md
-
-    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
-    test-results/popups-setup-wizard-closes-31547-e-click-and-keeps-the-draft-desktop-cyan-light/trace.zip
-    Usage:
-
-        npx playwright show-trace test-results/popups-setup-wizard-closes-31547-e-click-and-keeps-the-draft-desktop-cyan-light/trace.zip
-
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
-
-    Error: setup wizard: uncaught page errors
-
-    expect(received).toEqual(expected) // deep equality
-
-    - Expected  - 1
-    + Received  + 5
-
-    - Array []
-    + Array [
-    +   "ReferenceError: visible is not defined
-    +     at http://127.0.0.1:18282/static/internal-services.js?v=0.6.0:93:127
-    +     at http://127.0.0.1:18282/static/internal-services.js?v=0.6.0:95:3",
-    + ]
-
-       at fixtures.js:179
-
-      177 |
-      178 | function expectNoErrors(problems, where) {
-    > 179 |   base.expect(problems.page, `${where}: uncaught page errors`).toEqual([]);
-          |                                                                ^
-      180 |   base.expect(problems.console, `${where}: console errors`).toEqual([]);
-      181 | }
-      182 |
-        at expectNoErrors (/home/runner/work/autosourcarr/autosourcarr/tests/e2e/fixtures.js:179:64)
-        at /home/runner/work/autosourcarr/autosourcarr/tests/e2e/popups.spec.js:57:3
-
-    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
-    test-results/popups-setup-wizard-closes-31547-e-click-and-keeps-the-draft-desktop-cyan-light-retry1/test-failed-1.png
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-    Error Context: test-results/popups-setup-wizard-closes-31547-e-click-and-keeps-the-draft-desktop-cyan-light-retry1/error-context.md
-
-    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
-    test-results/popups-setup-wizard-closes-31547-e-click-and-keeps-the-draft-desktop-cyan-light-retry1/trace.zip
-    Usage:
-
-        npx playwright show-trace test-results/popups-setup-wizard-closes-31547-e-click-and-keeps-the-draft-desktop-cyan-light-retry1/trace.zip
-
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-  120 failed
-    [phone-blue-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ─────
-    [phone-blue-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [phone-blue-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [phone-blue-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click 
-    [phone-blue-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ────
-    [phone-blue-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [phone-blue-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [phone-blue-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click 
-    [phone-amber-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ────
-    [phone-amber-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [phone-amber-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [phone-amber-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click 
-    [phone-amber-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ───
-    [phone-amber-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [phone-amber-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [phone-amber-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click 
-    [phone-emerald-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ──
-    [phone-emerald-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [phone-emerald-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [phone-emerald-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click 
-    [phone-emerald-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ─
-    [phone-emerald-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [phone-emerald-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [phone-emerald-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click 
-    [phone-violet-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ───
-    [phone-violet-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [phone-violet-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [phone-violet-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click 
-    [phone-violet-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ──
-    [phone-violet-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [phone-violet-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [phone-violet-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click 
-    [phone-rose-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ─────
-    [phone-rose-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [phone-rose-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [phone-rose-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click 
-    [phone-rose-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ────
-    [phone-rose-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [phone-rose-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [phone-rose-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click 
-    [phone-cyan-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ─────
-    [phone-cyan-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [phone-cyan-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [phone-cyan-dark] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click 
-    [phone-cyan-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ────
-    [phone-cyan-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [phone-cyan-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [phone-cyan-light] › tests/e2e/popups.spec.js:60:1 › navigation drawer closes on Escape and outside click 
-    [tablet-blue-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ────
-    [tablet-blue-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [tablet-blue-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [tablet-blue-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ───
-    [tablet-blue-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [tablet-blue-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [tablet-amber-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ───
-    [tablet-amber-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [tablet-amber-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [tablet-amber-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ──
-    [tablet-amber-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [tablet-amber-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [tablet-emerald-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ─
-    [tablet-emerald-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [tablet-emerald-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [tablet-emerald-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout 
-    [tablet-emerald-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [tablet-emerald-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [tablet-violet-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ──
-    [tablet-violet-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [tablet-violet-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [tablet-violet-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ─
-    [tablet-violet-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [tablet-violet-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [tablet-rose-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ────
-    [tablet-rose-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [tablet-rose-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [tablet-rose-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ───
-    [tablet-rose-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [tablet-rose-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [tablet-cyan-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ────
-    [tablet-cyan-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [tablet-cyan-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [tablet-cyan-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ───
-    [tablet-cyan-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [tablet-cyan-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [desktop-blue-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ───
-    [desktop-blue-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [desktop-blue-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [desktop-blue-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ──
-    [desktop-blue-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [desktop-blue-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [desktop-amber-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ──
-    [desktop-amber-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [desktop-amber-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [desktop-amber-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ─
-    [desktop-amber-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [desktop-amber-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [desktop-emerald-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout 
-    [desktop-emerald-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [desktop-emerald-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [desktop-emerald-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout 
-    [desktop-emerald-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [desktop-emerald-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [desktop-violet-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ─
-    [desktop-violet-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [desktop-violet-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [desktop-violet-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout 
-    [desktop-violet-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [desktop-violet-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [desktop-rose-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ───
-    [desktop-rose-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [desktop-rose-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [desktop-rose-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ──
-    [desktop-rose-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [desktop-rose-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [desktop-cyan-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ───
-    [desktop-cyan-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [desktop-cyan-dark] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
-    [desktop-cyan-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout ──
-    [desktop-cyan-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click 
-    [desktop-cyan-light] › tests/e2e/popups.spec.js:43:1 › setup wizard closes on Escape and outside click and keeps the draft 
   24 skipped
-  36 passed (7.8m)
+  156 passed (7.7m)

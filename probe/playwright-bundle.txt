@@ -1,173 +1,39 @@
-playwright 1.64.1: expected=24 unexpected=132 flaky=0 skipped=24 duration_s=2435
+playwright 1.64.1: expected=156 unexpected=0 flaky=0 skipped=24 duration_s=452
 
 per project (passed/failed/flaky/skipped):
-  desktop-amber-dark: 1/3/0/1
-  desktop-amber-light: 1/3/0/1
-  desktop-blue-dark: 1/3/0/1
-  desktop-blue-light: 1/3/0/1
-  desktop-cyan-dark: 1/3/0/1
-  desktop-cyan-light: 1/3/0/1
-  desktop-emerald-dark: 1/3/0/1
-  desktop-emerald-light: 1/3/0/1
-  desktop-rose-dark: 1/3/0/1
-  desktop-rose-light: 1/3/0/1
-  desktop-violet-dark: 1/3/0/1
-  desktop-violet-light: 1/3/0/1
-  phone-amber-dark: 0/5/0/0
-  phone-amber-light: 0/5/0/0
-  phone-blue-dark: 0/5/0/0
-  phone-blue-light: 0/5/0/0
-  phone-cyan-dark: 0/5/0/0
-  phone-cyan-light: 0/5/0/0
-  phone-emerald-dark: 0/5/0/0
-  phone-emerald-light: 0/5/0/0
-  phone-rose-dark: 0/5/0/0
-  phone-rose-light: 0/5/0/0
-  phone-violet-dark: 0/5/0/0
-  phone-violet-light: 0/5/0/0
-  tablet-amber-dark: 1/3/0/1
-  tablet-amber-light: 1/3/0/1
-  tablet-blue-dark: 1/3/0/1
-  tablet-blue-light: 1/3/0/1
-  tablet-cyan-dark: 1/3/0/1
-  tablet-cyan-light: 1/3/0/1
-  tablet-emerald-dark: 1/3/0/1
-  tablet-emerald-light: 1/3/0/1
-  tablet-rose-dark: 1/3/0/1
-  tablet-rose-light: 1/3/0/1
-  tablet-violet-dark: 1/3/0/1
-  tablet-violet-light: 1/3/0/1
-
-failures (132):
-  FAIL [phone-blue-dark] pages.spec.js > sidebar is reachable: Error: sidebar is inside the viewport | expect(received).toBe(expected) // Object.is equality | Expected: true
-  FAIL [phone-blue-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-blue-light] pages.spec.js > sidebar is reachable: Error: sidebar is inside the viewport | expect(received).toBe(expected) // Object.is equality | Expected: true
-  FAIL [phone-blue-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-amber-dark] pages.spec.js > sidebar is reachable: Error: sidebar is inside the viewport | expect(received).toBe(expected) // Object.is equality | Expected: true
-  FAIL [phone-amber-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-amber-light] pages.spec.js > sidebar is reachable: Error: sidebar is inside the viewport | expect(received).toBe(expected) // Object.is equality | Expected: true
-  FAIL [phone-amber-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-emerald-dark] pages.spec.js > sidebar is reachable: Error: sidebar is inside the viewport | expect(received).toBe(expected) // Object.is equality | Expected: true
-  FAIL [phone-emerald-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-emerald-light] pages.spec.js > sidebar is reachable: Error: sidebar is inside the viewport | expect(received).toBe(expected) // Object.is equality | Expected: true
-  FAIL [phone-emerald-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-violet-dark] pages.spec.js > sidebar is reachable: Error: sidebar is inside the viewport | expect(received).toBe(expected) // Object.is equality | Expected: true
-  FAIL [phone-violet-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-violet-light] pages.spec.js > sidebar is reachable: Error: sidebar is inside the viewport | expect(received).toBe(expected) // Object.is equality | Expected: true
-  FAIL [phone-violet-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-rose-dark] pages.spec.js > sidebar is reachable: Error: sidebar is inside the viewport | expect(received).toBe(expected) // Object.is equality | Expected: true
-  FAIL [phone-rose-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-rose-light] pages.spec.js > sidebar is reachable: Error: sidebar is inside the viewport | expect(received).toBe(expected) // Object.is equality | Expected: true
-  FAIL [phone-rose-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-cyan-dark] pages.spec.js > sidebar is reachable: Error: sidebar is inside the viewport | expect(received).toBe(expected) // Object.is equality | Expected: true
-  FAIL [phone-cyan-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-cyan-light] pages.spec.js > sidebar is reachable: Error: sidebar is inside the viewport | expect(received).toBe(expected) // Object.is equality | Expected: true
-  FAIL [phone-cyan-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-blue-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-blue-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-amber-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-amber-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-emerald-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-emerald-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-violet-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-violet-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-rose-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-rose-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-cyan-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-cyan-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [desktop-blue-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [desktop-blue-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [desktop-amber-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [desktop-amber-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [desktop-emerald-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [desktop-emerald-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [desktop-violet-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [desktop-violet-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [desktop-rose-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [desktop-rose-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [desktop-cyan-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [desktop-cyan-light] pages.spec.js > every page and sub-tab keeps the layout: Error: start page: uncaught page errors | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-blue-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [phone-blue-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Test timeout of 120000ms exceeded.
-  FAIL [phone-blue-dark] popups.spec.js > navigation drawer closes on Escape and outside click: Error: expect(received).toBe(expected) // Object.is equality | Expected: true | Received: false
-  FAIL [phone-blue-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [phone-blue-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Test timeout of 120000ms exceeded.
-  FAIL [phone-blue-light] popups.spec.js > navigation drawer closes on Escape and outside click: Error: expect(received).toBe(expected) // Object.is equality | Expected: true | Received: false
-  FAIL [phone-amber-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [phone-amber-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Test timeout of 120000ms exceeded.
-  FAIL [phone-amber-dark] popups.spec.js > navigation drawer closes on Escape and outside click: Error: expect(received).toBe(expected) // Object.is equality | Expected: true | Received: false
-  FAIL [phone-amber-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [phone-amber-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Test timeout of 120000ms exceeded.
-  FAIL [phone-amber-light] popups.spec.js > navigation drawer closes on Escape and outside click: Error: expect(received).toBe(expected) // Object.is equality | Expected: true | Received: false
-  FAIL [phone-emerald-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [phone-emerald-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Test timeout of 120000ms exceeded.
-  FAIL [phone-emerald-dark] popups.spec.js > navigation drawer closes on Escape and outside click: Error: expect(received).toBe(expected) // Object.is equality | Expected: true | Received: false
-  FAIL [phone-emerald-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [phone-emerald-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Test timeout of 120000ms exceeded.
-  FAIL [phone-emerald-light] popups.spec.js > navigation drawer closes on Escape and outside click: Error: expect(received).toBe(expected) // Object.is equality | Expected: true | Received: false
-  FAIL [phone-violet-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [phone-violet-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Test timeout of 120000ms exceeded.
-  FAIL [phone-violet-dark] popups.spec.js > navigation drawer closes on Escape and outside click: Error: expect(received).toBe(expected) // Object.is equality | Expected: true | Received: false
-  FAIL [phone-violet-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [phone-violet-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Test timeout of 120000ms exceeded.
-  FAIL [phone-violet-light] popups.spec.js > navigation drawer closes on Escape and outside click: Error: expect(received).toBe(expected) // Object.is equality | Expected: true | Received: false
-  FAIL [phone-rose-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [phone-rose-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Test timeout of 120000ms exceeded.
-  FAIL [phone-rose-dark] popups.spec.js > navigation drawer closes on Escape and outside click: Error: expect(received).toBe(expected) // Object.is equality | Expected: true | Received: false
-  FAIL [phone-rose-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [phone-rose-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Test timeout of 120000ms exceeded.
-  FAIL [phone-rose-light] popups.spec.js > navigation drawer closes on Escape and outside click: Error: expect(received).toBe(expected) // Object.is equality | Expected: true | Received: false
-  FAIL [phone-cyan-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [phone-cyan-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Test timeout of 120000ms exceeded.
-  FAIL [phone-cyan-dark] popups.spec.js > navigation drawer closes on Escape and outside click: Error: expect(received).toBe(expected) // Object.is equality | Expected: true | Received: false
-  FAIL [phone-cyan-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [phone-cyan-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Test timeout of 120000ms exceeded.
-  FAIL [phone-cyan-light] popups.spec.js > navigation drawer closes on Escape and outside click: Error: expect(received).toBe(expected) // Object.is equality | Expected: true | Received: false
-  FAIL [tablet-blue-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [tablet-blue-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [tablet-blue-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [tablet-blue-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [tablet-amber-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [tablet-amber-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [tablet-amber-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [tablet-amber-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [tablet-emerald-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [tablet-emerald-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [tablet-emerald-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [tablet-emerald-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [tablet-violet-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [tablet-violet-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [tablet-violet-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [tablet-violet-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [tablet-rose-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [tablet-rose-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [tablet-rose-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [tablet-rose-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [tablet-cyan-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [tablet-cyan-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [tablet-cyan-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [tablet-cyan-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [desktop-blue-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [desktop-blue-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [desktop-blue-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [desktop-blue-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [desktop-amber-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [desktop-amber-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [desktop-amber-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [desktop-amber-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [desktop-emerald-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [desktop-emerald-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [desktop-emerald-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [desktop-emerald-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [desktop-violet-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [desktop-violet-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [desktop-violet-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [desktop-violet-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [desktop-rose-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [desktop-rose-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [desktop-rose-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [desktop-rose-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [desktop-cyan-dark] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [desktop-cyan-dark] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
-  FAIL [desktop-cyan-light] popups.spec.js > search dialog closes on Escape and outside click: Error: expect(locator).toHaveAttribute(expected) failed | Locator:  locator('#riSearchDialog') | Expected: ""
-  FAIL [desktop-cyan-light] popups.spec.js > setup wizard closes on Escape and outside click and keeps the draft: Error: expect(locator).toBeVisible() failed | Locator:  locator('#setupModal') | Expected: visible
+  desktop-amber-dark: 4/0/0/1
+  desktop-amber-light: 4/0/0/1
+  desktop-blue-dark: 4/0/0/1
+  desktop-blue-light: 4/0/0/1
+  desktop-cyan-dark: 4/0/0/1
+  desktop-cyan-light: 4/0/0/1
+  desktop-emerald-dark: 4/0/0/1
+  desktop-emerald-light: 4/0/0/1
+  desktop-rose-dark: 4/0/0/1
+  desktop-rose-light: 4/0/0/1
+  desktop-violet-dark: 4/0/0/1
+  desktop-violet-light: 4/0/0/1
+  phone-amber-dark: 5/0/0/0
+  phone-amber-light: 5/0/0/0
+  phone-blue-dark: 5/0/0/0
+  phone-blue-light: 5/0/0/0
+  phone-cyan-dark: 5/0/0/0
+  phone-cyan-light: 5/0/0/0
+  phone-emerald-dark: 5/0/0/0
+  phone-emerald-light: 5/0/0/0
+  phone-rose-dark: 5/0/0/0
+  phone-rose-light: 5/0/0/0
+  phone-violet-dark: 5/0/0/0
+  phone-violet-light: 5/0/0/0
+  tablet-amber-dark: 4/0/0/1
+  tablet-amber-light: 4/0/0/1
+  tablet-blue-dark: 4/0/0/1
+  tablet-blue-light: 4/0/0/1
+  tablet-cyan-dark: 4/0/0/1
+  tablet-cyan-light: 4/0/0/1
+  tablet-emerald-dark: 4/0/0/1
+  tablet-emerald-light: 4/0/0/1
+  tablet-rose-dark: 4/0/0/1
+  tablet-rose-light: 4/0/0/1
+  tablet-violet-dark: 4/0/0/1
+  tablet-violet-light: 4/0/0/1

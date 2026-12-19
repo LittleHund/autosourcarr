@@ -1,8 +1,8 @@
 {
   "ok": true,
   "version": "0.6.0",
-  "captured_at": "2026-12-18T22:15:05.1957328+00:00",
-  "instance_id": "56e2946c6783",
+  "captured_at": "2026-12-19T16:59:18.5660415+00:00",
+  "instance_id": "04815d9303c5",
   "source_host": {
     "ok": true,
     "checked": true,
@@ -141,9 +141,9 @@
       "database_bytes": 1155592,
       "database_files": 6,
       "data_dir": "/data",
-      "data_bytes": 8923801,
+      "data_bytes": 8923728,
       "data_files": 150,
-      "total_bytes": 8923801,
+      "total_bytes": 8923728,
       "total_files": 150,
       "scanning": false,
       "library_bytes": 0,
@@ -170,7 +170,7 @@
       "continuous_catalog_running": true,
       "continuous_catalog_cursor": {}
     },
-    "captured_at": "2026-12-18T22:15:05.1903789+00:00",
+    "captured_at": "2026-12-19T16:59:18.5597777+00:00",
     "cache_age_seconds": 0
   },
   "errors": {
