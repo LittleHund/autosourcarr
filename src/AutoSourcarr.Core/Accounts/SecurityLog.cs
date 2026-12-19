@@ -132,7 +132,10 @@ public sealed class LoginThrottle(Func<DateTimeOffset>? clock = null)
                 var own = Count("a:" + address);
                 if (_attempts.TryGetValue("a:" + address, out var known)) { known.Add(now); own++; }
                 if (_attempts.TryGetValue("n:" + key, out var sameName)) sameName.Add(now);
-                return own > AddressLimitAtCapacity || named >= AttemptLimit ? null : TimeSpan.FromSeconds(30);
+                // Refused only on what the requester owns (its address count). The shared name bucket never refuses here:
+                // otherwise anyone could lock a known name out by filling it from elsewhere; it only keeps counting.
+                _ = named;
+                return own > AddressLimitAtCapacity ? null : TimeSpan.FromSeconds(30);
             }
             var count = Math.Max(Count("a:" + address), Count("n:" + key));
             foreach (var bucket in new[] { "a:" + address, "n:" + key, pair })

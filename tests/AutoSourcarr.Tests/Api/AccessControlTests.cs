@@ -48,7 +48,7 @@ public static class AccessControlTests
             var held = shared.Buckets;
             Check.Equal(TimeSpan.FromSeconds(30), shared.Before("10.0.9.9", "owner"));
             Check.Equal(TimeSpan.FromSeconds(30), shared.Before("10.0.9.9", "OWNER "));
-            Check.True(shared.Before("10.0.9.9", "owner") is null, "the name entry counted the attempts made at capacity and reached its limit");
+            Check.Equal(TimeSpan.FromSeconds(30), shared.Before("10.0.9.9", "owner")); // a full name entry slows, it never locks the name out for other addresses
             Check.Equal(held, shared.Buckets);
             Check.True(throttle.Before("10.0.0.1", "NAME3") is not null, "a name this address already tried keeps its own limit");
             Check.True(throttle.Before("10.0.0.2", "new1") is not null, "another address is not affected");
