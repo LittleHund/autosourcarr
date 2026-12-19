@@ -309,6 +309,30 @@ public static partial class ImportsTests
             Check.Equal("done", setup.Row(importId, second).Text("suggestion_state"));
         });
 
+        suite.Add("imports: a row still unanswered after the discovery's one retry is queued as deferred and searched once more later", () =>
+        {
+            using var setup = new Setup();
+            var runs = new ImportRuns(setup.Database, setup.Gate, setup.Log, setup.Ingest)
+            {
+                Manual = setup.Manual, Library = setup.Library, Sources = setup.Sources, History = setup.Log, DataDirectory = setup.DataDirectory,
+                SourceCooldown = TimeSpan.FromMilliseconds(400),
+            };
+            var importId = Id(72);
+            setup.Row(importId, 1, "Tidewater Almanac of Glass", Harbor, "/series/tidewater-almanac", "Harborlight (EN)");
+            setup.Row(importId, 2, "Saltmarsh Cartographers Guild", Harbor, "/series/saltmarsh-cartographers", "Harborlight (EN)");
+            var third = setup.Row(importId, 3, "Lanternfish Postal Route", Harbor, "/series/lanternfish-postal", "Harborlight (EN)");
+            setup.Sources.Failing.Add(Harbor); setup.Sources.Failing.Add(Quill);
+            // Row 1 times out, rows 2 and 3 are skipped; after the wait row 2 times out and row 3 is skipped again.
+            runs.ScheduleDiscovery(importId, resumeOnly: false);
+            Check.True(SpinWait.SpinUntil(() => setup.Row(importId, third).Text("reason") == ImportRuns.DeferredDiscoveryReason, TimeSpan.FromSeconds(20)),
+                "the unanswered row is written back as deferred: " + setup.Row(importId, third).Text("suggestion_state") + " / " + setup.Row(importId, third).Text("reason"));
+            Check.Equal("queued", setup.Row(importId, third).Text("suggestion_state"));
+            Check.Equal(0L, setup.Row(importId, third).Integer("suggestion_checked"));
+            // The one later discovery finishes it once the source answers.
+            setup.Sources.Failing.Clear();
+            Check.True(SpinWait.SpinUntil(() => setup.Row(importId, third).Integer("suggestion_checked") == 1, TimeSpan.FromSeconds(20)), "searched again later");
+        });
+
         suite.Add("imports: rejection and remembered-match resets need the preview they confirm (M2)", () =>
         {
             using var setup = new Setup();

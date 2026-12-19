@@ -32,8 +32,24 @@ public static class AccessControlTests
             var now = DateTimeOffset.Parse("2026-12-18T20:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
             var throttle = new LoginThrottle(() => now);
             for (var i = 0; i < LoginThrottle.MaxNamesPerAddress; i++) Check.True(throttle.Before("10.0.0.1", "name" + i) is not null);
-            for (var i = 0; i < 500; i++) Check.Equal(TimeSpan.FromSeconds(30), throttle.Before("10.0.0.1", "new" + i)); // slowed to the longest delay, never locked out, and the table does not grow
+            // At capacity: slowed to the longest delay and the table does not grow; the address's own attempts are still counted,
+            // so past 100 in the window its further new names are refused (it cannot guess without limit).
+            var free = LoginThrottle.AddressLimitAtCapacity - LoginThrottle.MaxNamesPerAddress;
+            for (var i = 0; i < 500; i++)
+                Check.Equal(i < free ? TimeSpan.FromSeconds(30) : (TimeSpan?)null, throttle.Before("10.0.0.1", "new" + i));
             Check.Equal(1 + 2 * LoginThrottle.MaxNamesPerAddress, throttle.Buckets);
+            // A shared proxy address at capacity is not locked out by other addresses' attempts, but a name that already
+            // has the pair limit of attempts is refused for a new pair, and those attempts are counted on the name.
+            var shared = new LoginThrottle(() => now);
+            for (var i = 0; i < LoginThrottle.MaxNamesPerAddress; i++) shared.Before("10.0.9.9", "user" + i);
+            for (var i = 0; i < 300; i++) shared.Before("10.1.0." + i, "other" + i);
+            Check.Equal(TimeSpan.FromSeconds(30), shared.Before("10.0.9.9", "someone"));
+            for (var i = 0; i < LoginThrottle.AttemptLimit - 2; i++) shared.Before("10.2.0." + i, "owner");
+            var held = shared.Buckets;
+            Check.Equal(TimeSpan.FromSeconds(30), shared.Before("10.0.9.9", "owner"));
+            Check.Equal(TimeSpan.FromSeconds(30), shared.Before("10.0.9.9", "OWNER "));
+            Check.True(shared.Before("10.0.9.9", "owner") is null, "the name entry counted the attempts made at capacity and reached its limit");
+            Check.Equal(held, shared.Buckets);
             Check.True(throttle.Before("10.0.0.1", "NAME3") is not null, "a name this address already tried keeps its own limit");
             Check.True(throttle.Before("10.0.0.2", "new1") is not null, "another address is not affected");
             throttle.Succeeded("10.0.0.1", "name3");

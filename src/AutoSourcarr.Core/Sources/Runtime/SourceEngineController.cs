@@ -34,6 +34,7 @@ internal sealed class SourceEngineController : IManagedSourceRuntime, IAsyncDisp
     /// <summary>Completes only on a fatal engine failure; the source host restarts itself, so this stays open in 0.5.0.</summary>
     internal Task<Exception> FatalFailure => _fatal.Task;
     public bool BrowserMaintenance => false;
+    public void Answered() => _host?.NoteAnswer();
 
     internal sealed record Snapshot(string Mode, string State, bool Ready, int Restarts, string Error, string ObservedVersion,
         bool SourceObserverAvailable, string ChallengeState, JsonObject? CapabilityReport, bool CapabilityCurrent, string CapabilityError)

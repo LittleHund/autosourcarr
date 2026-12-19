@@ -16,6 +16,7 @@ public static class CoverCacheTests
         suite.Add("cover cache: cold requests coalesce and a disconnected waiter does not cancel the fill", () => Coalescing().GetAwaiter().GetResult());
         suite.Add("cover cache: finite physical pending admission is separate from source failure", () => Admission().GetAwaiter().GetResult());
         suite.Add("cover cache: total deadline retains noncooperative work until physical completion", () => Deadline().GetAwaiter().GetResult());
+        suite.Add("cover cache: a fill that runs into the loader deadline is a deferral, not a remembered failure (0.6.0)", () => DeadlineDeferral().GetAwaiter().GetResult());
         suite.Add("cover cache: synchronous invalidation fences a late loader from restoring deleted artwork", () => Invalidation().GetAwaiter().GetResult());
         suite.Add("cover cache: async clear and close join admitted real filesystem deletion after cancellation", () => PhysicalClear().GetAwaiter().GetResult());
         suite.Add("cover cache: failure cooldown expires and owned write/clear changes presence immediately", () => Cooldown().GetAwaiter().GetResult());
@@ -86,6 +87,21 @@ public static class CoverCacheTests
             Check.Equal(0, f.Cache.Snapshot.Pending); Check.True(!File.Exists(Path.Combine(f.Root, "slow.img")));
         }
         finally { release.TrySetResult(); await f.Cache.CloseAsync(); }
+    }
+    private static async Task DeadlineDeferral()
+    {
+        using var f = new Fixture(deadline: TimeSpan.FromMilliseconds(40)); var calls = 0;
+        async Task<CoverData> Slow(CancellationToken token) { Interlocked.Increment(ref calls); await Task.Delay(Timeout.Infinite, token); return Image; }
+        try
+        {
+            Check.True(await f.Cache.GetAsync("late", Slow, TimeSpan.FromSeconds(5)) is null);
+            Check.True(!f.Cache.RecentlyFailed("late"), "the cache's own time limit is not a failed cover");
+            Check.Equal(0, f.Cache.Snapshot.Failed);
+            // The next request loads again at once.
+            Check.True(await f.Cache.GetAsync("late", _ => { Interlocked.Increment(ref calls); return Task.FromResult(Image); }, TimeSpan.FromSeconds(5)) is not null);
+            Check.Equal(2, calls);
+        }
+        finally { await f.Cache.CloseAsync(); }
     }
     private static async Task Invalidation()
     {

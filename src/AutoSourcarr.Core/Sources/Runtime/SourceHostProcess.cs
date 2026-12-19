@@ -139,6 +139,10 @@ public sealed partial class SourceHostProcess : IAsyncDisposable
     public bool Running { get { lock (_gate) return _process is { HasExited: false }; } }  // _process is never a disposed instance
     /// <summary>0.6.0: false while a running host fails its health probe (alive but hung); status must not call that "running".</summary>
     public bool Answering { get { lock (_gate) return _process is { HasExited: false } && _answering; } }
+    private long _lastAnswer = long.MinValue;
+    /// <summary>0.6.0: the host answered a request of the app (any request but the health probe); see <see cref="AnswerWatch"/>.</summary>
+    public void NoteAnswer() => Volatile.Write(ref _lastAnswer, Environment.TickCount64);
+    private bool AnsweredRecently => Volatile.Read(ref _lastAnswer) is var at && at != long.MinValue && Environment.TickCount64 - at < 60_000;
     /// <summary>The restart ladder, the probe interval and the start grace (tests shorten them).</summary>
     internal TimeSpan[] Ladder { get; init; } = RestartDelays;
     internal TimeSpan ProbeInterval { get; init; } = TimeSpan.FromSeconds(20);
@@ -148,19 +152,22 @@ public sealed partial class SourceHostProcess : IAsyncDisposable
     /// 0.6.0: decides when a host that is alive but does not answer its health check is recycled: after
     /// <see cref="Limit"/> consecutive failed probes. Every such recycle doubles the limit (up to 8x), so a slow machine
     /// is not recycled in a loop; ten minutes of answers reset it. A host that is still starting is never counted.
+    /// Second review: while the host still answers other requests (an install, a domain repair, slow page streams that fill
+    /// its HTTP threads) it is busy, not hung: the limit is <see cref="BusyFactor"/> times higher for those probes.
     /// </summary>
     internal sealed class AnswerWatch
     {
-        internal const int BaseLimit = 3, ResetAfter = 30;
+        internal const int BaseLimit = 3, ResetAfter = 30, BusyFactor = 4;
         private int _missed, _answered, _hangs;
         internal int Limit => BaseLimit << Math.Min(_hangs, 3);
         internal void Starting() => _missed = 0;
         internal void Answered() { _missed = 0; if (++_answered >= ResetAfter) _hangs = 0; }
         /// <summary>True when the host must be recycled now.</summary>
-        internal bool Missed()
+        /// <param name="busy">The host answered another request within the last minute.</param>
+        internal bool Missed(bool busy = false)
         {
             _answered = 0;
-            if (++_missed < Limit) return false;
+            if (++_missed < (busy ? Limit * BusyFactor : Limit)) return false;
             _missed = 0; _hangs++;
             return true;
         }
@@ -518,7 +525,9 @@ public sealed partial class SourceHostProcess : IAsyncDisposable
                 continue;
             }
             lock (_gate) { _answering = false; _lastError = "The source host does not answer its health check."; }
-            if (!_answers.Missed()) continue;
+            // Installs, domain repairs and browser maintenance have no common "in progress" flag here; what they share is
+            // that the host keeps answering the app's other requests, so that is the signal for "busy, not hung".
+            if (!_answers.Missed(AnsweredRecently)) continue;
             hung = true;
             _log("The source host is running but does not answer; stopping it so it starts again.");
             try { process.Kill(entireProcessTree: true); }

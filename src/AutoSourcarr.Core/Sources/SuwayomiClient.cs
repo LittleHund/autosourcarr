@@ -351,6 +351,7 @@ public sealed partial class SuwayomiClient : IDisposable, IAsyncDisposable, ISou
                 HttpResponseMessage response;
                 try { response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false); }
                 catch { request.Dispose(); throw; }
+                if (SameOrigin(target)) _runtime?.Answered();
                 if (followRedirects && response.Headers.Location is { } location
                     && (int)response.StatusCode is 301 or 302 or 303 or 307 or 308)
                 {

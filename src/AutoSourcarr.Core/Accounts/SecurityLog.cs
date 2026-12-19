@@ -86,15 +86,21 @@ public sealed class SecurityLog
 /// without case. A burst (10 failures within 5 minutes across all callers) is reported once per window.
 /// Behind a reverse proxy that is not in AUTH_TRUSTED_PROXIES every caller shares the proxy's address; the refusal
 /// stays (it is the brute-force limit), and the sign-in code tells the admins to set AUTH_TRUSTED_PROXIES.
-/// 0.6.0: the table is bounded. One address is refused once it has tried 50 different names in the window (each
-/// name used to add two entries for ever-new names), names it already tried keep their own limit, and when the
-/// whole table is full new (name, address) pairs are refused until entries expire: refusing is the safe side, the
-/// admin token, API keys and open sessions are not affected. Expired entries are removed at most once a minute,
-/// not in a full pass on every attempt.
+/// 0.6.0: the table is bounded. It is at capacity for a new (name, address) pair when its address has already tried
+/// 50 different names in the window or the whole table is full. Then no new entry is created; the attempt is counted
+/// on the address entry and the name entry when they exist, and it is checked after the longest delay (30 s), so a
+/// shared proxy address is not locked out by a flood from other addresses. It is refused only when that address's
+/// own attempts in the window pass 100, or the name already has 20 attempts (the limit a pair has): one address
+/// cannot guess without limit. Names an address already tried keep their own limit; the admin token, API keys and
+/// open sessions are not affected. Expired entries are removed at most once a minute, not in a full pass on every attempt.
 /// </summary>
 public sealed class LoginThrottle(Func<DateTimeOffset>? clock = null)
 {
     public const int MaxNamesPerAddress = 50, MaxBuckets = 100_000;
+    /// <summary>Attempts after which a (name, address) pair is refused; at capacity also the limit of a name's own entry.</summary>
+    public const int AttemptLimit = 20;
+    /// <summary>At capacity: attempts of one address in the window after which its new pairs are refused.</summary>
+    public const int AddressLimitAtCapacity = 100;
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(15), PruneEvery = TimeSpan.FromMinutes(1);
     private readonly Dictionary<string, string> _pairAddress = new(StringComparer.Ordinal); // pair bucket -> its address
     private readonly Dictionary<string, int> _names = new(StringComparer.Ordinal);          // address -> pair buckets it holds
@@ -116,13 +122,17 @@ public sealed class LoginThrottle(Func<DateTimeOffset>? clock = null)
         {
             if (now - _pruned >= PruneEvery || now < _pruned) { Prune(now); _pruned = now; }
             var pair = "p:" + key + "|" + address;
-            if (Count(pair) >= 20) return null;
+            if (Count(pair) >= AttemptLimit) return null;
             if (!_attempts.ContainsKey(pair) && (_names.GetValueOrDefault(address) >= MaxNamesPerAddress || _attempts.Count + 3 > MaxBuckets))
             {
                 // At capacity the table does not grow, but nobody is locked out by other people's attempts (a shared proxy
-                // address, a flood): the attempt is still checked, at the longest delay, and counted for its address only.
-                if (_attempts.TryGetValue("a:" + address, out var known)) known.Add(now);
-                return TimeSpan.FromSeconds(30);
+                // address, a flood): the attempt is counted where an entry exists and checked at the longest delay. Only
+                // this address's own volume, or a name that is itself under attack, refuses it.
+                var named = Count("n:" + key);
+                var own = Count("a:" + address);
+                if (_attempts.TryGetValue("a:" + address, out var known)) { known.Add(now); own++; }
+                if (_attempts.TryGetValue("n:" + key, out var sameName)) sameName.Add(now);
+                return own > AddressLimitAtCapacity || named >= AttemptLimit ? null : TimeSpan.FromSeconds(30);
             }
             var count = Math.Max(Count("a:" + address), Count("n:" + key));
             foreach (var bucket in new[] { "a:" + address, "n:" + key, pair })

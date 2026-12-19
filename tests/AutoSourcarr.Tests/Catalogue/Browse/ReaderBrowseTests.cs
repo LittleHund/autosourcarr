@@ -18,6 +18,17 @@ public static class ReaderBrowseTests
         suite.Add("reader browse: opening a work serves stored chapters and refreshes old records in the background", () => Chapters().GetAwaiter().GetResult());
         suite.Add("reader browse: chapters refresh checks records concurrently and answers stored chapters at the overall limit (0.6.0)", () => Overall().GetAwaiter().GetResult());
         suite.Add("reader browse: chapters refresh keeps a local deferral apart from record failures (0.6.0)", () => Deferral().GetAwaiter().GetResult());
+        suite.Add("reader pages: a failure inside the app is told apart from the source's answer (503, not 502)", () =>
+        {
+            Check.True(AutoSourcarr.Api.Endpoints.ReaderEndpoints.AppSide(new Microsoft.Data.Sqlite.SqliteException("database is locked", 5)));
+            Check.True(AutoSourcarr.Api.Endpoints.ReaderEndpoints.AppSide(new IOException("disk")));
+            Check.True(AutoSourcarr.Api.Endpoints.ReaderEndpoints.AppSide(new InvalidOperationException("state")));
+            Check.True(!AutoSourcarr.Api.Endpoints.ReaderEndpoints.AppSide(new AutoSourcarr.Core.Sources.SuwayomiException("HTTP 404 from the site")));
+            Check.True(!AutoSourcarr.Api.Endpoints.ReaderEndpoints.AppSide(new HttpRequestException("bad gateway", null, System.Net.HttpStatusCode.BadGateway)));
+            Check.True(!AutoSourcarr.Api.Endpoints.ReaderEndpoints.AppSide(new InvalidDataException("unreadable page list")));
+            // The engine link keeps its own 503 text.
+            Check.True(!AutoSourcarr.Api.Endpoints.ReaderEndpoints.AppSide(new AutoSourcarr.Core.Sources.SourceEngineUnavailableException("starting")));
+        });
     }
 
     private static async Task Feeds()
@@ -164,6 +175,12 @@ public static class ReaderBrowseTests
         // The deferred record has no stored error and no new check; the real failure is remembered on its record.
         Check.Equal(0L, world.Scalar(DatabaseFile.Origins, "SELECT COUNT(*) FROM source_record_scans WHERE source_id=$s AND COALESCE(error,'')<>''", ("$s", ChapterWorld.SourceA)));
         Check.Equal(1L, world.Scalar(DatabaseFile.Origins, "SELECT COUNT(*) FROM source_record_scans WHERE source_id=$s AND error='HTTP 404'", ("$s", ChapterWorld.SourceB)));
+        // A busy catalogue database is the app's own state (second review): deferred, never reported against the source.
+        var busyReports = 0;
+        var busy = new ChapterRefresh(world.Database, world.Gate, world.Writer, (_, _, _, _) => Task.FromException<JsonObject>(new Microsoft.Data.Sqlite.SqliteException("database is locked", 5)))
+        { RecordFailed = (_, _, _) => Interlocked.Increment(ref busyReports) };
+        var locked = await busy.RefreshEntryAsync(ChapterWorld.Entry);
+        Check.Equal(0, (locked["failures"] as JsonArray)?.Count ?? 0); Check.True(locked["deferred"]!.AsArray().Count >= 1, locked.ToJsonString()); Check.Equal(0, busyReports);
         // An engine that cannot be reached (no HTTP status) is local too (finding 9).
         var offline = new ChapterRefresh(world.Database, world.Gate, world.Writer, (_, _, _, _) => Task.FromException<JsonObject>(new HttpRequestException("Connection refused")));
         await ThrowsAsync<HttpRequestException>(() => offline.RefreshRecordAsync(ChapterWorld.Entry, ChapterWorld.SourceA, ChapterWorld.MangaA));

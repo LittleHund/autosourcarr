@@ -74,7 +74,8 @@ public sealed class ChapterRefresh(SqliteDatabase database, object sourceWriteGa
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception error)
             {
-                var local = Sources.SourceResultTracker.IsLocal(error);
+                // 0.6.0: the same predicate as StoreAsync: a busy catalogue database is the app's own state, never a source error (hard rule 3).
+                var local = Sources.SourceResultTracker.IsLocal(error) || error is Microsoft.Data.Sqlite.SqliteException;
                 var reason = error is OperationCanceledException ? "The refresh time limit ended before this record was answered; nothing was changed."
                     : error.Message.Length > 0 ? error.Message : error.GetType().Name;
                 outcomes[index] = (new JsonObject { ["source_id"] = record.SourceId, ["source_name"] = record.SourceName, ["source_manga_id"] = record.MangaId, ["error"] = reason }, local);

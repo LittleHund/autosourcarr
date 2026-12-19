@@ -173,10 +173,10 @@ public sealed class CoverCache : IAsyncDisposable
             }, linked.Token).ConfigureAwait(false);
             return current ? value : null;
         }
-        catch (OperationCanceledException)
-        {
-            if (deadline.IsCancellationRequested && !fill.Stop.IsCancellationRequested) RememberFailure(key, fill.Generation); return null;
-        }
+        // 0.6.0 (hard rule 3): the loader deadline is the cache's own time limit and includes the wait for a loader slot.
+        // Running into it is a deferral like a stopped fill: nothing is remembered, so the next request loads again
+        // instead of answering "no cover" for 30 s.
+        catch (OperationCanceledException) { return null; }
         catch (CoverLoadDeferredException) { return null; }
         catch (Exception) { RememberFailure(key, fill.Generation); return null; }
         finally

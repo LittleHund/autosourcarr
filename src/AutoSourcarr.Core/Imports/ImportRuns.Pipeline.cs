@@ -397,7 +397,12 @@ public sealed partial class ImportRuns
                         done++;
                     }
                 }
-                progress.Result("Checked " + ImportProgress.Count(done, "unresolved import") + "; " + ImportProgress.Count(accepted, "safe match") + " accepted");
+                // 0.6.0: rows a source still did not answer after the one retry were left "searching" until a restart. They
+                // go back to "queued" with the reason (hard rule 3: not "no candidates") and one later discovery takes them up.
+                var deferred = unanswered.Count(row => DeferDiscovery(importId, row.Id, row.Revision));
+                if (deferred > 0) DiscoverLater(importId); else _laterDiscovery.TryRemove(importId, out _);
+                progress.Result("Checked " + ImportProgress.Count(done, "unresolved import") + "; " + ImportProgress.Count(accepted, "safe match") + " accepted"
+                    + (deferred > 0 ? "; " + deferred.ToString(System.Globalization.CultureInfo.InvariantCulture) + " deferred (a source did not answer), searched again later" : ""));
             }
             catch (OperationCanceledException)
             {
@@ -407,6 +412,32 @@ public sealed partial class ImportRuns
                 if (progress.CancelledByUser) PauseDiscovery(importId);
                 throw;
             }
+        });
+    }
+
+    internal const string DeferredDiscoveryReason = "Candidate search deferred: a source did not answer in time; this row is searched again later";
+
+    private bool DeferDiscovery(string importId, long itemId, long revision) => Write(c => c.Execute("""
+        UPDATE import_items SET suggestion_state='queued',reason=$reason,updated_at=$now WHERE import_id=$run AND id=$id AND decision_revision=$rev
+          AND state IN ('unresolved','failed') AND suggestion_checked=0 AND suggestion_state='searching'
+        """, ("$reason", DeferredDiscoveryReason), ("$now", Now()), ("$run", importId), ("$id", itemId), ("$rev", revision)) > 0);
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _laterDiscovery = new(StringComparer.Ordinal);
+
+    /// <summary>One later discovery for a run with deferred rows, after the source wait. Not a loop: the next one is only
+    /// scheduled after a discovery of this run ended with nothing deferred. A pause or a stop is left to the recovery.</summary>
+    private void DiscoverLater(string importId)
+    {
+        if (!_laterDiscovery.TryAdd(importId, 0)) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(SourceCooldown, _clock).ConfigureAwait(false);
+                if (Jobs is { Paused: true }) return;
+                ScheduleDiscovery(importId, resumeOnly: true);
+            }
+            catch (Exception error) when (error is not OutOfMemoryException) { _ = error; } // the app is stopping; the next start recovers the queued rows
         });
     }
 
