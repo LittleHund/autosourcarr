@@ -306,8 +306,11 @@
         'The address you type to open AutoSourcarr from your phone, for example https://manga.example.org. The reader app needs it. Environment variable: AUTOSOURCARR_PUBLIC_URL.'));
       if(address.environment)card.append(p('This address is set by the environment variable AUTOSOURCARR_PUBLIC_URL. A value you save here is used instead.','setupHint'));
       card.append(field('setupProxies','Trusted proxy',{maxlength:'1024',placeholder:'172.18.0.3',value:trustedNow,autocomplete:'off',spellcheck:'false'},
-        'Only when a reverse proxy such as Nginx Proxy Manager or Authelia sits in front of AutoSourcarr: the address of that one proxy. Leave empty otherwise. Environment variable: AUTH_TRUSTED_PROXIES.'));
-      card.append(p('Trusting a proxy means the app believes the user name this address sends. Enter only the address of the proxy itself, never a whole network or a gateway address that other containers share.','setupHint'));
+        'Only when a reverse proxy such as Nginx Proxy Manager or Authelia sits in front of AutoSourcarr: the address of that one proxy, or the word gateway. Leave empty otherwise. Environment variable: AUTH_TRUSTED_PROXIES.'));
+      card.append(p('Trusting a proxy means the app believes the user name this address sends. Enter only the address of the proxy itself, never a whole network.','setupHint'));
+      // 0.6.0: the keyword is a choice the owner makes knowingly; it is typed into the field, never set by itself.
+      card.append(el('p',{class:'setupHint','data-testid':'setup-gateway'},'Or trust the Docker gateway: the word gateway stands for this container\'s default gateway (the Status page shows the address it found). With Docker\'s default bridge network that is the address every request from outside the Docker network appears to come from (published ports, the Docker host itself). It is right when your reverse proxy runs on the Docker host or reaches the app through its published port. It is wrong when anyone you do not trust can reach the published port directly: they could send the identity header themselves and sign in as anyone. ',
+        el('button',{type:'button',text:'Use gateway',on:{click:()=>{$('setupProxies').value='gateway';$('setupProxies').focus();}}})));
       // Shown as information only, and only when this request passed through a proxy; you type the address yourself.
       const remote=state.setup?.forwarded?String(state.setup.remote_address||''):'';
       if(remote)card.append(el('p',{class:'setupHint','data-testid':'setup-remote',text:`This request reached AutoSourcarr through a proxy, from ${remote}. Check in your proxy's settings that this is its own address before you enter it.`}));

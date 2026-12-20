@@ -251,7 +251,10 @@ async function firstRun(){
   assert(p.card().includes('AUTOSOURCARR_PUBLIC_URL')&&p.card().includes('AUTH_TRUSTED_PROXIES')&&p.card().includes('takes effect after AutoSourcarr restarts'));
   // No address is offered to trust with one click, and none is shown for a direct request.
   assert.equal(p.button('Use this address'),null);assert(!p.card().includes('172.18.0.3'));
-  assert(p.card().includes('the app believes the user name this address sends')&&p.card().includes('never a whole network or a gateway address'));
+  assert(p.card().includes('the app believes the user name this address sends')&&p.card().includes('never a whole network'));
+  // 0.6.0: the gateway keyword is offered with its warning, and only typed in when asked.
+  assert(p.card().includes('the word gateway stands for')&&p.card().includes('they could send the identity header themselves'));
+  assert.equal(p.$('setupProxies').value,'');
   await p.next();assert.equal(p.text('setupError'),'Enter the public address, or skip this step.');
   await p.type('setupPublicUrl','manga.example.org');await p.next();assert.match(p.text('setupError'),/starts with http/);
   await p.type('setupPublicUrl','https://manga.example.org');await p.type('setupProxies','172.18.0.3');

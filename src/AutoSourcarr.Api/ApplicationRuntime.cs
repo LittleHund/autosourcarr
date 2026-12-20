@@ -252,7 +252,31 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
 
     /// <summary>The external sign-in problem (no or unusable AUTH_TRUSTED_PROXIES, or 0.6.0: no bound owner), or null.</summary>
     internal string? SignInProblem => Settings.AuthMethod != "external" ? null
-        : AutoSourcarr.Core.Settings.TrustedProxies.Problems(Settings.AuthTrustedProxies, external: true).FirstOrDefault() ?? ExternalOwnerProblem;
+        : AutoSourcarr.Core.Settings.TrustedProxies.Problems(Settings.AuthTrustedProxies, external: true).FirstOrDefault() ?? ExternalOwnerProblem
+            // 0.6.0: a bad AUTH_LOCAL_NETWORKS entry (set in Compose or config.json; the settings page refuses it) matches nothing.
+            ?? (Settings.AuthFallbackMethod == "forms" ? AutoSourcarr.Core.Settings.TrustedProxies.NetworkProblems(Settings.AuthLocalNetworks, "AUTH_LOCAL_NETWORKS").FirstOrDefault() : null);
+
+    /// <summary>
+    /// 0.6.0: what the Status page says about working external sign-in: the address the word gateway resolved to, and the
+    /// forms fallback (AUTH_FALLBACK_METHOD) with who it is offered to and whether the owner can use it yet.
+    /// </summary>
+    internal string SignInDetail
+    {
+        get
+        {
+            var settings = Settings;
+            var text = "External sign-in trusts identity headers only from AUTH_TRUSTED_PROXIES";
+            if (AutoSourcarr.Core.Settings.TrustedProxies.GatewayNote(settings.AuthTrustedProxies) is { } gateway)
+                text += " (" + gateway + "). " + AutoSourcarr.Core.Settings.TrustedProxies.GatewayHint;
+            else text += ".";
+            if (settings.AuthFallbackMethod != "forms") return text + " Requests from other addresses are refused (AUTH_FALLBACK_METHOD=none).";
+            text += " Requests from " + (settings.AuthLocalNetworks.Trim().Length > 0 ? "AUTH_LOCAL_NETWORKS (" + settings.AuthLocalNetworks.Trim() + ") that are not a trusted proxy" : "every other address")
+                + " get the login page (AUTH_FALLBACK_METHOD=forms); identity headers are ignored there.";
+            if (_access is { } access && access.Accounts.Accounts().FirstOrDefault(account => account.Role == AutoSourcarr.Core.Accounts.Role.Owner) is { HasPassword: false })
+                text += " The owner has no password yet and cannot sign in on the login page: set one under Settings > Security while signed in through the sign-in portal.";
+            return text;
+        }
+    }
 
     /// <summary>0.6.0: external sign-in makes an owner only of the bound account; without one the owner-only pages are closed to everyone.</summary>
     internal string? ExternalOwnerProblem => Settings.AuthMethod == "external" && _access is { } access
@@ -968,7 +992,13 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             ["source_host"] = source,
             // SRC-5 / phase 13: what the source host and its WebView run under (Landlock sandbox, user); never blocks sources.
             ["source_sandbox"] = _hostProcess?.SandboxState.Json(),
-            ["sign_in"] = new JsonObject { ["method"] = settings.AuthMethod, ["problem"] = SignInProblem },
+            // 0.6.0: gateway is what the keyword in AUTH_TRUSTED_PROXIES resolved to at start ("gateway = 172.18.0.1"), null without the keyword.
+            ["sign_in"] = new JsonObject
+            {
+                ["method"] = settings.AuthMethod, ["problem"] = SignInProblem,
+                ["fallback"] = settings.AuthMethod == "external" ? settings.AuthFallbackMethod : null,
+                ["gateway"] = settings.AuthMethod == "external" ? AutoSourcarr.Core.Settings.TrustedProxies.GatewayNote(settings.AuthTrustedProxies) : null,
+            },
             ["repair_isolation"] = _repairIsolation?.Status(),
             ["main_suwayomi"] = MainSuwayomiHealth(settings),
             ["translation"] = _translationHealth?.Snapshot(_healthStop.Token)

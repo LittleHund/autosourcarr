@@ -272,6 +272,26 @@ public sealed class AccountStore
         }
     }
 
+    /// <summary>
+    /// 0.6.0 (AUTH_FALLBACK_METHOD): the owner bound to an external account has no password, or one kept unused from
+    /// forms sign-in. Signed in through the sign-in proxy, the owner sets the one the login page asks for. There is no
+    /// current password to check: the proxy has already said who this is, and that sign-in reaches everything.
+    /// Only the externally bound owner; sessions of the account end.
+    /// </summary>
+    public void SetExternalOwnerPassword(string id, string replacement)
+    {
+        if (PasswordHashing.Problem(replacement) is { } problem) throw new AccountException(problem);
+        lock (_gate)
+        {
+            var user = Users().FirstOrDefault(row => Text(row, "id") == id) ?? throw new AccountException("Unknown account.");
+            if (Roles.Parse(Text(user, "role")) != Role.Owner || Text(user, "source") != "external")
+                throw new AccountException("Only the owner bound to an external account sets a password this way.");
+            user["password_hash"] = PasswordHashing.Hash(replacement);
+            user["session_epoch"] = Epoch(user) + 1;
+            Save();
+        }
+    }
+
     /// <summary>Forms and basic sign-in. Unknown names still spend one hash so timing does not reveal them.</summary>
     public Account? VerifyPassword(string name, string password)
     {

@@ -97,26 +97,43 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
         context.Items[CallerItem] = caller;
         var level = AccessPolicy.Required(context.Request.Method, path);
         if (AccessPolicy.Allows(caller, level)) { await next(context).ConfigureAwait(false); return; }
-        var settings = services.Settings();
+        // 0.6.0: a request the fallback applies to (AUTH_FALLBACK_METHOD) is answered exactly as under forms sign-in.
+        var method = UsesLoginPage(context) ? "forms" : services.Settings().AuthMethod;
         if (caller.Role != Role.None)
         {
             services.Log.Record("access-denied", caller.Name, Address(context), context.Request.Method + " " + path);
             await ApiJson.ProblemAsync(context, 403, "Your account (" + Roles.Name(caller.Role) + ") cannot use this.").ConfigureAwait(false);
             return;
         }
-        if (settings.AuthMethod == "basic") context.Response.Headers.WWWAuthenticate = "Basic realm=\"AutoSourcarr\", charset=\"UTF-8\"";
+        if (method == "basic") context.Response.Headers.WWWAuthenticate = "Basic realm=\"AutoSourcarr\", charset=\"UTF-8\"";
         // The login page also creates the first owner, with Basic sign-in too (no pop-up account exists yet).
         if (!path.StartsWith("/api/", StringComparison.Ordinal) && HttpMethods.IsGet(context.Request.Method)
-            && (settings.AuthMethod == "forms" || settings.AuthMethod == "basic" && services.Accounts.SetupRequired))
+            && (method == "forms" || method == "basic" && services.Accounts.SetupRequired))
         {
             context.Response.Redirect("/login?next=" + Uri.EscapeDataString(path + context.Request.QueryString));
             return;
         }
         context.Response.StatusCode = 401;
         context.Response.ContentType = "application/json";
-        var detail = settings.AuthMethod == "external" ? "Sign in through your sign-in portal." : "Sign in to AutoSourcarr.";
-        await context.Response.WriteAsync("{\"detail\":\"" + detail + "\",\"login\":\"" + (settings.AuthMethod == "forms" ? "/login" : "") + "\"}").ConfigureAwait(false);
+        var detail = method == "external" ? "Sign in through your sign-in portal." : "Sign in to AutoSourcarr.";
+        await context.Response.WriteAsync("{\"detail\":\"" + detail + "\",\"login\":\"" + (method == "forms" ? "/login" : "") + "\"}").ConfigureAwait(false);
     }
+
+    public const string LoginPageItem = "AutoSourcarr.LoginPage";
+
+    /// <summary>This request signs in on the login page: forms sign-in, or 0.6.0 external sign-in with the forms fallback
+    /// for a request that did not come from a trusted proxy.</summary>
+    public static bool UsesLoginPage(HttpContext context) => context.Items.TryGetValue(LoginPageItem, out var value) && value is true;
+
+    /// <summary>
+    /// 0.6.0 (AUTH_FALLBACK_METHOD=forms): with external sign-in, a request that did not come from a trusted proxy has no
+    /// identity. With the fallback it gets forms sign-in instead of a refusal, when its address is in AUTH_LOCAL_NETWORKS
+    /// (empty: every address). The two never mix: a request from the trusted proxy is external only (its session
+    /// cookie is not read), and a request from anywhere else is forms only (its identity headers are not read).
+    /// </summary>
+    public static bool FormsFallback(AutoSourcarrSettings settings, bool trusted, System.Net.IPAddress? remote) =>
+        settings.AuthMethod == "external" && settings.AuthFallbackMethod == "forms" && !trusted
+        && AutoSourcarr.Core.Settings.TrustedProxies.InNetworks(remote, settings.AuthLocalNetworks);
 
     public static Caller CallerOf(HttpContext context) =>
         context.Items.TryGetValue(CallerItem, out var value) && value is Caller caller ? caller : Caller.Anonymous;
@@ -157,6 +174,8 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
         var settings = services.Settings();
         var trusted = FromTrustedProxy(context.Connection.RemoteIpAddress, settings.AuthTrustedProxies);
         context.Items[TrustedProxyItem] = trusted;
+        var forms = settings.AuthMethod == "forms" || FormsFallback(settings, trusted, context.Connection.RemoteIpAddress);
+        context.Items[LoginPageItem] = forms;
         var bearer = request.Headers.Authorization.ToString();
         var token = request.Headers["X-Admin-Token"].ToString();
         if (bearer.StartsWith("bearer ", StringComparison.OrdinalIgnoreCase)) token = token.Length > 0 ? token : bearer[7..].Trim();
@@ -178,10 +197,13 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
         }
         // Proxy identity headers count only from a trusted proxy: anyone else could send them.
         if (readerKey.Length > 0 && Same(readerKey, settings.AutosourcarrReaderApiToken.Trim())) return new Caller(Role.Reader, "reader token", "reader-token");
-        if (settings.AuthMethod == "external") return trusted ? External(request, settings) : Caller.Anonymous;
+        // 0.6.0: off the proxy, external sign-in gives nobody (the headers are not read) unless the forms fallback applies;
+        // then only the session cookie below counts. From the proxy the cookie is never read, so a session made on the
+        // LAN cannot add to, or stand in for, the account the proxy names.
+        if (settings.AuthMethod == "external" && !forms) return trusted ? External(request, settings) : Caller.Anonymous;
         if (settings.AuthMethod == "basic" && bearer.StartsWith("basic ", StringComparison.OrdinalIgnoreCase))
             return await BasicAsync(context, bearer[6..].Trim()).ConfigureAwait(false);
-        if (settings.AuthMethod == "forms" && request.Cookies.TryGetValue(SessionCookie, out var session)
+        if (forms && request.Cookies.TryGetValue(SessionCookie, out var session)
             && services.Accounts.ValidateSession(session) is { } valid)
         {
             if (valid.Renew) IssueCookie(context, services.Accounts.IssueSession(valid.Account.Id));

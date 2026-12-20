@@ -50,6 +50,8 @@
       if (status.method === 'external') { $('loginIntro').textContent = status.notice || 'This instance uses your sign-in portal. Open AutoSourcarr through it.'; $('loginForm').hidden = true; return; }
       // 0.6.0: no owner yet means a first start; the setup page creates the owner account as its second step.
       if (status.setup_required) { location.replace('/setup'); return; }
+      // 0.6.0 (AUTH_FALLBACK_METHOD=forms): this address is not the sign-in portal, so a local account and password are asked.
+      if (status.fallback) $('loginIntro').textContent = 'Sign in with an AutoSourcarr account and its password. The sign-in portal is not used at this address. No password yet? The owner sets one under Settings > Security after opening AutoSourcarr through the sign-in portal, and adds accounts for other people there.';
       if (status.method === 'basic') { $('loginIntro').textContent = 'This instance uses the browser sign-in window. Open the start page to sign in.'; $('loginForm').hidden = true; return; }
     } catch (error) { $('loginError').textContent = 'AutoSourcarr is not answering: ' + error.message; }
   }

@@ -379,7 +379,7 @@
        */
       changeDownloadQueue(body, options) { return call('POST', '/api/v1/downloads', body, options); },
       /**
-       * Change your own password; other sessions of the account end.
+       * Change your own password; other sessions of the account end. 0.6.0: with AUTH_FALLBACK_METHOD=forms the owner, signed in through the sign-in proxy, sets the login-page password here (password only, no current one).
        * POST /api/v1/auth/password
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -793,7 +793,7 @@
        */
       getAttention(options) { return call('GET', '/api/v1/attention', undefined, options); },
       /**
-       * Sign-in method, whether the owner account still has to be created, and who is signed in.
+       * Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). Admins also get request: the address this request came from, whether it is a trusted proxy and whether it sent the identity header.
        * GET /api/v1/auth/status
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
