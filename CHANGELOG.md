@@ -8,6 +8,26 @@ whole app that fixed what did not work correctly.
   be skipped, and anything already set (also by an environment variable) shows as done. After an update that changes
   the setup, AutoSourcarr tells you what changed and asks whether you want to go through it again; it is never
   forced. "Run setup again" in Settings opens it.
+- **New navigation and look:** the sidebar is sorted into Library, Catalogue, Activity, Sources, Settings and System,
+  and only the open group lists its pages. Groups show a count when something needs you, every page says where you
+  are ("Library / Manga"), the Settings tools are tabs inside Settings, and the search box also finds pages and
+  settings. The whole app has the calmer look of the new setup; your theme and colour choices still apply.
+- **Setup, Sources step:** starts with a short list of well-known sources and hides adult sources until you ask for
+  them. With external sign-in, the Owner account step says who the owner is and what to set when there is none.
+- **Sign-in behind a proxy and on the LAN:** `AUTH_TRUSTED_PROXIES` accepts the word `gateway` for the container's
+  default gateway, and Status shows the address it found. With external sign-in, `AUTH_FALLBACK_METHOD=forms` gives
+  requests that do not come through your proxy the app's own login page (optionally only from
+  `AUTH_LOCAL_NETWORKS`); the owner sets that password under Settings > Security. Trust the gateway only when
+  nobody you do not trust can reach the published port, and only with extensions you trust: an installed extension
+  runs inside the container and can reach that port too.
+- **More metadata providers:** MyAnimeList (through Jikan), Kitsu, MangaBaka and Bangumi, each a connection you can
+  switch on or off. When one provider names another provider's id, that record is fetched directly and still has to
+  pass the title, creator, year and type checks before it is used. Kitsu and MyAnimeList are on by default.
+- **Chapters in Mihon behind an HTTPS proxy:** page addresses are now relative to the reader address, so pages no
+  longer fail to load, and the reader extension shows a readable reason instead of "HTTP error 503".
+- **Extension uploads and catalogue imports:** an uploaded APK has a limit on its total unpacked size, and a failed
+  install can be confirmed again without a new upload. The catalogue import preview counts and lists every saved
+  choice in the file, not only the first 100.
 - **App icon:** choose between three icons (`APP_ICON`: `classic`, `gold` or `gear10`).
 - **A fresh install can manage repositories:** the repository list could not be loaded or changed until some other
   save had created its settings file.
