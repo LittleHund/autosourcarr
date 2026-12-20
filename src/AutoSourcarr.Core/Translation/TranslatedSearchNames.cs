@@ -19,6 +19,24 @@ public static class TitleScripts
         return text.Any(c => char.IsLetter(c) && c <= 'ɏ') ? "en" : "";
     }
 
+    /// <summary>
+    /// 0.6.0: the language a script proves: "ko" for Hangul, "ja" for kana, else "". Han alone may be Chinese or a Japanese
+    /// title without kana, and Latin letters may be any language or a romanisation, so neither is certain.
+    /// </summary>
+    public static string CertainLanguage(string? title) => Language(title) is "ko" or "ja" ? Language(title) : "";
+
+    /// <summary>
+    /// 0.6.0: the language of a stored title for search-name selection: what the script proves, else the base of the
+    /// provider's mark ("ja-ro" and "ja" are "ja", "zh-hk" is "zh"), else what the script suggests. A provider's mark is
+    /// not always right (MyAnimeList lists the Korean title of a manhwa as "Japanese"), so a certain script wins.
+    /// </summary>
+    public static string MarkedLanguage(string? title, string? mark)
+    {
+        if (CertainLanguage(title) is { Length: > 0 } certain) return certain;
+        var marked = (mark ?? "").Trim().ToLowerInvariant().Split('-', '_')[0];
+        return marked.Length > 0 ? marked : Language(title);
+    }
+
     /// <summary>The origin languages to translate toward: from native-script titles, then genre words, else the configured targets.</summary>
     public static IReadOnlyList<string> OriginLanguages(IEnumerable<string> titles, string genre, IEnumerable<string> configuredTargets)
     {
@@ -40,6 +58,9 @@ public static class TitleScripts
 /// The results are appended to the given search names (each normalized title once, MANUAL_SEARCH_ALIAS_LIMIT in total) and
 /// are transient: they help find a source record but are never stored as titles, never used as match evidence (title
 /// types starting with "translated-" are excluded by the matcher) and never displayed as the title.
+/// 0.6.0: machine translation is an addition. The given names already hold the titles the metadata providers publish
+/// (native, romanised, English, synonyms; EntryIngest.ExpandedSearchNames), and without a translator they are answered
+/// unchanged: that is the normal state, not an error.
 /// </summary>
 public sealed class TranslatedSearchNames(TranslationClient translator, Func<AutoSourcarrSettings> settings)
 {
@@ -74,7 +95,8 @@ public sealed class TranslatedSearchNames(TranslationClient translator, Func<Aut
         {
             await Task.WhenAll(jobs.Select(async (job, index) =>
             {
-                try { answers[index] = await translator.TranslateAsync(job.Text, job.Target, "auto", overall.Token).ConfigureAwait(false); }
+                // 0.6.0: the source language is sent when the script proves it (kana, Hangul); "auto" otherwise.
+                try { answers[index] = await translator.TranslateAsync(job.Text, job.Target, TitleScripts.CertainLanguage(job.Text) is { Length: > 0 } source ? source : "auto", overall.Token).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { answers[index] = ""; }
             })).ConfigureAwait(false);
         }
@@ -92,7 +114,8 @@ public sealed class TranslatedSearchNames(TranslationClient translator, Func<Aut
 
 /// <summary>
 /// The Status page's translation check without blocking health: the last result is answered at once, and a missing or
-/// older-than-five-minutes result starts one background check for a later read.
+/// older-than-five-minutes result starts one background check for a later read. 0.6.0: without a translator there is
+/// nothing to check and nothing wrong: the answer is "not configured" with a note, never ok=false, an error or a warning.
 /// </summary>
 public sealed class TranslationHealthCheck(TranslationClient translator, TimeProvider? clock = null)
 {
@@ -106,6 +129,8 @@ public sealed class TranslationHealthCheck(TranslationClient translator, TimePro
     /// <summary>The cached result (checked, checked_at), or {checked: false} while the first check runs.</summary>
     public JsonObject Snapshot(CancellationToken stopping = default)
     {
+        // 0.6.0: also after a translator was removed: its last failed check is not this state's result.
+        if (!translator.Enabled) return TranslationClient.NotConfigured();
         JsonObject? last; DateTimeOffset at;
         lock (_gate)
         {
@@ -113,8 +138,6 @@ public sealed class TranslationHealthCheck(TranslationClient translator, TimePro
             if ((last is null || _clock.GetUtcNow() - at > Freshness) && _running is null && !stopping.IsCancellationRequested)
                 _running = Task.Run(() => RunAsync(stopping), CancellationToken.None);
         }
-        if (!translator.Enabled && last is null)
-            return new JsonObject { ["ok"] = null, ["checked"] = false, ["configured"] = false, ["url"] = "", ["warning"] = "Translation is off or not configured (TRANSLATION_MODE, TRANSLATION_API_URL)." };
         if (last is null)
             return new JsonObject { ["ok"] = null, ["checked"] = false, ["configured"] = translator.Enabled, ["url"] = translator.BaseUrl, ["warning"] = "Not checked yet; a background check has started." };
         var copy = (JsonObject)last.DeepClone();

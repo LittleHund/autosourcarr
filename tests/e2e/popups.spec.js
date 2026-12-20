@@ -63,7 +63,7 @@ test('Run setup again opens the full-page setup, which works with the keyboard a
   await page.keyboard.press('Enter');
   await expect(title).toHaveText('Owner account');
   await expect(title).toBeFocused();
-  await expect(page.locator('[data-testid="setup-already"]'), 'an existing owner shows as already set').toContainText('owner account already exists');
+  await expect(page.locator('[data-testid="setup-already"]'), 'an existing owner shows as already set').toContainText('The owner account');
   await expect(next, 'a step that is already set simply continues').toHaveText('Continue');
   await expect(page.locator('#setupSkip'), 'the owner step has no Skip').toBeHidden();
   await next.focus();

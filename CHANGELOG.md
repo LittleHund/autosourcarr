@@ -23,6 +23,13 @@ whole app that fixed what did not work correctly.
 - **More metadata providers:** MyAnimeList (through Jikan), Kitsu, MangaBaka and Bangumi, each a connection you can
   switch on or off. When one provider names another provider's id, that record is fetched directly and still has to
   pass the title, creator, year and type checks before it is used. Kitsu and MyAnimeList are on by default.
+- **Connections page:** Settings > Connections is now a page of cards. Add a service from a list grouped by
+  purpose, test it, switch it on or off, and see at a glance when its last test failed; the sidebar shows a count
+  for failed connection tests, identity reviews and mixed entries from the moment the app opens.
+- **Search names without a translator:** the alternative names used to search sources now come from the titles
+  the metadata providers publish (native, romanised, English, synonyms). A LibreTranslate connection only adds
+  machine translation on top, and not having one is no longer shown as a problem. Bangumi lookups prefer the manga
+  over art books.
 - **Chapters in Mihon behind an HTTPS proxy:** page addresses are now relative to the reader address, so pages no
   longer fail to load, and the reader extension shows a readable reason instead of "HTTP error 503".
 - **Extension uploads and catalogue imports:** an uploaded APK has a limit on its total unpacked size, and a failed

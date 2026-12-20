@@ -141,7 +141,11 @@ internal sealed partial class ApplicationRuntime
                 new MetadataIngestFollowUps(identity) { Choose = Choose, Hydrate = (sourceId, mangaId) => HydrateThenRescore(catalogue, owner, sourceId, mangaId) }, coverHints)
             { IdentityAdded = id => { Choose(id); owner._duplicates?.Invalidate(); } },
             autoMatchThreshold: () => owner.Settings.AutoMatchThreshold, identityOnIngest: () => owner.Settings.MetadataIdentityOnIngest)
-        { Policies = policies, Presets = presets };
+        {
+            Policies = policies, Presets = presets,
+            // 0.6.0: provider titles as search names: the configured languages first, at most MANUAL_SEARCH_ALIAS_LIMIT names.
+            SearchNameLanguages = () => owner.Settings.TranslationTargetLanguagesList, SearchNameLimit = () => owner.Settings.ManualSearchAliasLimit,
+        };
         Func<long, JsonObject> entryView = new Core.Catalogue.CatalogueQueries(database, writeGate, _ => false).Entry;
 
         var duplicates = new DuplicateMatching(database, writeGate, structure, evidence.Snapshot, decisions, () => owner.Settings,

@@ -84,10 +84,12 @@ public sealed class AniListClient : IMetadataProviderClient
     {
         var title = row["title"] as JsonObject ?? [];
         var primary = MetadataText.FirstText(JsonRead.Text(title["english"]), JsonRead.Text(title["userPreferred"]), JsonRead.Text(title["romaji"]), JsonRead.Text(title["native"]));
+        // 0.6.0: AniList names the country of origin, which is the language of the native title and of its romanisation.
+        var origin = MetadataText.OriginLanguage(JsonRead.Text(row["countryOfOrigin"]));
         var values = new List<(string?, string, string)>
         {
-            (JsonRead.Text(title["english"]), "en", "primary"), (JsonRead.Text(title["romaji"]), "", "romanized"),
-            (JsonRead.Text(title["native"]), "", "native"), (JsonRead.Text(title["userPreferred"]), "", "primary"),
+            (JsonRead.Text(title["english"]), "en", "primary"), (JsonRead.Text(title["romaji"]), MetadataText.Romanized(origin), "romanized"),
+            (JsonRead.Text(title["native"]), origin, "native"), (JsonRead.Text(title["userPreferred"]), "", "primary"),
         };
         values.AddRange(JsonRead.Strings(row["synonyms"]).Select(alias => ((string?)alias, "", "alias")));
         var authors = new List<string>();

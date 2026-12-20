@@ -69,6 +69,10 @@ public sealed class EntryIngest
         _clock = clock ?? TimeProvider.System;
     }
 
+    /// <summary>0.6.0: TRANSLATION_TARGET_LANGUAGES, the languages (plus English) whose provider titles are searched first; null = ja, ko, zh.</summary>
+    public Func<IReadOnlyList<string>>? SearchNameLanguages { get; init; }
+    /// <summary>0.6.0: MANUAL_SEARCH_ALIAS_LIMIT, the most search names of one entry; null = no bound here (callers bound their own use).</summary>
+    public Func<int>? SearchNameLimit { get; init; }
     /// <summary>Per-source matching rules (matching_policies); null = no rules.</summary>
     public MatchingPolicyStore? Policies { get; init; }
     /// <summary>Matching profiles: a rule set from a simple/advanced profile scores with that profile's options; null = the rule's checks only.</summary>
@@ -735,6 +739,12 @@ public sealed class EntryIngest
     /// <summary>
     /// _expanded_search_names: the extra query, the main title, aliases and source titles (each normalized title once), plus
     /// an offline romanisation of non-Latin titles. Generated translations are not part of this port (phase 10 translation).
+    /// 0.6.0: the titles the metadata providers publish (identity-* rows: native, romanised, English, synonyms) are the
+    /// alternative names, with or without a translator. They are placed together where the first one stands, the languages
+    /// of TRANSLATION_TARGET_LANGUAGES plus English first and, inside that, official titles before synonyms (the stored
+    /// order already has every provider's official titles first); titles in other languages follow, so the bound drops
+    /// them first. At most MANUAL_SEARCH_ALIAS_LIMIT names. These names only widen what is searched: a found record is
+    /// still scored against the entry by the matcher, with the same floor and checks (hard rule 2).
     /// </summary>
     public IReadOnlyList<SearchName> ExpandedSearchNames(long entryId, string extraQuery = "") => Read(session =>
     {
@@ -747,14 +757,27 @@ public sealed class EntryIngest
             if (normalized.Length == 0 || !seen.Add(key)) return;
             names.Add(new(value, kind, language));
         }
-        if (extraQuery.Trim().Length > 0) Add(extraQuery, "manual", "");
-        foreach (var row in CatalogueTitles.TitleRows(session, id))
+        void AddRow(EntryTitleRow row)
         {
-            if (row.TitleType.StartsWith("translated-", StringComparison.Ordinal)) continue;
             Add(row.Title, row.TitleType, row.Language);
             if (!TextMatcher.LooksEnglish(row.Title)) Add(row.Normalized, "transliteration", row.Language);
         }
-        return names;
+        if (extraQuery.Trim().Length > 0) Add(extraQuery, "manual", "");
+        var rows = CatalogueTitles.TitleRows(session, id).Where(row => !row.TitleType.StartsWith("translated-", StringComparison.Ordinal)).ToList();
+        var wanted = new HashSet<string>((SearchNameLanguages?.Invoke() ?? ["ja", "ko", "zh"]).Select(language => language.Trim().ToLowerInvariant()), StringComparer.Ordinal) { "en" };
+        static bool Provider(EntryTitleRow row) => row.TitleType.StartsWith("identity-", StringComparison.Ordinal);
+        // OrderBy is stable: inside each group the stored order stays.
+        var provider = rows.Where(Provider).OrderBy(row => wanted.Contains(Translation.TitleScripts.MarkedLanguage(row.Title, row.Language)) ? 0 : 1)
+            .ThenBy(row => row.TitleType == "identity-primary" ? 0 : 1).ToList();
+        var placed = false;
+        foreach (var row in rows)
+        {
+            if (!Provider(row)) { AddRow(row); continue; }
+            if (placed) continue;
+            placed = true;
+            foreach (var title in provider) AddRow(title);
+        }
+        return SearchNameLimit?.Invoke() is { } limit ? names.Take(Math.Max(1, limit)).ToList() : names;
     });
 
     // ---- reads for the UI ------------------------------------------------------------------------------------------

@@ -17,6 +17,8 @@ namespace AutoSourcarr.Core.Translation;
 /// addresses count as not configured and <see cref="OffReason"/> says why. Results are cached durably in translation_cache and in a 4096-entry hot
 /// set. MAT-20: a translation is a search hint only — it is never stored as a title, alias or match evidence and never
 /// displayed as the title; callers add it to transient source-search queries. Every failure answers "" (no translation).
+/// 0.6.0: no translator is a normal state: alternative search names always come from the metadata providers' titles, and
+/// a LibreTranslate connection adds machine translation on top. A cached row is read only by the engine that wrote it.
 /// </summary>
 public sealed class TranslationClient : IDisposable
 {
@@ -26,6 +28,17 @@ public sealed class TranslationClient : IDisposable
     private readonly TimeProvider _clock;
     private readonly BoundedLruCache<(string Text, string Target), string> _memory = new(4096);
     private readonly SemaphoreSlim _slots;
+
+    /// <summary>
+    /// 0.6.0: the engine name stored in translation_cache.provider. Reads ask for it, so another engine added later never
+    /// answers with this one's rows. The table's key stays (source_text, target_lang): one row per text and target, owned
+    /// by the engine that wrote it last, which needs no migration.
+    /// </summary>
+    public const string Provider = "libretranslate";
+    public const string ProviderTitlesNote = "Alternative search names come from the titles the metadata providers publish; a LibreTranslate connection under Connections adds machine translation on top.";
+
+    /// <summary>0.6.0: the health answer without a translator: not configured, nothing checked, no error.</summary>
+    public static JsonObject NotConfigured() => new() { ["ok"] = null, ["checked"] = false, ["configured"] = false, ["url"] = "", ["note"] = ProviderTitlesNote };
 
     /// <param name="handler">The HTTP handler (tests pass a fake); default: no redirects.</param>
     public TranslationClient(SqliteDatabase database, Func<AutoSourcarrSettings> settings, HttpMessageHandler? handler = null, TimeProvider? clock = null)
@@ -68,16 +81,16 @@ public sealed class TranslationClient : IDisposable
         {
             if (Enabled) return null;
             var settings = _settings();
-            if (settings.TranslationMode == "off") return "Title translation is turned off (TRANSLATION_MODE=off).";
+            if (settings.TranslationMode == "off") return "Machine translation is turned off (TRANSLATION_MODE=off). " + ProviderTitlesNote;
             if (settings.TranslationMode != "builtin" && (Connections?.Invoke() ?? []).FirstOrDefault(connection => connection.Enabled) is { } broken)
                 return "The translator connection \"" + broken.Label + "\" has an address AutoSourcarr cannot use (it must be http(s), not this container's own 127.0.0.1 or localhost); fix it under Connections.";
             if (settings.TranslationMode == "builtin" || Uri.TryCreate(settings.TranslationApiUrl.Trim(), UriKind.Absolute, out var url)
                 && Core.Connections.Types.TranslationConnectionType.IsLoopback(url))
-                return "AutoSourcarr 0.5 has no built-in translator (not available yet; the 0.4.x one ran at 127.0.0.1:5000). Add a LibreTranslate connection under Connections to translate titles.";
+                return "AutoSourcarr has no built-in translator (not available yet; the 0.4.x one ran at 127.0.0.1:5000). " + ProviderTitlesNote;
             if (Core.Connections.Types.TranslationConnectionType.IsRetiredDefault(settings.TranslationApiUrl, settings.TranslationApiKey, settings.TranslationMode))
                 return "No translator is configured. TRANSLATION_API_URL still holds the 0.4.x default (" + Core.Connections.Types.TranslationConnectionType.RetiredHelperUrl
-                    + "), a helper container this version does not run; if you run that translator yourself, add it as a LibreTranslate connection under Connections.";
-            return "No translator is configured: add a LibreTranslate connection under Connections.";
+                    + "), a helper container this version does not run; if you run that translator yourself, add it as a LibreTranslate connection under Connections. " + ProviderTitlesNote;
+            return "No LibreTranslate connection. " + ProviderTitlesNote;
         }
     }
 
@@ -87,8 +100,8 @@ public sealed class TranslationClient : IDisposable
         text = (text ?? "").Trim(); target = (target ?? "").Trim().ToLowerInvariant();
         if (text.Length == 0 || target.Length == 0) return "";
         if (_memory.TryGet((text, target), out var hot)) return hot;
-        var value = _database.Read(DatabaseFile.Catalog, s => s.Scalar("SELECT translated_text FROM translation_cache WHERE source_text=$text AND target_lang=$target",
-            ("$text", text), ("$target", target)) as string) ?? "";
+        var value = _database.Read(DatabaseFile.Catalog, s => s.Scalar("SELECT translated_text FROM translation_cache WHERE source_text=$text AND target_lang=$target AND provider=$provider",
+            ("$text", text), ("$target", target), ("$provider", Provider)) as string) ?? "";
         if (value.Length > 0) _memory.Set((text, target), value);
         return value;
     }
@@ -138,7 +151,7 @@ public sealed class TranslationClient : IDisposable
     public async Task<JsonObject> HealthAsync(CancellationToken cancellationToken = default)
     {
         var url = BaseUrl;
-        if (url.Length == 0) return new JsonObject { ["ok"] = false, ["configured"] = false, ["url"] = "", ["error"] = "Translation service not configured" };
+        if (url.Length == 0) return NotConfigured();
         try
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -159,10 +172,10 @@ public sealed class TranslationClient : IDisposable
 
     private void Persist(string text, string target, string source, string translated) =>
         _database.Write(DatabaseFile.Catalog, s => s.Execute("""
-            INSERT INTO translation_cache(source_text,source_lang,target_lang,translated_text,provider,updated_at) VALUES($text,$source,$target,$translated,'libretranslate',$at)
+            INSERT INTO translation_cache(source_text,source_lang,target_lang,translated_text,provider,updated_at) VALUES($text,$source,$target,$translated,$provider,$at)
             ON CONFLICT(source_text,target_lang) DO UPDATE SET translated_text=excluded.translated_text,source_lang=excluded.source_lang,
               provider=excluded.provider,updated_at=excluded.updated_at
-            """, ("$text", text), ("$source", string.IsNullOrWhiteSpace(source) ? "auto" : source), ("$target", target), ("$translated", translated),
+            """, ("$text", text), ("$source", string.IsNullOrWhiteSpace(source) ? "auto" : source), ("$target", target), ("$translated", translated), ("$provider", Provider),
             ("$at", _clock.GetUtcNow().ToString("yyyy-MM-dd'T'HH:mm:ss.ffffffzzz", CultureInfo.InvariantCulture))));
 
     public void Dispose() { _http.Dispose(); _slots.Dispose(); }

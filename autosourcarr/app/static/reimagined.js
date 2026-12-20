@@ -104,12 +104,15 @@
   }
   // 0.6.0 count badges: a page's badge is filled by the code that already loads its data; the group badge is the sum of
   // its pages. Counts that need the owner (riNavWarn) win over neutral ones such as running tasks. Zero shows nothing.
-  const navBadgeIds={duplicates:'duplicatesNavBadge',mixed:'mixedNavBadge',tasksFailed:'taskFailedNavBadge'};
+  // A count can have two places: failed connection tests show on the Settings entry and on the Connections tab.
+  const navBadgeIds={duplicates:['duplicatesNavBadge'],mixed:['mixedNavBadge'],tasksFailed:['taskFailedNavBadge'],identities:['identityNavBadge'],connections:['connectionsNavBadge','connectionsTabBadge']};
   function navCount(name,value) {
-    const badge=byId(navBadgeIds[name]);if(!badge)return;
     const count=Math.max(0,Math.floor(Number(value)||0)),text=String(count);
-    if(badge.textContent!==text)badge.textContent=text;
-    if(badge.hidden!==(count<=0))badge.hidden=count<=0;
+    for(const id of navBadgeIds[name]||[]) {
+      const badge=byId(id);if(!badge)continue;
+      if(badge.textContent!==text)badge.textContent=text;
+      if(badge.hidden!==(count<=0))badge.hidden=count<=0;
+    }
   }
   function refreshNavGroupBadges() {
     for(const group of navGroups()) {
@@ -232,6 +235,10 @@
     // 0.6.0: the health snapshot the app already polls carries the duplicate groups still waiting for a decision.
     const catalogue=health.stats?.catalog||{};
     navCount('duplicates',catalogue.duplicate_snapshot_ready===false?0:(catalogue.duplicate_groups??catalogue.possible_duplicates));
+    // The same snapshot counts the provider links marked "needs review" and the mixed entries still to review, so both
+    // badges show from the start; an answer without the fields (older server, failed read) leaves the badges alone.
+    if(typeof catalogue.identity_reviews_open==='number')navCount('identities',catalogue.identity_reviews_open);
+    if(typeof catalogue.mixed_entries_needs_review==='number')navCount('mixed',catalogue.mixed_entries_needs_review);
     const values=core.summarizeHealth(health),root=byId('riStatisticsMetrics');if(!root)return;
     // 0.6.0: the app's own library counts come first; the main Suwayomi counts are added only when one is configured.
     const suwayomi=!!health.main_suwayomi?.configured||health.library?.ok===true;

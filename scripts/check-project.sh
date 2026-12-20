@@ -122,6 +122,7 @@ if command -v node >/dev/null 2>&1; then
   node --check autosourcarr/app/static/reimagined-core.js
   node --check autosourcarr/app/static/reimagined.js
   node autosourcarr/tests/ui_v060_navigation.js
+  node autosourcarr/tests/ui_v060_connections.js
   node --check autosourcarr/app/static/reimagined-controls.js
   node --check autosourcarr/app/static/instance-tools.js
   node --check autosourcarr/app/static/library-controller.js

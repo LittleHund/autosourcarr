@@ -972,11 +972,6 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         { stats = new JsonObject { ["error"] = "Status counts are not available (" + error.GetType().Name + ")." }; }
         var errors = Errors.Snapshot(5, includeResolved: false);
         var source = await SourceHealthAsync(settings, cancellationToken).ConfigureAwait(false);
-        static JsonObject NotChecked(string url, bool configured, string phase) => new()
-        {
-            ["ok"] = null, ["checked"] = false, ["configured"] = configured, ["url"] = url,
-            ["warning"] = "Not checked by this version; the check returns with conversion phase " + phase + "."
-        };
         // 0.6.0: the app's own library counts (stats.library, cached with the other counts), so the Status and Statistics
         // tiles have numbers without a main Suwayomi; null while the counts are not available.
         var library = LibraryStatus();
@@ -1002,7 +997,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             ["repair_isolation"] = _repairIsolation?.Status(),
             ["main_suwayomi"] = MainSuwayomiHealth(settings),
             ["translation"] = _translationHealth?.Snapshot(_healthStop.Token)
-                ?? NotChecked("", false, "10"),
+                ?? AutoSourcarr.Core.Translation.TranslationClient.NotConfigured(), // 0.6.0: no translator is not a warning
             ["library"] = library,
             ["stats"] = stats,
             ["errors"] = new JsonObject

@@ -171,7 +171,9 @@ public static class AccessControlTests
             Check.True(Parsed(RouteHeader + line + "\n") is null, line);
         // A malformed line does not hide a good one.
         Check.Equal("172.18.0.1", Parsed("garbage\n" + RouteHeader + "eth0\t00000000\tnothex\t0003\t0\t0\t0\t00000000\t0\t0\t0\neth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"));
-        var gateway = TrustedProxies.Gateway;
+        var gateway = TrustedProxies.Gateway; var ownAddresses = TrustedProxies.OwnAddresses;
+        // The machine running the tests may itself own 172.18.0.1 (a Docker bridge on the CI runner).
+        TrustedProxies.OwnAddresses = () => new HashSet<System.Net.IPAddress>();
         try
         {
             TrustedProxies.Gateway = () => System.Net.IPAddress.Parse("172.18.0.1");
@@ -189,13 +191,13 @@ public static class AccessControlTests
             Check.True(TrustedProxies.Problems("gateway", external: true).Single().Contains("could not be read", StringComparison.Ordinal));
             Check.True(TrustedProxies.GatewayNote("gateway")!.Contains("unknown", StringComparison.Ordinal));
             // The gateway is never trusted when it is one of this machine's own addresses (host networking on the host itself).
-            var own = TrustedProxies.OwnAddresses;
+            var before = TrustedProxies.OwnAddresses;
             TrustedProxies.Gateway = () => System.Net.IPAddress.Parse("172.18.0.1");
             TrustedProxies.OwnAddresses = () => new HashSet<System.Net.IPAddress> { System.Net.IPAddress.Parse("172.18.0.1") };
             try { Check.True(!TrustedProxies.Trusted(System.Net.IPAddress.Parse("172.18.0.1"), "gateway")); }
-            finally { TrustedProxies.OwnAddresses = own; }
+            finally { TrustedProxies.OwnAddresses = before; }
         }
-        finally { TrustedProxies.Gateway = gateway; }
+        finally { TrustedProxies.Gateway = gateway; TrustedProxies.OwnAddresses = ownAddresses; }
         // AUTH_LOCAL_NETWORKS: empty is every address; a list matches only its entries and never a request without a peer.
         Check.True(TrustedProxies.InNetworks(System.Net.IPAddress.Parse("203.0.113.9"), "") && TrustedProxies.InNetworks(null, " "));
         Check.True(TrustedProxies.InNetworks(System.Net.IPAddress.Parse("::ffff:192.168.1.20"), "10.0.0.0/8, 192.168.1.0/24") && TrustedProxies.InNetworks(System.Net.IPAddress.Parse("10.9.9.9"), "10.9.9.9"));
@@ -220,7 +222,9 @@ public static class AccessControlTests
     private static async Task OffProxyWithoutFallback()
     {
         using var temp = new Sandbox();
-        var gateway = TrustedProxies.Gateway;
+        var gateway = TrustedProxies.Gateway; var ownAddresses = TrustedProxies.OwnAddresses;
+        // The machine running the tests may itself own 172.18.0.1 (a Docker bridge on the CI runner).
+        TrustedProxies.OwnAddresses = () => new HashSet<System.Net.IPAddress>();
         TrustedProxies.Gateway = () => System.Net.IPAddress.Parse(Proxy);
         try
         {
@@ -260,12 +264,21 @@ public static class AccessControlTests
             Check.True(app.Runtime.SignInProblem is { } problem && problem.Contains("could not be read", StringComparison.Ordinal));
             Check.Equal("degraded", app.Runtime.InternalServices()["services"]!["sign_in"]!["state"]!.GetValue<string>());
         }
-        finally { TrustedProxies.Gateway = gateway; }
+        finally { TrustedProxies.Gateway = gateway; TrustedProxies.OwnAddresses = ownAddresses; }
+    }
+
+    /// <summary>The machine running the tests may itself own 172.18.0.1 (a Docker bridge on the CI runner).</summary>
+    private sealed class NoOwnAddresses : IDisposable
+    {
+        private readonly Func<IReadOnlySet<System.Net.IPAddress>> _before = TrustedProxies.OwnAddresses;
+        public NoOwnAddresses() => TrustedProxies.OwnAddresses = () => new HashSet<System.Net.IPAddress>();
+        public void Dispose() => TrustedProxies.OwnAddresses = _before;
     }
 
     private static async Task FormsFallback()
     {
         using var temp = new Sandbox();
+        using var noOwnAddresses = new NoOwnAddresses();
         var external = Settings(temp.Path, "external") with { AuthOwnerExternalUser = "boss", AuthTrustedProxies = Proxy, AuthFallbackMethod = "forms" };
         await using (var app = await Start(temp.Path, external))
         {

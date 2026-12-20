@@ -166,6 +166,22 @@ public static partial class MetadataText
         return result;
     }
 
+    /// <summary>
+    /// 0.6.0: the language mark of a work's native title from the provider's country or original-language code
+    /// ("JP"/"ja" → "ja", "KR"/"ko" → "ko", "CN"/"TW"/"HK"/"zh…" → "zh"); "" when the provider does not say.
+    /// </summary>
+    public static string OriginLanguage(string? code) => (code ?? "").Trim().ToLowerInvariant().Split('-', '_')[0] switch
+    {
+        "jp" or "ja" => "ja", "kr" or "ko" => "ko", "cn" or "tw" or "hk" or "zh" => "zh", _ => "",
+    };
+
+    /// <summary>0.6.0: the mark of a romanised title, as MangaDex writes it ("ja-ro"); "" without a known language.</summary>
+    public static string Romanized(string language) => language.Length > 0 ? language + "-ro" : "";
+
+    /// <summary>
+    /// The title rows of a record, each text once. The first row is the primary title with an empty language: the display
+    /// title ranking reads an explicit "en" as proof of an English title, which a provider's preferred title is not.
+    /// </summary>
     public static IReadOnlyList<MetadataTitle> TitleRows(string primary, IEnumerable<(string? Title, string Language, string Kind)> values)
     {
         var rows = new List<MetadataTitle>();

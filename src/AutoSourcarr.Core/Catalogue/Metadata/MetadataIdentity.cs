@@ -220,12 +220,13 @@ public sealed class MetadataIdentityResolver : IDuplicateHydration, IImportIdent
         if (accepted.Count != 0)
         {
             var titles = new List<(string Title, string Language, string Kind, string Source)>();
+            var synonyms = new List<(string Title, string Language, string Kind, string Source)>();
             Write(session =>
             {
                 foreach (var (_, (candidate, score, reason)) in accepted.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                 {
                     if (Upsert(session, id, candidate, score, "metadata:" + reason, Stamp()))
-                        titles.AddRange(TitleRows(candidate));
+                    { titles.AddRange(TitleRows(candidate, official: true)); synonyms.AddRange(TitleRows(candidate, official: false)); }
                     foreach (var (provider, external) in candidate.Links.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                     {
                         if (!Specs.ContainsKey(provider) || external.Trim().Length == 0) continue;
@@ -240,6 +241,8 @@ public sealed class MetadataIdentityResolver : IDuplicateHydration, IImportIdent
                 }
                 return 0;
             });
+            // 0.6.0: every provider's official titles are stored before any provider's synonyms; search names follow this order.
+            titles.AddRange(synonyms);
             if (AddTitle is { } add) foreach (var (title, language, kind, source) in titles) add(id, title, language, kind, source);
             IdentitiesChanged?.Invoke(id);
         }
@@ -348,7 +351,7 @@ public sealed class MetadataIdentityResolver : IDuplicateHydration, IImportIdent
             if (session.Scalar("SELECT 1 FROM entries WHERE id=$id", ("$id", canonical)) is null) return (Id: canonical, Written: false);
             var stamp = Stamp();
             var main = Upsert(session, canonical, record, score, reason.Length != 0 ? reason : "import-metadata", stamp);
-            if (main) titles.AddRange(TitleRows(record));
+            if (main) { titles.AddRange(TitleRows(record, official: true)); titles.AddRange(TitleRows(record, official: false)); }
             foreach (var (provider, external) in record.Links.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
                 if (!Specs.ContainsKey(provider) || external.Trim().Length == 0) continue;
@@ -533,16 +536,20 @@ public sealed class MetadataIdentityResolver : IDuplicateHydration, IImportIdent
         return true;
     }
 
-    private static IEnumerable<(string, string, string, string)> TitleRows(MetadataCandidate candidate)
+    /// <summary>
+    /// The title rows a provider record stores. 0.6.0: in two parts, the official titles (primary, native, romanised) and
+    /// the synonyms (kind "alias"), so the caller can store the official ones first. Kinds and languages are unchanged.
+    /// </summary>
+    private static IEnumerable<(string, string, string, string)> TitleRows(MetadataCandidate candidate, bool official)
     {
         var source = "metadata:" + candidate.Provider;
         for (var index = 0; index < candidate.Titles.Count; index++)
         {
             var row = candidate.Titles[index];
-            if (row.Title.Trim().Length == 0) continue;
+            if (row.Title.Trim().Length == 0 || (index == 0 || row.Kind != "alias") != official) continue;
             yield return (row.Title.Trim(), row.Language, index == 0 || row.Kind == "primary" ? "identity-primary" : "identity-alias", source);
         }
-        if (candidate.Title.Trim().Length != 0) yield return (candidate.Title.Trim(), "", "identity-primary", source);
+        if (official && candidate.Title.Trim().Length != 0) yield return (candidate.Title.Trim(), "", "identity-primary", source);
     }
 
     /// <summary>_identity_links: the entry's provider identities, MangaDex, AniList, MangaUpdates, ... first.</summary>

@@ -248,6 +248,10 @@ public static class Phase11WiringTests
         Check.True(performance["translation_enabled"]!.GetValue<bool>() == false, "no translator: translation is off");
         Check.True(health["stats"]!["cache"]!["translation_jobs"] is JsonValue, "title-enrichment job count is reported");
         Check.True(health["translation"]!["configured"]!.GetValue<bool>() == false, "translation is not configured by default");
+        // 0.6.0: no translator is the normal state (provider titles are the search names): no failure, error or warning.
+        var translation = health["translation"]!.AsObject();
+        Check.True(translation["ok"] is null && translation["error"] is null && translation["warning"] is null, translation.ToJsonString());
+        Check.True(translation["note"]!.GetValue<string>().Contains("metadata providers", StringComparison.Ordinal), translation.ToJsonString());
     }
 
     private static async Task MatrixOutcomes(App app)
