@@ -69,6 +69,22 @@ if(require.main===module)(async()=>{
   h=harness(new Error('Your account (guest) cannot use this.'));await h.context.AutoSourcarrSetup.initialize();
   assert.equal(h.nodes.get('setupNotice').hidden,true);assert.equal(h.location.replaced,'');assert(!h.store.has('autosourcarr.setup.complete'));assert.equal(h.toasts.length,0);
 
+  // 0.6.0: an instance that finished the old wizard (revision 0) reads every note of setup-revisions.json, one per line.
+  const revisions=JSON.parse(fs.readFileSync(__dirname+'/../../src/AutoSourcarr.Core/Settings/setup-revisions.json','utf8')).revisions;
+  h=harness({fresh:false,ask:true,setup_revision:revisions.length,completed_revision:0,changes:revisions});await h.context.AutoSourcarrSetup.initialize();
+  assert.equal(h.nodes.get('setupNotice').hidden,false);
+  assert.deepEqual(h.nodes.get('setupNoticeChanges').children.map(item=>item.textContent),revisions.flatMap(item=>item.notes));
+  assert(h.nodes.get('setupNoticeChanges').children.length>=4);
+  await h.nodes.get('setupNoticeLater').events.click();
+  assert.equal(JSON.stringify(h.calls.find(call=>call[0]==='dismiss')[1]),JSON.stringify({revision:revisions.length}));
+  // After "Not now" the server still lists the changes but no longer asks: the next load shows nothing.
+  h=harness({fresh:false,ask:false,setup_revision:revisions.length,completed_revision:0,changes:revisions});await h.context.AutoSourcarrSetup.initialize();
+  assert.equal(h.nodes.get('setupNotice').hidden,true);assert.equal(h.calls.filter(call=>call[0]==='dismiss').length,0);
+  // A guest or reader gets HTTP 403 for the setup state (it is an admin route): no notice, no redirect, no message.
+  h=harness(Object.assign(new Error('This account may not do that.'),{status:403}));await h.context.AutoSourcarrSetup.initialize();
+  assert.equal(h.nodes.get('setupNotice').hidden,true);assert.equal(h.location.replaced,'');assert.equal(h.location.assigned,'');assert.equal(h.toasts.length,0);
+  assert.equal(h.nodes.get('setupNoticeChanges').children.length,0);
+
   // "Run setup again" opens the setup page; unsaved settings are kept by asking first.
   h=harness(finished);await h.context.AutoSourcarrSetup.initialize();
   h.context.settingsState.dirty=true;h.nodes.get('runSetup').events.click();

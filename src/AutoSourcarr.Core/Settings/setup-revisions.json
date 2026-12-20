@@ -5,12 +5,13 @@
       "revision": 1,
       "version": "0.6.0",
       "notes": [
-        "Setup is now a full page with one subject per step, and every step except the owner account can be skipped.",
-        "New step: choose the sources repository and install your first extensions.",
-        "New step: create a reader key and scan a code to connect Mihon.",
-        "New step: switch the metadata providers AniList, MangaUpdates and MangaDex on or off.",
-        "New step: choose the app icon.",
-        "A main Suwayomi is optional; you can also import a Mihon backup."
+        "Setup is now a full page of its own instead of a pop-up window. Each step covers one subject, and every step except the owner account can be skipped.",
+        "New step “How you reach the app”: enter the address your phone and browser use to open AutoSourcarr, and your reverse proxy if you have one.",
+        "New step “App icon”: choose one of three icons for the browser tab and your home screen.",
+        "New step “Metadata providers”: switch AniList, MangaUpdates and MangaDex on or off.",
+        "The Sources and Reader app steps no longer need a main Suwayomi: you add a repository, install your first extensions and create a reader key in setup itself.",
+        "A main Suwayomi is optional now. The “Your library” step can connect one, open a Mihon backup import after setup, or be skipped.",
+        "What you set up before stays as it is: a step that is already done says so, and you can simply continue."
       ]
     }
   ]

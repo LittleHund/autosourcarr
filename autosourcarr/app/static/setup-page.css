@@ -18,6 +18,8 @@ body.setupPage{margin:0;min-height:100vh;background:var(--bg);color:var(--text);
 .setupStepMark{flex:0 0 22px;height:22px;border-radius:50%;border:1px solid var(--control-border);display:inline-grid;place-items:center;font-size:.75rem}
 .setupStepMark[data-state=done]{background:var(--good);border-color:var(--good);color:var(--bg)}
 .setupStepMark[data-state=current]{border-color:var(--accent);color:var(--accent)}
+/* 0.6.0: a step that was passed without doing it: a dash in a dashed circle, in the step list and on Finish. */
+.setupStepMark[data-state=skipped]{border-style:dashed;color:var(--muted)}
 .setupLeave{margin-top:auto;color:var(--muted)}
 .setupMain{display:flex;flex-direction:column;align-items:center;padding:clamp(20px,6vh,64px) 20px 40px!important;min-width:0;width:auto;box-sizing:border-box}
 .setupMain>*{width:100%;max-width:620px;box-sizing:border-box}
@@ -31,6 +33,8 @@ body.setupPage{margin:0;min-height:100vh;background:var(--bg);color:var(--text);
 .setupCard p,.setupCard ul,.setupCard ol{margin:0;line-height:1.5}
 .setupCard ul,.setupCard ol{padding-left:20px}
 .setupCard h2{margin:0;font-size:1rem}
+.setupCard h3{margin:0;font-size:.95rem}
+.setupSuggested{display:grid;gap:8px}
 .setupField{display:grid;gap:6px;min-width:0}
 .setupField>label,.setupField>span.setupLabel{font-weight:600}
 .setupField input{min-width:0}
@@ -70,7 +74,6 @@ body.setupPage{margin:0;min-height:100vh;background:var(--bg);color:var(--text);
 .setupSummary{list-style:none;padding:0!important;display:grid;gap:10px}
 .setupSummary li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;align-items:start}
 .setupSummary strong{display:block}
-.setupSummary [data-status=skipped] .setupStepMark{border-style:dashed}
 @media (max-width:720px){
   .setupLayout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
   .setupSide{border-right:0;border-bottom:1px solid var(--line);padding:14px 16px;gap:8px}

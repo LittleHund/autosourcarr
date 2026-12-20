@@ -80,6 +80,12 @@ public static class AccessControlTests
             var answer = await client.GetAsync("/api/v1/auth/me");
             return answer.IsSuccessStatusCode ? (await answer.Content.ReadFromJsonAsync<JsonObject>())!["role"]!.GetValue<string>() : ((int)answer.StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
+        // 0.6.0: what the setup's Owner account step reads. groups = the Remote-Groups header, null for none.
+        async Task<JsonObject> StatusOf(App app, string? user, string? groups = null)
+        {
+            using var client = user is null ? app.Client(("Sec-Fetch-Site", "same-origin")) : groups is null ? app.Client(From(user)) : app.Client([.. From(user), ("Remote-Groups", groups)]);
+            return (await client.GetFromJsonAsync<JsonObject>("/api/v1/auth/status"))!;
+        }
         string ownerId;
         await using (var app = await Start(temp.Path, Settings(temp.Path)))
             ownerId = app.Runtime.Access!.Accounts.CreateOwner("owner", "owner-password").Id;
@@ -90,6 +96,11 @@ public static class AccessControlTests
             Check.True(app.Runtime.Errors.Snapshot(20, includeResolved: false).ToJsonString().Contains("AUTH_OWNER_EXTERNAL_USER", StringComparison.Ordinal), "a persistent admin notice");
             Check.True(await RoleOf(app, "owner") != "owner", "a forms owner name is not an external owner");
             Check.Equal("local", app.Runtime.Access!.Accounts.Accounts().Single(account => account.Role == Role.Owner).Source);
+            // The setup is told that no owner is bound (a password owner does not count) and never asks for a password.
+            var admin = await StatusOf(app, "alice", "admins");
+            Check.True(admin["signed_in"]!.GetValue<bool>() && !admin["setup_required"]!.GetValue<bool>() && admin["owner_bound"]!.GetValue<bool>() == false && admin["owner"] is null, admin.ToJsonString());
+            var visitor = await StatusOf(app, null);
+            Check.True(visitor["owner_bound"] is null && visitor["owner"] is null, "a visitor learns nothing about the owner: " + visitor.ToJsonString());
         }
         // The variable names the owner: the existing account is bound to it, keeps its id, and the security log says so.
         await using (var app = await Start(temp.Path, Settings(temp.Path, "external") with { AuthTrustedProxies = "172.18.0.9", AuthOwnerExternalUser = "boss" }))
@@ -101,6 +112,12 @@ public static class AccessControlTests
             Check.True(owner.Id == ownerId && owner.Source == "external" && owner.Name == "boss", owner.ToString());
             var events = app.Runtime.Access.Log.Snapshot("owner-rebound")["items"]!.AsArray();
             Check.True(events.Count == 1 && events[0]!["user"]!.GetValue<string>() == "boss", events.ToJsonString());
+            // Bound: admins and the owner read the owner's name, a guest only that there is one.
+            var boss = await StatusOf(app, "boss");
+            Check.True(boss["role"]!.GetValue<string>() == "owner" && boss["owner"]!.GetValue<string>() == "boss" && boss["owner_bound"]!.GetValue<bool>(), boss.ToJsonString());
+            Check.Equal("boss", (await StatusOf(app, "alice", "admins"))["owner"]!.GetValue<string>());
+            var guest = await StatusOf(app, "kim", "family");
+            Check.True(guest["role"]!.GetValue<string>() == "guest" && guest["owner"] is null && guest["owner_bound"]!.GetValue<bool>(), guest.ToJsonString());
             // The name counts only from the trusted proxy, as before.
             using var spoof = app.Client(("Remote-User", "boss"), ("Sec-Fetch-Site", "same-origin"), ("X-Test-Peer", "10.1.2.3"));
             Check.Equal(HttpStatusCode.Unauthorized, (await spoof.GetAsync("/api/v1/keys")).StatusCode);
@@ -124,6 +141,10 @@ public static class AccessControlTests
         {
             Check.Equal("owner", app.Runtime.Access!.Accounts.Accounts().Single(account => account.Role == Role.Owner).Name);
             Check.True(app.Runtime.SignInProblem is null);
+            // Forms sign-in has no binding to report.
+            using var anyone = app.Client(("Sec-Fetch-Site", "same-origin"));
+            var status = (await anyone.GetFromJsonAsync<JsonObject>("/api/v1/auth/status"))!;
+            Check.True(status["owner_bound"] is null && status["owner"] is null, status.ToJsonString());
         }
     }
 

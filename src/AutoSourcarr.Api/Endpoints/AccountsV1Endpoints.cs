@@ -29,6 +29,10 @@ internal static class AccountsV1Endpoints
                 // admins get it; everyone else reads which setting to look at and nothing of its value.
                 var problem = method == "external" ? AutoSourcarr.Core.Settings.TrustedProxies.Problems(services.Settings().AuthTrustedProxies, external: true).FirstOrDefault() : null;
                 if (problem is not null && caller.Role < Role.Admin) problem = AutoSourcarr.Core.Settings.TrustedProxies.PublicMessage;
+                // 0.6.0: the setup's Owner account step says who the owner is and, with external sign-in, whether one is
+                // bound at all (AUTH_OWNER_EXTERNAL_USER; a password owner does not count there). The name is for the
+                // owner and admins only, the yes/no for anyone signed in; a visitor learns neither.
+                var owner = access.Accounts.Accounts().FirstOrDefault(account => account.Role == Role.Owner && (method != "external" || account.Source == "external"));
                 return Results.Json(new JsonObject
                 {
                     ["method"] = method,
@@ -38,6 +42,8 @@ internal static class AccountsV1Endpoints
                     ["user"] = caller.Name, ["role"] = Roles.Name(caller.Role),
                     // Phase 13 audit: external sign-in without AUTH_TRUSTED_PROXIES trusts nobody; the login page says why.
                     ["notice"] = problem,
+                    ["owner"] = Roles.IsAdmin(caller.Role) ? owner?.Name : null,
+                    ["owner_bound"] = method == "external" && caller.Role != Role.None ? JsonValue.Create(owner is not null) : null,
                 }, json.JsonObject);
             }))
             .WithName("getAuthStatus")

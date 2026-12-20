@@ -32,7 +32,23 @@ function rulesTests(){
   assert.equal(S.already('owner',fresh).done,false);assert.equal(S.already('reach',null).done,false);
   // The owner: forms, the browser window, and the sign-in portal each say where the account comes from.
   assert.match(S.already('owner',signed).line,/owner account already exists\. You are signed in as ada \(owner\)\./);
-  assert.match(S.already('owner',{auth:{method:'external',signed_in:true,user:'ada',role:'owner'}}).line,/sign-in portal names the user; AUTH_METHOD is set to external/);
+  // External sign-in (0.6.0): who the owner is and that it comes from AUTH_OWNER_EXTERNAL_USER; never a password.
+  const external=extra=>({auth:{method:'external',setup_required:false,signed_in:true,user:'ada',role:'owner',owner:'ada',owner_bound:true,...extra}});
+  assert.equal(S.already('owner',external()).line,'You are signed in as ada (owner). AUTH_OWNER_EXTERNAL_USER names you as the owner. Your sign-in portal checks who you are (AUTH_METHOD is external), so AutoSourcarr keeps no password.');
+  assert.match(S.already('owner',external({user:'bob',role:'admin'})).line,/^You are signed in as bob \(admin\)\. The owner is ada, the account named in AUTH_OWNER_EXTERNAL_USER\./);
+  assert.match(S.already('owner',external({user:'kim',role:'guest',owner:null})).line,/The owner is the account named in AUTH_OWNER_EXTERNAL_USER\./);
+  // An older server that does not say whether an owner is bound still counts as done.
+  assert.equal(S.already('owner',{auth:{method:'external',signed_in:true,user:'ada',role:'owner'}}).done,true);
+  // No owner bound yet: not done, nothing to create, and the summary says what to set instead of "Skipped".
+  const unbound=external({user:'bob',role:'admin',owner:null,owner_bound:false});
+  assert.equal(S.ownerUnbound(unbound),true);assert.equal(S.ownerUnbound(external()),false);assert.equal(S.ownerUnbound({auth:{method:'forms',signed_in:true,owner_bound:false}}),false);
+  assert.equal(S.already('owner',unbound).done,false);assert.equal(S.mainLabel('owner',unbound,{}),'Continue');assert.equal(S.canSkip('owner',unbound),false);
+  assert.equal(S.lastReachable(unbound),8,'the other steps stay reachable for the admin');
+  const missing=plain(S.summary({},unbound))[0];
+  assert.equal(missing.status,'missing');assert.match(missing.text,/No owner is bound yet\. Set the environment variable AUTH_OWNER_EXTERNAL_USER .* then restart AutoSourcarr\./);
+  // An admin who is not the owner reads who the owner is, with forms and basic sign-in too.
+  assert.equal(S.already('owner',{auth:{method:'forms',signed_in:true,user:'bob',role:'admin',owner:'ada'}}).line,'The owner account is ada. You are signed in as bob (admin).');
+  assert.match(S.already('owner',{auth:{method:'basic',signed_in:true,user:'bob',role:'admin',owner:'ada'}}).line,/^You are signed in as bob \(admin\)\. The owner account is ada\. The browser's sign-in window/);
   assert.match(S.already('owner',{auth:{method:'basic',signed_in:true,user:'ada',role:'owner'}}).line,/browser's sign-in window .*AUTH_METHOD is basic/);
   // A value from an environment variable counts as done and names the variable.
   // The built-in default address is nobody's choice: not "already set" until it is saved or set by a variable.
@@ -86,6 +102,20 @@ function rulesTests(){
   assert.match(S.addressProblem('manga.example.org'),/starts with http/);assert.match(S.addressProblem('ftp://x'),/must start with http/);assert.match(S.addressProblem('https://me:pw@x'),/Leave the user name and password out/);
   assert(S.isKeiyoushi(S.KEIYOUSHI)&&S.isKeiyoushi('https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json')&&!S.isKeiyoushi('https://evil.example/keiyoushi/extensions/'));
   assert(S.loopback('127.0.0.1')&&S.loopback('::1')&&!S.loopback('172.18.0.3'));
+
+  // Suggested extensions (0.6.0): by package name, in the fixed order, only what the list has, at most eight.
+  const pkg=name=>'eu.kanade.tachiyomi.extension.'+name,ext=(name,extra={})=>({pkgName:pkg(name),name,...extra});
+  const list=[ext('zz.unknown'),ext('all.webtoons'),ext('en.comickfan'),ext('all.comicklive'),ext('all.mangadex'),null,{name:'no package'}];
+  assert.deepEqual(plain(S.suggested(list).map(item=>item.name)),['all.mangadex','all.comicklive','all.webtoons'],'a moved package counts once, missing ones are left out');
+  assert.deepEqual(plain(S.suggested([])),[]);assert.deepEqual(plain(S.suggested(null)),[]);
+  assert.equal(S.suggested(S.SUGGESTED.flat().map(name=>({pkgName:name,name}))).length,8);
+  for(const name of S.SUGGESTED.flat())assert.match(name,/^eu\.kanade\.tachiyomi\.extension\.[a-z]+\.[a-z0-9]+$/);
+  // Adult: the index's content warning. index.pb marks it with 2 or 3, the older index.min.json with any value but 0.
+  const pb={storeIndexUrl:S.KEIYOUSHI},old={storeIndexUrl:'https://x.example/index.min.json'};
+  assert.deepEqual([0,1,2,3,'3'].map(contentWarning=>S.adult({...pb,contentWarning})),[false,false,true,true,true]);
+  assert.deepEqual([0,1,'0'].map(contentWarning=>S.adult({...old,contentWarning})),[false,true,false]);
+  assert.deepEqual(['SAFE','safe','NSFW','MIXED','',null,undefined,true,false].map(contentWarning=>S.adult({contentWarning})),[false,false,true,true,false,false,false,true,false]);
+  assert.equal(S.adult(null),false);
 }
 
 /* ---------- part 2: the page ---------- */
@@ -160,7 +190,7 @@ function instance(overrides={}){
     AUTOSOURCARR_READER_API_TOKEN:{...settingItem('AUTOSOURCARR_READER_API_TOKEN',''),secret:true},MAIN_SUWAYOMI_URL:settingItem('MAIN_SUWAYOMI_URL','')},
     repositories:[],keys:[],connections:[],extensions:[{pkgName:'eu.kanade.tachiyomi.extension.all.mangadex',name:'MangaDex',lang:'all',isInstalled:false},{pkgName:'x.comick',name:'Comick',lang:'en',isInstalled:false}],revision:1,...overrides};
   const routes={
-    'GET /api/v1/auth/status':()=>({method:'forms',setup_required:!world.owner,setup_code_required:!world.owner,signed_in:world.signedIn,user:world.signedIn?'ada':'',role:world.signedIn?'owner':'none',notice:null}),
+    'GET /api/v1/auth/status':()=>({method:'forms',setup_required:!world.owner,setup_code_required:!world.owner,signed_in:world.signedIn,user:world.signedIn?'ada':'',role:world.signedIn?'owner':'none',notice:null,owner:world.signedIn&&world.owner?'ada':null,owner_bound:null,...(typeof world.auth==='function'?world.auth():world.auth||{})}),
     'POST /api/v1/auth/setup':request=>{if(request.body.setup_code!=='4711')return {__status:400,detail:'The setup code is not right.'};world.owner=true;world.signedIn=true;return {ok:true};},
     'GET /api/v1/setup':()=>({completed:world.completed,revision:'config-'+world.revision,fields:[],setup_revision:1,completed_revision:world.completed?(world.completedRevision??1):null,changes:world.completed?(world.changes||[]):[{revision:1,notes:['Setup is now a full page.']}],fresh:!world.completed,ask:false,forwarded:world.forwarded,remote_address:world.forwarded?'172.18.0.3':null,instance_id:world.instance,can_restart:false}),
     'GET /api/v1/settings':()=>({revision:'config-'+world.revision,groups:[{name:'All',items:Object.values(world.settings)}]}),
@@ -243,6 +273,9 @@ async function firstRun(){
   assert(p.requests.findIndex(r=>r.path==='/api/v1/source-browser/restart')>p.requests.findIndex(r=>r.method==='POST'&&r.path==='/api/v1/source-repositories'));
   assert(!p.card().includes('No extensions were found'));
   assert.equal(p.$('setupKeiyoushi').disabled,true);assert(p.card().includes('MangaDex')&&p.card().includes('Comick'));
+  // The well-known source is offered first, under "Suggested"; the rest follows in the searchable list.
+  assert.deepEqual(names(p,'Suggested extensions'),['MangaDex']);assert.deepEqual(names(p,'Extensions'),['Comick']);
+  assert.equal(p.text('setupExtensionSearch'),'');assert.equal(testid(p,'setup-extension-count').textContent,'1 shown.');
   // The list is searchable, and a search is not something to save.
   await p.type('setupExtensionSearch','dex');assert(p.card().includes('MangaDex')&&!p.card().includes('Comick'));assert.equal(p.state().next,'Continue');
   await p.body.find(node=>node.tagName==='BUTTON'&&node.getAttribute('aria-label')==='Install MangaDex').emit('click');await settle();
@@ -263,6 +296,10 @@ async function firstRun(){
   await p.click('setupSkip');
   // Metadata providers: all three offered on a new instance, switched through the connections routes.
   assert.deepEqual(p.state(),{title:'Metadata providers',next:'Save providers',skip:true,back:true,progress:'Step 7 of 9'});
+  // The step list: a skipped step has its own mark (a dash, drawn dashed), not its number, and its button says so.
+  const marks=p.$('setupSteps').all(node=>node.getAttribute('class')==='setupStepMark').map(node=>[node.getAttribute('data-state'),node.textContent,node.getAttribute('aria-hidden')]);
+  assert.deepEqual(marks,[['done','✓','true'],['done','✓','true'],['done','✓','true'],['done','✓','true'],['done','✓','true'],['skipped','–','true'],['current','7','true'],['open','8','true'],['open','9','true']]);
+  assert.deepEqual(p.$('setupSteps').all(node=>node.tagName==='BUTTON').map(node=>node.getAttribute('aria-label')).slice(4),['Go back to Reader app (done)','Go back to Your library (skipped)']);
   await p.tick('setupProvider_mangaupdates',false);await p.next();
   assert.deepEqual(p.sent('POST','/api/v1/connections').map(request=>request.body.type),['anilist','mangadex']);
   assert.deepEqual(p.sent('POST','/api/v1/connections')[0].body,{revision:'conn-0',type:'anilist',enabled:true,values:{}});
@@ -392,8 +429,141 @@ async function signedOut(){
   const q=page(open,{hash:'#reader'});await settle();assert.equal(q.state().title,'Reader app');
 }
 
+const names=(p,label)=>p.body.find(node=>node.getAttribute('aria-label')===label)?.children.map(item=>item.children[0].children[0].textContent)||[];
+const testid=(p,id)=>p.body.find(node=>node.getAttribute('data-testid')===id);
+
+async function sourcesList(){
+  // The real list has about 1,700 extensions and opens, by the alphabet, with adult sources.
+  const pkg=name=>'eu.kanade.tachiyomi.extension.'+name,pb=S.KEIYOUSHI;
+  const extensions=[
+    {pkgName:'x.adult',name:'18+ Site',lang:'en',isInstalled:false,contentWarning:3,storeIndexUrl:pb},
+    {pkgName:'x.legacy',name:'Legacy Adult',lang:'en',isInstalled:false,contentWarning:1,storeIndexUrl:'https://other.example/index.min.json'},
+    {pkgName:'x.mine',name:'Mine Adult',lang:'en',isInstalled:true,contentWarning:3,storeIndexUrl:pb},
+    {pkgName:'x.zebra',name:'Zebra Scans',lang:'fr',isInstalled:false,contentWarning:1,storeIndexUrl:pb},
+    {pkgName:pkg('en.weebcentral'),name:'Weeb Central',lang:'en',isInstalled:false,contentWarning:1,storeIndexUrl:pb},
+    {pkgName:pkg('all.comicklive'),name:'Comick Live',lang:'all',isInstalled:false,contentWarning:0,storeIndexUrl:pb},
+    // A suggested source stays offered whatever the index says about it.
+    {pkgName:pkg('all.mangadex'),name:'MangaDex',lang:'all',isInstalled:false,contentWarning:2,storeIndexUrl:pb}];
+  const {routes}=instance({owner:true,signedIn:true,completed:true,repositories:[S.KEIYOUSHI],hostKnows:true,extensions});
+  const p=page(routes,{hash:'#sources'});await settle();
+  assert.deepEqual(p.state(),{title:'Sources',next:'Continue',skip:true,back:true,progress:'Step 4 of 9'});
+  assert.equal(testid(p,'setup-suggested').hidden,false);
+  assert.deepEqual(names(p,'Suggested extensions'),['MangaDex','Comick Live','Weeb Central'],'suggested first, in the fixed order, only those in the list');
+  // Below: installed first, then by name; adult sources are left out and counted.
+  assert.deepEqual(names(p,'Extensions'),['Mine Adult','Zebra Scans']);
+  assert.equal(testid(p,'setup-extension-count').textContent,'2 shown. 2 adult sources are hidden.');
+  assert.equal(p.$('setupShowAdult').checked,false);assert(p.card().includes('Show adult sources'));
+  // Ticking the box shows them, and is a filter, not something to save: the main button stays.
+  await p.tick('setupShowAdult',true);
+  assert.deepEqual(names(p,'Extensions'),['Mine Adult','18+ Site','Legacy Adult','Zebra Scans']);
+  assert.equal(testid(p,'setup-extension-count').textContent,'4 shown.');assert.equal(p.state().next,'Continue');
+  await p.tick('setupShowAdult',false);
+  // Searching by name or language looks through everything and hides the suggestions; adult matches are counted.
+  await p.type('setupExtensionSearch','adult');
+  assert.equal(testid(p,'setup-suggested').hidden,true);assert.deepEqual(names(p,'Suggested extensions'),[]);
+  assert.deepEqual(names(p,'Extensions'),['Mine Adult']);assert.equal(testid(p,'setup-extension-count').textContent,'1 shown. 1 adult source is hidden.');
+  await p.type('setupExtensionSearch','legacy');
+  assert.deepEqual(names(p,'Extensions'),[]);assert.equal(testid(p,'setup-extension-count').textContent,'No extension matches that search. 1 adult source is hidden.');
+  await p.type('setupExtensionSearch','fr');assert.deepEqual(names(p,'Extensions'),['Zebra Scans']);
+  await p.type('setupExtensionSearch','dex');assert.deepEqual(names(p,'Extensions'),['MangaDex']);
+  await p.type('setupExtensionSearch','');
+  assert.deepEqual(names(p,'Suggested extensions'),['MangaDex','Comick Live','Weeb Central']);assert.equal(p.state().next,'Continue');
+  // A list without any of the well-known sources has no "Suggested" part.
+  const bare=instance({owner:true,signedIn:true,completed:true,repositories:[S.KEIYOUSHI],hostKnows:true,extensions:[extensions[3]]});
+  const q=page(bare.routes,{hash:'#sources'});await settle();
+  assert.equal(testid(q,'setup-suggested').hidden,true);assert.deepEqual(names(q,'Extensions'),['Zebra Scans']);
+}
+
+async function externalAndBasic(){
+  const noForm=p=>{for(const id of ['setupOwnerName','setupOwnerPassword','setupOwnerConfirm','setupOwnerCode'])assert.equal(p.$(id),null,id);};
+  // External sign-in (Authelia), signed in as an admin, no owner bound: the step says what to set and never asks for a password.
+  const status={method:'external',setup_required:false,setup_code_required:false,signed_in:true,user:'bob',role:'admin',owner:null,owner_bound:false};
+  let {routes}=instance({auth:status});
+  let p=page(routes);await settle();await p.next();
+  assert.deepEqual(p.state(),{title:'Owner account',next:'Continue',skip:false,back:true,progress:'Step 2 of 9'});
+  noForm(p);
+  const note=testid(p,'setup-owner-unbound').textContent;
+  assert.match(note,/No owner is bound yet\. You are signed in as bob \(admin\)/);
+  assert.match(note,/Set the environment variable AUTH_OWNER_EXTERNAL_USER to the owner's user name at your sign-in portal \(for example AUTH_OWNER_EXTERNAL_USER=bob\), then restart AutoSourcarr\./);
+  assert(!p.card().includes('Create the owner account'));
+  await p.next();
+  assert.equal(p.state().title,'How you reach the app');assert.equal(p.sent('POST','/api/v1/auth/setup').length,0);
+  assert.equal(p.$('setupSteps').all(node=>node.tagName==='BUTTON')[1].getAttribute('aria-label'),'Go back to Owner account (not set)');
+  for(let i=0;i<6;i++)await p.click('setupSkip');
+  assert.equal(p.state().title,'Finish');
+  const owner=p.body.find(node=>node.tagName==='LI'&&node.getAttribute('data-step')==='owner');
+  assert.equal(owner.getAttribute('data-status'),'missing');assert.match(owner.textContent,/Owner account · Not set.*AUTH_OWNER_EXTERNAL_USER/);
+  // The owner, bound: who it is and where that comes from.
+  ({routes}=instance({completed:true,auth:{...status,user:'ada',role:'owner',owner:'ada',owner_bound:true}}));
+  p=page(routes,{hash:'#owner'});await settle();
+  assert.equal(p.state().next,'Continue');noForm(p);
+  assert.equal(testid(p,'setup-already').textContent,'You are signed in as ada (owner). AUTH_OWNER_EXTERNAL_USER names you as the owner. Your sign-in portal checks who you are (AUTH_METHOD is external), so AutoSourcarr keeps no password.');
+  // An admin beside the owner reads the owner's name.
+  ({routes}=instance({completed:true,auth:{...status,owner:'ada',owner_bound:true}}));
+  p=page(routes,{hash:'#owner'});await settle();
+  assert.match(testid(p,'setup-already').textContent,/You are signed in as bob \(admin\)\. The owner is ada, the account named in AUTH_OWNER_EXTERNAL_USER\./);noForm(p);
+  // Not signed in (opened past the portal, or the proxy is not trusted yet): the server's reason, where the owner comes from, no form.
+  let signed=false;
+  ({routes}=instance({auth:()=>signed?{...status,owner_bound:true,owner:'ada'}:{...status,signed_in:false,user:'',role:'none',owner_bound:null,notice:'External sign-in trusts no proxy yet: set AUTH_TRUSTED_PROXIES.'}}));
+  p=page(routes,{hash:'#reader'});await settle();
+  assert.deepEqual(p.state(),{title:'Owner account',next:'Check again',skip:false,back:true,progress:'Step 2 of 9'});noForm(p);
+  assert(p.card().includes('set AUTH_TRUSTED_PROXIES')&&p.card().includes('The owner is the account named in the environment variable AUTH_OWNER_EXTERNAL_USER')&&p.card().includes('restart AutoSourcarr'));
+  await p.next();assert.equal(p.text('setupError'),'Still not signed in. Sign in first, then check again.');assert.equal(p.location.assigned,'');
+  signed=true;await p.next();
+  assert.equal(p.text('setupError'),'');assert.match(testid(p,'setup-already').textContent,/The owner is ada/);assert.equal(p.state().next,'Continue');
+
+  // Basic sign-in, first start: the account is created here (the browser's window needs one), then the browser asks for it.
+  const basic=instance({auth:{method:'basic'}});
+  p=page(basic.routes);await settle();await p.next();
+  assert.equal(p.state().next,'Create account');assert(p.card().includes('Your browser will then ask for this name and password.'));
+  await p.type('setupOwnerName','ada');await p.type('setupOwnerPassword','correct horse');await p.type('setupOwnerConfirm','correct horse');await p.type('setupOwnerCode','4711');await p.next();
+  assert.equal(p.sent('POST','/api/v1/auth/setup').length,1);assert.equal(p.location.assigned,'/');
+  // Basic, signed in: who you are, that the browser's window asks, and no form.
+  p=page(instance({owner:true,signedIn:true,completed:true,auth:{method:'basic'}}).routes,{hash:'#owner'});await settle();
+  assert.equal(testid(p,'setup-already').textContent,"You are signed in as ada (owner). The browser's sign-in window asks for the account (AUTH_METHOD is basic).");noForm(p);assert.equal(p.state().next,'Continue');
+  // Basic, an owner exists but the browser has not signed in: no form, a way to sign in.
+  p=page(instance({owner:true,signedIn:false,auth:{method:'basic'}}).routes);await settle();await p.next();
+  assert.equal(p.state().next,'Check again');noForm(p);assert(p.card().includes('sign in in the browser window that appears'));
+}
+
+function revisionText(){
+  // What an owner of the old wizard reads after the update: plain sentences that name what is new.
+  const file=JSON.parse(fs.readFileSync(__dirname+'/../../src/AutoSourcarr.Core/Settings/setup-revisions.json','utf8'));
+  assert.deepEqual(file.revisions.map(item=>item.revision),file.revisions.map((_,index)=>index+1));
+  const notes=S.changeNotes(file.revisions);
+  assert(notes.length>=4&&notes.length<=8,'a short list');
+  for(const note of notes){assert.match(note,/^[A-Z].*\.$/,note);assert(note.length<=180,note);assert(!/[<>{}`_]|\/api\/|\brevision\b/i.test(note),'no code words: '+note);}
+  const all=notes.join(' ');
+  for(const subject of ['full page','How you reach the app','App icon','Metadata providers','Sources and Reader app steps no longer need a main Suwayomi','stays as it is'])assert(all.includes(subject),subject);
+  return file.revisions;
+}
+
+async function afterUpdate(){
+  // An instance that finished the 0.5.x wizard (revision 0) and chose "Go through setup": the real notes are listed,
+  // and what it already has is marked as set, with nothing asked again or saved by walking through.
+  const {world,routes}=instance({owner:true,signedIn:true,completed:true,completedRevision:0,changes:revisionText(),repositories:[S.KEIYOUSHI],hostKnows:true,
+    keys:[{id:'k',name:'Pixel',kind:'reader',revoked:false}],connections:[{id:'anilist-1',type:'anilist',enabled:true,editable:true,source:'saved',values:{}}]});
+  world.extensions[0].isInstalled=true;
+  world.settings.AUTOSOURCARR_PUBLIC_URL=settingItem('AUTOSOURCARR_PUBLIC_URL','https://manga.example.org',{saved_in_app:true});
+  const p=page(routes);await settle();
+  assert(p.card().includes('What changed in setup')&&p.card().includes('New step “App icon”')&&p.card().includes('What you set up before stays as it is.'));
+  await p.next();
+  const seen=[];
+  for(let i=0;i<7;i++){seen.push([p.state().title,p.state().next,!!testid(p,'setup-already')]);await p.next();}
+  assert.deepEqual(seen,[['Owner account','Continue',true],['How you reach the app','Continue',true],['Sources','Continue',true],['Reader app','Continue',true],
+    ['Your library','Connect Suwayomi',false],['Your library','Connect Suwayomi',false],['Your library','Connect Suwayomi',false]]);
+  await p.click('setupSkip');assert.equal(p.state().next,'Continue');await p.next();
+  assert.deepEqual(p.state(),{title:'App icon',next:'Use this icon',skip:true,back:true,progress:'Step 8 of 9'});
+  await p.click('setupSkip');
+  assert.equal(p.state().title,'Finish');
+  for(const path of ['/api/v1/settings','/api/v1/connections/anilist-1'])assert.equal(p.sent('PUT',path).length,0,path);
+  for(const path of ['/api/v1/keys','/api/v1/connections','/api/v1/source-repositories','/api/v1/auth/setup'])assert.equal(p.sent('POST',path).length,0,path);
+  assert.deepEqual(p.body.all(node=>node.tagName==='LI'&&node.getAttribute('data-step')).map(node=>node.getAttribute('data-status')),['already','already','already','already','skipped','already','skipped']);
+}
+
 function files(){
   const html=read('setup.html'),script=read('setup-page.js'),login=read('login.html'),css=read('setup-page.css');
+  assert(css.includes('.setupStepMark[data-state=skipped]{border-style:dashed'),'the skipped mark is drawn dashed');
   for(const id of STATIC_IDS)assert(html.includes(`id="${id}"`),'setup.html lacks #'+id);
   assert(/<h1 id="setupTitle" tabindex="-1"/.test(html),'the step title can take focus');
   assert(/<button id="setupNext"[^>]*type="submit"/.test(html)&&/<button id="setupBack"[^>]*type="button"/.test(html)&&/<button id="setupSkip"[^>]*type="button"/.test(html));
@@ -420,5 +590,8 @@ function files(){
   await secondRun();
   await conflictsAndProgress();
   await signedOut();
+  await sourcesList();
+  await externalAndBasic();
+  await afterUpdate();
   console.log('PASS first-boot setup: step order, skipping, already-set state, summary, a first run, a second run and the signed-out case');
 })().catch(error=>{console.error(error);process.exitCode=1;});
