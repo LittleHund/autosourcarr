@@ -1,83 +1,92 @@
-spec.js:20:1 › sidebar is reachable (2.7s)
-  ✓  103 [tablet-rose-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.4s)
-  ✓  104 [tablet-rose-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.0s)
-  ✓  102 [tablet-rose-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (8.5s)
-  -  105 [tablet-rose-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  106 [tablet-rose-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (2.7s)
-  ✓  108 [tablet-rose-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.4s)
-  ✓  109 [tablet-rose-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  ✓  107 [tablet-rose-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (8.3s)
-  -  110 [tablet-rose-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  111 [tablet-cyan-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (2.8s)
-  ✓  113 [tablet-cyan-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.3s)
-  ✓  114 [tablet-cyan-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  ✓  112 [tablet-cyan-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (8.7s)
-  -  115 [tablet-cyan-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  116 [tablet-cyan-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (2.6s)
-  ✓  118 [tablet-cyan-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.4s)
-  ✓  119 [tablet-cyan-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.0s)
-  ✓  117 [tablet-cyan-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (8.3s)
-  -  120 [tablet-cyan-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  121 [desktop-blue-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (5.2s)
-  ✓  123 [desktop-blue-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.3s)
-  ✓  122 [desktop-blue-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (7.8s)
-  ✓  124 [desktop-blue-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.6s)
-  -  125 [desktop-blue-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  126 [desktop-blue-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (2.6s)
-  ✓  128 [desktop-blue-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.4s)
-  ✓  129 [desktop-blue-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  ✓  127 [desktop-blue-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (9.1s)
-  -  130 [desktop-blue-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  131 [desktop-amber-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (2.7s)
-  ✓  133 [desktop-amber-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.3s)
-  ✓  134 [desktop-amber-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.0s)
-  ✓  132 [desktop-amber-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (8.8s)
-  -  135 [desktop-amber-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  136 [desktop-amber-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (2.6s)
-  ✓  138 [desktop-amber-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.3s)
-  ✓  139 [desktop-amber-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  ✓  137 [desktop-amber-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (8.6s)
-  -  140 [desktop-amber-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  141 [desktop-emerald-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (2.7s)
-  ✓  143 [desktop-emerald-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.4s)
-  ✓  144 [desktop-emerald-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.8s)
-  ✓  142 [desktop-emerald-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (8.4s)
-  -  145 [desktop-emerald-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  146 [desktop-emerald-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (2.6s)
-  ✓  148 [desktop-emerald-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.2s)
-  ✓  149 [desktop-emerald-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  ✓  147 [desktop-emerald-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (7.7s)
-  -  150 [desktop-emerald-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  151 [desktop-violet-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (2.6s)
-  ✓  153 [desktop-violet-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.3s)
-  ✓  154 [desktop-violet-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  ✓  152 [desktop-violet-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (8.1s)
-  -  155 [desktop-violet-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  156 [desktop-violet-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (2.5s)
-  ✓  158 [desktop-violet-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.3s)
-  ✓  159 [desktop-violet-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  ✓  157 [desktop-violet-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (8.1s)
-  -  160 [desktop-violet-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  161 [desktop-rose-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (2.7s)
-  ✓  163 [desktop-rose-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.2s)
-  ✓  164 [desktop-rose-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.7s)
-  ✓  162 [desktop-rose-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (8.7s)
-  -  165 [desktop-rose-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  166 [desktop-rose-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (2.4s)
-  ✓  168 [desktop-rose-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.2s)
-  ✓  169 [desktop-rose-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.8s)
-  ✓  167 [desktop-rose-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (7.8s)
-  -  170 [desktop-rose-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  171 [desktop-cyan-dark] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (2.5s)
-  ✓  173 [desktop-cyan-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.3s)
-  ✓  174 [desktop-cyan-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.8s)
-  ✓  172 [desktop-cyan-dark] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (8.2s)
-  -  175 [desktop-cyan-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  176 [desktop-cyan-light] › tests/e2e/pages.spec.js:20:1 › sidebar is reachable (2.6s)
-  ✓  178 [desktop-cyan-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.3s)
-  ✓  179 [desktop-cyan-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  ✓  177 [desktop-cyan-light] › tests/e2e/pages.spec.js:35:1 › every page and sub-tab keeps the layout (8.5s)
-  -  180 [desktop-cyan-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+��──────────────────────────────────────────────────────────────────────────────
 
+    Error Context: test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-light/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-light/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-light/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: an existing owner shows as already set
+
+    expect(locator).toContainText(expected) failed
+
+    Locator: locator('[data-testid="setup-already"]')
+    Expected substring: "owner account already exists"
+    Received string:    "The owner account is e2e-owner. You are signed in as e2e7c981019e906cd23a3a6 (admin)."
+    Timeout: 10000ms
+
+    Call log:
+      - an existing owner shows as already set locator('[data-testid="setup-already"]') with timeout 10000ms
+      - waiting for locator('[data-testid="setup-already"]')
+        24 × locator resolved to <p class="setupAlready" data-testid="setup-already">The owner account is e2e-owner. You are signed in…</p>
+           - unexpected value "The owner account is e2e-owner. You are signed in as e2e7c981019e906cd23a3a6 (admin)."
+
+
+      64 |   await expect(title).toHaveText('Owner account');
+      65 |   await expect(title).toBeFocused();
+    > 66 |   await expect(page.locator('[data-testid="setup-already"]'), 'an existing owner shows as already set').toContainText('owner account already exists');
+         |                                                                                                         ^
+      67 |   await expect(next, 'a step that is already set simply continues').toHaveText('Continue');
+      68 |   await expect(page.locator('#setupSkip'), 'the owner step has no Skip').toBeHidden();
+      69 |   await next.focus();
+        at /home/runner/work/autosourcarr/autosourcarr/tests/e2e/popups.spec.js:66:105
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-light-retry1/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-light-retry1/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-light-retry1/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-light-retry1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  36 failed
+    [phone-blue-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [phone-blue-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [phone-amber-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [phone-amber-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [phone-emerald-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [phone-emerald-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [phone-violet-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [phone-violet-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [phone-rose-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [phone-rose-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [phone-cyan-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [phone-cyan-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [tablet-blue-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [tablet-blue-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [tablet-amber-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [tablet-amber-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [tablet-emerald-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [tablet-emerald-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [tablet-violet-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [tablet-violet-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [tablet-rose-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [tablet-rose-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [tablet-cyan-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [tablet-cyan-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [desktop-blue-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [desktop-blue-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [desktop-amber-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [desktop-amber-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [desktop-emerald-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [desktop-emerald-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [desktop-violet-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [desktop-violet-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [desktop-rose-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [desktop-rose-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [desktop-cyan-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
+    [desktop-cyan-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
   24 skipped
-  156 passed (6.6m)
+  156 passed (14.6m)

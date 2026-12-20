@@ -1,2 +1,2 @@
-bundle-ui: 37 scripts 1006 KiB -> app.d64da6dea092.js 661 KiB; ui.css -> ui.ce2ff6f7c445.css 181 KiB (check only, nothing written to the repo)
-bundle-ui: 37 scripts 1006 KiB -> app.d64da6dea092.js 661 KiB; ui.css -> ui.ce2ff6f7c445.css 181 KiB in autosourcarr/app/static/dist
+bundle-ui: 37 scripts 1023 KiB -> app.0cdc8888581d.js 672 KiB; ui.css -> ui.4a3944e441d4.css 188 KiB (check only, nothing written to the repo)
+bundle-ui: 37 scripts 1023 KiB -> app.0cdc8888581d.js 672 KiB; ui.css -> ui.4a3944e441d4.css 188 KiB in autosourcarr/app/static/dist

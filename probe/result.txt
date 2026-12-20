@@ -1,7 +1,7 @@
-sha=47598aff1a76e09a76f93557756106eb9b2c78f0
+sha=6c7378f2f55f84f088deadcf3265f86b9a246e65
 restore=0
 build=0
-test=0
+test=1
 openapi=0
 client=0
 source_host_build=0
@@ -10,12 +10,12 @@ source_host_csharp=0
 repair_runner=exit=0
 kavita=0
 reader_extension_build=0
-playwright=0
-playwright_bundle=0
+playwright=1
+playwright_bundle=1
 ui_bundle=0
 sandbox_check=0
 linux_runtime=0
 benchmark=0
 image_build=0
-boot_seconds=5.3
-image_playwright=0
+boot_seconds=8.4
+image_playwright=1

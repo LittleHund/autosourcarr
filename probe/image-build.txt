@@ -1,58 +1,58 @@
 result=0
-seconds=107
-size_bytes=1577118117
+seconds=101
+size_bytes=1577355120
 AOT cache: 32M
 jlink: java.base,java.desktop,java.instrument,java.logging,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.sql,java.xml,java.xml.crypto,jdk.charsets,jdk.crypto.cryptoki,jdk.crypto.ec,jdk.httpserver,jdk.internal.vm.ci,jdk.javadoc,jdk.jfr,jdk.localedata,jdk.management,jdk.net,jdk.unsupported,jdk.zipfs
 /app/reader-extension:
 total 36
-drwxr-xr-x 1 root root 4096 Dec 19 20:02 apk
--rw-r--r-- 1 root root  175 Dec 19 20:02 build.json
-drwxr-xr-x 1 root root 4096 Dec 19 20:02 icon
--rw-r--r-- 1 root root  805 Dec 19 20:02 index.min.json
-drwxr-xr-x 1 root root 4096 Dec 19 20:02 jar
--rw-r--r-- 1 root root  257 Dec 19 20:02 repo.json
+drwxr-xr-x 1 root root 4096 Dec 20 17:45 apk
+-rw-r--r-- 1 root root  175 Dec 20 17:45 build.json
+drwxr-xr-x 1 root root 4096 Dec 20 17:45 icon
+-rw-r--r-- 1 root root  805 Dec 20 17:45 index.min.json
+drwxr-xr-x 1 root root 4096 Dec 20 17:45 jar
+-rw-r--r-- 1 root root  257 Dec 20 17:45 repo.json
 
 /opt/autosourcarr-native:
 total 2668
--rwxr-xr-x 1 root root  797000 Dec 19 20:05 repair-launcher
--rwxr-xr-x 1 root root 1169768 Dec 19 20:05 repair-runner
--rwxr-xr-x 1 root root  760136 Dec 19 20:05 source-host-sandbox
+-rwxr-xr-x 1 root root  797000 Dec 20 17:48 repair-launcher
+-rwxr-xr-x 1 root root 1169768 Dec 20 17:48 repair-runner
+-rwxr-xr-x 1 root root  760136 Dec 20 17:48 source-host-sandbox
 uid=568(autosourcarr) gid=568(autosourcarr) groups=568(autosourcarr)
 --- build log (errors and last lines)
-#35 [jre 3/3] RUN set -eu;     found=$(jdeps --ignore-missing-deps --multi-release 25 --print-module-deps /tmp/host.jar 2>/dev/null || true);     extra="java.base,java.desktop,java.logging,java.management,java.naming,java.net.http,java.scripting,java.security.jgss,java.sql,java.xml,java.xml.crypto,jdk.charsets,jdk.crypto.cryptoki,jdk.crypto.ec,jdk.localedata,jdk.management,jdk.net,jdk.unsupported,jdk.zipfs";     java --list-modules | sed 's/@.*//' > /tmp/available.txt;     modules=$(printf '%s,%s' "$found" "$extra" | tr ',' '\n' | sed '/^$/d' | sort -u | grep -Fx -f /tmp/available.txt | paste -sd, -);     echo "jlink modules: $modules";     jlink --add-modules "$modules" --strip-debug --no-man-pages --no-header-files --compress=zip-6           --generate-cds-archive --output /opt/source-jre;     /opt/source-jre/bin/java -version;     printf '%s\n' "$modules" > /opt/source-jre/autosourcarr-modules.txt
-#35 [jre 3/3] RUN set -eu;     found=$(jdeps --ignore-missing-deps --multi-release 25 --print-module-deps /tmp/host.jar 2>/dev/null || true);     extra="java.base,java.desktop,java.logging,java.management,java.naming,java.net.http,java.scripting,java.security.jgss,java.sql,java.xml,java.xml.crypto,jdk.charsets,jdk.crypto.cryptoki,jdk.crypto.ec,jdk.localedata,jdk.management,jdk.net,jdk.unsupported,jdk.zipfs";     java --list-modules | sed 's/@.*//' > /tmp/available.txt;     modules=$(printf '%s,%s' "$found" "$extra" | tr ',' '\n' | sed '/^$/d' | sort -u | grep -Fx -f /tmp/available.txt | paste -sd, -);     echo "jlink modules: $modules";     jlink --add-modules "$modules" --strip-debug --no-man-pages --no-header-files --compress=zip-6           --generate-cds-archive --output /opt/source-jre;     /opt/source-jre/bin/java -version;     printf '%s\n' "$modules" > /opt/source-jre/autosourcarr-modules.txt
-#35 14.26 jlink modules: java.base,java.desktop,java.instrument,java.logging,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.sql,java.xml,java.xml.crypto,jdk.charsets,jdk.crypto.cryptoki,jdk.crypto.ec,jdk.httpserver,jdk.internal.vm.ci,jdk.javadoc,jdk.jfr,jdk.localedata,jdk.management,jdk.net,jdk.unsupported,jdk.zipfs
-#35 [jre 3/3] RUN set -eu;     found=$(jdeps --ignore-missing-deps --multi-release 25 --print-module-deps /tmp/host.jar 2>/dev/null || true);     extra="java.base,java.desktop,java.logging,java.management,java.naming,java.net.http,java.scripting,java.security.jgss,java.sql,java.xml,java.xml.crypto,jdk.charsets,jdk.crypto.cryptoki,jdk.crypto.ec,jdk.localedata,jdk.management,jdk.net,jdk.unsupported,jdk.zipfs";     java --list-modules | sed 's/@.*//' > /tmp/available.txt;     modules=$(printf '%s,%s' "$found" "$extra" | tr ',' '\n' | sed '/^$/d' | sort -u | grep -Fx -f /tmp/available.txt | paste -sd, -);     echo "jlink modules: $modules";     jlink --add-modules "$modules" --strip-debug --no-man-pages --no-header-files --compress=zip-6           --generate-cds-archive --output /opt/source-jre;     /opt/source-jre/bin/java -version;     printf '%s\n' "$modules" > /opt/source-jre/autosourcarr-modules.txt
+#42 [jre 3/3] RUN set -eu;     found=$(jdeps --ignore-missing-deps --multi-release 25 --print-module-deps /tmp/host.jar 2>/dev/null || true);     extra="java.base,java.desktop,java.logging,java.management,java.naming,java.net.http,java.scripting,java.security.jgss,java.sql,java.xml,java.xml.crypto,jdk.charsets,jdk.crypto.cryptoki,jdk.crypto.ec,jdk.localedata,jdk.management,jdk.net,jdk.unsupported,jdk.zipfs";     java --list-modules | sed 's/@.*//' > /tmp/available.txt;     modules=$(printf '%s,%s' "$found" "$extra" | tr ',' '\n' | sed '/^$/d' | sort -u | grep -Fx -f /tmp/available.txt | paste -sd, -);     echo "jlink modules: $modules";     jlink --add-modules "$modules" --strip-debug --no-man-pages --no-header-files --compress=zip-6           --generate-cds-archive --output /opt/source-jre;     /opt/source-jre/bin/java -version;     printf '%s\n' "$modules" > /opt/source-jre/autosourcarr-modules.txt
+#42 [jre 3/3] RUN set -eu;     found=$(jdeps --ignore-missing-deps --multi-release 25 --print-module-deps /tmp/host.jar 2>/dev/null || true);     extra="java.base,java.desktop,java.logging,java.management,java.naming,java.net.http,java.scripting,java.security.jgss,java.sql,java.xml,java.xml.crypto,jdk.charsets,jdk.crypto.cryptoki,jdk.crypto.ec,jdk.localedata,jdk.management,jdk.net,jdk.unsupported,jdk.zipfs";     java --list-modules | sed 's/@.*//' > /tmp/available.txt;     modules=$(printf '%s,%s' "$found" "$extra" | tr ',' '\n' | sed '/^$/d' | sort -u | grep -Fx -f /tmp/available.txt | paste -sd, -);     echo "jlink modules: $modules";     jlink --add-modules "$modules" --strip-debug --no-man-pages --no-header-files --compress=zip-6           --generate-cds-archive --output /opt/source-jre;     /opt/source-jre/bin/java -version;     printf '%s\n' "$modules" > /opt/source-jre/autosourcarr-modules.txt
+#42 29.47 jlink modules: java.base,java.desktop,java.instrument,java.logging,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.sql,java.xml,java.xml.crypto,jdk.charsets,jdk.crypto.cryptoki,jdk.crypto.ec,jdk.httpserver,jdk.internal.vm.ci,jdk.javadoc,jdk.jfr,jdk.localedata,jdk.management,jdk.net,jdk.unsupported,jdk.zipfs
+#42 [jre 3/3] RUN set -eu;     found=$(jdeps --ignore-missing-deps --multi-release 25 --print-module-deps /tmp/host.jar 2>/dev/null || true);     extra="java.base,java.desktop,java.logging,java.management,java.naming,java.net.http,java.scripting,java.security.jgss,java.sql,java.xml,java.xml.crypto,jdk.charsets,jdk.crypto.cryptoki,jdk.crypto.ec,jdk.localedata,jdk.management,jdk.net,jdk.unsupported,jdk.zipfs";     java --list-modules | sed 's/@.*//' > /tmp/available.txt;     modules=$(printf '%s,%s' "$found" "$extra" | tr ',' '\n' | sed '/^$/d' | sort -u | grep -Fx -f /tmp/available.txt | paste -sd, -);     echo "jlink modules: $modules";     jlink --add-modules "$modules" --strip-debug --no-man-pages --no-header-files --compress=zip-6           --generate-cds-archive --output /opt/source-jre;     /opt/source-jre/bin/java -version;     printf '%s\n' "$modules" > /opt/source-jre/autosourcarr-modules.txt
 #59 [runtime 16/17] RUN set -eu;     train=$(mktemp -d); chown 569:569 "$train"; mkdir -p /opt/source-host/aot; chown 569:569 /opt/source-host/aot;     setpriv --reuid=569 --regid=569 --clear-groups --inh-caps=-all       env -i PATH=/usr/bin:/bin HOME=/home/asc-source SOURCE_HOST_DATA="$train" SOURCE_HOST_PORT=4599           SOURCE_HOST_BIND=127.0.0.1 SOURCE_HOST_TOKEN=aot-training WEBVIEW_ENABLED=false       /opt/source-jre/bin/java -XX:-UsePerfData -XX:AOTCacheOutput=/opt/source-host/aot/source-host.aot           -jar /app/source-host/autosourcarr-source-host.jar > /tmp/aot-training.log 2>&1 &     pid=$!; ok=0;     for i in $(seq 1 90); do       if curl -fsS -m 5 -H 'X-Source-Host-Token: aot-training' http://127.0.0.1:4599/v1/health > /dev/null 2>&1; then ok=1; break; fi;       kill -0 "$pid" 2>/dev/null || break; sleep 2;     done;     if [ "$ok" = 1 ]; then       for path in /v1/health /v1/sources /v1/extensions; do curl -s -m 10 -o /dev/null -H 'X-Source-Host-Token: aot-training' "http://127.0.0.1:4599$path" || true; done;     fi;     kill -TERM "$pid" 2>/dev/null || true; wait "$pid" || true;     if [ "$ok" = 1 ] && [ -s /opt/source-host/aot/source-host.aot ]; then       echo "AOT cache: $(du -h /opt/source-host/aot/source-host.aot | cut -f1)" | tee /opt/source-host/aot/status.txt;     else       rm -f /opt/source-host/aot/source-host.aot; tail -n 40 /tmp/aot-training.log;       echo "AOT cache: none (training run did not reach the health check)" | tee /opt/source-host/aot/status.txt;     fi;     chown -R root:root /opt/source-host/aot; chmod -R a+rX,go-w /opt/source-host/aot;     rm -rf "$train" /tmp/aot-training.log /tmp/hsperfdata_* /tmp/*.aot* 2>/dev/null || true
-#59 3.966 AOT cache: 32M
-#33 61.75 Setting up libssh-4:amd64 (0.10.6-2ubuntu0.6) ...
-#33 61.75 Setting up libcurl4t64:amd64 (8.5.0-2ubuntu10.17) ...
-#33 61.75 Setting up curl (8.5.0-2ubuntu10.17) ...
-#33 61.75 Processing triggers for libc-bin (2.39-0ubuntu8.9) ...
-#33 DONE 62.5s
+#59 4.005 AOT cache: 32M
+#47 1.303   0  243M    0  165k    0     0   142k      0  0:29:14  0:00:01  0:29:13  142k  5  243M    5 13.9M    0     0  6547k      0  0:00:38  0:00:02  0:00:36 13.6M 17  243M   17 41.9M    0     0  13.1M      0  0:00:18  0:00:03  0:00:15 20.5M 28  243M   28 70.4M    0     0  16.8M      0  0:00:14  0:00:04  0:00:10 23.3M 40  243M   40 99.0M    0     0  19.1M      0  0:00:12  0:00:05  0:00:07 24.6M 53  243M   53  131M    0     0  21.1M      0  0:00:11  0:00:06  0:00:05 26.0M 64  243M   64  156M    0     0  21.8M      0  0:00:11  0:00:07  0:00:04 28.5M 76  243M   76  186M    0     0  22.8M      0  0:00:10  0:00:08  0:00:02 29.0M 89  243M   89  216M    0     0  23.6M      0  0:00:10  0:00:09  0:00:01 29.3M 99  243M   99  243M    0     0  23.7M      0  0:00:10  0:00:10 --:--:-- 28.3M100  243M  100  243M    0     0  23.7M      0  0:00:10  0:00:10 --:--:-- 27.7M
+#47 11.06 /tmp/jcef.tar.gz: OK
+#47 DONE 18.1s
 
-#47 [jcef 3/3] RUN set -eu;     curl --fail --location --retry 3 --proto '=https' "https://cache-redirector.jetbrains.com/intellij-jbr/jbr_jcef-25.0.4-linux-x64-b508.27.tar.gz" -o /tmp/jcef.tar.gz;     printf '%s  /tmp/jcef.tar.gz\n' "e92a8c168ae82e522ffa8348d36d4384b70a3aad34cdf350a111c36a73c2fbe31f08420a8287fd4646d1bd0f4c60ba777572a04ee71b92740b4d08f8de86b05e" | sha512sum -c -;     mkdir -p /tmp/x /opt/source-host/kcef; tar -xzf /tmp/jcef.tar.gz -C /tmp/x;     top=$(find /tmp/x -mindepth 1 -maxdepth 1 -type d | head -n 1);     test -d "$top/lib" && test -f "$top/release";     cp -a "$top/lib/." /opt/source-host/kcef/; cp "$top/release" /opt/source-host/kcef/release;     grep -q JCEF_VERSION_DETAILED /opt/source-host/kcef/release;     rm -rf /tmp/x /tmp/jcef.tar.gz
-#47 0.116   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
-#47 0.117                                  Dload  Upload   Total   Spent    Left  Speed
-#47 0.117   0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0100   168  100   168    0     0    781      0 --:--:-- --:--:-- --:--:--   781
-#47 0.599  10  243M   10 25.0M    0     0  51.9M      0  0:00:04 --:--:--  0:00:04 51.9M100  243M  100  243M    0     0   178M      0  0:00:01  0:00:01 --:--:--  248M
-#47 1.797 /tmp/jcef.tar.gz: OK
-#47 DONE 8.5s
+#44 [app 8/8] RUN --mount=type=cache,target=/root/.nuget/packages,sharing=locked     dotnet publish src/AutoSourcarr.Api/AutoSourcarr.Api.csproj -c Release -r linux-x64 --self-contained false        -p:PublishReadyToRun=true --no-restore -o /out     && rm -f /out/*.pdb     && test -s /out/AutoSourcarr.Api.dll
+#44 ...
 
 #48 [runtime  5/17] COPY --from=jcef /opt/source-host/kcef /opt/source-host/kcef
-#48 DONE 2.9s
+#48 ...
+
+#44 [app 8/8] RUN --mount=type=cache,target=/root/.nuget/packages,sharing=locked     dotnet publish src/AutoSourcarr.Api/AutoSourcarr.Api.csproj -c Release -r linux-x64 --self-contained false        -p:PublishReadyToRun=true --no-restore -o /out     && rm -f /out/*.pdb     && test -s /out/AutoSourcarr.Api.dll
+#44 60.93   AutoSourcarr.Api -> /out/
+#44 DONE 61.3s
+
+#48 [runtime  5/17] COPY --from=jcef /opt/source-host/kcef /opt/source-host/kcef
+#48 DONE 1.5s
 
 #49 [runtime  6/17] COPY --from=native /out/repair-runner /out/repair-launcher /out/source-host-sandbox /opt/autosourcarr-native/
 #49 DONE 0.0s
 
 #50 [runtime  7/17] COPY --from=source-host /autosourcarr-source-host.jar /app/source-host/autosourcarr-source-host.jar
-#50 DONE 0.8s
+#50 DONE 0.3s
 
 #51 [runtime  8/17] COPY docker/source-host-java.sh /opt/source-host/bin/java
 #51 DONE 0.0s
 
 #52 [runtime  9/17] COPY --from=app /out/ /app/
-#52 DONE 0.5s
+#52 DONE 0.1s
 
 #53 [runtime 10/17] COPY autosourcarr/app/static /app/static
 #53 DONE 0.0s
@@ -70,18 +70,18 @@ uid=568(autosourcarr) gid=568(autosourcarr) groups=568(autosourcarr)
 #57 DONE 0.0s
 
 #58 [runtime 15/17] RUN set -eu;     cp /app/static/dist/index.html /app/static/index.html;     chown -R root:root /app /opt/source-jre /opt/source-host /opt/autosourcarr-native;     chmod -R go-w /app /opt/source-jre /opt/source-host;     chmod 0755 /opt/source-host/bin/java /opt/autosourcarr-native /opt/autosourcarr-native/repair-runner /opt/autosourcarr-native/repair-launcher           /opt/autosourcarr-native/source-host-sandbox;     test -s /app/reader-extension/index.min.json;     grep -q '/static/dist/' /app/static/index.html;     sed -i 's/\r$//' /opt/source-host/bin/java
-#58 DONE 5.0s
+#58 DONE 2.3s
 
 #59 [runtime 16/17] RUN set -eu;     train=$(mktemp -d); chown 569:569 "$train"; mkdir -p /opt/source-host/aot; chown 569:569 /opt/source-host/aot;     setpriv --reuid=569 --regid=569 --clear-groups --inh-caps=-all       env -i PATH=/usr/bin:/bin HOME=/home/asc-source SOURCE_HOST_DATA="$train" SOURCE_HOST_PORT=4599           SOURCE_HOST_BIND=127.0.0.1 SOURCE_HOST_TOKEN=aot-training WEBVIEW_ENABLED=false       /opt/source-jre/bin/java -XX:-UsePerfData -XX:AOTCacheOutput=/opt/source-host/aot/source-host.aot           -jar /app/source-host/autosourcarr-source-host.jar > /tmp/aot-training.log 2>&1 &     pid=$!; ok=0;     for i in $(seq 1 90); do       if curl -fsS -m 5 -H 'X-Source-Host-Token: aot-training' http://127.0.0.1:4599/v1/health > /dev/null 2>&1; then ok=1; break; fi;       kill -0 "$pid" 2>/dev/null || break; sleep 2;     done;     if [ "$ok" = 1 ]; then       for path in /v1/health /v1/sources /v1/extensions; do curl -s -m 10 -o /dev/null -H 'X-Source-Host-Token: aot-training' "http://127.0.0.1:4599$path" || true; done;     fi;     kill -TERM "$pid" 2>/dev/null || true; wait "$pid" || true;     if [ "$ok" = 1 ] && [ -s /opt/source-host/aot/source-host.aot ]; then       echo "AOT cache: $(du -h /opt/source-host/aot/source-host.aot | cut -f1)" | tee /opt/source-host/aot/status.txt;     else       rm -f /opt/source-host/aot/source-host.aot; tail -n 40 /tmp/aot-training.log;       echo "AOT cache: none (training run did not reach the health check)" | tee /opt/source-host/aot/status.txt;     fi;     chown -R root:root /opt/source-host/aot; chmod -R a+rX,go-w /opt/source-host/aot;     rm -rf "$train" /tmp/aot-training.log /tmp/hsperfdata_* /tmp/*.aot* 2>/dev/null || true
-#59 3.966 AOT cache: 32M
-#59 DONE 4.2s
+#59 4.005 AOT cache: 32M
+#59 DONE 4.0s
 
 #60 [runtime 17/17] WORKDIR /app
 #60 DONE 0.0s
 
 #61 exporting to image
 #61 exporting layers
-#61 exporting layers 6.9s done
-#61 writing image sha256:ec5b10019a6c3eb022f9534127e8ef632623fced1ad3cdd16db204eb44647709 done
+#61 exporting layers 6.8s done
+#61 writing image sha256:1c7ceaef240c4237337083bb9248e4c29dca288115a37d8909f528cbe6498fbb done
 #61 naming to docker.io/library/autosourcarr:probe done
-#61 DONE 6.9s
+#61 DONE 6.8s
