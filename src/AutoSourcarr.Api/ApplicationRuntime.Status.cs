@@ -123,15 +123,16 @@ internal sealed partial class ApplicationRuntime
 
     private JsonObject TranslationService()
     {
-        if (_translationHealth is not { } health) return Service("Title translation", "off", "Translation is not configured (TRANSLATION_MODE, TRANSLATION_API_URL).");
+        // 0.6.0: no translator is not a fault. Search names come from the metadata providers' titles; "off" only says that no machine translation is added.
+        if (_translationHealth is not { } health) return Service("Title translation", "off", Core.Translation.TranslationClient.ProviderTitlesNote);
         var snapshot = health.Snapshot(_healthStop.Token);
         var configured = snapshot["configured"] is JsonValue value && value.TryGetValue<bool>(out var set) && set;
-        if (!configured) return Service("Title translation", "off", _translator?.OffReason ?? "Translation is off or not configured.");
+        if (!configured) return Service("Title translation", "off", _translator?.OffReason ?? Core.Translation.TranslationClient.ProviderTitlesNote);
         var ok = snapshot["ok"] is JsonValue okValue && okValue.TryGetValue<bool>(out var fine) ? fine : (bool?)null;
         return ok switch
         {
-            true => Service("Title translation", "ready", "The translation service answered its last check."),
-            false => Service("Title translation", "degraded", "The translation service failed its last check: " + Privacy.Text(snapshot["warning"]?.ToString() ?? "no answer") + "."),
+            true => Service("Title translation", "ready", "The LibreTranslate connection answered its last check; machine translations are added to the metadata providers' titles."),
+            false => Service("Title translation", "degraded", "The LibreTranslate connection failed its last check: " + Privacy.Text(snapshot["warning"]?.ToString() ?? "no answer") + ". Searches go on with the metadata providers' titles."),
             _ => Service("Title translation", "idle", "Not checked yet; a background check has started."),
         };
     }

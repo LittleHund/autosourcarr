@@ -302,7 +302,7 @@ public static class MetadataProviderTests
             });
             using var client = new BangumiClient(handler, Options("http://bangumi-map.test/") with { IncludeAdult = false });
             var found = client.SearchAsync("Berserk", 4).GetAwaiter().GetResult().Single();
-            Check.Equal("/v0/search/subjects?limit=4", path);
+            Check.Equal("/v0/search/subjects?limit=12", path); // 0.6.0: three times the wanted rows, ranked by platform
             var sent = JsonNode.Parse(body!)!;
             Check.Equal("Berserk", sent["keyword"]!.GetValue<string>());
             Check.Equal("[1]", sent["filter"]!["type"]!.ToJsonString());

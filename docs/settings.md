@@ -53,8 +53,8 @@ Precedence, lowest first: built-in default, `config.json`, Compose environment v
 | `REPAIR_AI_PROVIDER` | choice (chatgpt, openai, claude, gemini, openrouter, ollama, custom) | `chatgpt` | ChatGPT uses official account sign-in. Other providers use their API connection; consumer subscriptions do not supply API credit. No extra repair container is needed. |  | repair |
 | `REPAIR_AI_WORKSPACE_ID` | text | empty | Optional for a workspace-scoped Claude key; required for a multi-workspace key. Copy the ID from Claude Console → Settings → Workspaces. This selects the API billing workspace, not your chat account. |  | repair |
 | `SUWAYOMI_BROWSER_URL` | url | empty | Optional address you open on your computer, such as http://server:30058. This is separate from the Docker service address. |  | library |
-| `TRANSLATION_BROWSER_URL` | url | empty | Optional link to your separate translation server or account dashboard. The built-in translator has no separate login or browser interface. |  | tools |
-| `TRANSLATION_MODE` | choice (auto, builtin, external, off) | `auto` | Built-in models run inside this instance and load on demand. External mode uses the address below. |  | tools |
+| `TRANSLATION_BROWSER_URL` | url | empty | Optional link to the web page of your own LibreTranslate server. |  | tools |
+| `TRANSLATION_MODE` | choice (auto, builtin, external, off) | `auto` | Provider titles are always used as alternative search names, in every mode. This setting is only about machine translation on top: automatic and LibreTranslate server use a LibreTranslate connection (Connections) or the address below; there is no built-in translator, so Built-in and Off add nothing. |  | tools |
 
 ## Connections & languages
 
@@ -67,8 +67,8 @@ Precedence, lowest first: built-in default, `config.json`, Compose environment v
 | `MAIN_SUWAYOMI_URL` | url | empty | The reader server that owns this instance’s library. Use its Docker service name and internal port, for example http://suwayomi:30058. |  | library |
 | `SOURCE_LANGUAGES` | languages | `en,all` | Comma-separated codes: en for English, all for multilingual. Existing source selections stay unchanged; manage them in Sources. |  | sources |
 | `SOURCE_SUWAYOMI_URL` | text | `http://autosourcarr-source-host:4567` | Address of the external source host when the source engine runs in external mode. |  |  |
-| `TRANSLATION_API_KEY` | secret | — | Only needed if your separate translation server requires a key. The built-in service does not require one. |  | tools |
-| `TRANSLATION_API_URL` | translation | empty | Turn built-in translation on or off. Models load on demand and are cached; translated aliases do not prove two works are identical. |  | tools |
+| `TRANSLATION_API_KEY` | secret | — | Only needed if your LibreTranslate server requires a key. Provider titles need no key. |  | tools |
+| `TRANSLATION_API_URL` | translation | empty | Address of your own LibreTranslate server; leave it empty for none (a connection under Connections does the same and wins). Alternative search names always come from the titles the metadata providers publish (native, romanised, English, synonyms); a LibreTranslate server adds machine translation on top. Translated names only widen a search and never prove two works identical. |  | tools |
 
 ## Additional source records
 
@@ -256,6 +256,6 @@ Precedence, lowest first: built-in default, `config.json`, Compose environment v
 | `TRANSLATION_CONCURRENCY` | integer | `4` | How many translation requests run at the same time. |  |  |
 | `TRANSLATION_OVERALL_TIMEOUT` | number | `7` | Total time limit for translating one entry's titles, in seconds. |  |  |
 | `TRANSLATION_STARTUP_DELAY_SECONDS` | number | `45` | Wait after start before the translation pass, in seconds. |  |  |
-| `TRANSLATION_TARGET_LANGUAGES` | translation_languages | `ja,ko,zh` | Comma-separated ja, ko and/or zh. Known aliases and transliteration still work when translation is off. |  | tools |
+| `TRANSLATION_TARGET_LANGUAGES` | translation_languages | `ja,ko,zh` | Comma-separated ja, ko and/or zh. Provider titles in these languages and in English are searched first; with a LibreTranslate connection, titles are also machine-translated into these languages. No translator is needed for the provider titles. |  | tools |
 | `TRANSLATION_TIMEOUT` | number | `5` | Time limit for one translation request, in seconds. |  |  |
 

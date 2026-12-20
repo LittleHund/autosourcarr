@@ -36,7 +36,7 @@
 <button type="button" data-tab="duplicates" data-route="/duplicates" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-copy"/></svg><span>Duplicates</span><span class="taskNavBadge" hidden id="duplicatesNavBadge" title="Duplicate groups waiting for a decision">0</span></button>
 <button type="button" data-tab="mixed-entries" data-route="/mixed" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-split"/></svg><span>Mixed entries</span><span class="taskNavBadge" hidden id="mixedNavBadge" title="Mixed entries to review">0</span></button>
 <button type="button" data-tab="manual-actions" data-route="/decisions" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-check"/></svg><span>Saved decisions</span></button>
-<button type="button" data-instance-tool="identities" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-copy"/></svg><span>Identity review</span></button>
+<button type="button" data-instance-tool="identities" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-copy"/></svg><span>Identity review</span><span class="taskNavBadge riNavWarn" hidden id="identityNavBadge" title="Provider links marked as needing review">0</span></button>
 </div>
 </div>
 <div class="riNavGroup" data-nav-group="activity">
@@ -50,7 +50,7 @@
 </div>
 </div>
 <button type="button" data-tab="sources" data-route="/sources" class="riNavTop"><svg class="riIcon" aria-hidden="true"><use href="#ri-source"/></svg><span>Sources</span></button>
-<button type="button" data-tab="settings" data-route="/settings" class="settingsNavButton" aria-label="Settings"><svg class="riIcon" aria-hidden="true"><use href="#ri-settings"/></svg><span>Settings</span><span class="taskNavBadge updateNavBadge riNavWarn" hidden id="updateNavBadge" title="A newer AutoSourcarr version is available">1</span></button>
+<button type="button" data-tab="settings" data-route="/settings" class="settingsNavButton" aria-label="Settings"><svg class="riIcon" aria-hidden="true"><use href="#ri-settings"/></svg><span>Settings</span><span class="taskNavBadge riNavWarn" hidden id="connectionsNavBadge" title="Connections whose last test failed">0</span><span class="taskNavBadge updateNavBadge riNavWarn" hidden id="updateNavBadge" title="A newer AutoSourcarr version is available">1</span></button>
 <div class="riNavGroup" data-nav-group="system">
 <button type="button" class="riNavGroupToggle" data-nav-toggle="system" aria-expanded="false" aria-controls="riNavGroupSystem"><svg class="riIcon" aria-hidden="true"><use href="#ri-system"/></svg><span>System</span><span class="taskNavBadge riNavGroupBadge" data-nav-group-badge="system" hidden></span><svg class="riIcon riNavChevron" aria-hidden="true"><use href="#ri-arrow"/></svg></button>
 <div class="riNavGroupItems" id="riNavGroupSystem" role="group" aria-label="System" hidden>
@@ -540,7 +540,7 @@
 <button class="settingsSubtab" data-settings-subtab="configuration" type="button">Application settings</button>
 <button class="settingsSubtab" data-settings-subtab="services" type="button">Services</button>
 <button class="settingsSubtab" data-settings-subtab="browser" type="button">Source browser</button>
-<button class="settingsSubtab" data-settings-subtab="connections" type="button">Connections</button>
+<button class="settingsSubtab" data-settings-subtab="connections" type="button">Connections<span class="riTabBadge riNavWarn" hidden id="connectionsTabBadge" title="Connections whose last test failed">0</span></button>
 <button class="settingsSubtab" data-settings-subtab="security" type="button">Security</button>
 </div>
 <div aria-label="Settings tools" class="settingsToolTabs" role="group">
@@ -608,13 +608,9 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 <section class="statusPanel"><h3>Cookies and WebView data</h3><p>Clear source website cookies, sign-ins, local storage and WebView cache. This also resets the configured solver session if reachable.</p><p class="muted">Source extensions, library databases, downloads and application settings are retained. Open source WebViews will close and sources will restart.</p><button class="dangerAction" id="clearSourceBrowserData" type="button" disabled>Clear source cookies and WebView data</button></section>
 </div></div>
 <div class="settingsSubpane" hidden id="settingsConnectionsPane">
-<div class="toolbar wrap"><p class="muted grow" id="connectionsState">Add, test and enable external services.</p><button id="connectionsRefresh" type="button">Refresh</button></div>
-<section class="statusPanel"><h3 id="connectionFormTitle">Add a connection</h3><div class="toolbar wrap"><label>Type<select id="connectionAddType"></select></label></div><p class="muted" id="connectionAddPurpose"></p>
-<form class="toolbar wrap" id="connectionAddForm" onsubmit="return false"></form>
-<div class="toolbar wrap"><button id="connectionAddTest" type="button">Test</button><button class="goodAction" id="connectionAddSave" type="button">Add connection</button><button hidden id="connectionEditCancel" type="button">Cancel</button></div>
-<div class="notice" hidden id="connectionAddResult" role="status"></div></section>
-<section class="statusPanel"><h3>Connections</h3><div class="muted" id="connectionsList">Loading…</div></section>
-<section class="statusPanel"><h3>Connection types</h3><div class="muted" id="connectionTypes">Loading…</div></section>
+<div class="toolbar wrap"><p class="muted grow" id="connectionsState" role="status">Add, test and switch external services.</p><button id="connectionsRefresh" type="button">Refresh</button></div>
+<div class="connectionGrid muted" id="connectionsList" data-testid="connections-grid">Loading…</div>
+<section class="statusPanel" id="connectionProvidersPanel" hidden><h3>Metadata providers</h3><p class="muted">Public catalogues used to identify manga. They need no account: switch on the ones you want.</p><div class="connectionGrid" id="connectionProviders"></div></section>
 </div>
 <div class="settingsSubpane" hidden id="settingsSecurityPane">
 <div class="toolbar wrap"><p class="muted grow" id="securityWho">Accounts, keys and the security log.</p><button id="securityRefresh" type="button">Refresh</button><button id="securitySignOut" type="button">Sign out</button></div>
@@ -716,6 +712,11 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 </dialog>
 <dialog id="updateDialog" class="riToolDialog" aria-labelledby="updateTitle"><header><h2 id="updateTitle">Update available</h2><button id="updateClose" type="button">Close</button></header><div id="updateBody"></div><footer><p id="updateStatus" role="status"></p><button id="updateCheckNow" type="button">Check now</button><button id="updateDismiss" type="button">Dismiss this version</button></footer></dialog>
 <dialog id="riInstanceDialog" class="riToolDialog" aria-labelledby="riInstanceTitle"><header><h2 id="riInstanceTitle">Instance tools</h2><button id="riInstanceClose" type="button">Close</button></header><div id="riInstanceBody"></div><footer><p id="riInstanceStatus" role="status"></p></footer></dialog>
+<dialog id="connectionTypeDialog" class="riToolDialog connectionDialog" aria-labelledby="connectionTypeTitle"><header><h2 id="connectionTypeTitle">Add connection</h2><button id="connectionTypeClose" type="button">Close</button></header><div class="connectionDialogBody" id="connectionTypeList"></div></dialog>
+<dialog id="connectionDialog" class="riToolDialog connectionDialog" aria-labelledby="connectionFormTitle" aria-describedby="connectionAddPurpose"><header><h2 id="connectionFormTitle">Add a connection</h2><button id="connectionDialogClose" type="button" aria-label="Close without saving">Close</button></header>
+<div class="connectionDialogBody"><p class="muted" id="connectionAddPurpose"></p><form class="connectionForm" id="connectionAddForm" novalidate></form><div class="notice" hidden id="connectionAddResult" role="status"></div></div>
+<footer><div class="connectionDialogActions" id="connectionDialogActions"><button class="dangerAction" hidden id="connectionDelete" type="button">Delete</button><span class="grow"></span><button id="connectionAddTest" type="button">Test</button><button id="connectionEditCancel" type="button">Cancel</button><button class="goodAction" id="connectionAddSave" type="button">Add connection</button></div>
+<div class="connectionDialogActions" hidden id="connectionDeleteConfirm" role="alert"><p class="grow" id="connectionDeleteText"></p><button id="connectionDeleteKeep" type="button">Keep it</button><button class="dangerAction" id="connectionDeleteYes" type="button">Delete connection</button></div></footer></dialog>
 <div id="toast" role="status"></div>
 <script src="/static/confirmation-dialog.js?v=0.6.0"></script>
 <script src="/static/generated/api-client.js?v=0.6.0"></script><script src="/static/live-events.js?v=0.6.0"></script><script src="/static/theme.js?v=0.6.0"></script><script src="/static/workbench.js?v=0.6.0"></script><script src="/static/app.js?v=0.6.0"></script><script src="/static/mixed-entries.js?v=0.6.0"></script><script src="/static/repair-login.js?v=0.6.0"></script><script src="/static/source-repairs.js?v=0.6.0"></script><script src="/static/tag-review.js?v=0.6.0"></script><script src="/static/orphan-sources.js?v=0.6.0"></script><script src="/static/source-controls.js?v=0.6.0"></script>

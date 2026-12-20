@@ -52,6 +52,13 @@ public sealed class JikanClient : IMetadataProviderClient
         return answer is JsonObject root && root["data"] is JsonObject row ? Map(row) : throw new MetadataProviderException(Provider, "manga answer has no data object");
     }
 
+    /// <summary>0.6.0: the language MyAnimeList names for a titles[] row; "" for Default and Synonym, which carry none.</summary>
+    private static string TitleLanguage(string type) => type switch
+    {
+        "Japanese" => "ja", "English" => "en", "Korean" => "ko", "Chinese" => "zh", "German" => "de", "French" => "fr", "Spanish" => "es",
+        "Italian" => "it", "Portuguese" => "pt", "Russian" => "ru", _ => "",
+    };
+
     private MetadataCandidate Map(JsonObject row)
     {
         var primary = MetadataText.FirstText(JsonRead.Text(row["title_english"]), JsonRead.Text(row["title"]), JsonRead.Text(row["title_japanese"]));
@@ -61,7 +68,7 @@ public sealed class JikanClient : IMetadataProviderClient
         };
         // titles[]: type is Default, Synonym, Japanese, English or another language name.
         foreach (var item in JsonRead.Objects(row["titles"]))
-            values.Add((JsonRead.Text(item["title"]), "", JsonRead.Text(item["type"]) switch { "Default" => "romanized", "Japanese" => "native", "English" => "primary", _ => "alias" }));
+            values.Add((JsonRead.Text(item["title"]), TitleLanguage(JsonRead.Text(item["type"])), JsonRead.Text(item["type"]) switch { "Default" => "romanized", "Japanese" => "native", "English" => "primary", _ => "alias" }));
         values.AddRange(JsonRead.Strings(row["title_synonyms"]).Select(alias => ((string?)alias, "", "alias")));
         var genres = new[] { "genres", "themes", "demographics", "explicit_genres" }.SelectMany(key => JsonRead.Objects(row[key])).Select(item => JsonRead.Text(item["name"])).ToList();
         var published = row["published"] as JsonObject ?? [];

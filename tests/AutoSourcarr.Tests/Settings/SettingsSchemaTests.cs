@@ -207,6 +207,31 @@ public static class SettingsSchemaTests
             Check.Equal(0L, storage["library_bytes"]!.GetValue<long>());
         });
 
+        suite.Add("status stats review badges: open identity reviews and unreviewed mixed entries are counted (0.6.0)", () =>
+        {
+            using var temp = new Sandbox();
+            var settings = new AutoSourcarrSettings { DataDir = temp.Path };
+            using var database = new SqliteDatabase(settings);
+            new SchemaMigrator(database).Initialize();
+            var empty = new CatalogueStatusStats(database, () => settings).Build()["catalog"]!;
+            Check.Equal(0L, empty["identity_reviews_open"]!.GetValue<long>());
+            Check.Equal(0L, empty["mixed_entries_needs_review"]!.GetValue<long>());
+            database.Write(DatabaseFile.Catalog, session =>
+            {
+                // Entry 1 has two links to review (counted once), entry 2 a confirmed one (not open).
+                session.Execute("INSERT INTO portable_identity_reviews VALUES (1,'ref-a','needs-review','h','','t'),(1,'ref-b','needs-review','h','','t'),(2,'ref-c','confirmed','h','','t')");
+                // Three findings: one open, one open but already reviewed, one without a conflict.
+                session.Execute("""
+                    INSERT INTO mixed_entry_findings(entry_id,fingerprint,state,evidence_count,record_count,partial,preferred_title,sort_title,search_text,evidence_json,checked_at)
+                    VALUES (1,'f1','needs_review',1,2,0,'A','a','a','[]','t'),(2,'f2','needs_review',1,2,0,'B','b','b','[]','t'),(3,'f3','no_conflict',0,2,0,'C','c','c','[]','t')
+                    """);
+                return session.Execute("INSERT INTO mixed_entry_reviews(fingerprint,entry_id_hint,reviewed_at) VALUES ('f2',2,'t')");
+            });
+            var counted = new CatalogueStatusStats(database, () => settings).Build()["catalog"]!;
+            Check.Equal(1L, counted["identity_reviews_open"]!.GetValue<long>());
+            Check.Equal(1L, counted["mixed_entries_needs_review"]!.GetValue<long>());
+        });
+
         suite.Add("status stats and runtime metrics: counts from both databases, bounded timing samples", () =>
         {
             using var temp = new Sandbox();

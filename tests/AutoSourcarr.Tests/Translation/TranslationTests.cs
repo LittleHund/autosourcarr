@@ -143,9 +143,52 @@ public static class TranslationTests
             var literal = new TranslatedSearchNames(new TranslationClient(database, () => settings, new FakeLibreTranslate(_ => "Solo Leveling")), () => settings)
                 .ExpandAsync(korean).GetAwaiter().GetResult();
             Check.Equal("translated-literal", literal[1].Kind); Check.Equal("Solo Leveling", literal[1].Query);
+            // 0.6.0: the source language is sent when the script proves it (Hangul, kana); Latin and Han-only titles stay "auto".
+            string Source(string text) => fake.Requests.Last(body => Q(body) == text)["source"]!.GetValue<string>();
+            Check.Equal("auto", Source("Witch Hat Atelier"));
+            names.ExpandAsync([new("ひらがなの題名", "known", ""), new("全职高手", "known", ""), new("전지적 독자 시점", "known", "")]).GetAwaiter().GetResult();
+            Check.Equal("ja", Source("ひらがなの題名")); Check.Equal("auto", Source("全职高手")); Check.Equal("ko", Source("전지적 독자 시점"));
+            Check.Equal("ja", TitleScripts.MarkedLanguage("Beruseruku", "ja-ro")); Check.Equal("ko", TitleScripts.MarkedLanguage("나 혼자만 레벨업", "ja"));
+            Check.Equal("zh", TitleScripts.MarkedLanguage("全职高手", "zh-hk")); Check.Equal("ja", TitleScripts.MarkedLanguage("進撃", "ja")); Check.Equal("en", TitleScripts.MarkedLanguage("Berserk", ""));
             Check.Equal("ko", TitleScripts.Language("나 혼자만")); Check.Equal("ja", TitleScripts.Language("とんがり")); Check.Equal("zh", TitleScripts.Language("全职高手"));
             Check.True(TitleScripts.OriginLanguages(["Solo"], "Manhwa", ["ja"]).SequenceEqual(["ko"]));
             Check.True(TitleScripts.OriginLanguages(["Solo"], "", ["ja", "fr"]).SequenceEqual(["ja"]));
+        });
+
+        suite.Add("translation: no translator is not an error, and a cached row is read only by the engine that wrote it (0.6.0)", () =>
+        {
+            using var temp = new Sandbox();
+            using var database = new SqliteDatabase(new AutoSourcarrSettings { DataDir = temp.Path });
+            new SchemaMigrator(database).Initialize();
+            var fake = new FakeLibreTranslate(_ => "never asked");
+            foreach (var settings in new[] { new AutoSourcarrSettings { DataDir = temp.Path }, new AutoSourcarrSettings { DataDir = temp.Path, TranslationMode = "off" },
+                new AutoSourcarrSettings { DataDir = temp.Path, TranslationMode = "builtin" } })
+            {
+                using var client = new TranslationClient(database, () => settings, fake);
+                Check.True(!client.Enabled, settings.TranslationMode);
+                Check.True(client.OffReason!.Contains("titles the metadata providers publish", StringComparison.Ordinal), client.OffReason);
+                var check = new TranslationHealthCheck(client);
+                foreach (var health in new[] { client.HealthAsync().GetAwaiter().GetResult(), check.Snapshot(), check.Snapshot() })
+                {
+                    Check.True(health["ok"] is null && health["error"] is null && health["warning"] is null, health.ToJsonString());
+                    Check.True(!health["configured"]!.GetValue<bool>() && !health["checked"]!.GetValue<bool>(), health.ToJsonString());
+                    Check.True(health["note"]!.GetValue<string>().Contains("LibreTranslate", StringComparison.Ordinal), health.ToJsonString());
+                }
+                IReadOnlyList<SearchName> own = [new("Witch Hat Atelier", "identity-primary", ""), new("とんがり帽子のアトリエ", "identity-alias", "ja")];
+                var expanded = new TranslatedSearchNames(client, () => settings).ExpandAsync(own, "manga", "ko").GetAwaiter().GetResult();
+                Check.True(expanded.SequenceEqual(own), "the provider titles are answered unchanged");
+            }
+            Check.Equal(0, fake.Requests.Count + fake.Paths.Count);
+
+            var external = new AutoSourcarrSettings { DataDir = temp.Path, TranslationMode = "external", TranslationApiUrl = "http://translate.test" };
+            var engine = new FakeLibreTranslate(body => "[" + Target(body) + "] " + Q(body));
+            using var translator = new TranslationClient(database, () => external, engine);
+            database.Write(DatabaseFile.Catalog, s => s.Execute("INSERT INTO translation_cache(source_text,source_lang,target_lang,translated_text,provider,updated_at) VALUES('Other Engine','auto','ja','from another engine','other','2026-01-01T00:00:00+00:00')"));
+            Check.Equal("", translator.Cached("Other Engine", "ja"));
+            Check.Equal("[ja] Other Engine", translator.TranslateAsync("Other Engine", "ja").GetAwaiter().GetResult());
+            Check.Equal("libretranslate|[ja] Other Engine", database.Read(DatabaseFile.Catalog, s => s.Scalar("SELECT provider||'|'||translated_text FROM translation_cache WHERE source_text='Other Engine'")) as string);
+            using var restarted = new TranslationClient(database, () => external, engine);
+            Check.Equal("[ja] Other Engine", restarted.Cached("Other Engine", "ja"));
         });
 
         suite.Add("translation: the health check answers at once and checks in the background", () =>

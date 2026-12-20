@@ -88,6 +88,13 @@ public sealed class KitsuClient : IMetadataProviderClient
             if (included.TryGetValue((JsonRead.Text(reference["type"]), JsonRead.Text(reference["id"])), out var item)) yield return item;
     }
 
+    /// <summary>0.6.0: "en" → "en", "ja_jp" → "ja", "en_jp" → "ja-ro" (English letters, Japanese title), "en_us" → "en".</summary>
+    private static string TitleLanguage(string key)
+    {
+        var parts = key.ToLowerInvariant().Split('_');
+        return parts.Length > 1 && parts[0] == "en" && MetadataText.OriginLanguage(parts[1]) is { Length: > 0 } origin ? MetadataText.Romanized(origin) : parts[0];
+    }
+
     private MetadataCandidate Map(JsonObject row, Dictionary<(string Type, string Id), JsonObject> included)
     {
         var attributes = row["attributes"] as JsonObject ?? [];
@@ -95,7 +102,8 @@ public sealed class KitsuClient : IMetadataProviderClient
         var primary = MetadataText.FirstText(JsonRead.Text(titleMap["en"]), JsonRead.Text(attributes["canonicalTitle"]), JsonRead.Text(titleMap["en_jp"]), JsonRead.Text(titleMap["ja_jp"]));
         var values = new List<(string?, string, string)> { (JsonRead.Text(attributes["canonicalTitle"]), "", "primary") };
         // titles: locale -> title; "en_jp" style keys are the romanized title, "ja_jp" style keys the native one.
-        values.AddRange(titleMap.Select(pair => ((string?)JsonRead.Text(pair.Value), pair.Key.Split('_')[0],
+        // 0.6.0: a romanized title is marked with the language it romanizes ("en_jp" → "ja-ro"), not as English.
+        values.AddRange(titleMap.Select(pair => ((string?)JsonRead.Text(pair.Value), TitleLanguage(pair.Key),
             pair.Key == "en" ? "primary" : pair.Key.StartsWith("en_", StringComparison.Ordinal) ? "romanized" : "native")));
         values.AddRange(JsonRead.Strings(attributes["abbreviatedTitles"]).Select(alias => ((string?)alias, "", "alias")));
         var authors = new List<string>(); var artists = new List<string>();

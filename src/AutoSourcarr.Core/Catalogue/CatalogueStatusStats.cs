@@ -89,6 +89,10 @@ public sealed class CatalogueStatusStats(SqliteDatabase database, Func<AutoSourc
                     ["translated_titles"] = Count("SELECT COUNT(*) FROM titles WHERE title_type IN ('translated-origin','translated-literal')"),
                     ["deleted_entries"] = Count("SELECT COUNT(*) FROM deleted_entries_history"),
                     ["deleted_source_records"] = Count("SELECT COUNT(*) FROM deleted_source_records"),
+                    // 0.6.0: counts for the sidebar badges, so the UI needs no extra request: entries with a provider link the
+                    // owner marked "needs review", and mixed-entry findings nobody reviewed yet (same rule as MixedEntries.Candidates).
+                    ["identity_reviews_open"] = Count("SELECT COUNT(DISTINCT entry_id) FROM portable_identity_reviews WHERE decision='needs-review'"),
+                    ["mixed_entries_needs_review"] = Count("SELECT COUNT(*) FROM mixed_entry_findings f LEFT JOIN mixed_entry_reviews r ON r.fingerprint=f.fingerprint WHERE r.fingerprint IS NULL AND f.state='needs_review'"),
                     ["publication_statuses"] = statuses
                 },
                 ["sources"] = new JsonObject

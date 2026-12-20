@@ -4079,6 +4079,8 @@ async function bootstrapAutoSourcarr(){
   startTaskUpdates();
   startLiveUpdates();
   health();
+  // 0.6.0: one read at start, so a failed connection test shows on the Settings entry before the page is opened.
+  if(typeof loadConnectionsPane==='function')loadConnectionsPane();
   // Browse first; heavy catalogue views load only when visited.
   const sources=loadSources().catch(e=>toast('Unable to load source filters: '+e.message));
   const browse=(async()=>{if(restored.needsSourceInventory)await sources;if(navigationGeneration!==initialGeneration)return;return loadActiveTab(restored.tab);})().catch(e=>toast(e.message));
