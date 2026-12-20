@@ -144,7 +144,7 @@ internal sealed partial class ApplicationRuntime
         catch (Exception error) when (error is Core.Settings.ConfigurationException or IOException or UnauthorizedAccessException or ArgumentException)
         { return Service("Metadata providers", "degraded", "The metadata provider connections could not be read."); }
         // An enabled connection whose secrets cannot be read is "degraded", not "off" or "ready" (the matcher runs without it).
-        var unusable = new[] { "anilist", "mangaupdates", "mangadex" }.SelectMany(type =>
+        var unusable = new[] { "anilist", "mangaupdates", "mangadex", "myanimelist", "kitsu", "mangabaka", "bangumi" }.SelectMany(type =>
         {
             try { return _connections?.Unusable(type) ?? []; }
             catch (Exception error) when (error is Core.Settings.ConfigurationException or IOException or UnauthorizedAccessException) { return (IReadOnlyList<string>)[error.Message]; }

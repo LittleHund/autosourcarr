@@ -90,3 +90,45 @@ public sealed class MangaDexConnectionType : MetadataConnectionType
     protected override string TokenHelp => "A MangaDex personal-client access token; searches work without one.";
     protected override IMetadataProviderClient Create(HttpMessageHandler http, MetadataClientOptions options) => new MangaDexClient(http, options);
 }
+
+// ---- 0.6.0: META-8, more providers. Each is off until its connection is enabled or it is named in METADATA_IDENTITY_PROVIDERS. ----
+
+public sealed class MyAnimeListConnectionType : MetadataConnectionType
+{
+    public override string Type => "myanimelist";
+    public override string Label => "MyAnimeList (Jikan)";
+    public override string Purpose => "Looks up MyAnimeList titles, alternative names, authors, year, type and covers through the public Jikan API to identify catalogue entries (at most 3 requests per second and 60 per minute).";
+    protected override Uri DefaultBaseUri => JikanClient.DefaultBaseUri;
+    protected override string TokenHelp => "Not used: Jikan needs no key.";
+    protected override IMetadataProviderClient Create(HttpMessageHandler http, MetadataClientOptions options) => new JikanClient(http, options);
+}
+
+public sealed class KitsuConnectionType : MetadataConnectionType
+{
+    public override string Type => "kitsu";
+    public override string Label => "Kitsu";
+    public override string Purpose => "Looks up Kitsu titles, alternative names, staff, year, type, covers and Kitsu's links to MyAnimeList, AniList and MangaUpdates to identify catalogue entries.";
+    protected override Uri DefaultBaseUri => KitsuClient.DefaultBaseUri;
+    protected override string TokenHelp => "A Kitsu access token; searches work without one (adult titles are hidden without it).";
+    protected override IMetadataProviderClient Create(HttpMessageHandler http, MetadataClientOptions options) => new KitsuClient(http, options);
+}
+
+public sealed class MangaBakaConnectionType : MetadataConnectionType
+{
+    public override string Type => "mangabaka";
+    public override string Label => "MangaBaka";
+    public override string Purpose => "Looks up MangaBaka series, titles, authors, year, type and its links to AniList, MyAnimeList, Kitsu and MangaUpdates to identify catalogue entries (free for personal, non-commercial use; 30 searches per minute).";
+    protected override Uri DefaultBaseUri => MangaBakaClient.DefaultBaseUri;
+    protected override string TokenHelp => "Not used: the public endpoints need no key.";
+    protected override IMetadataProviderClient Create(HttpMessageHandler http, MetadataClientOptions options) => new MangaBakaClient(http, options);
+}
+
+public sealed class BangumiConnectionType : MetadataConnectionType
+{
+    public override string Type => "bangumi";
+    public override string Label => "Bangumi";
+    public override string Purpose => "Looks up Bangumi book subjects (original and Chinese titles, aliases, authors, year, covers) to identify catalogue entries. Names are in their original script.";
+    protected override Uri DefaultBaseUri => BangumiClient.DefaultBaseUri;
+    protected override string TokenHelp => "A Bangumi access token; searches work without one (adult subjects are hidden without it).";
+    protected override IMetadataProviderClient Create(HttpMessageHandler http, MetadataClientOptions options) => new BangumiClient(http, options);
+}

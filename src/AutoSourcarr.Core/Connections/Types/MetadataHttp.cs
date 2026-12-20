@@ -44,7 +44,8 @@ internal sealed class MetadataHttp : IDisposable
         {
             await Limiter.WaitAsync(Provider, _options.MaxRateWait, cancellationToken).ConfigureAwait(false);
             using var request = build();
-            request.Headers.Accept.ParseAdd("application/json");
+            // 0.6.0: a client may ask for its provider's own JSON type (Kitsu: application/vnd.api+json).
+            if (request.Headers.Accept.Count == 0) request.Headers.Accept.ParseAdd("application/json");
             request.Headers.TryAddWithoutValidation("User-Agent", _options.UserAgent.Length > 0 ? _options.UserAgent : MetadataText.DefaultUserAgent);
             if (_options.Token.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.Token);
             HttpResponseMessage response;

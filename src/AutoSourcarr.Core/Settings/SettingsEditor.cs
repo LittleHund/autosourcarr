@@ -398,7 +398,7 @@ public sealed partial class SettingsEditor
                 HashSet<string>? allowed = field.Type switch
                 {
                     "translation_languages" => ["ja", "ko", "zh"],
-                    "providers" => ["mangadex", "anilist", "mangaupdates", "kitsu", "myanimelist", "comicvine"],
+                    "providers" => ["mangadex", "anilist", "mangaupdates", "kitsu", "myanimelist", "comicvine", "mangabaka", "bangumi"],
                     _ => null
                 };
                 if (parts.Length == 0 || parts.Any(part => !Identifier().IsMatch(part) || (allowed is not null && !allowed.Contains(part))))

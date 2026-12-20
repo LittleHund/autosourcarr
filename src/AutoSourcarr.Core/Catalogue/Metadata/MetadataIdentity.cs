@@ -31,6 +31,7 @@ public sealed class MetadataIdentityResolver : IDuplicateHydration, IImportIdent
     {
         ["mangadex"] = ("MangaDex", "edition"), ["anilist"] = ("AniList", "work"), ["mangaupdates"] = ("MangaUpdates", "edition"),
         ["kitsu"] = ("Kitsu", "work"), ["myanimelist"] = ("MyAnimeList (Jikan)", "work"), ["comicvine"] = ("Comic Vine", "edition"),
+        ["mangabaka"] = ("MangaBaka", "work"), ["bangumi"] = ("Bangumi", "work"), // 0.6.0: META-8
     };
 
     private readonly SqliteDatabase _database;
@@ -145,11 +146,25 @@ public sealed class MetadataIdentityResolver : IDuplicateHydration, IImportIdent
         var unresolved = providers.Select(client => client.Provider).ToHashSet(StringComparer.Ordinal);
         var accepted = new Dictionary<string, (MetadataCandidate Candidate, double Score, string Reason)>(StringComparer.Ordinal);
         var errors = new JsonObject(); var ambiguous = new SortedSet<string>(StringComparer.Ordinal);
+        // 0.6.0 (META-8): published cross-links. A link whose record was fetched and refused (or is unknown there) is
+        // recorded here and never stored; "followed" keeps one fetch per link and resolve.
+        var refused = new JsonArray(); var notUsed = new HashSet<(string Provider, string Id)>(); var followed = new HashSet<(string From, string Provider, string Id)>();
         foreach (var query in queries)
         {
             if (unresolved.Count == 0) break;
-            var batch = providers.Where(client => unresolved.Contains(client.Provider)).ToArray();
-            var answers = await Task.WhenAll(batch.Select(client => SearchAsync(client, query, force, cancellationToken))).ConfigureAwait(false);
+            // The providers that publish links to others are asked first, so a linked provider's record is fetched by its
+            // id instead of being searched by title; the rest is searched only when no usable link named it.
+            foreach (var publishers in new[] { true, false })
+            {
+                var batch = providers.Where(client => unresolved.Contains(client.Provider) && LinkPublishers.Contains(client.Provider) == publishers).ToArray();
+                if (batch.Length == 0) continue;
+                Take(await Task.WhenAll(batch.Select(client => SearchAsync(client, query, force, cancellationToken))).ConfigureAwait(false));
+                await FollowLinksAsync().ConfigureAwait(false);
+            }
+        }
+
+        void Take((string Provider, IReadOnlyList<MetadataCandidate> Rows, string? Error)[] answers)
+        {
             foreach (var (provider, rows, error) in answers)
             {
                 // A timeout or 429 on a better query stays reported (hard rule 3): a later, weaker query that finds nothing
@@ -172,6 +187,36 @@ public sealed class MetadataIdentityResolver : IDuplicateHydration, IImportIdent
                 unresolved.Remove(provider); errors.Remove(provider);
             }
         }
+
+        // Provider A's accepted record says "my id X is provider B's id Y": B's record Y is fetched directly and checked
+        // like any candidate (CrossLinkScore) before it is accepted. Repeats while a newly accepted record names more.
+        async Task FollowLinksAsync()
+        {
+            for (var progress = true; progress && unresolved.Count != 0;)
+            {
+                progress = false;
+                foreach (var (publisher, item) in accepted.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToArray())
+                    foreach (var (target, value) in item.Candidate.Links.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                    {
+                        var external = value.Trim();
+                        if (external.Length == 0 || !unresolved.Contains(target) || !followed.Add((publisher, target, external))) continue;
+                        var (record, error) = await GetAsync(providers.First(client => client.Provider == target), external, force, cancellationToken).ConfigureAwait(false);
+                        // A timeout or rate limit says nothing about the link (hard rule 3): the provider stays unresolved and is searched by title.
+                        if (error is not null) { errors[target] = error; continue; }
+                        var (score, reason) = record is null ? (0, "the provider does not know this id")
+                            : !settings.MetadataIdentityIncludeAdult && record.Adult ? (0, "adult record excluded")
+                            : CrossLinkScore(native, item.Candidate, record, bootstrap, settings.MetadataIdentityMinScore, settings.MetadataIdentityDescriptionThreshold);
+                        if (score <= 0)
+                        {
+                            notUsed.Add((target, external));
+                            refused.Add(new JsonObject { ["from"] = publisher, ["from_id"] = item.Candidate.ExternalId, ["provider"] = target, ["external_id"] = external, ["reason"] = reason });
+                            continue;
+                        }
+                        accepted[target] = (record!, score, "crossref-checked:" + publisher + " " + reason);
+                        unresolved.Remove(target); errors.Remove(target); progress = true;
+                    }
+            }
+        }
         if (accepted.Count != 0)
         {
             var titles = new List<(string Title, string Language, string Kind, string Source)>();
@@ -184,6 +229,8 @@ public sealed class MetadataIdentityResolver : IDuplicateHydration, IImportIdent
                     foreach (var (provider, external) in candidate.Links.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                     {
                         if (!Specs.ContainsKey(provider) || external.Trim().Length == 0) continue;
+                        // 0.6.0: a refused link is not stored, and a provider whose own record was accepted keeps that record.
+                        if (notUsed.Contains((provider, external.Trim())) || accepted.ContainsKey(provider)) continue;
                         Upsert(session, id, new MetadataCandidate
                         {
                             Provider = provider, ExternalId = external.Trim(),
@@ -201,8 +248,41 @@ public sealed class MetadataIdentityResolver : IDuplicateHydration, IImportIdent
             ["entry_id"] = id, ["enabled"] = true, ["matched"] = accepted.Count,
             ["providers_checked"] = new JsonArray(providers.Select(client => (JsonNode)JsonValue.Create(client.Provider)).ToArray()),
             ["provider_errors"] = errors, ["ambiguous_bootstrap_providers"] = new JsonArray(ambiguous.Select(name => (JsonNode)JsonValue.Create(name)).ToArray()),
-            ["bootstrap_title"] = bootstrap, ["links"] = Links(id),
+            ["bootstrap_title"] = bootstrap, ["crossrefs_refused"] = refused, ["links"] = Links(id),
         };
+    }
+
+    /// <summary>0.6.0: the providers whose records name other providers' ids (MetadataCandidate.Links).</summary>
+    private static readonly HashSet<string> LinkPublishers = new(StringComparer.Ordinal) { "mangadex", "anilist", "kitsu", "mangabaka" };
+
+    /// <summary>
+    /// 0.6.0 (META-8): the check of a record fetched through a published cross-link. It is a candidate like any other
+    /// (<see cref="CandidateScore"/>: the 0.94 title floor against the entry's native titles, author conflict), and it must
+    /// also agree with the record that published the link: creators, year (more than one apart is another publication) and
+    /// type (a novel is not its comic). The id alone proves nothing.
+    /// </summary>
+    public static (double Score, string Reason) CrossLinkScore(JsonObject native, MetadataCandidate publisher, MetadataCandidate record, string bootstrapTitle,
+        double minimumScore, double descriptionThreshold)
+    {
+        ArgumentNullException.ThrowIfNull(publisher); ArgumentNullException.ThrowIfNull(record);
+        var (score, reason) = CandidateScore(native, record, bootstrapTitle, minimumScore, descriptionThreshold);
+        if (score <= 0) return (0, reason);
+        var from = string.Join(", ", publisher.Authors.Concat(publisher.Artists).Distinct(StringComparer.OrdinalIgnoreCase));
+        var to = string.Join(", ", record.Authors.Concat(record.Artists).Distinct(StringComparer.OrdinalIgnoreCase));
+        if (from.Length != 0 && to.Length != 0 && TextMatcher.NameSimilarity(from, to) < 0.30) return (0, reason + " - creator conflict with " + publisher.Provider);
+        if (publisher.Year is { } a && record.Year is { } b && Math.Abs(a - b) > 1)
+            return (0, reason + " - year conflict with " + publisher.Provider + " (" + a.ToString(CultureInfo.InvariantCulture) + "/" + b.ToString(CultureInfo.InvariantCulture) + ")");
+        var left = Kind(publisher.MediaType); var right = Kind(record.MediaType);
+        if (left.Length != 0 && right.Length != 0 && left != right) return (0, reason + " - type conflict with " + publisher.Provider + " (" + left + "/" + right + ")");
+        return (score, reason);
+    }
+
+    /// <summary>novel or comic from a provider's type text; empty when it says neither (MangaDex gives a demographic).</summary>
+    private static string Kind(string mediaType)
+    {
+        var text = mediaType.Trim().ToLowerInvariant().Replace('_', ' ').Replace('-', ' ');
+        if (text.Contains("novel", StringComparison.Ordinal)) return "novel";
+        return text is "manga" or "manhwa" or "manhua" or "one shot" or "oneshot" or "doujin" or "doujinshi" or "oel" or "comic" or "webtoon" ? "comic" : "";
     }
 
     /// <summary>
@@ -313,6 +393,32 @@ public sealed class MetadataIdentityResolver : IDuplicateHydration, IImportIdent
             if (!settings.MetadataIdentityIncludeAdult) rows = rows.Where(row => !row.Adult).ToArray();
             CacheWrite(client.Provider, key, query, rows);
             return (client.Provider, rows, null);
+        }
+        finally { _slots.Release(); }
+    }
+
+    /// <summary>
+    /// 0.6.0: one record by its provider id, for a published cross-link. Cached like a search under the key "id:" + id (an
+    /// unknown id is an empty answer, retried after 30 minutes); a failure is never cached and is not "unknown".
+    /// </summary>
+    private async Task<(MetadataCandidate? Record, string? Error)> GetAsync(IMetadataProviderClient client, string external, bool force, CancellationToken cancellationToken)
+    {
+        var settings = _settings();
+        var key = "id:" + external;
+        if (!force && CacheRead(client.Provider, key) is { } cached) return (cached.FirstOrDefault(), null);
+        await _slots.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, settings.MetadataIdentityOverallTimeout)));
+            MetadataCandidate? record;
+            try { record = await client.GetAsync(external, deadline.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return (null, "timed out"); }
+            catch (ArgumentException) { return (null, null); } // not an id of that provider (an old or foreign id form): nothing to fetch
+            catch (Exception error) when (error is MetadataProviderException or HttpRequestException or JsonException or InvalidDataException or TimeoutException)
+            { return (null, error.Message.Length != 0 ? error.Message : error.GetType().Name); }
+            CacheWrite(client.Provider, key, key, record is null ? [] : [record]);
+            return (record, null);
         }
         finally { _slots.Release(); }
     }

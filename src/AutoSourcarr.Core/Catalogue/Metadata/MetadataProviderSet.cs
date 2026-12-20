@@ -7,14 +7,15 @@ using AutoSourcarr.Core.Settings;
 namespace AutoSourcarr.Core.Catalogue.Metadata;
 
 /// <summary>
-/// The metadata provider clients identity resolution uses: for AniList, MangaUpdates and MangaDex the first enabled
+/// The metadata provider clients identity resolution uses: for each provider with a client (AniList, MangaUpdates, MangaDex; 0.6.0: MyAnimeList, Kitsu, MangaBaka, Bangumi) the first enabled
 /// connection of that type (phase 7 ConnectionStore), otherwise the public endpoint when the provider is listed in
 /// METADATA_IDENTITY_PROVIDERS. Clients are rebuilt when the connections change; replaced clients are disposed with the
 /// set (a lookup may still be using one). Each client paces itself with its provider's shared rate limiter.
 /// </summary>
 public sealed class MetadataProviderSet : IDisposable
 {
-    private static readonly MetadataConnectionType[] Types = [new AniListConnectionType(), new MangaUpdatesConnectionType(), new MangaDexConnectionType()];
+    private static readonly MetadataConnectionType[] Types = [new AniListConnectionType(), new MangaUpdatesConnectionType(), new MangaDexConnectionType(),
+        new MyAnimeListConnectionType(), new KitsuConnectionType(), new MangaBakaConnectionType(), new BangumiConnectionType()]; // 0.6.0: META-8
     private readonly Func<string, IReadOnlyList<ConnectionConfig>> _enabled;
     private readonly Func<AutoSourcarrSettings> _settings;
     private readonly HttpMessageHandler _handler;

@@ -53,6 +53,7 @@ AutoSourcarr.Tests.Sources.SuwayomiLibraryTests.Register(suite);
 AutoSourcarr.Tests.Connections.ConnectionStoreTests.Register(suite);
 AutoSourcarr.Tests.Connections.ConnectionsV1EndpointsTests.Register(suite);
 AutoSourcarr.Tests.Connections.IntegrationConnectionTests.Register(suite);
+AutoSourcarr.Tests.Connections.MetadataProviderTests.Register(suite);
 AutoSourcarr.Tests.Connections.SuwayomiChangeFeedTests.Register(suite);
 AutoSourcarr.Tests.Connections.SolverConnectionTests.Register(suite);
 AutoSourcarr.Tests.Sources.SourceHostWebViewIntegrationTests.Register(suite);
