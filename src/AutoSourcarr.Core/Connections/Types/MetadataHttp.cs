@@ -97,7 +97,14 @@ internal sealed class MetadataHttp : IDisposable
     {
         try
         {
-            var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            // 0.6.0: at most 8 KiB of an error body is read (the 8 MiB limit covers success bodies only; only 200 characters are shown).
+            var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            string text;
+            await using (stream.ConfigureAwait(false))
+            {
+                var buffer = new byte[8192]; var length = await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+                text = System.Text.Encoding.UTF8.GetString(buffer, 0, length);
+            }
             text = MetadataText.Plain(text.Length > 2000 ? text[..2000] : text);
             return text.Length > 200 ? text[..200] : text;
         }

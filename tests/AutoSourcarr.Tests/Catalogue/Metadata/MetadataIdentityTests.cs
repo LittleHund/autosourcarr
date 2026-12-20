@@ -40,8 +40,40 @@ public static class MetadataIdentityTests
         Links = links ?? new Dictionary<string, string>(),
     };
 
+    private sealed class CountingBody(byte[] data) : MemoryStream(data)
+    {
+        public long Served;
+        public override int Read(byte[] buffer, int offset, int count) { var read = base.Read(buffer, offset, count); Served += read; return read; }
+    }
+    private sealed class ErrorHandler(Stream body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError) { Content = new StreamContent(body) });
+    }
+
     public static void Register(TestSuite suite)
     {
+        suite.Add("catalogue metadata identity: a provider's HTTP time limit is that provider's error and keeps the other answers; an error body is read with a cap", () =>
+        {
+            using var temp = new Sandbox();
+            using var database = new SqliteDatabase(new AutoSourcarrSettings { DataDir = temp.Path });
+            new SchemaMigrator(database).Initialize();
+            MatchingFixtures.Source(database, "1", "Alpha", "en");
+            var entry = MatchingFixtures.Entry(database, "Witch Hat Atelier", "Kamome Shirahama");
+            MatchingFixtures.Record(database, entry, "1", 11, "Witch Hat Atelier", "Kamome Shirahama");
+            var anilist = new FakeProvider("anilist", _ => [Candidate("anilist", "100", "Witch Hat Atelier", "Kamome Shirahama")]);
+            var slow = new FakeProvider("mangadex", _ => throw new TimeoutException("mangadex: no answer within 15 s"));
+            var settings = new AutoSourcarrSettings { DataDir = temp.Path };
+            var resolver = new MetadataIdentityResolver(database, new object(), () => settings, () => [anilist, slow]);
+            var result = resolver.ResolveAsync(entry, force: false, CancellationToken.None).GetAwaiter().GetResult();
+            Check.Equal(1, result["matched"]!.GetValue<int>());
+            Check.True(result["provider_errors"]!["mangadex"]!.GetValue<string>().Contains("no answer within", StringComparison.Ordinal));
+
+            var body = new CountingBody(Enumerable.Repeat((byte)'x', 1024 * 1024).ToArray());
+            using var http = new MetadataHttp("anilist", new ErrorHandler(body), new MetadataClientOptions { BaseUri = new Uri("http://metadata-error.test/"), Limiter = new TokenBucketLimiter(1000, TimeSpan.FromSeconds(1)) }, new TokenBucketLimiter(1000, TimeSpan.FromSeconds(1)));
+            var error = Check.Throws<MetadataProviderException>(() => http.SendAsync(() => new HttpRequestMessage(HttpMethod.Get, "http://metadata-error.test/x"), CancellationToken.None).GetAwaiter().GetResult());
+            Check.True(error.Message.Contains("HTTP 500", StringComparison.Ordinal), error.Message); Check.True(body.Served <= 16 * 1024, "read " + body.Served + " bytes of the error body");
+        });
         suite.Add("catalogue metadata identity: strict native evidence, crossrefs, titles and the provider cache", () =>
         {
             using var temp = new Sandbox();

@@ -90,6 +90,9 @@ abstract class AutoSourcarr : HttpSource(), ConfigurableSource, UnmeteredSource 
             }
             chain.proceed(keyed)
         }
+        // 0.6.0: outside the preparing interceptor, so it sees that interceptor's final answer. HttpSource rejects non-2xx
+        // responses before calling our parser, so the readable text for 401, 409, 502 and 503 has to be given here.
+        .addInterceptor(ReaderStatusInterceptor({ baseUrl }, { apiPrefix }, { slot }))
         // HttpSource rejects non-2xx responses before calling our parser. Handle
         // the bounded catalogue-preparation protocol at the transport boundary.
         .addInterceptor(ReaderPreparingInterceptor({ baseUrl }, { apiPrefix }))
@@ -372,6 +375,51 @@ abstract class AutoSourcarr : HttpSource(), ConfigurableSource, UnmeteredSource 
             return if (!url.isHttps && !isLocalHost(url.host)) "$address (http to a non-local address: the reader key is not sent; use https://)" else address
         }
         private val SLOT_SUFFIX = Regex("""\((\d+)\)$""")
+    }
+}
+
+/**
+ * 0.6.0: turns this server's 401, 409, 502 and 503 answers into a message the reader app shows instead of "HTTP error 503".
+ * Only for calls to the slot's own address and API prefix; the server's short JSON "detail" is used when there is one.
+ */
+internal class ReaderStatusInterceptor(
+    private val baseUrl: () -> String,
+    private val apiPrefix: () -> String,
+    private val slot: () -> Int,
+) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val response = chain.proceed(request)
+        if (response.code != 401 && response.code != 409 && response.code != 502 && response.code != 503) return response
+        val origin = baseUrl().toHttpUrlOrNull() ?: return response
+        val target = request.url
+        val pathPrefix = origin.encodedPath.trimEnd('/') + apiPrefix().trimEnd('/') + "/"
+        if (target.scheme != origin.scheme || target.host != origin.host || target.port != origin.port ||
+            !target.encodedPath.startsWith(pathPrefix)
+        ) {
+            return response
+        }
+        val code = response.code
+        val preparing = response.header("X-AutoSourcarr-Reader-State") == "preparing"
+        // A reverse proxy's own error page is not JSON: then only the status decides the text.
+        val detail = try {
+            (MiniJson.parseObject(response.peekBody(4096L).string())["detail"] as? String)?.trim()
+                ?.takeIf { it.isNotEmpty() && it.length <= 300 }
+        } catch (_: Exception) {
+            null
+        }
+        response.close()
+        throw IOException(
+            when {
+                code == 401 -> "AutoSourcarr server ${slot()} refused the reader key (HTTP 401). Check this server's key in the extension settings."
+                preparing -> "AutoSourcarr catalogue is busy or preparing this page. Retry shortly; requests already in progress are reused."
+                detail != null -> "AutoSourcarr: $detail (HTTP $code)"
+                code == 409 -> "AutoSourcarr cannot serve this right now: no enabled source provides it (HTTP 409)."
+                code == 502 -> "AutoSourcarr or its reverse proxy answered HTTP 502. If AutoSourcarr is running, the source did not " +
+                    "answer; see its error list."
+                else -> "AutoSourcarr is busy or not ready (HTTP 503). Try again shortly."
+            },
+        )
     }
 }
 

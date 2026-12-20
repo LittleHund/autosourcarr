@@ -303,7 +303,9 @@ public sealed class MetadataIdentityResolver : IDuplicateHydration, IImportIdent
             IReadOnlyList<MetadataCandidate> rows;
             try { rows = await client.SearchAsync(query, Math.Max(1, settings.MetadataIdentityResultsPerProvider), deadline.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return (client.Provider, Array.Empty<MetadataCandidate>(), "timed out"); }
-            catch (Exception error) when (error is MetadataProviderException or HttpRequestException or JsonException or InvalidDataException)
+            // 0.6.0: TimeoutException is the provider client's own HTTP time limit (MetadataHttp); when the overall limit is set
+            // above it, it used to escape here and drop the other providers' answers of the same resolve.
+            catch (Exception error) when (error is MetadataProviderException or HttpRequestException or JsonException or InvalidDataException or TimeoutException)
             {
                 // A failure is not an empty answer: keep the previous cache untouched (released behaviour).
                 return (client.Provider, Array.Empty<MetadataCandidate>(), error.Message.Length != 0 ? error.Message : error.GetType().Name);

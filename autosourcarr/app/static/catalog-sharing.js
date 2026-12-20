@@ -42,11 +42,24 @@
       for(const row of result.items){const tr=document.createElement('tr');for(const text of [row.title,row.action==='batch'?'Reuse within this file':row.action,row.target_ids.length?row.target_ids.map(id=>'#'+id).join(', '):row.message]){const cell=document.createElement('td');cell.textContent=text;tr.append(cell);}table.querySelector('tbody').append(tr);}
       const total=result.item_total??result.items.length;paragraph(host,`${total?result.offset+1:0}–${Math.min(total,result.offset+result.items.length)} of ${total} preview rows. All records are checked on the server.`);
       const pager=document.createElement('div');pager.className='riToolActions';host.append(pager);
-      if(result.offset)pager.append(button('Previous preview rows',()=>pagePreview(Math.max(0,result.offset-result.limit))));
-      if(result.offset+result.items.length<total)pager.append(button('More preview rows',()=>pagePreview(result.offset+result.limit)));
+      const choiceAt=result.decision_offset||0;
+      if(result.offset)pager.append(button('Previous preview rows',()=>pagePreview(Math.max(0,result.offset-result.limit),choiceAt)));
+      if(result.offset+result.items.length<total)pager.append(button('More preview rows',()=>pagePreview(result.offset+result.limit,choiceAt)));
+      // 0.6.0: every saved choice of the file can be read before adding it, with counts per kind for the whole file.
+      const choices=result.decisions||[],choiceTotal=result.decision_total??choices.length;
+      if(choiceTotal){
+        const stateText={ready:'applied when added',after_import:'applied once its entry is added',pending:'kept for review',conflict:'not applied (a local choice wins)',applied:'already applied',ignored:'ignored here'};
+        paragraph(host,'Saved choices in this file: '+Object.entries(result.decision_counts||{}).map(([kind,states])=>kind+' — '+Object.entries(states).map(([state,count])=>count+' '+(stateText[state]||state)).join(', ')).join(' · ')+'.','notice');
+        const choiceWrap=document.createElement('div');choiceWrap.className='riTableScroll';const choiceTable=document.createElement('table');choiceTable.className='riShareTable';choiceTable.innerHTML='<thead><tr><th>Saved choice</th><th>What adding the file does</th><th>Reason</th></tr></thead><tbody></tbody>';choiceWrap.append(choiceTable);host.append(choiceWrap);
+        for(const row of choices){const tr=document.createElement('tr');for(const text of [row.kind,stateText[row.after_import?'after_import':row.state]||row.state,row.message||'']){const cell=document.createElement('td');cell.textContent=text;tr.append(cell);}choiceTable.querySelector('tbody').append(tr);}
+        paragraph(host,`${choiceAt+1}–${Math.min(choiceTotal,choiceAt+choices.length)} of ${choiceTotal} saved choices.`);
+        const choicePager=document.createElement('div');choicePager.className='riToolActions';host.append(choicePager);
+        if(choiceAt)choicePager.append(button('Previous saved choices',()=>pagePreview(result.offset,Math.max(0,choiceAt-result.limit))));
+        if(choiceAt+choices.length<choiceTotal)choicePager.append(button('More saved choices',()=>pagePreview(result.offset,choiceAt+result.limit)));
+      }
       busy(false);
     }
-    async function pagePreview(offset){if(writing||!stage)return;const own=previewGeneration,epoch=writeEpoch,current=stage;try{const result=await api('/api/v1/catalog-sharing/stages/'+current.id+'?offset='+offset,{signal,suppressClientError:true});if(alive()&&own===previewGeneration&&epoch===writeEpoch&&!writing){stage={...result,id:current.id};renderPreview(stage);}}catch(error){if(alive()&&epoch===writeEpoch&&!writing)status(error.message);}}
+    async function pagePreview(offset,decisionOffset=0){if(writing||!stage)return;const own=previewGeneration,epoch=writeEpoch,current=stage;try{const result=await api('/api/v1/catalog-sharing/stages/'+current.id+'?offset='+offset+'&decision_offset='+decisionOffset,{signal,suppressClientError:true});if(alive()&&own===previewGeneration&&epoch===writeEpoch&&!writing){stage={...result,id:current.id};renderPreview(stage);}}catch(error){if(alive()&&epoch===writeEpoch&&!writing)status(error.message);}}
     async function preview(){
       if(writing)return;const file=queue[fileIndex];if(!file){status('Choose exported catalogue files first.');return;}
       if(!file.size||file.size>64*1024*1024){status('Choose a nonempty catalogue file up to 64 MiB.');return;}

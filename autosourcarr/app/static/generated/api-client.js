@@ -815,7 +815,7 @@
        */
       getCatalogueSharingStatus(options) { return call('GET', '/api/v1/catalog-sharing/status', undefined, options); },
       /**
-       * A staged preview page (state preview, stale or applied with its result). Optional query for the UI: offset, limit (1-200).
+       * A staged preview page (state preview, stale or applied with its result). Optional query for the UI: offset, limit (1-200), decision_offset (pages the saved choices; decision_counts covers the whole file).
        * GET /api/v1/catalog-sharing/stages/{stageId}
        * @param {string} stageId
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`

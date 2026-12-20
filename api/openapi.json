@@ -1330,7 +1330,7 @@
     "/api/v1/catalog-sharing/stages/{stageId}": {
       "get": {
         "operationId": "getCatalogueStage",
-        "summary": "A staged preview page (state preview, stale or applied with its result). Optional query for the UI: offset, limit (1-200).",
+        "summary": "A staged preview page (state preview, stale or applied with its result). Optional query for the UI: offset, limit (1-200), decision_offset (pages the saved choices; decision_counts covers the whole file).",
         "parameters": [
           {
             "name": "stageId",

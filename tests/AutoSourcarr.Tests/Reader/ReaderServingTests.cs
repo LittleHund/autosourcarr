@@ -342,7 +342,8 @@ public static class ReaderServingTests
         using var setup = new Setup(http: true); var client = setup.Client!;
         Check.Equal(HttpStatusCode.Unauthorized, client.GetAsync("/api/reader/v1/chapters/51/pages").GetAwaiter().GetResult().StatusCode);
         var response = setup.Request(HttpMethod.Get, "/api/reader/v1/chapters/51/pages", reader: true); Check.Equal(HttpStatusCode.OK, response.StatusCode);
-        Check.Equal("http://localhost/api/v1/pages/61/0", Body(response)["pages"]![0]!.GetValue<string>());
+        // 0.6.0: relative, so a reverse proxy's scheme, host and sub-path cannot make it wrong; the reader app adds its own address and prefix.
+        Check.Equal("/api/v1/pages/61/0", Body(response)["pages"]![0]!.GetValue<string>());
         // 0.6.0: a chapter without a serving candidate is 409 with the reason, not 503 "source host unavailable".
         setup.Database.Write(DatabaseFile.Origins, session => session.Execute(
             "INSERT INTO virtual_chapters(id,entry_id,chapter_key,chapter_number,display_name,created_at,updated_at) VALUES(59,41,'n:9',9,'No candidate','now','now')"));
@@ -359,7 +360,15 @@ public static class ReaderServingTests
         Check.Equal(HttpStatusCode.NotFound, setup.Request(HttpMethod.Get, "/api/reader/v1/admin/profiles/41", reader: true).StatusCode);
         Check.Equal(HttpStatusCode.OK, setup.Request(HttpMethod.Put, "/api/admin/profiles/41", admin: true, body: new JsonObject { ["profile"] = new JsonObject { ["sources"] = new JsonArray(Source) }, ["revision"] = 0 }).StatusCode);
         Check.Equal(HttpStatusCode.Conflict, setup.Request(HttpMethod.Put, "/api/admin/profiles/41", admin: true, body: new JsonObject { ["profile"] = new JsonObject(), ["revision"] = 0 }).StatusCode);
-        Check.Equal(HttpStatusCode.NotFound, setup.Request(HttpMethod.Get, "/api/v1/chapters/999").StatusCode); Check.Equal(0, setup.Unexpected);
+        Check.Equal(HttpStatusCode.NotFound, setup.Request(HttpMethod.Get, "/api/v1/chapters/999").StatusCode);
+        // 0.6.0: a page image failure answers only the kind of error: the source's own answer is 502, an app-side failure 503.
+        setup.Source.Open = _ => throw new HttpRequestException("upstream-private.internal refused", null, HttpStatusCode.Forbidden);
+        var refused = setup.Request(HttpMethod.Get, "/api/reader/v1/pages/61/0", reader: true); var refusedText = refused.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+        Check.Equal(HttpStatusCode.BadGateway, refused.StatusCode); Check.True(refusedText.Contains("HttpRequestException", StringComparison.Ordinal) && !refusedText.Contains("upstream-private", StringComparison.Ordinal), refusedText);
+        setup.Source.Open = _ => throw new IOException("/private/path is full");
+        var local = setup.Request(HttpMethod.Get, "/api/reader/v1/pages/61/0", reader: true); var localText = local.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+        Check.Equal(HttpStatusCode.ServiceUnavailable, local.StatusCode); Check.True(!localText.Contains("/private/path", StringComparison.Ordinal), localText);
+        Check.Equal(0, setup.Unexpected);
     }
 
     private static void CatalogueWire()

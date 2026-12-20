@@ -123,6 +123,30 @@ public static class CatalogueSharingTests
             using var b = new World(); Add(b, Encoding.UTF8.GetBytes(CatalogueFormat.Canonical(bundle))); Check.Equal("needs-review", b.Scalar("SELECT decision FROM portable_identity_reviews") as string);
             var before = b.Scalar("SELECT COUNT(*) FROM catalogue_decisions"); Add(b, b.Dump()); Check.Equal(before, b.Scalar("SELECT COUNT(*) FROM catalogue_decisions"));
         });
+        suite.Add("catalogue sharing: the preview counts and pages every saved choice, marks those applied once the file is added, and a changed staged file is refused", () =>
+        {
+            using var a = new World(); a.Native("First local work", "/one", 11); a.Native("Second local work", "/two", 12); a.ManualTitle(1, "Manual first work");
+            a.Write(c => { c.Execute("INSERT INTO duplicate_reviews VALUES(1,2,'not_duplicate','now')"); return 0; });
+            var raw = a.Dump(); var total = CatalogueFormat.Decode(raw)["decisions"]!.AsArray().Count; Check.True(total >= 2, "fixture has several choices");
+            using var b = new World(); var stage = b.Exchange.Preview(raw); var id = S(stage, "id");
+            Check.Equal(total, stage["decision_total"]!.GetValue<int>());
+            var counts = stage["decision_counts"]!.AsObject(); Check.Equal(total, counts.Sum(kind => kind.Value!.AsObject().Sum(state => state.Value!.GetValue<int>())));
+            // Nothing is mapped on B yet: the title choice is not "ready" now, but Apply applies it after adding the entry.
+            var expected = counts["title"]!["after_import"]!.GetValue<int>(); Check.Equal(1, expected);
+            var seen = new List<string>();
+            for (var offset = 0; offset < total; offset++)
+            {
+                var page = b.Exchange.Stage(id, limit: 1, decisionOffset: offset); Check.Equal("preview", S(page, "state")); Check.Equal(1, page["decisions"]!.AsArray().Count);
+                Check.Equal(offset, page["decision_offset"]!.GetValue<int>()); seen.Add(S(page["decisions"]![0]!, "digest"));
+            }
+            Check.Equal(total, seen.Distinct(StringComparer.Ordinal).Count()); Check.Throws<ArgumentException>(() => b.Exchange.Stage(id, decisionOffset: -1));
+            // The staged file is part of the revision: swapping its stored bytes after the preview refuses Apply.
+            using var other = new World(); other.Native("Another work", "/other", 21); var second = b.Exchange.Preview(other.Dump());
+            b.Write(c => c.Execute("UPDATE catalogue_exchange_stages SET payload_json=(SELECT payload_json FROM catalogue_exchange_stages WHERE id=$p1) WHERE id=$p0", ("$p0", id), ("$p1", S(second, "id"))));
+            Check.Throws<ArgumentException>(() => b.Exchange.Apply(id, S(stage, "revision"))); Check.Equal(0L, b.Count());
+            stage = b.Exchange.Preview(raw); var result = b.Exchange.Apply(S(stage, "id"), S(stage, "revision"));
+            Check.True(result["decisions_applied"]!.GetValue<int>() >= expected, result.ToJsonString()); Check.Equal("Manual first work", b.Scalar("SELECT title FROM preferred_title_overrides") as string);
+        });
         suite.Add("catalogue sharing: structural review cannot claim success without real journalled task owner", () =>
         {
             using var a = new World(); using var b = new World(); a.Native("Imported target", "/one", 11); var bundle = CatalogueFormat.Decode(a.Dump()); var uid = S(bundle["entries"]![0]!, "uid");
