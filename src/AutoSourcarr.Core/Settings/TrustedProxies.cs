@@ -26,7 +26,8 @@ public static class TrustedProxies
     public const string GatewayHint = "With Docker's default bridge network the gateway is the address every request from outside the Docker network "
         + "appears to come from (published ports, the Docker host itself). So gateway is right when your reverse proxy runs on the Docker host or reaches "
         + "the app through its published port, and wrong when anyone you do not trust can reach the published port directly: they could send the "
-        + "identity header themselves and sign in as anyone. With host networking the gateway is your router: do not use the keyword there.";
+        + "identity header themselves and sign in as anyone. That includes an installed extension, which runs inside this container and can reach "
+        + "the published port through the gateway: trust the gateway only with extensions you trust. With host networking the gateway is your router: do not use the keyword there.";
     public const string GatewayUnknownMessage = "AUTH_TRUSTED_PROXIES says gateway, but this system's default gateway could not be read "
         + "(/proc/net/route, Linux only), so the word matches nothing. Enter the reverse proxy's address instead.";
     private static readonly Lock Gate = new();

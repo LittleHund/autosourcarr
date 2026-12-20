@@ -190,7 +190,7 @@ public sealed class AccountStore
     /// <summary>
     /// 0.6.0: the owner account exists already (made with forms sign-in, or bound to another external name) and the
     /// server's own configuration names the external owner. The same account, with its id and data, takes that name.
-    /// A password it had is kept unused, so going back to forms sign-in does not need a reset.
+    /// A password from forms sign-in is kept, so going back to forms sign-in does not need a reset.
     /// </summary>
     /// <returns>The owner as it was before, or null when it is bound to this name already.</returns>
     public Account? RebindExternalOwner(string name)
@@ -204,6 +204,11 @@ public sealed class AccountStore
             if (before.Source == "external" && string.Equals(before.Name, name, StringComparison.OrdinalIgnoreCase)) return null;
             if (Users().Any(user => !ReferenceEquals(user, owner) && string.Equals(Text(user, "name"), name, StringComparison.OrdinalIgnoreCase)))
                 throw new AccountException("Another account already has the name " + name + ".");
+            // Sessions made under the old sign-in end here. A password stays only when the account came from forms sign-in
+            // (the same person, who may go back to it); one set under another external name belonged to that name and
+            // must not open the login page (AUTH_FALLBACK_METHOD) for the new owner's account.
+            if (before.Source == "external") owner["password_hash"] = "";
+            owner["session_epoch"] = Epoch(owner) + 1;
             owner["name"] = name; owner["source"] = "external";
             Save();
             return before;

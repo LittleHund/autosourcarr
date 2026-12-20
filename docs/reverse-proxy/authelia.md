@@ -62,6 +62,9 @@ outside the Docker network appears to come from (published ports, the Docker hos
 - Wrong: anyone you do not trust can reach the published port directly. They could send `Remote-User` themselves
   and sign in as anyone. Then do not publish the port (or bind it to `127.0.0.1` on the host), or list the proxy
   container's own address instead.
+- An installed extension runs inside the container and can reach the published port through the gateway, so it could
+  send the identity header too. Trust the gateway only with extensions you trust; listing the proxy container's own
+  address does not have this weakness.
 - Wrong with host networking (`network_mode: host`): the gateway is your router.
 
 A proxy in a container on the same Docker network as AutoSourcarr (the usual Nginx Proxy Manager setup with

@@ -70,6 +70,7 @@ public static class AccessControlTests
         suite.Add("trusted proxies: the word gateway is read from /proc/net/route (default route, several routes, none, malformed) and matches only that address", Gateway);
         suite.Add("sign-in: without the fallback an off-proxy request is refused and its identity headers are ignored; admins see where a request came from (auth status, Status)", () => OffProxyWithoutFallback().GetAwaiter().GetResult());
         suite.Add("sign-in: the forms fallback (AUTH_FALLBACK_METHOD) signs in off-proxy with a local password, ignores identity headers there, and a session gives a proxy request no rights", () => FormsFallback().GetAwaiter().GetResult());
+        suite.Add("accounts: rebinding the owner ends its sessions; a forms password stays, a password set under another external name goes", Rebind);
         suite.Add("accounts: a damaged accounts.json never reopens owner setup; a missing config.key is not recreated over saved secrets", Damage);
     }
 
@@ -436,6 +437,22 @@ public static class AccessControlTests
         Check.True(adminKeys!["admin_token"] is null && adminKeys["admin_token_set"]!.GetValue<bool>(), adminKeys.ToJsonString());
         var ownerKeys = await owner.GetFromJsonAsync<JsonObject>("/api/v1/keys");
         Check.True(ownerKeys!["admin_token"]!.GetValue<string>().StartsWith("asa_", StringComparison.Ordinal), "the owner sees the token");
+    }
+
+    private static void Rebind()
+    {
+        using var temp = new Sandbox();
+        var store = new AccountStore(temp.Path);
+        var owner = store.CreateOwner("owner", "owner-password");
+        var session = store.IssueSession(owner.Id);
+        Check.True(store.ValidateSession(session) is not null, "the session is valid before the rebind");
+        Check.True(store.RebindExternalOwner("alice") is not null, "the owner takes the external name");
+        Check.True(store.ValidateSession(session) is null, "a session made before the rebind has ended");
+        Check.True(store.VerifyPassword("alice", "owner-password") is not null, "the forms password is kept");
+        store.SetExternalOwnerPassword(owner.Id, "fallback-password-1");
+        Check.True(store.RebindExternalOwner("bob") is not null, "the owner moves to another external name");
+        Check.True(store.VerifyPassword("bob", "fallback-password-1") is null, "the previous name's password is gone");
+        Check.True(store.RebindExternalOwner("bob") is null, "bound already: nothing changes");
     }
 
     private static void Damage()
