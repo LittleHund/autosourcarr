@@ -1,8 +1,8 @@
 {
   "ok": true,
   "version": "0.6.0",
-  "captured_at": "2026-12-20T17:50:32.0864978+00:00",
-  "instance_id": "d5d369b97f18",
+  "captured_at": "2026-12-20T22:55:23.1555738+00:00",
+  "instance_id": "ecfb3b5c840b",
   "source_host": {
     "ok": true,
     "checked": true,
@@ -67,7 +67,7 @@
     "checked": false,
     "configured": false,
     "url": "",
-    "warning": "Translation is off or not configured (TRANSLATION_MODE, TRANSLATION_API_URL)."
+    "note": "Alternative search names come from the titles the metadata providers publish; a LibreTranslate connection under Connections adds machine translation on top."
   },
   "library": {
     "ok": null,
@@ -107,6 +107,8 @@
       "translated_titles": 0,
       "deleted_entries": 0,
       "deleted_source_records": 0,
+      "identity_reviews_open": 0,
+      "mixed_entries_needs_review": 0,
       "publication_statuses": {}
     },
     "sources": {
@@ -143,10 +145,10 @@
       "database_bytes": 1155592,
       "database_files": 6,
       "data_dir": "/data",
-      "data_bytes": 8944984,
-      "data_files": 154,
-      "total_bytes": 8944984,
-      "total_files": 154,
+      "data_bytes": 8923789,
+      "data_files": 150,
+      "total_bytes": 8923789,
+      "total_files": 150,
       "scanning": false,
       "library_bytes": 0,
       "library_files": 0
@@ -172,7 +174,7 @@
       "continuous_catalog_running": true,
       "continuous_catalog_cursor": {}
     },
-    "captured_at": "2026-12-20T17:50:32.0810766+00:00",
+    "captured_at": "2026-12-20T22:55:23.1495798+00:00",
     "cache_age_seconds": 0
   },
   "errors": {

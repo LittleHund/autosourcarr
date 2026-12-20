@@ -1,77 +1,39 @@
-playwright 1.64.1: expected=156 unexpected=36 flaky=0 skipped=24 duration_s=876
+playwright 1.64.1: expected=192 unexpected=0 flaky=0 skipped=24 duration_s=541
 
 per project (passed/failed/flaky/skipped):
-  desktop-amber-dark: 4/1/0/1
-  desktop-amber-light: 4/1/0/1
-  desktop-blue-dark: 4/1/0/1
-  desktop-blue-light: 4/1/0/1
-  desktop-cyan-dark: 4/1/0/1
-  desktop-cyan-light: 4/1/0/1
-  desktop-emerald-dark: 4/1/0/1
-  desktop-emerald-light: 4/1/0/1
-  desktop-rose-dark: 4/1/0/1
-  desktop-rose-light: 4/1/0/1
-  desktop-violet-dark: 4/1/0/1
-  desktop-violet-light: 4/1/0/1
-  phone-amber-dark: 5/1/0/0
-  phone-amber-light: 5/1/0/0
-  phone-blue-dark: 5/1/0/0
-  phone-blue-light: 5/1/0/0
-  phone-cyan-dark: 5/1/0/0
-  phone-cyan-light: 5/1/0/0
-  phone-emerald-dark: 5/1/0/0
-  phone-emerald-light: 5/1/0/0
-  phone-rose-dark: 5/1/0/0
-  phone-rose-light: 5/1/0/0
-  phone-violet-dark: 5/1/0/0
-  phone-violet-light: 5/1/0/0
-  tablet-amber-dark: 4/1/0/1
-  tablet-amber-light: 4/1/0/1
-  tablet-blue-dark: 4/1/0/1
-  tablet-blue-light: 4/1/0/1
-  tablet-cyan-dark: 4/1/0/1
-  tablet-cyan-light: 4/1/0/1
-  tablet-emerald-dark: 4/1/0/1
-  tablet-emerald-light: 4/1/0/1
-  tablet-rose-dark: 4/1/0/1
-  tablet-rose-light: 4/1/0/1
-  tablet-violet-dark: 4/1/0/1
-  tablet-violet-light: 4/1/0/1
-
-failures (36):
-  FAIL [phone-blue-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-blue-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-amber-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-amber-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-emerald-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-emerald-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-violet-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-violet-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-rose-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-rose-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-cyan-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-cyan-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-blue-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-blue-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-amber-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-amber-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-emerald-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-emerald-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-violet-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-violet-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-rose-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-rose-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-cyan-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-cyan-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-blue-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-blue-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-amber-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-amber-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-emerald-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-emerald-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-violet-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-violet-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-rose-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-rose-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-cyan-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-cyan-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
+  desktop-amber-dark: 5/0/0/1
+  desktop-amber-light: 5/0/0/1
+  desktop-blue-dark: 5/0/0/1
+  desktop-blue-light: 5/0/0/1
+  desktop-cyan-dark: 5/0/0/1
+  desktop-cyan-light: 5/0/0/1
+  desktop-emerald-dark: 5/0/0/1
+  desktop-emerald-light: 5/0/0/1
+  desktop-rose-dark: 5/0/0/1
+  desktop-rose-light: 5/0/0/1
+  desktop-violet-dark: 5/0/0/1
+  desktop-violet-light: 5/0/0/1
+  phone-amber-dark: 6/0/0/0
+  phone-amber-light: 6/0/0/0
+  phone-blue-dark: 6/0/0/0
+  phone-blue-light: 6/0/0/0
+  phone-cyan-dark: 6/0/0/0
+  phone-cyan-light: 6/0/0/0
+  phone-emerald-dark: 6/0/0/0
+  phone-emerald-light: 6/0/0/0
+  phone-rose-dark: 6/0/0/0
+  phone-rose-light: 6/0/0/0
+  phone-violet-dark: 6/0/0/0
+  phone-violet-light: 6/0/0/0
+  tablet-amber-dark: 5/0/0/1
+  tablet-amber-light: 5/0/0/1
+  tablet-blue-dark: 5/0/0/1
+  tablet-blue-light: 5/0/0/1
+  tablet-cyan-dark: 5/0/0/1
+  tablet-cyan-light: 5/0/0/1
+  tablet-emerald-dark: 5/0/0/1
+  tablet-emerald-light: 5/0/0/1
+  tablet-rose-dark: 5/0/0/1
+  tablet-rose-light: 5/0/0/1
+  tablet-violet-dark: 5/0/0/1
+  tablet-violet-light: 5/0/0/1

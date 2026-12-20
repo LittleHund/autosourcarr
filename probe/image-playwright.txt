@@ -1,300 +1,201 @@
-playwright 1.64.1: expected=156 unexpected=36 flaky=0 skipped=24 duration_s=1020
+playwright 1.64.1: expected=192 unexpected=0 flaky=0 skipped=24 duration_s=700
 
 per project (passed/failed/flaky/skipped):
-  desktop-amber-dark: 4/1/0/1
-  desktop-amber-light: 4/1/0/1
-  desktop-blue-dark: 4/1/0/1
-  desktop-blue-light: 4/1/0/1
-  desktop-cyan-dark: 4/1/0/1
-  desktop-cyan-light: 4/1/0/1
-  desktop-emerald-dark: 4/1/0/1
-  desktop-emerald-light: 4/1/0/1
-  desktop-rose-dark: 4/1/0/1
-  desktop-rose-light: 4/1/0/1
-  desktop-violet-dark: 4/1/0/1
-  desktop-violet-light: 4/1/0/1
-  phone-amber-dark: 5/1/0/0
-  phone-amber-light: 5/1/0/0
-  phone-blue-dark: 5/1/0/0
-  phone-blue-light: 5/1/0/0
-  phone-cyan-dark: 5/1/0/0
-  phone-cyan-light: 5/1/0/0
-  phone-emerald-dark: 5/1/0/0
-  phone-emerald-light: 5/1/0/0
-  phone-rose-dark: 5/1/0/0
-  phone-rose-light: 5/1/0/0
-  phone-violet-dark: 5/1/0/0
-  phone-violet-light: 5/1/0/0
-  tablet-amber-dark: 4/1/0/1
-  tablet-amber-light: 4/1/0/1
-  tablet-blue-dark: 4/1/0/1
-  tablet-blue-light: 4/1/0/1
-  tablet-cyan-dark: 4/1/0/1
-  tablet-cyan-light: 4/1/0/1
-  tablet-emerald-dark: 4/1/0/1
-  tablet-emerald-light: 4/1/0/1
-  tablet-rose-dark: 4/1/0/1
-  tablet-rose-light: 4/1/0/1
-  tablet-violet-dark: 4/1/0/1
-  tablet-violet-light: 4/1/0/1
-
-failures (36):
-  FAIL [phone-blue-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-blue-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-amber-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-amber-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-emerald-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-emerald-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-violet-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-violet-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-rose-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-rose-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-cyan-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [phone-cyan-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-blue-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-blue-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-amber-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-amber-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-emerald-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-emerald-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-violet-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-violet-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-rose-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-rose-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-cyan-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [tablet-cyan-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-blue-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-blue-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-amber-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-amber-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-emerald-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-emerald-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-violet-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-violet-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-rose-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-rose-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-cyan-dark] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
-  FAIL [desktop-cyan-light] popups.spec.js > Run setup again opens the full-page setup, which works with the keyboard and can be left: Error: an existing owner shows as already set | expect(locator).toContainText(expected) failed | Locator: locator('[data-testid="setup-already"]')
+  desktop-amber-dark: 5/0/0/1
+  desktop-amber-light: 5/0/0/1
+  desktop-blue-dark: 5/0/0/1
+  desktop-blue-light: 5/0/0/1
+  desktop-cyan-dark: 5/0/0/1
+  desktop-cyan-light: 5/0/0/1
+  desktop-emerald-dark: 5/0/0/1
+  desktop-emerald-light: 5/0/0/1
+  desktop-rose-dark: 5/0/0/1
+  desktop-rose-light: 5/0/0/1
+  desktop-violet-dark: 5/0/0/1
+  desktop-violet-light: 5/0/0/1
+  phone-amber-dark: 6/0/0/0
+  phone-amber-light: 6/0/0/0
+  phone-blue-dark: 6/0/0/0
+  phone-blue-light: 6/0/0/0
+  phone-cyan-dark: 6/0/0/0
+  phone-cyan-light: 6/0/0/0
+  phone-emerald-dark: 6/0/0/0
+  phone-emerald-light: 6/0/0/0
+  phone-rose-dark: 6/0/0/0
+  phone-rose-light: 6/0/0/0
+  phone-violet-dark: 6/0/0/0
+  phone-violet-light: 6/0/0/0
+  tablet-amber-dark: 5/0/0/1
+  tablet-amber-light: 5/0/0/1
+  tablet-blue-dark: 5/0/0/1
+  tablet-blue-light: 5/0/0/1
+  tablet-cyan-dark: 5/0/0/1
+  tablet-cyan-light: 5/0/0/1
+  tablet-emerald-dark: 5/0/0/1
+  tablet-emerald-light: 5/0/0/1
+  tablet-rose-dark: 5/0/0/1
+  tablet-rose-light: 5/0/0/1
+  tablet-violet-dark: 5/0/0/1
+  tablet-violet-light: 5/0/0/1
 screenshots=1188
 screenshot-diff: no previous screenshots; 1188 page screenshot(s) form the first baseline.
 --- log tail
+� a sidebar group opens by keyboard and the choice survives a reload (3.1s)
+  ✓   57 [phone-rose-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (26.0s)
+  ✓   64 [phone-cyan-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.7s)
+  ✓   65 [phone-cyan-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.4s)
+  ✓   66 [phone-cyan-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click (2.5s)
+  ✓   67 [phone-cyan-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (5.7s)
+  ✓   68 [phone-cyan-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.6s)
+  ✓   63 [phone-cyan-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (25.1s)
+  ✓   70 [phone-cyan-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.8s)
+  ✓   71 [phone-cyan-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.3s)
+  ✓   72 [phone-cyan-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click (2.6s)
+  ✓   73 [tablet-blue-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (5.1s)
+  ✓   69 [phone-cyan-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (24.0s)
+  ✓   74 [tablet-blue-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (3.1s)
+  ✓   76 [tablet-blue-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.5s)
+  ✓   77 [tablet-blue-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.3s)
+  -   78 [tablet-blue-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓   79 [tablet-blue-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.8s)
+  ✓   80 [tablet-blue-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.7s)
+  ✓   75 [tablet-blue-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (25.8s)
+  ✓   82 [tablet-blue-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.9s)
+  ✓   83 [tablet-blue-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.2s)
+  -   84 [tablet-blue-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓   85 [tablet-amber-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.1s)
+  ✓   81 [tablet-blue-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (24.4s)
+  ✓   86 [tablet-amber-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.7s)
+  ✓   88 [tablet-amber-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.6s)
+  ✓   89 [tablet-amber-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.3s)
+  -   90 [tablet-amber-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓   91 [tablet-amber-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.6s)
+  ✓   92 [tablet-amber-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.6s)
+  ✓   87 [tablet-amber-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (25.7s)
+  ✓   94 [tablet-amber-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.9s)
+  ✓   95 [tablet-amber-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.2s)
+  -   96 [tablet-amber-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓   93 [tablet-amber-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (23.7s)
+  ✓   97 [tablet-emerald-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (5.2s)
+  ✓   99 [tablet-emerald-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.8s)
+  ✓  100 [tablet-emerald-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.8s)
+  ✓  101 [tablet-emerald-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.3s)
+  -  102 [tablet-emerald-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  103 [tablet-emerald-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.3s)
+  ✓  104 [tablet-emerald-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.5s)
+  ✓   98 [tablet-emerald-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (23.8s)
+  ✓  106 [tablet-emerald-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (4.0s)
+  ✓  107 [tablet-emerald-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.4s)
+  -  108 [tablet-emerald-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  109 [tablet-violet-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.9s)
+  ✓  110 [tablet-violet-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (3.6s)
+  ✓  105 [tablet-emerald-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (25.6s)
+  ✓  112 [tablet-violet-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.0s)
+  ✓  113 [tablet-violet-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.3s)
+  -  114 [tablet-violet-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  115 [tablet-violet-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.5s)
+  ✓  116 [tablet-violet-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.7s)
+  ✓  111 [tablet-violet-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (24.2s)
+  ✓  118 [tablet-violet-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.9s)
+  ✓  119 [tablet-violet-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.3s)
+  -  120 [tablet-violet-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  121 [tablet-rose-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.2s)
+  ✓  122 [tablet-rose-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.4s)
+  ✓  117 [tablet-violet-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (25.6s)
+  ✓  124 [tablet-rose-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.0s)
+  ✓  125 [tablet-rose-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.4s)
+  -  126 [tablet-rose-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  127 [tablet-rose-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.4s)
+  ✓  128 [tablet-rose-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.4s)
+  ✓  123 [tablet-rose-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (23.8s)
+  ✓  130 [tablet-rose-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.0s)
+  ✓  131 [tablet-rose-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.3s)
+  -  132 [tablet-rose-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  133 [tablet-cyan-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.3s)
+  ✓  134 [tablet-cyan-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.5s)
+  ✓  129 [tablet-rose-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (24.2s)
+  ✓  136 [tablet-cyan-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.0s)
+  ✓  137 [tablet-cyan-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.3s)
+  -  138 [tablet-cyan-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  139 [tablet-cyan-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.3s)
+  ✓  140 [tablet-cyan-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.5s)
+  ✓  135 [tablet-cyan-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (24.7s)
+  ✓  142 [tablet-cyan-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.0s)
+  ✓  143 [tablet-cyan-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.3s)
+  -  144 [tablet-cyan-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  145 [desktop-blue-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.2s)
+  ✓  141 [tablet-cyan-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (20.7s)
+  ✓  146 [desktop-blue-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (3.6s)
+  ✓  148 [desktop-blue-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.2s)
+  ✓  149 [desktop-blue-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.1s)
+  -  150 [desktop-blue-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  151 [desktop-blue-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.3s)
+  ✓  147 [desktop-blue-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (15.6s)
+  ✓  152 [desktop-blue-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.5s)
+  ✓  154 [desktop-blue-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.3s)
+  ✓  155 [desktop-blue-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.1s)
+  -  156 [desktop-blue-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  157 [desktop-amber-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.6s)
+  ✓  153 [desktop-blue-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (16.2s)
+  ✓  158 [desktop-amber-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.6s)
+  ✓  159 [desktop-amber-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.4s)
+  ✓  161 [desktop-amber-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (4.2s)
+  -  162 [desktop-amber-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  163 [desktop-amber-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.5s)
+  ✓  160 [desktop-amber-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (16.2s)
+  ✓  164 [desktop-amber-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.6s)
+  ✓  165 [desktop-amber-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.5s)
+  ✓  167 [desktop-amber-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.2s)
+  -  168 [desktop-amber-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  169 [desktop-emerald-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.6s)
+  ✓  170 [desktop-emerald-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.6s)
+  ✓  166 [desktop-amber-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (16.5s)
+  ✓  172 [desktop-emerald-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.9s)
+  ✓  173 [desktop-emerald-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.3s)
+  -  174 [desktop-emerald-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  175 [desktop-emerald-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.3s)
+  ✓  171 [desktop-emerald-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (15.9s)
+  ✓  176 [desktop-emerald-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.6s)
+  ✓  178 [desktop-emerald-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.4s)
+  ✓  179 [desktop-emerald-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.2s)
+  -  180 [desktop-emerald-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  181 [desktop-violet-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.5s)
+  ✓  182 [desktop-violet-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.4s)
+  ✓  177 [desktop-emerald-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (16.8s)
+  ✓  184 [desktop-violet-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.8s)
+  ✓  185 [desktop-violet-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.4s)
+  -  186 [desktop-violet-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  187 [desktop-violet-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.5s)
+  ✓  183 [desktop-violet-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (15.9s)
+  ✓  188 [desktop-violet-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.8s)
+  ✓  190 [desktop-violet-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.0s)
+  ✓  191 [desktop-violet-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.2s)
+  -  192 [desktop-violet-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  193 [desktop-rose-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.5s)
+  ✓  189 [desktop-violet-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (16.1s)
+  ✓  194 [desktop-rose-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.9s)
+  ✓  196 [desktop-rose-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.3s)
+  ✓  197 [desktop-rose-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.1s)
+  -  198 [desktop-rose-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  199 [desktop-rose-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (5.4s)
+  ✓  195 [desktop-rose-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (15.6s)
+  ✓  200 [desktop-rose-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.6s)
+  ✓  202 [desktop-rose-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.3s)
+  ✓  203 [desktop-rose-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.3s)
+  -  204 [desktop-rose-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  205 [desktop-cyan-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.3s)
+  ✓  201 [desktop-rose-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (15.2s)
+  ✓  206 [desktop-cyan-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.5s)
+  ✓  208 [desktop-cyan-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.7s)
+  ✓  209 [desktop-cyan-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.2s)
+  -  210 [desktop-cyan-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  211 [desktop-cyan-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.3s)
+  ✓  207 [desktop-cyan-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (16.1s)
+  ✓  212 [desktop-cyan-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.6s)
+  ✓  214 [desktop-cyan-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.5s)
+  ✓  215 [desktop-cyan-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.1s)
+  -  216 [desktop-cyan-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
+  ✓  213 [desktop-cyan-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (14.3s)
 
-        at /work/tests/e2e/popups.spec.js:66:105
-
-    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
-    test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-rose-light-retry1/test-failed-1.png
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-    Error Context: test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-rose-light-retry1/error-context.md
-
-    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
-    test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-rose-light-retry1/trace.zip
-    Usage:
-
-        npx playwright show-trace test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-rose-light-retry1/trace.zip
-
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-  35) [desktop-cyan-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-
-    Error: an existing owner shows as already set
-
-    expect(locator).toContainText(expected) failed
-
-    Locator: locator('[data-testid="setup-already"]')
-    Expected substring: "owner account already exists"
-    Received string:    "The owner account is e2e-owner. You are signed in as e2e2feaf5165d356c59fe63 (admin)."
-    Timeout: 10000ms
-
-    Call log:
-      - an existing owner shows as already set locator('[data-testid="setup-already"]') with timeout 10000ms
-      - waiting for locator('[data-testid="setup-already"]')
-        24 × locator resolved to <p class="setupAlready" data-testid="setup-already">The owner account is e2e-owner. You are signed in…</p>
-           - unexpected value "The owner account is e2e-owner. You are signed in as e2e2feaf5165d356c59fe63 (admin)."
-
-
-      64 |   await expect(title).toHaveText('Owner account');
-      65 |   await expect(title).toBeFocused();
-    > 66 |   await expect(page.locator('[data-testid="setup-already"]'), 'an existing owner shows as already set').toContainText('owner account already exists');
-         |                                                                                                         ^
-      67 |   await expect(next, 'a step that is already set simply continues').toHaveText('Continue');
-      68 |   await expect(page.locator('#setupSkip'), 'the owner step has no Skip').toBeHidden();
-      69 |   await next.focus();
-        at /work/tests/e2e/popups.spec.js:66:105
-
-    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
-    test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-dark/test-failed-1.png
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-    Error Context: test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-dark/error-context.md
-
-    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
-    test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-dark/trace.zip
-    Usage:
-
-        npx playwright show-trace test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-dark/trace.zip
-
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
-
-    Error: an existing owner shows as already set
-
-    expect(locator).toContainText(expected) failed
-
-    Locator: locator('[data-testid="setup-already"]')
-    Expected substring: "owner account already exists"
-    Received string:    "The owner account is e2e-owner. You are signed in as e2e386d10a3e8f247d10712 (admin)."
-    Timeout: 10000ms
-
-    Call log:
-      - an existing owner shows as already set locator('[data-testid="setup-already"]') with timeout 10000ms
-      - waiting for locator('[data-testid="setup-already"]')
-        24 × locator resolved to <p class="setupAlready" data-testid="setup-already">The owner account is e2e-owner. You are signed in…</p>
-           - unexpected value "The owner account is e2e-owner. You are signed in as e2e386d10a3e8f247d10712 (admin)."
-
-
-      64 |   await expect(title).toHaveText('Owner account');
-      65 |   await expect(title).toBeFocused();
-    > 66 |   await expect(page.locator('[data-testid="setup-already"]'), 'an existing owner shows as already set').toContainText('owner account already exists');
-         |                                                                                                         ^
-      67 |   await expect(next, 'a step that is already set simply continues').toHaveText('Continue');
-      68 |   await expect(page.locator('#setupSkip'), 'the owner step has no Skip').toBeHidden();
-      69 |   await next.focus();
-        at /work/tests/e2e/popups.spec.js:66:105
-
-    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
-    test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-dark-retry1/test-failed-1.png
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-    Error Context: test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-dark-retry1/error-context.md
-
-    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
-    test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-dark-retry1/trace.zip
-    Usage:
-
-        npx playwright show-trace test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-dark-retry1/trace.zip
-
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-  36) [desktop-cyan-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-
-    Error: an existing owner shows as already set
-
-    expect(locator).toContainText(expected) failed
-
-    Locator: locator('[data-testid="setup-already"]')
-    Expected substring: "owner account already exists"
-    Received string:    "The owner account is e2e-owner. You are signed in as e2e1da3b37898a6419e4f83 (admin)."
-    Timeout: 10000ms
-
-    Call log:
-      - an existing owner shows as already set locator('[data-testid="setup-already"]') with timeout 10000ms
-      - waiting for locator('[data-testid="setup-already"]')
-        24 × locator resolved to <p class="setupAlready" data-testid="setup-already">The owner account is e2e-owner. You are signed in…</p>
-           - unexpected value "The owner account is e2e-owner. You are signed in as e2e1da3b37898a6419e4f83 (admin)."
-
-
-      64 |   await expect(title).toHaveText('Owner account');
-      65 |   await expect(title).toBeFocused();
-    > 66 |   await expect(page.locator('[data-testid="setup-already"]'), 'an existing owner shows as already set').toContainText('owner account already exists');
-         |                                                                                                         ^
-      67 |   await expect(next, 'a step that is already set simply continues').toHaveText('Continue');
-      68 |   await expect(page.locator('#setupSkip'), 'the owner step has no Skip').toBeHidden();
-      69 |   await next.focus();
-        at /work/tests/e2e/popups.spec.js:66:105
-
-    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
-    test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-light/test-failed-1.png
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-    Error Context: test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-light/error-context.md
-
-    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
-    test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-light/trace.zip
-    Usage:
-
-        npx playwright show-trace test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-light/trace.zip
-
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
-
-    Error: an existing owner shows as already set
-
-    expect(locator).toContainText(expected) failed
-
-    Locator: locator('[data-testid="setup-already"]')
-    Expected substring: "owner account already exists"
-    Received string:    "The owner account is e2e-owner. You are signed in as e2e7c981019e906cd23a3a6 (admin)."
-    Timeout: 10000ms
-
-    Call log:
-      - an existing owner shows as already set locator('[data-testid="setup-already"]') with timeout 10000ms
-      - waiting for locator('[data-testid="setup-already"]')
-        24 × locator resolved to <p class="setupAlready" data-testid="setup-already">The owner account is e2e-owner. You are signed in…</p>
-           - unexpected value "The owner account is e2e-owner. You are signed in as e2e7c981019e906cd23a3a6 (admin)."
-
-
-      64 |   await expect(title).toHaveText('Owner account');
-      65 |   await expect(title).toBeFocused();
-    > 66 |   await expect(page.locator('[data-testid="setup-already"]'), 'an existing owner shows as already set').toContainText('owner account already exists');
-         |                                                                                                         ^
-      67 |   await expect(next, 'a step that is already set simply continues').toHaveText('Continue');
-      68 |   await expect(page.locator('#setupSkip'), 'the owner step has no Skip').toBeHidden();
-      69 |   await next.focus();
-        at /work/tests/e2e/popups.spec.js:66:105
-
-    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
-    test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-light-retry1/test-failed-1.png
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-    Error Context: test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-light-retry1/error-context.md
-
-    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
-    test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-light-retry1/trace.zip
-    Usage:
-
-        npx playwright show-trace test-results/popups-Run-setup-again-ope-448b1-he-keyboard-and-can-be-left-desktop-cyan-light-retry1/trace.zip
-
-    ────────────────────────────────────────────────────────────────────────────────────────────────
-
-  36 failed
-    [phone-blue-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [phone-blue-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [phone-amber-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [phone-amber-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [phone-emerald-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [phone-emerald-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [phone-violet-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [phone-violet-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [phone-rose-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [phone-rose-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [phone-cyan-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [phone-cyan-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [tablet-blue-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [tablet-blue-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [tablet-amber-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [tablet-amber-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [tablet-emerald-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [tablet-emerald-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [tablet-violet-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [tablet-violet-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [tablet-rose-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [tablet-rose-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [tablet-cyan-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [tablet-cyan-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [desktop-blue-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [desktop-blue-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [desktop-amber-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [desktop-amber-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [desktop-emerald-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [desktop-emerald-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [desktop-violet-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [desktop-violet-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [desktop-rose-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [desktop-rose-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [desktop-cyan-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
-    [desktop-cyan-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left 
   24 skipped
-  156 passed (17.0m)
+  192 passed (11.7m)
