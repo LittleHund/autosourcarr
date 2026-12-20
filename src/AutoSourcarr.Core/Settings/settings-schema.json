@@ -737,6 +737,16 @@
       "description": "External sign-in: the header your sign-in proxy sends the user's groups in (Authelia: Remote-Groups, the default). Set it whenever you change the user header (AUTHELIA_USER_HEADER) for another proxy; that proxy must set or remove this header, otherwise a user could send it and name their own groups.",
       "compose": "allowed"
     },
+    "AUTH_FALLBACK_METHOD": {
+      "group": "Security",
+      "description": "External sign-in only: what a request gets that did not come from a trusted proxy, for example when you open the app at its LAN address and port. none (the default): it is refused. forms: it gets the login page and signs in with a local account and password, exactly as with forms sign-in; requests from the trusted proxy keep external sign-in and never use a login-page session. Identity headers are ignored on every request that is not from a trusted proxy, with or without this. The owner sets their password under Settings > Security while signed in through the sign-in portal; other people use accounts the owner adds there. Everyone who can reach the port can then try passwords on the login page (attempts are slowed and logged); AUTH_LOCAL_NETWORKS limits who gets it.",
+      "compose": "allowed"
+    },
+    "AUTH_LOCAL_NETWORKS": {
+      "group": "Security",
+      "description": "With AUTH_FALLBACK_METHOD=forms: the addresses that get the login page, as comma-separated IPs or CIDR ranges, for example 192.168.1.0/24. Other addresses are refused as without the fallback. Empty (the default): every address that is not a trusted proxy.",
+      "compose": "allowed"
+    },
     "AUTH_METHOD": {
       "group": "Security",
       "description": "How people sign in: forms (login page, the default), basic (the browser's sign-in pop-up) or external (a sign-in proxy such as Authelia sends the user name and groups in headers). API keys and the admin token work with every method.",
@@ -764,7 +774,7 @@
     },
     "AUTH_TRUSTED_PROXIES": {
       "group": "Security",
-      "description": "Addresses of your reverse proxy (comma-separated IPs or CIDR ranges). Give the single address of the Authelia or Nginx Proxy Manager container, for example 172.18.0.3; a whole Docker network such as 172.18.0.0/16 trusts every container on it to say who is signed in. Only requests from them may name the user (Remote-User, Remote-Groups) for external sign-in or give the client address and https (X-Forwarded-For, X-Forwarded-Proto). Required when AUTH_METHOD is external. Empty: nobody is trusted (identity headers are ignored). Loopback and this container's own addresses are never trusted and are refused here, because the source host runs in this container.",
+      "description": "Addresses of your reverse proxy (comma-separated IPs or CIDR ranges). Give the single address of the Authelia or Nginx Proxy Manager container, for example 172.18.0.3; a whole Docker network such as 172.18.0.0/16 trusts every container on it to say who is signed in. The word gateway stands for this container's default gateway, read once at start (Linux only; the Status page shows the address it found, and when it cannot be read the word matches nothing). With Docker's default bridge network the gateway is the address every request from outside the Docker network appears to come from (published ports, the Docker host itself). So gateway is right when your reverse proxy runs on the Docker host or reaches the app through its published port, and wrong when anyone you do not trust can reach the published port directly: they could send the identity header themselves and sign in as anyone. With host networking the gateway is your router: do not use the keyword there. Only requests from them may name the user (Remote-User, Remote-Groups) for external sign-in or give the client address and https (X-Forwarded-For, X-Forwarded-Proto). Required when AUTH_METHOD is external. Empty: nobody is trusted (identity headers are ignored). Loopback and this container's own addresses are never trusted and are refused here, because the source host runs in this container.",
       "compose": "allowed"
     }
   }

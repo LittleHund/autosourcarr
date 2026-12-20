@@ -25,14 +25,17 @@
   function syncNavigation(tab=document.querySelector('main > .tab.active')?.id||'subbed') {
     const path=activePath(tab);
     for(const button of document.querySelectorAll('.appNav [data-route]')) {
-      const active=button.dataset.route===path||((path==='/unmatched'||path.startsWith('/wanted/'))&&button.dataset.route==='/wanted')||((path==='/catalog'||path.startsWith('/series/'))&&button.dataset.route==='/series');
+      // 0.6.0: Settings tabs have no sidebar entries of their own; every #/settings/... address marks Settings.
+      const active=button.dataset.route===path||((path==='/unmatched'||path.startsWith('/wanted/'))&&button.dataset.route==='/wanted')||((path==='/catalog'||path.startsWith('/series/'))&&button.dataset.route==='/series')||(path.startsWith('/settings/')&&button.dataset.route==='/settings');
       button.classList.toggle('active',active);
       if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
     }
+    syncNavGroups();
     const libraryHeading=byId('riLibraryHeading');
     if(libraryHeading)libraryHeading.firstChild.textContent=['missing','missing_downloads','source_gaps','verification'].includes(workbenchState.libraryScope)?'Wanted ':({unmatched:'Needs a match ',catalog:'Saved catalog ',monitored:'Monitored '}[workbenchState.libraryScope]||'Manga ');
     const subtitle=document.querySelector('#subbed .pageHeading p');
     if(subtitle)subtitle.textContent=['missing','missing_downloads','source_gaps','verification'].includes(workbenchState.libraryScope)?'Checked missing downloads, source gaps and observations needing verification.':workbenchState.libraryScope==='unmatched'?'Subscribed manga waiting for a source match.':'Your library, connected across sources.';
+    renderBreadcrumb(tab);
     document.title=(tab==='subbed'?(libraryHeading?.firstChild.textContent||'Manga'):(document.querySelector('#'+tab+' .pageHeading h2')?.textContent||'AutoSourcarr')).trim()+' · AutoSourcarr';
     if(!navigating&&location.hash!=='#'+path)history.replaceState(null,'','#'+path);
   }
@@ -59,6 +62,70 @@
     } finally {navigating=false;syncNavigation();}
   }
 
+  // 0.6.0 sidebar groups: one group lists its pages at a time. The group of the page being shown opens by itself;
+  // a group opened or closed by hand stays that way across a reload until another group's page is opened.
+  const navGroups=()=>[...document.querySelectorAll('.appNav [data-nav-group]')];
+  const navGroupOf=button=>button?.closest('[data-nav-group]')?.dataset.navGroup||'';
+  const visibleNavButtons=()=>[...document.querySelectorAll('.appNav button')].filter(button=>!button.closest('[hidden]'));
+  let openNavGroup='',routeNavGroup=null;
+  function setNavGroup(name,{save=true}={}) {
+    openNavGroup=navGroups().some(group=>group.dataset.navGroup===name)?name:'';
+    for(const group of navGroups()) {
+      const on=group.dataset.navGroup===openNavGroup;
+      group.classList.toggle('open',on);
+      group.querySelector('[data-nav-toggle]').setAttribute('aria-expanded',String(on));
+      group.querySelector('.riNavGroupItems').hidden=!on;
+    }
+    if(save)remember('navGroup',JSON.stringify({open:openNavGroup,route:routeNavGroup||''}));
+  }
+  function syncNavGroups() {
+    const current=navGroupOf(document.querySelector('.appNav [aria-current="page"]'));
+    for(const group of navGroups())group.classList.toggle('hasCurrent',group.dataset.navGroup===current);
+    if(current===routeNavGroup)return;
+    const first=routeNavGroup===null;routeNavGroup=current;
+    let saved=null;if(first){try{saved=JSON.parse(local('navGroup','null'));}catch(_){saved=null;}}
+    if(saved&&typeof saved.open==='string'&&saved.route===current)setNavGroup(saved.open,{save:false});
+    else if(current)setNavGroup(current);
+    else setNavGroup(openNavGroup);
+  }
+  function renderBreadcrumb(tab) {
+    const host=byId(tab)?.querySelector('.pageHeading > div');if(!host)return;
+    const current=document.querySelector('.appNav [aria-current="page"]');
+    const parts=[current?.closest('[data-nav-group]')?.querySelector('[data-nav-toggle] > span')?.textContent,current?.querySelector(':scope > span')?.textContent,
+      byId(tab).querySelector(':is(.settingsSubtab,.sourceSubtab).active')?.firstChild?.textContent].map(part=>String(part||'').trim()).filter(Boolean);
+    let crumb=host.querySelector(':scope > .riBreadcrumb');
+    if(!crumb){crumb=document.createElement('div');crumb.className='riBreadcrumb';host.prepend(crumb);}
+    const path=parts.join(' / ');if(crumb.dataset.path===path)return;
+    crumb.dataset.path=path;crumb.replaceChildren();
+    parts.forEach((part,index)=>{
+      if(index){const slash=document.createElement('span');slash.className='riBreadcrumbSlash';slash.setAttribute('aria-hidden','true');slash.textContent='/';crumb.append(slash);}
+      const item=document.createElement('span');item.textContent=part;if(index===parts.length-1)item.className='riBreadcrumbCurrent';crumb.append(item);
+    });
+  }
+  // 0.6.0 count badges: a page's badge is filled by the code that already loads its data; the group badge is the sum of
+  // its pages. Counts that need the owner (riNavWarn) win over neutral ones such as running tasks. Zero shows nothing.
+  const navBadgeIds={duplicates:'duplicatesNavBadge',mixed:'mixedNavBadge',tasksFailed:'taskFailedNavBadge'};
+  function navCount(name,value) {
+    const badge=byId(navBadgeIds[name]);if(!badge)return;
+    const count=Math.max(0,Math.floor(Number(value)||0)),text=String(count);
+    if(badge.textContent!==text)badge.textContent=text;
+    if(badge.hidden!==(count<=0))badge.hidden=count<=0;
+  }
+  function refreshNavGroupBadges() {
+    for(const group of navGroups()) {
+      const badge=group.querySelector('[data-nav-group-badge]');let neutral=0,warn=0;
+      for(const item of group.querySelectorAll('.riNavGroupItems .taskNavBadge')) {
+        if(item.hidden)continue;
+        const count=Number(item.textContent)||0;if(item.classList.contains('riNavWarn'))warn+=count;else neutral+=count;
+      }
+      const count=warn||neutral,text=count>0?String(count):'',title=count<=0?'':warn?warn+' need your attention':neutral+' in progress or waiting';
+      if(badge.textContent!==text)badge.textContent=text;
+      if(badge.hidden!==(count<=0))badge.hidden=count<=0;
+      if(badge.classList.contains('riNavWarn')!==(warn>0))badge.classList.toggle('riNavWarn',warn>0);
+      if(badge.title!==title)badge.title=title;
+    }
+  }
+
   function closeSidebar({restoreFocus=true}={}) {
     byId('riSidebar').inert=matchMedia('(max-width: 767px)').matches;
     if(!document.documentElement.classList.contains('riSidebarOpen'))return;
@@ -75,7 +142,8 @@
     byId('riMenuToggle').setAttribute('aria-expanded','true');byId('riSidebarScrim').hidden=false;
     sidebarInert=new Map([byId('mainContent'),document.querySelector('.activityStrip')].map(element=>[element,element.inert]));
     for(const element of sidebarInert.keys())element.inert=true;
-    (document.querySelector('.appNav [aria-current="page"]')||document.querySelector('.appNav button')).focus();
+    // Focus moves into the drawer: the current page when its group is open, otherwise the first entry.
+    const entries=visibleNavButtons();(entries.find(button=>button.getAttribute('aria-current')==='page')||entries[0])?.focus();
   }
 
   function progressHtml(stats) {
@@ -133,7 +201,8 @@
       const heading=tab.querySelector(':scope > .pageHeading');if(!heading)continue;
       const actions=heading.querySelector(':scope > .statusActions');if(!actions)continue;
       const toolbar=document.createElement('div');toolbar.className='riPageToolbar';toolbar.setAttribute('aria-label',(heading.querySelector('h2')?.textContent||'Page')+' actions');
-      actions.classList.add('riPageActions');toolbar.append(actions);heading.before(toolbar);
+      // 0.6.0: the page's buttons sit in the page header, to the right of the breadcrumb and title.
+      actions.classList.add('riPageActions');toolbar.append(actions);heading.append(toolbar);
       if(tab.id==='settings') {
         toolbar.prepend(byId('runSetup'));
         const intro=heading.querySelector(':scope > p');if(intro){intro.classList.add('riSettingsIntro');heading.after(intro);}
@@ -160,6 +229,9 @@
 
   function renderStatistics(health) {
     if(!health)return;
+    // 0.6.0: the health snapshot the app already polls carries the duplicate groups still waiting for a decision.
+    const catalogue=health.stats?.catalog||{};
+    navCount('duplicates',catalogue.duplicate_snapshot_ready===false?0:(catalogue.duplicate_groups??catalogue.possible_duplicates));
     const values=core.summarizeHealth(health),root=byId('riStatisticsMetrics');if(!root)return;
     // 0.6.0: the app's own library counts come first; the main Suwayomi counts are added only when one is configured.
     const suwayomi=!!health.main_suwayomi?.configured||health.library?.ok===true;
@@ -174,16 +246,67 @@
     if(health.reimagined_preview)byId('riPreviewBadge').hidden=false;
   }
 
+  // 0.6.0: the search box also offers pages and settings tabs by name. A small fixed list is enough: route = an address
+  // the app already has, settings = a Settings tab without an address of its own, tool = a window opened from a menu.
+  const pageIndex=[
+    {label:'Manga',group:'Library',icon:'book',route:'/series',words:'series subscribed'},
+    {label:'Add new',group:'Library',icon:'plus',route:'/add',words:'discover browse find manga'},
+    {label:'Wanted',group:'Library',icon:'wanted',route:'/wanted',words:'missing chapters downloads gaps'},
+    {label:'Import',group:'Library',icon:'import',route:'/imports',words:'backup mihon tachiyomi library import'},
+    {label:'Match matrix',group:'Catalogue',icon:'grid',route:'/matching',words:'matches sources coverage'},
+    {label:'Duplicates',group:'Catalogue',icon:'copy',route:'/duplicates',words:'merge same work'},
+    {label:'Mixed entries',group:'Catalogue',icon:'split',route:'/mixed',words:'split wrong records'},
+    {label:'Saved decisions',group:'Catalogue',icon:'check',route:'/decisions',words:'manual matches titles tags rejected'},
+    {label:'Identity review',group:'Catalogue',icon:'copy',tool:'identities',words:'provider links ids'},
+    {label:'Tasks',group:'Activity',icon:'activity',route:'/activity',words:'jobs running failed background'},
+    {label:'History',group:'Activity',icon:'list',tool:'history',words:'log events'},
+    {label:'Download queue',group:'Activity',icon:'import',tool:'queue',words:'downloads chapters'},
+    {label:'Source repairs',group:'Activity',icon:'tool',route:'/activity/repairs',words:'repair broken source fix'},
+    {label:'Needs attention',group:'Activity',icon:'alert',route:'/attention',words:'captcha cloudflare paused verification'},
+    {label:'Sources',group:'Sources',icon:'source',route:'/sources',words:'installed extensions'},
+    {label:'Source health',group:'Sources',icon:'source',route:'/sources/health',words:'status errors'},
+    {label:'Discover sources',group:'Sources',icon:'source',route:'/sources/manage',words:'install extensions updates'},
+    {label:'Repositories',group:'Sources',icon:'source',route:'/sources/repositories',words:'extension repository repo'},
+    {label:'Repair AI',group:'Sources',icon:'tool',route:'/sources/ai',words:'provider account login'},
+    {label:'Customization',group:'Settings',icon:'settings',route:'/settings/appearance',words:'theme colours colors dark light appearance density accent'},
+    {label:'Application settings',group:'Settings',icon:'settings',route:'/settings/configuration',words:'configuration environment variables options'},
+    {label:'Services',group:'Settings',icon:'settings',settings:'services',words:'internal translator'},
+    {label:'Source browser',group:'Settings',icon:'settings',settings:'browser',words:'captcha cloudflare user agent cookies webview'},
+    {label:'Connections',group:'Settings',icon:'source',route:'/settings/connections',words:'suwayomi kavita solver metadata providers'},
+    {label:'Security',group:'Settings',icon:'settings',settings:'security',words:'keys admin token accounts users sign-in log'},
+    {label:'Backup & restore',group:'Settings',icon:'import',tool:'backups',words:'backups export restore'},
+    {label:'Database sharing',group:'Settings',icon:'copy',tool:'sharing',words:'share catalogue export'},
+    {label:'Freshness & performance',group:'Settings',icon:'list',tool:'research',words:'refresh speed engine compatibility'},
+    {label:'Status',group:'System',icon:'system',route:'/system',words:'system health version about'},
+    {label:'Statistics',group:'System',icon:'stats',route:'/statistics',words:'numbers counts charts'},
+  ];
+  let pageMatches=[];
+  function showPageResults(query) {
+    const words=String(query||'').toLowerCase().split(/\s+/).filter(Boolean),host=byId('riCommandPages');
+    pageMatches=!words.length||String(query).trim().startsWith('asc1:')?[]:pageIndex.filter(page=>{const text=(page.label+' '+page.group+' '+page.words).toLowerCase();return words.every(word=>text.includes(word));}).slice(0,6);
+    host.innerHTML=pageMatches.map((page,index)=>`<div role="listitem"><button type="button" data-search-page="${index}">${icon(page.icon)}<span><strong>${esc(page.label)}</strong><small>${esc(page.group===page.label?'Page':page.group)}</small></span>${icon('arrow')}</button></div>`).join('');
+    host.hidden=!pageMatches.length;
+  }
+  function openSearchPage(button,event) {
+    const page=pageMatches[Number(button.dataset.searchPage)];closeSearch();
+    if(!page)return;
+    if(page.route)navigate(page.route,{event}).catch(error=>toast(error.message));
+    else if(page.settings)navigate('/settings',{event}).then(()=>{setSettingsSubtab(page.settings);syncNavigation();}).catch(error=>toast(error.message));
+    else if(page.tool)document.querySelector(`.appNav [data-instance-tool="${page.tool}"],.settingsToolTab[data-instance-tool="${page.tool}"]`)?.click();
+  }
+  const searchButtons=()=>[...byId('riSearchDialog').querySelectorAll('.riCommandResults button')];
+  const openSearchResult=(button,event)=>button.dataset.searchPage!==undefined?openSearchPage(button,event):openSearchEntry(button,event);
+
   function closeSearch() {searchGeneration++;clearTimeout(searchTimer);searchRequest?.abort();byId('riSearchDialog').close();returnFocus?.focus?.({preventScroll:true});}
   function openSearch() {
     closeSidebar({restoreFocus:false});returnFocus=document.activeElement;
     const dialog=byId('riSearchDialog');if(dialog.open)return;
-    dialog.showModal();byId('riCommandQuery').value='';byId('riCommandQuery').focus();
+    dialog.showModal();byId('riCommandQuery').value='';byId('riCommandQuery').focus();showPageResults('');
     showSearchResults((subbedData?.entries||browseState.items||[]).slice(0,8),'Your loaded titles');
   }
   function showSearchResults(items,status) {
     byId('riCommandResults').innerHTML=items.map(entry=>`<div role="listitem"><button type="button" data-search-entry="${Number(entry.id)}"><img src="${entryCoverUrl(Number(entry.id))}" alt="" loading="lazy"><span><strong>${esc(entry.preferred_title||'Untitled')}</strong><small>${Number(entry.match_count||0)} source matches · ${esc(entry.status_label||'Unknown')}</small></span>${icon('arrow')}</button></div>`).join('');
-    byId('riCommandStatus').textContent=status||(items.length?items.length+' matching titles':'No saved titles match. Try another name or use Discover to search your sources.');
+    byId('riCommandStatus').textContent=status||(items.length?items.length+' matching titles':pageMatches.length?'No saved manga match. Pages and settings with this name are listed above.':'No saved titles match. Try another name or use Add new to search your sources.');
   }
   async function searchCatalog() {
     const generation=++searchGeneration;searchRequest?.abort();
@@ -206,6 +329,10 @@
   function initialize() {
     createToolbars();applyTheme(readLocalUiPreference('theme')||'blue',readLocalUiPreference('customColor'));
     for(const button of document.querySelectorAll('.appNav [data-route]'))button.onclick=event=>navigate(button.dataset.route,{event}).catch(error=>toast(error.message));
+    // The legacy handler gives every nav button a page switch; a group heading only opens or closes its list.
+    for(const toggle of document.querySelectorAll('.appNav [data-nav-toggle]'))toggle.onclick=()=>setNavGroup(toggle.getAttribute('aria-expanded')==='true'?'':toggle.dataset.navToggle);
+    new MutationObserver(refreshNavGroupBadges).observe(document.querySelector('.appNav'),{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
+    refreshNavGroupBadges();
     document.addEventListener('click',event=>{
       if(event.target.closest('[data-clear-library-filters]')){
         for(const suffix of ['Search','Source','MinMatches','EntryMatches'])byId('subbed'+suffix).value='';
@@ -217,8 +344,9 @@
       const route=event.target.closest('[data-route]');if(route&&!route.closest('.appNav')){navigate(route.dataset.route,{event}).catch(error=>toast(error.message));return;}
       const entry=event.target.closest('[data-library-entry]');if(entry){window.openInlineEntry('subbed',Number(entry.dataset.libraryEntry),event);return;}
       const result=event.target.closest('[data-search-entry]');if(result){openSearchEntry(result,event);return;}
+      const pageResult=event.target.closest('[data-search-page]');if(pageResult){openSearchPage(pageResult,event);return;}
       if(event.target.closest('[data-library-scope]')&&activeInspector.subbed!==null)window.closeInlineEntry('subbed',event);
-      if(event.target.closest('[data-library-scope],[data-task-section],.settingsSubtab'))queueMicrotask(()=>syncNavigation());
+      if(event.target.closest('[data-library-scope],[data-task-section],.settingsSubtab,.sourceSubtab'))queueMicrotask(()=>syncNavigation());
     });
     byId('riMenuToggle').onclick=()=>document.documentElement.classList.contains('riSidebarOpen')?closeSidebar():openSidebar();
     byId('riSidebarScrim').onclick=()=>closeSidebar();
@@ -230,18 +358,19 @@
     byId('riCommandQuery').addEventListener('input',()=>{
       ++searchGeneration;searchRequest?.abort();clearTimeout(searchTimer);
       // Invalidate actionable results synchronously, before the debounce or fetch.
-      byId('riCommandResults').replaceChildren();
+      byId('riCommandResults').replaceChildren();showPageResults(byId('riCommandQuery').value);
       byId('riCommandStatus').textContent='Searching saved titles…';
       searchTimer=setTimeout(searchCatalog,180);
     });
-    byId('riCommandQuery').addEventListener('keydown',event=>{if(event.key==='ArrowDown'){event.preventDefault();byId('riCommandResults').querySelector('button')?.focus();}else if(event.key==='Enter'){const first=byId('riCommandResults').querySelector('button');if(first){event.preventDefault();openSearchEntry(first,event);}}});
-    byId('riCommandResults').addEventListener('keydown',event=>{if(!['ArrowDown','ArrowUp'].includes(event.key))return;event.preventDefault();const buttons=[...byId('riCommandResults').querySelectorAll('button')],index=buttons.indexOf(document.activeElement);if(event.key==='ArrowUp'&&index<=0)byId('riCommandQuery').focus();else buttons[Math.max(0,Math.min(buttons.length-1,index+(event.key==='ArrowDown'?1:-1)))]?.focus();});
+    // Pages come first in the list, so Enter and the arrow keys run over pages and manga as one list.
+    byId('riCommandQuery').addEventListener('keydown',event=>{if(event.key==='ArrowDown'){event.preventDefault();searchButtons()[0]?.focus();}else if(event.key==='Enter'){const first=searchButtons()[0];if(first){event.preventDefault();openSearchResult(first,event);}}});
+    byId('riSearchDialog').addEventListener('keydown',event=>{if(!['ArrowDown','ArrowUp'].includes(event.key)||!event.target.closest('.riCommandResults'))return;event.preventDefault();const buttons=searchButtons(),index=buttons.indexOf(document.activeElement);if(event.key==='ArrowUp'&&index<=0)byId('riCommandQuery').focus();else buttons[Math.max(0,Math.min(buttons.length-1,index+(event.key==='ArrowDown'?1:-1)))]?.focus();});
     document.addEventListener('keydown',event=>{
       const typing=event.target.closest('input,textarea,select,[contenteditable="true"]');
       if(event.key==='/'&&!typing&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!document.querySelector('dialog[open],.modalBackdrop:not([hidden]),#errorPanel:not([hidden])')){event.preventDefault();openSearch();}
       if(document.documentElement.classList.contains('riSidebarOpen')){
         if(event.key==='Escape'){event.preventDefault();closeSidebar();}
-        if(event.key==='Tab'){event.preventDefault();const buttons=[byId('riMenuToggle'),...document.querySelectorAll('.appNav button')],index=buttons.indexOf(document.activeElement);buttons[(index+(event.shiftKey?-1:1)+buttons.length)%buttons.length].focus();}
+        if(event.key==='Tab'){event.preventDefault();const buttons=[byId('riMenuToggle'),...visibleNavButtons()],index=buttons.indexOf(document.activeElement);buttons[(index+(event.shiftKey?-1:1)+buttons.length)%buttons.length].focus();}
       }
       if((event.key==='Enter'||event.key===' ')&&event.target.matches('#browseGrid .browseCard')){event.preventDefault();window.openBrowseEntry(Number(event.target.dataset.entryId),event);}
     });
@@ -263,6 +392,6 @@
     if(firstRoute?.tab==='tasks'&&firstRoute.section)document.querySelector(`[data-task-section="${firstRoute.section}"]`)?.click();
     setView('library',libraryView);setView('browse',browseView);
   }
-  window.AutoSourcarrReimagined={navigated:syncNavigation,renderLibrary,renderStatistics,navigate,closeNavigation:closeSidebar};
+  window.AutoSourcarrReimagined={navigated:syncNavigation,renderLibrary,renderStatistics,navigate,closeNavigation:closeSidebar,navCount};
   initialize();
 })();

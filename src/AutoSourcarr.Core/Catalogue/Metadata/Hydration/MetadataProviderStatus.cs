@@ -7,8 +7,8 @@ namespace AutoSourcarr.Core.Catalogue.Metadata.Hydration;
 /// <summary>
 /// identity_provider_status (metadata_catalog.provider_status): every known metadata provider with its label, identity
 /// scope (work or edition), priority, whether it is configured (METADATA_IDENTITY_PROVIDERS or an enabled connection) and
-/// whether a client is actually in use, plus the provider's last rate-limit view. Kitsu, MyAnimeList and Comic Vine are
-/// listed but have no client in this version.
+/// whether a client is actually in use, plus the provider's last rate-limit view. Comic Vine is listed but has no client
+/// in this version (0.6.0: MyAnimeList, Kitsu, MangaBaka and Bangumi have one).
 /// </summary>
 public static class MetadataProviderStatus
 {
@@ -16,6 +16,7 @@ public static class MetadataProviderStatus
     [
         ("mangadex", "MangaDex", "edition", 10, false), ("anilist", "AniList", "work", 20, false), ("mangaupdates", "MangaUpdates", "edition", 30, false),
         ("kitsu", "Kitsu", "work", 40, false), ("myanimelist", "MyAnimeList (Jikan)", "work", 50, false), ("comicvine", "Comic Vine", "edition", 60, true),
+        ("mangabaka", "MangaBaka", "work", 70, false), ("bangumi", "Bangumi", "work", 80, false), // 0.6.0: META-8
     ];
 
     /// <param name="clients">The clients in use (MetadataProviderSet.Current()).</param>
@@ -34,7 +35,9 @@ public static class MetadataProviderStatus
                 : !configured ? "disabled"
                 : !settings.MetadataIdentityEnabled ? "metadata identity is off (METADATA_IDENTITY_ENABLED)"
                 : needsKey && settings.ComicvineApiKey.Trim().Length == 0 ? "API key required"
-                : client is null ? "not available in this version" : "";
+                : client is not null ? ""
+                // 0.6.0: only Comic Vine has no client; any other provider without one has a connection that cannot be used.
+                : key == "comicvine" ? "not available in this version" : "not in use; check its connection";
             items.Add(new JsonObject
             {
                 ["key"] = key, ["name"] = label, ["identity_scope"] = scope, ["priority"] = priority, ["configured"] = configured,

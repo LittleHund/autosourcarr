@@ -48,6 +48,54 @@ To keep Authelia as the only sign-in, set both in AutoSourcarr (Settings, `confi
   it is trusted to say who is signed in). Identity headers from any other address are ignored, and loopback is never trusted. With
   an empty list, external sign-in refuses every request and says so on the login page.
 
+### The word `gateway` (0.6.0)
+
+`AUTH_TRUSTED_PROXIES=gateway` saves looking up an address: the word stands for the AutoSourcarr container's
+default gateway, read once at start from `/proc/net/route` (Linux only). The Status page shows what it found
+("gateway = 172.18.0.1"); when it cannot be read the word matches nothing and Status says so. It can stand next to
+addresses and ranges (`gateway, 172.18.0.3`).
+
+What trusting the gateway means: with Docker's default bridge network the gateway is the address every request from
+outside the Docker network appears to come from (published ports, the Docker host itself).
+
+- Right: the reverse proxy runs on the Docker host, or reaches AutoSourcarr through its published port.
+- Wrong: anyone you do not trust can reach the published port directly. They could send `Remote-User` themselves
+  and sign in as anyone. Then do not publish the port (or bind it to `127.0.0.1` on the host), or list the proxy
+  container's own address instead.
+- An installed extension runs inside the container and can reach the published port through the gateway, so it could
+  send the identity header too. Trust the gateway only with extensions you trust; listing the proxy container's own
+  address does not have this weakness.
+- Wrong with host networking (`network_mode: host`): the gateway is your router.
+
+A proxy in a container on the same Docker network as AutoSourcarr (the usual Nginx Proxy Manager setup with
+`forward host autosourcarr`) arrives from its own container address, not from the gateway: list that address.
+
+To see what to trust, open `/api/v1/auth/status` as an administrator (or with the admin token) through the proxy:
+`request.address` is the address the request came from as AutoSourcarr sees it, `request.trusted_proxy` whether it
+is trusted and `request.identity_header_sent` whether the user header arrived. Visitors never get these fields, and
+the header's value is never shown.
+
+### Opening the app at its LAN address as well (0.6.0)
+
+With external sign-in a request that does not come from a trusted proxy has no user and is refused, so
+`http://<host>:8282` does not work. `AUTH_FALLBACK_METHOD=forms` changes that:
+
+| Request comes from | Sign-in |
+|---|---|
+| a trusted proxy | external only: the proxy's header names the user; a login-page session cookie is not read |
+| any other address | forms only: the login page, a local account and its password; identity headers are not read |
+
+- The owner sets the password once: open AutoSourcarr through the sign-in portal, Settings > Security, "Password
+  for the login page". Until then the owner cannot sign in at the LAN address. Other people use accounts the owner
+  adds on the same page. Users who exist only at the sign-in portal (group admins and guests) have no local account.
+- Everyone who can reach the port can then try passwords on the login page; attempts are slowed, refused after too
+  many, and written to the security log. `AUTH_LOCAL_NETWORKS` (for example `192.168.1.0/24`) limits the login
+  page to those addresses; others are refused as before.
+- A request counts as "from the proxy" by its address alone. If the LAN reaches AutoSourcarr from the same address
+  as the proxy (for example `gateway` with Docker Desktop or rootless Docker, where every published-port request
+  comes from the gateway), it is treated as the proxy: no login page, and the warning above applies.
+- The default is `none`: nothing changes until you set it.
+
 ## Checking it
 
 ```sh

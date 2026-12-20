@@ -31,7 +31,7 @@ public sealed record MetadataCandidate
     public string Country { get; init; } = "";
     public int? Year { get; init; }
     public bool Adult { get; init; }
-    /// <summary>Cross-links to other providers by key (anilist, myanimelist, mangaupdates, kitsu).</summary>
+    /// <summary>Cross-links to other providers by key (anilist, myanimelist, mangaupdates, kitsu): what this provider itself publishes.</summary>
     public IReadOnlyDictionary<string, string> Links { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
     public JsonObject? Raw { get; init; }
 
@@ -60,7 +60,7 @@ public sealed record MetadataCandidate
 /// <summary>A typed metadata provider client (AniList, MangaUpdates, MangaDex): title search and get-by-id, both read-only.</summary>
 public interface IMetadataProviderClient : IDisposable
 {
-    /// <summary>Provider key as stored in identity_links.provider: "anilist", "mangaupdates", "mangadex".</summary>
+    /// <summary>Provider key as stored in identity_links.provider: "anilist", "mangaupdates", "mangadex", "myanimelist", "kitsu", "mangabaka", "bangumi".</summary>
     string Provider { get; }
     Task<IReadOnlyList<MetadataCandidate>> SearchAsync(string title, int limit = 6, CancellationToken cancellationToken = default);
     /// <summary>The record with this provider id; null when the provider does not know it.</summary>
@@ -145,6 +145,13 @@ public static partial class MetadataText
             if (text.Length > 0) return text;
         }
         return "";
+    }
+
+    /// <summary>0.6.0: "Family, Given" (MyAnimeList) as "Given Family"; any other text unchanged.</summary>
+    public static string GivenFirst(string? value)
+    {
+        var parts = (value ?? "").Split(',', StringSplitOptions.TrimEntries);
+        return parts.Length == 2 && parts[0].Length > 0 && parts[1].Length > 0 ? parts[1] + " " + parts[0] : (value ?? "").Trim();
     }
 
     public static IReadOnlyList<string> Unique(IEnumerable<string?> values)

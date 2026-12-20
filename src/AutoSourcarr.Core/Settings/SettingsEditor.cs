@@ -398,7 +398,7 @@ public sealed partial class SettingsEditor
                 HashSet<string>? allowed = field.Type switch
                 {
                     "translation_languages" => ["ja", "ko", "zh"],
-                    "providers" => ["mangadex", "anilist", "mangaupdates", "kitsu", "myanimelist", "comicvine"],
+                    "providers" => ["mangadex", "anilist", "mangaupdates", "kitsu", "myanimelist", "comicvine", "mangabaka", "bangumi"],
                     _ => null
                 };
                 if (parts.Length == 0 || parts.Any(part => !Identifier().IsMatch(part) || (allowed is not null && !allowed.Contains(part))))
@@ -468,6 +468,9 @@ public sealed partial class SettingsEditor
         if ((updates.ContainsKey("AUTH_METHOD") || updates.ContainsKey("AUTH_TRUSTED_PROXIES"))
             && TrustedProxies.Problems(Value("AUTH_TRUSTED_PROXIES"), Value("AUTH_METHOD") == "external") is { Count: > 0 } problems)
             throw new SettingsValidationException(problems[0]);
+        // 0.6.0: an entry that does not parse would match nothing, so the fallback would be offered to nobody without a word.
+        if (updates.ContainsKey("AUTH_LOCAL_NETWORKS") && TrustedProxies.NetworkProblems(Value("AUTH_LOCAL_NETWORKS"), "AUTH_LOCAL_NETWORKS") is { Count: > 0 } networks)
+            throw new SettingsValidationException(networks[0]);
         // A custom user header means another sign-in proxy: its groups header must be named too (the default Remote-Groups
         // may pass through that proxy untouched, so a user could name their own groups).
         if ((updates.ContainsKey("AUTHELIA_USER_HEADER") || updates.ContainsKey("AUTH_GROUPS_HEADER"))

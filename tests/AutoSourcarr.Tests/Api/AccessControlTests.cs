@@ -67,6 +67,10 @@ public static class AccessControlTests
         suite.Add("access: only the owner changes the sign-in settings or sees the automatic admin token (re-audit C1, C3)", () => OwnerSettings().GetAwaiter().GetResult());
         suite.Add("access: the external owner follows AUTH_OWNER_EXTERNAL_USER at every start, and a missing one is reported", () => ExternalOwner().GetAwaiter().GetResult());
         suite.Add("auth: the public sign-in status hides the proxy list from visitors; the session cookie is Secure behind any https proxy", () => PublicStatusAndCookie().GetAwaiter().GetResult());
+        suite.Add("trusted proxies: the word gateway is read from /proc/net/route (default route, several routes, none, malformed) and matches only that address", Gateway);
+        suite.Add("sign-in: without the fallback an off-proxy request is refused and its identity headers are ignored; admins see where a request came from (auth status, Status)", () => OffProxyWithoutFallback().GetAwaiter().GetResult());
+        suite.Add("sign-in: the forms fallback (AUTH_FALLBACK_METHOD) signs in off-proxy with a local password, ignores identity headers there, and a session gives a proxy request no rights", () => FormsFallback().GetAwaiter().GetResult());
+        suite.Add("accounts: rebinding the owner ends its sessions; a forms password stays, a password set under another external name goes", Rebind);
         suite.Add("accounts: a damaged accounts.json never reopens owner setup; a missing config.key is not recreated over saved secrets", Damage);
     }
 
@@ -80,6 +84,12 @@ public static class AccessControlTests
             var answer = await client.GetAsync("/api/v1/auth/me");
             return answer.IsSuccessStatusCode ? (await answer.Content.ReadFromJsonAsync<JsonObject>())!["role"]!.GetValue<string>() : ((int)answer.StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
+        // 0.6.0: what the setup's Owner account step reads. groups = the Remote-Groups header, null for none.
+        async Task<JsonObject> StatusOf(App app, string? user, string? groups = null)
+        {
+            using var client = user is null ? app.Client(("Sec-Fetch-Site", "same-origin")) : groups is null ? app.Client(From(user)) : app.Client([.. From(user), ("Remote-Groups", groups)]);
+            return (await client.GetFromJsonAsync<JsonObject>("/api/v1/auth/status"))!;
+        }
         string ownerId;
         await using (var app = await Start(temp.Path, Settings(temp.Path)))
             ownerId = app.Runtime.Access!.Accounts.CreateOwner("owner", "owner-password").Id;
@@ -90,6 +100,11 @@ public static class AccessControlTests
             Check.True(app.Runtime.Errors.Snapshot(20, includeResolved: false).ToJsonString().Contains("AUTH_OWNER_EXTERNAL_USER", StringComparison.Ordinal), "a persistent admin notice");
             Check.True(await RoleOf(app, "owner") != "owner", "a forms owner name is not an external owner");
             Check.Equal("local", app.Runtime.Access!.Accounts.Accounts().Single(account => account.Role == Role.Owner).Source);
+            // The setup is told that no owner is bound (a password owner does not count) and never asks for a password.
+            var admin = await StatusOf(app, "alice", "admins");
+            Check.True(admin["signed_in"]!.GetValue<bool>() && !admin["setup_required"]!.GetValue<bool>() && admin["owner_bound"]!.GetValue<bool>() == false && admin["owner"] is null, admin.ToJsonString());
+            var visitor = await StatusOf(app, null);
+            Check.True(visitor["owner_bound"] is null && visitor["owner"] is null, "a visitor learns nothing about the owner: " + visitor.ToJsonString());
         }
         // The variable names the owner: the existing account is bound to it, keeps its id, and the security log says so.
         await using (var app = await Start(temp.Path, Settings(temp.Path, "external") with { AuthTrustedProxies = "172.18.0.9", AuthOwnerExternalUser = "boss" }))
@@ -101,6 +116,12 @@ public static class AccessControlTests
             Check.True(owner.Id == ownerId && owner.Source == "external" && owner.Name == "boss", owner.ToString());
             var events = app.Runtime.Access.Log.Snapshot("owner-rebound")["items"]!.AsArray();
             Check.True(events.Count == 1 && events[0]!["user"]!.GetValue<string>() == "boss", events.ToJsonString());
+            // Bound: admins and the owner read the owner's name, a guest only that there is one.
+            var boss = await StatusOf(app, "boss");
+            Check.True(boss["role"]!.GetValue<string>() == "owner" && boss["owner"]!.GetValue<string>() == "boss" && boss["owner_bound"]!.GetValue<bool>(), boss.ToJsonString());
+            Check.Equal("boss", (await StatusOf(app, "alice", "admins"))["owner"]!.GetValue<string>());
+            var guest = await StatusOf(app, "kim", "family");
+            Check.True(guest["role"]!.GetValue<string>() == "guest" && guest["owner"] is null && guest["owner_bound"]!.GetValue<bool>(), guest.ToJsonString());
             // The name counts only from the trusted proxy, as before.
             using var spoof = app.Client(("Remote-User", "boss"), ("Sec-Fetch-Site", "same-origin"), ("X-Test-Peer", "10.1.2.3"));
             Check.Equal(HttpStatusCode.Unauthorized, (await spoof.GetAsync("/api/v1/keys")).StatusCode);
@@ -124,6 +145,235 @@ public static class AccessControlTests
         {
             Check.Equal("owner", app.Runtime.Access!.Accounts.Accounts().Single(account => account.Role == Role.Owner).Name);
             Check.True(app.Runtime.SignInProblem is null);
+            // Forms sign-in has no binding to report.
+            using var anyone = app.Client(("Sec-Fetch-Site", "same-origin"));
+            var status = (await anyone.GetFromJsonAsync<JsonObject>("/api/v1/auth/status"))!;
+            Check.True(status["owner_bound"] is null && status["owner"] is null, status.ToJsonString());
+        }
+    }
+
+    private const string RouteHeader = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n";
+
+    private static void Gateway()
+    {
+        static string? Parsed(string table) => TrustedProxies.ParseDefaultGateway(table)?.ToString();
+        // A container on a Docker bridge: the default route and the network's own route.
+        Check.Equal("172.18.0.1", Parsed(RouteHeader + "eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\neth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"));
+        // Several routes: a subnet route through another gateway does not count, and of two default routes the lower metric wins.
+        Check.Equal("192.168.1.1", Parsed(RouteHeader + "eth1\t0000000A\t0100000A\t0003\t0\t0\t0\t000000FF\t0\t0\t0\nwlan0\t00000000\tFE01A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\r\neth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n"));
+        // No default route, an empty file, nothing at all.
+        Check.True(Parsed(RouteHeader + "eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n") is null);
+        Check.True(Parsed("") is null && Parsed(RouteHeader) is null && TrustedProxies.ParseDefaultGateway(null) is null);
+        // Malformed: too few columns, not hex, a route that is down or has no gateway flag, a zero or loopback gateway.
+        foreach (var line in new[] { "eth0\t00000000\t010012AC", "eth0\t00000000\tZZ0012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0", "eth0\t00000000\t010012AC\t0002\t0\t0\t0\t00000000\t0\t0\t0",
+            "eth0\t00000000\t010012AC\t0001\t0\t0\t0\t00000000\t0\t0\t0", "eth0\t00000000\t00000000\t0003\t0\t0\t0\t00000000\t0\t0\t0", "lo\t00000000\t0100007F\t0003\t0\t0\t0\t00000000\t0\t0\t0",
+            "eth0\t00000000\t010012AC\t0003\t0\t0\tx\t00000000\t0\t0\t0", "eth0\t00000000\t10012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0", "\u0000\u0001 garbage \t\t" })
+            Check.True(Parsed(RouteHeader + line + "\n") is null, line);
+        // A malformed line does not hide a good one.
+        Check.Equal("172.18.0.1", Parsed("garbage\n" + RouteHeader + "eth0\t00000000\tnothex\t0003\t0\t0\t0\t00000000\t0\t0\t0\neth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"));
+        var gateway = TrustedProxies.Gateway;
+        try
+        {
+            TrustedProxies.Gateway = () => System.Net.IPAddress.Parse("172.18.0.1");
+            Check.True(TrustedProxies.Trusted(System.Net.IPAddress.Parse("172.18.0.1"), "gateway") && TrustedProxies.Trusted(System.Net.IPAddress.Parse("::ffff:172.18.0.1"), " Gateway "), "the gateway itself");
+            foreach (var other in new[] { "172.18.0.2", "172.18.0.0", "172.17.0.1", "192.168.1.20", "127.0.0.1", "203.0.113.9" })
+                Check.True(!TrustedProxies.Trusted(System.Net.IPAddress.Parse(other), "gateway"), "gateway does not trust " + other);
+            Check.True(!TrustedProxies.Trusted(null, "gateway"));
+            Check.True(TrustedProxies.Trusted(System.Net.IPAddress.Parse("10.0.0.5"), "gateway, 10.0.0.5"), "addresses next to the keyword still count");
+            Check.Equal(0, TrustedProxies.Problems("gateway", external: true).Count);
+            Check.Equal("gateway = 172.18.0.1", TrustedProxies.GatewayNote("10.0.0.5, GATEWAY"));
+            Check.True(TrustedProxies.GatewayNote("10.0.0.5") is null);
+            // Not Linux, or the route table could not be read: the keyword matches nothing and the list says so.
+            TrustedProxies.Gateway = () => null;
+            Check.True(!TrustedProxies.Trusted(System.Net.IPAddress.Parse("172.18.0.1"), "gateway"));
+            Check.True(TrustedProxies.Problems("gateway", external: true).Single().Contains("could not be read", StringComparison.Ordinal));
+            Check.True(TrustedProxies.GatewayNote("gateway")!.Contains("unknown", StringComparison.Ordinal));
+            // The gateway is never trusted when it is one of this machine's own addresses (host networking on the host itself).
+            var own = TrustedProxies.OwnAddresses;
+            TrustedProxies.Gateway = () => System.Net.IPAddress.Parse("172.18.0.1");
+            TrustedProxies.OwnAddresses = () => new HashSet<System.Net.IPAddress> { System.Net.IPAddress.Parse("172.18.0.1") };
+            try { Check.True(!TrustedProxies.Trusted(System.Net.IPAddress.Parse("172.18.0.1"), "gateway")); }
+            finally { TrustedProxies.OwnAddresses = own; }
+        }
+        finally { TrustedProxies.Gateway = gateway; }
+        // AUTH_LOCAL_NETWORKS: empty is every address; a list matches only its entries and never a request without a peer.
+        Check.True(TrustedProxies.InNetworks(System.Net.IPAddress.Parse("203.0.113.9"), "") && TrustedProxies.InNetworks(null, " "));
+        Check.True(TrustedProxies.InNetworks(System.Net.IPAddress.Parse("::ffff:192.168.1.20"), "10.0.0.0/8, 192.168.1.0/24") && TrustedProxies.InNetworks(System.Net.IPAddress.Parse("10.9.9.9"), "10.9.9.9"));
+        Check.True(!TrustedProxies.InNetworks(System.Net.IPAddress.Parse("192.168.2.20"), "192.168.1.0/24") && !TrustedProxies.InNetworks(null, "192.168.1.0/24") && !TrustedProxies.InNetworks(System.Net.IPAddress.Parse("192.168.1.20"), "lan"));
+        Check.True(TrustedProxies.NetworkProblems("192.168.1.0/24, lan", "AUTH_LOCAL_NETWORKS").Single().Contains("lan", StringComparison.Ordinal) && TrustedProxies.NetworkProblems("", "AUTH_LOCAL_NETWORKS").Count == 0);
+    }
+
+    private const string Proxy = "172.18.0.1", Lan = "192.168.1.20";
+    private static (string, string)[] Peer(string peer, params (string, string)[] headers) => [("Sec-Fetch-Site", "same-origin"), ("X-Test-Peer", peer), .. headers];
+    private static async Task<string> RoleSeen(App app, params (string, string)[] headers)
+    {
+        using var client = app.Client(headers);
+        var answer = await client.GetAsync("/api/v1/auth/me");
+        return answer.IsSuccessStatusCode ? (await answer.Content.ReadFromJsonAsync<JsonObject>())!["role"]!.GetValue<string>() : ((int)answer.StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+    private static async Task<HttpResponseMessage> Login(App app, string peer, string name, string password, params (string, string)[] headers)
+    {
+        using var client = app.Client(Peer(peer, headers));
+        return await client.PostAsync("/api/v1/auth/login", Json(new() { ["username"] = name, ["password"] = password }));
+    }
+
+    private static async Task OffProxyWithoutFallback()
+    {
+        using var temp = new Sandbox();
+        var gateway = TrustedProxies.Gateway;
+        TrustedProxies.Gateway = () => System.Net.IPAddress.Parse(Proxy);
+        try
+        {
+            await using var app = await Start(temp.Path, Settings(temp.Path, "external") with { AuthOwnerExternalUser = "boss", AuthTrustedProxies = "gateway" });
+            Check.True(app.Runtime.SignInProblem is null, app.Runtime.SignInProblem ?? "");
+            Check.Equal("owner", await RoleSeen(app, Peer(Proxy, ("Remote-User", "boss"))));
+            // The keyword is the gateway only: its neighbours on the Docker network and the LAN name nobody.
+            foreach (var peer in new[] { "172.18.0.2", "172.18.0.3", Lan, "127.0.0.1" })
+                Check.Equal("401", await RoleSeen(app, Peer(peer, ("Remote-User", "boss"), ("Remote-Groups", "admins"))));
+            using var visitor = app.Client(Peer(Lan, ("Remote-User", "boss")));
+            Check.Equal(HttpStatusCode.Unauthorized, (await visitor.GetAsync("/")).StatusCode);
+            Check.Equal(HttpStatusCode.Conflict, (await Login(app, Lan, "boss", "any-password-1")).StatusCode);
+            var shown = (await visitor.GetFromJsonAsync<JsonObject>("/api/v1/auth/status"))!;
+            Check.True(shown["method"]!.GetValue<string>() == "external" && !shown["fallback"]!.GetValue<bool>() && !shown["signed_in"]!.GetValue<bool>() && shown["request"] is null, shown.ToJsonString());
+            Check.True(!shown.ToJsonString().Contains("172.18", StringComparison.Ordinal) && !shown.ToJsonString().Contains(Lan, StringComparison.Ordinal), "a visitor reads no address");
+            // An admin (here the admin token) sees where the request came from and whether the header was sent, never its value.
+            using var admin = app.Client(Peer(Lan, ("X-Admin-Token", "configured-admin-token"), ("Remote-User", "secret-name")));
+            var detail = (await admin.GetFromJsonAsync<JsonObject>("/api/v1/auth/status"))!;
+            var request = detail["request"]!.AsObject();
+            Check.True(request["address"]!.GetValue<string>() == Lan && !request["trusted_proxy"]!.GetValue<bool>() && request["identity_header_sent"]!.GetValue<bool>(), detail.ToJsonString());
+            Check.Equal("gateway = 172.18.0.1", request["gateway"]!.GetValue<string>());
+            Check.True(!detail.ToJsonString().Contains("secret-name", StringComparison.Ordinal), "the header value is never echoed");
+            using var ownerClient = app.Client(Peer(Proxy, ("Remote-User", "boss")));
+            var viaProxy = (await ownerClient.GetFromJsonAsync<JsonObject>("/api/v1/auth/status"))!["request"]!.AsObject();
+            Check.True(viaProxy["address"]!.GetValue<string>() == Proxy && viaProxy["trusted_proxy"]!.GetValue<bool>(), viaProxy.ToJsonString());
+            // Status says what the keyword resolved to and what trusting it means.
+            var service = app.Runtime.InternalServices()["services"]!["sign_in"]!;
+            Check.True(service["state"]!.GetValue<string>() == "ready" && service["message"]!.GetValue<string>().Contains("gateway = 172.18.0.1", StringComparison.Ordinal)
+                && service["message"]!.GetValue<string>().Contains("identity header themselves", StringComparison.Ordinal) && service["message"]!.GetValue<string>().Contains("AUTH_FALLBACK_METHOD=none", StringComparison.Ordinal), service.ToJsonString());
+            // Without the fallback there is no password to set.
+            Check.True(!(await ownerClient.GetFromJsonAsync<JsonObject>("/api/v1/auth/me"))!["can_set_password"]!.GetValue<bool>());
+            Check.Equal(HttpStatusCode.Conflict, (await ownerClient.PostAsync("/api/v1/auth/password", Json(new() { ["password"] = "lan-password-1" }))).StatusCode);
+            Check.True(!app.Runtime.Access!.Accounts.Accounts().Single().HasPassword);
+            // A gateway that could not be read: the keyword trusts nobody and Status says so.
+            TrustedProxies.Gateway = () => null;
+            Check.Equal("401", await RoleSeen(app, Peer(Proxy, ("Remote-User", "boss"))));
+            Check.True(app.Runtime.SignInProblem is { } problem && problem.Contains("could not be read", StringComparison.Ordinal));
+            Check.Equal("degraded", app.Runtime.InternalServices()["services"]!["sign_in"]!["state"]!.GetValue<string>());
+        }
+        finally { TrustedProxies.Gateway = gateway; }
+    }
+
+    private static async Task FormsFallback()
+    {
+        using var temp = new Sandbox();
+        var external = Settings(temp.Path, "external") with { AuthOwnerExternalUser = "boss", AuthTrustedProxies = Proxy, AuthFallbackMethod = "forms" };
+        await using (var app = await Start(temp.Path, external))
+        {
+            var accounts = app.Runtime.Access!.Accounts;
+            // Off the proxy: the identity headers are ignored, a page goes to the login page, the API says where it is.
+            Check.Equal("401", await RoleSeen(app, Peer(Lan, ("Remote-User", "boss"), ("Remote-Groups", "admins"))));
+            using var visitor = app.Client(Peer(Lan, ("Remote-User", "boss")));
+            var page = await visitor.GetAsync("/");
+            Check.True(page.StatusCode == HttpStatusCode.Redirect && page.Headers.Location!.ToString().StartsWith("/login", StringComparison.Ordinal), page.StatusCode.ToString());
+            Check.True((await (await visitor.GetAsync("/api/v1/keys")).Content.ReadAsStringAsync()).Contains("\"login\":\"/login\"", StringComparison.Ordinal));
+            var shown = (await visitor.GetFromJsonAsync<JsonObject>("/api/v1/auth/status"))!;
+            Check.True(shown["method"]!.GetValue<string>() == "forms" && shown["fallback"]!.GetValue<bool>() && !shown["setup_required"]!.GetValue<bool>() && !shown["signed_in"]!.GetValue<bool>()
+                && shown["notice"] is null && shown["request"] is null && !shown.ToJsonString().Contains("172.18", StringComparison.Ordinal), shown.ToJsonString());
+            // The owner has no password yet: no sign-in on the login page, and owner setup stays closed.
+            Check.Equal(HttpStatusCode.Unauthorized, (await Login(app, Lan, "boss", "")).StatusCode);
+            Check.Equal(HttpStatusCode.Unauthorized, (await Login(app, Lan, "boss", "lan-password-1", ("Remote-User", "boss"))).StatusCode);
+            Check.Equal(HttpStatusCode.Conflict, (await visitor.PostAsync("/api/v1/auth/setup", Json(new() { ["username"] = "boss", ["password"] = "lan-password-1" }))).StatusCode);
+            Check.True(!accounts.Accounts().Single().HasPassword && app.Runtime.SignInDetail.Contains("no password yet", StringComparison.Ordinal), app.Runtime.SignInDetail);
+            Check.True(app.Runtime.Access.Log.Snapshot("login-failed")["items"]!.AsArray().Any(row => row!["address"]!.GetValue<string>() == Lan), "failed sign-ins are logged with the LAN address");
+            // Through the proxy the owner sets the password; nobody else can (a group admin, an off-proxy caller).
+            using var boss = app.Client(Peer(Proxy, ("Remote-User", "boss")));
+            Check.True((await boss.GetFromJsonAsync<JsonObject>("/api/v1/auth/me"))!["can_set_password"]!.GetValue<bool>());
+            Check.Equal(HttpStatusCode.Conflict, (await Login(app, Proxy, "boss", "lan-password-1", ("Remote-User", "boss"))).StatusCode);
+            using var alice = app.Client(Peer(Proxy, ("Remote-User", "alice"), ("Remote-Groups", "admins")));
+            Check.Equal(HttpStatusCode.Conflict, (await alice.PostAsync("/api/v1/auth/password", Json(new() { ["password"] = "lan-password-1" }))).StatusCode);
+            Check.Equal(HttpStatusCode.Unauthorized, (await visitor.PostAsync("/api/v1/auth/password", Json(new() { ["password"] = "lan-password-1" }))).StatusCode);
+            Check.Equal(HttpStatusCode.BadRequest, (await boss.PostAsync("/api/v1/auth/password", Json(new() { ["password"] = "short" }))).StatusCode);
+            Check.True(!accounts.Accounts().Single().HasPassword);
+            Check.Equal(HttpStatusCode.OK, (await boss.PostAsync("/api/v1/auth/password", Json(new() { ["password"] = "lan-password-1" }))).StatusCode);
+            Check.True(!app.Runtime.SignInDetail.Contains("no password yet", StringComparison.Ordinal) && accounts.Accounts().Single() is { Source: "external", Name: "boss", HasPassword: true });
+            // Now the owner signs in on the LAN, with the usual cookie; a wrong password is refused.
+            Check.Equal(HttpStatusCode.Unauthorized, (await Login(app, Lan, "boss", "wrong-password-1")).StatusCode);
+            var login = await Login(app, Lan, "boss", "lan-password-1");
+            Check.Equal(HttpStatusCode.OK, login.StatusCode);
+            var cookie = login.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith(AccessControlMiddleware.SessionCookie, StringComparison.Ordinal));
+            Check.True(cookie.Contains("httponly", StringComparison.OrdinalIgnoreCase) && cookie.Contains("samesite=strict", StringComparison.OrdinalIgnoreCase));
+            var session = ("Cookie", cookie.Split(';')[0]);
+            using var lanOwner = app.Client(Peer(Lan, session));
+            var me = (await lanOwner.GetFromJsonAsync<JsonObject>("/api/v1/auth/me"))!;
+            Check.True(me["role"]!.GetValue<string>() == "owner" && me["via"]!.GetValue<string>() == "session" && !me["can_set_password"]!.GetValue<bool>(), me.ToJsonString());
+            Check.Equal(HttpStatusCode.OK, (await lanOwner.GetAsync("/api/v1/accounts")).StatusCode);
+            Check.True(app.Runtime.Access.Log.Snapshot("login")["items"]!.AsArray().Any(row => row!["detail"]!.GetValue<string>().Contains("fallback", StringComparison.Ordinal)));
+            // Cross-site rules are those of forms sign-in.
+            using (var crossSite = app.Client(("Sec-Fetch-Site", "cross-site"), ("X-Test-Peer", Lan), session))
+                Check.Equal(HttpStatusCode.Forbidden, (await crossSite.PostAsync("/api/v1/accounts", Json(new() { ["username"] = "x", ["password"] = "x-password-1", ["role"] = "admin" }))).StatusCode);
+            // The owner's session gives a request from the proxy nothing: there only the proxy's header names the user.
+            Check.Equal("401", await RoleSeen(app, Peer(Proxy, session)));
+            Check.Equal("401", await RoleSeen(app, Peer(Proxy, session, ("Remote-User", "eve"), ("Remote-Groups", "users"))));
+            Check.Equal("guest", await RoleSeen(app, Peer(Proxy, session, ("Remote-User", "mallory"), ("Remote-Groups", "family"))));
+            using (var groupAdmin = app.Client(Peer(Proxy, session, ("Remote-User", "alice"), ("Remote-Groups", "admins"))))
+            {
+                Check.Equal("admin", (await groupAdmin.GetFromJsonAsync<JsonObject>("/api/v1/auth/me"))!["role"]!.GetValue<string>());
+                Check.Equal(HttpStatusCode.Forbidden, (await groupAdmin.GetAsync("/api/v1/accounts")).StatusCode);
+            }
+            // A local guest keeps the guest role on the LAN whatever headers it sends.
+            accounts.CreateUser("kid", "kid-password-1", Role.Guest);
+            var kid = await Login(app, Lan, "kid", "kid-password-1", ("Remote-User", "boss"));
+            Check.Equal(HttpStatusCode.OK, kid.StatusCode);
+            var kidSession = ("Cookie", kid.Headers.GetValues("Set-Cookie").First().Split(';')[0]);
+            Check.Equal("guest", await RoleSeen(app, Peer(Lan, kidSession, ("Remote-User", "boss"), ("Remote-Groups", "admins"))));
+            using (var guest = app.Client(Peer(Lan, kidSession, ("Remote-User", "boss"))))
+                Check.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync("/api/v1/keys")).StatusCode);
+            // A new password through the proxy ends the LAN sessions made with the old one.
+            Check.Equal(HttpStatusCode.OK, (await boss.PostAsync("/api/v1/auth/password", Json(new() { ["password"] = "lan-password-2" }))).StatusCode);
+            Check.Equal("401", await RoleSeen(app, Peer(Lan, session)));
+            // The two settings are the owner's: an admin cannot open the fallback or widen it.
+            using var admin = app.Client(Peer(Lan, ("X-Admin-Token", "configured-admin-token")));
+            var revision = (await admin.GetFromJsonAsync<JsonObject>("/api/v1/settings"))!["revision"]!.GetValue<string>();
+            foreach (var (key, value) in new[] { ("AUTH_FALLBACK_METHOD", "none"), ("AUTH_LOCAL_NETWORKS", "10.0.0.0/8") })
+                Check.Equal(HttpStatusCode.Forbidden, (await admin.PutAsync("/api/v1/settings", Json(new() { ["revision"] = revision, ["values"] = new JsonObject { [key] = value } }))).StatusCode);
+            Check.Equal(HttpStatusCode.BadRequest, (await boss.PutAsync("/api/v1/settings", Json(new() { ["revision"] = revision, ["values"] = new JsonObject { ["AUTH_LOCAL_NETWORKS"] = "my-lan" } }))).StatusCode);
+            Check.Equal(HttpStatusCode.BadRequest, (await boss.PutAsync("/api/v1/settings", Json(new() { ["revision"] = revision, ["values"] = new JsonObject { ["AUTH_FALLBACK_METHOD"] = "basic" } }))).StatusCode);
+        }
+        // AUTH_LOCAL_NETWORKS limits who gets the login page; everyone else is refused as without the fallback.
+        await using (var app = await Start(temp.Path, external with { AuthLocalNetworks = "192.168.1.0/24" }))
+        {
+            Check.Equal(HttpStatusCode.OK, (await Login(app, Lan, "boss", "lan-password-2")).StatusCode);
+            Check.Equal(HttpStatusCode.Conflict, (await Login(app, "10.1.2.3", "boss", "lan-password-2")).StatusCode);
+            using var outside = app.Client(Peer("10.1.2.3"));
+            Check.Equal(HttpStatusCode.Unauthorized, (await outside.GetAsync("/")).StatusCode);
+            var shown = (await outside.GetFromJsonAsync<JsonObject>("/api/v1/auth/status"))!;
+            Check.True(shown["method"]!.GetValue<string>() == "external" && !shown["fallback"]!.GetValue<bool>() && !shown.ToJsonString().Contains("192.168", StringComparison.Ordinal), shown.ToJsonString());
+            Check.Equal("owner", await RoleSeen(app, Peer(Proxy, ("Remote-User", "boss"))));
+            Check.True(app.Runtime.SignInDetail.Contains("192.168.1.0/24", StringComparison.Ordinal));
+        }
+        // Without the fallback the password is of no use off the proxy, and a session made earlier is not accepted.
+        (string, string) kept;
+        await using (var app = await Start(temp.Path, external))
+        {
+            kept = ("Cookie", (await Login(app, Lan, "boss", "lan-password-2")).Headers.GetValues("Set-Cookie").First().Split(';')[0]);
+            Check.Equal("owner", await RoleSeen(app, Peer(Lan, kept)));
+        }
+        await using (var closed = await Start(temp.Path, external with { AuthFallbackMethod = "none" }))
+        {
+            var session = kept;
+            Check.Equal("401", await RoleSeen(closed, Peer(Lan, session)));
+            Check.Equal(HttpStatusCode.Conflict, (await Login(closed, Lan, "boss", "lan-password-2")).StatusCode);
+            Check.Equal("owner", await RoleSeen(closed, Peer(Proxy, ("Remote-User", "boss"))));
+        }
+        // Forms sign-in itself is unchanged by the two settings.
+        using var formsRoot = new Sandbox();
+        await using (var app = await Start(formsRoot.Path, Settings(formsRoot.Path) with { AuthFallbackMethod = "forms", AuthLocalNetworks = "192.168.1.0/24", AuthTrustedProxies = Proxy }))
+        {
+            app.Runtime.Access!.Accounts.CreateOwner("owner", "owner-password");
+            Check.Equal(HttpStatusCode.OK, (await Login(app, "10.1.2.3", "owner", "owner-password")).StatusCode);
+            Check.Equal("401", await RoleSeen(app, Peer(Proxy, ("Remote-User", "owner"))));
+            using var visitor = app.Client(Peer(Lan));
+            Check.True(!(await visitor.GetFromJsonAsync<JsonObject>("/api/v1/auth/status"))!["fallback"]!.GetValue<bool>());
         }
     }
 
@@ -187,6 +437,22 @@ public static class AccessControlTests
         Check.True(adminKeys!["admin_token"] is null && adminKeys["admin_token_set"]!.GetValue<bool>(), adminKeys.ToJsonString());
         var ownerKeys = await owner.GetFromJsonAsync<JsonObject>("/api/v1/keys");
         Check.True(ownerKeys!["admin_token"]!.GetValue<string>().StartsWith("asa_", StringComparison.Ordinal), "the owner sees the token");
+    }
+
+    private static void Rebind()
+    {
+        using var temp = new Sandbox();
+        var store = new AccountStore(temp.Path);
+        var owner = store.CreateOwner("owner", "owner-password");
+        var session = store.IssueSession(owner.Id);
+        Check.True(store.ValidateSession(session) is not null, "the session is valid before the rebind");
+        Check.True(store.RebindExternalOwner("alice") is not null, "the owner takes the external name");
+        Check.True(store.ValidateSession(session) is null, "a session made before the rebind has ended");
+        Check.True(store.VerifyPassword("alice", "owner-password") is not null, "the forms password is kept");
+        store.SetExternalOwnerPassword(owner.Id, "fallback-password-1");
+        Check.True(store.RebindExternalOwner("bob") is not null, "the owner moves to another external name");
+        Check.True(store.VerifyPassword("bob", "fallback-password-1") is null, "the previous name's password is gone");
+        Check.True(store.RebindExternalOwner("bob") is null, "bound already: nothing changes");
     }
 
     private static void Damage()

@@ -44,5 +44,43 @@ public static class ApkInspectionTests
             Check.Throws<InvalidDataException>(() => ApkInspection.Inspect(reader, "x.apk"));
             Check.Throws<InvalidDataException>(() => ApkInspection.Inspect(new byte[500], "x.apk"));
         });
+        suite.Add("apk checks: addresses in classes10.dex and later are listed; a symbolic link and more than 160 MiB unpacked are refused", () =>
+        {
+            var manifest = Encoding.UTF8.GetBytes(Manifest); var dex = Encoding.Latin1.GetBytes("dex\n035\0 https://first.example.com/ " + new string('a', 200));
+            var late = Encoding.Latin1.GetBytes("dex\n035\0 https://late.example.org/ " + new string('b', 200));
+            var report = ApkInspection.Inspect(Zip(("AndroidManifest.xml", manifest), ("classes.dex", dex), ("classes12.dex", late), ("classes1.dex", Encoding.Latin1.GetBytes("https://not-code.example.net/")), ("classes02.dex", Encoding.Latin1.GetBytes("https://not-code.example.net/"))), "x.apk");
+            Check.Equal("first.example.com,late.example.org", string.Join(',', report.Domains));
+            // 0.6.0 (hard rule 8): six entries of 30 MiB zeros are a few hundred KiB packed and 180 MiB unpacked.
+            var filler = new byte[30 * 1024 * 1024];
+            var bomb = Zip(new[] { ("AndroidManifest.xml", manifest), ("classes.dex", dex) }.Concat(Enumerable.Range(2, 6).Select(index => ("classes" + index + ".dex", filler))).ToArray());
+            Check.True(bomb.Length < ApkInspection.MaximumBytes, "the packed file is within the upload limit");
+            Check.True(Check.Throws<InvalidDataException>(() => ApkInspection.Inspect(bomb, "x.apk")).Message.Contains("160 MiB", StringComparison.Ordinal));
+            using var output = new MemoryStream();
+            using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+                foreach (var (name, contents, link) in new[] { ("AndroidManifest.xml", manifest, false), ("classes.dex", dex, false), ("assets/link", Encoding.UTF8.GetBytes("/etc/passwd" + new string(' ', 100)), true) })
+                {
+                    var entry = archive.CreateEntry(name, CompressionLevel.Optimal); if (link) entry.ExternalAttributes = unchecked((int)(0xA1FFu << 16));
+                    using var stream = entry.Open(); stream.Write(contents);
+                }
+            Check.True(Check.Throws<InvalidDataException>(() => ApkInspection.Inspect(output.ToArray(), "x.apk")).Message.Contains("symbolic link", StringComparison.Ordinal));
+        });
+        suite.Add("apk upload slot: a checked upload stays for another confirm until it is discarded after a successful install", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "autosourcarr-slot-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var data = Encoding.UTF8.GetBytes("checked upload bytes"); var sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(data));
+                AutoSourcarr.Api.Endpoints.ApkUploadSlots.Store(root, sha, data, "Example.apk");
+                // A failed install (engine busy) leaves the slot: the second confirm reads the same bytes and name.
+                Check.True(AutoSourcarr.Api.Endpoints.ApkUploadSlots.Read(root, sha) is { } first && first.Data.SequenceEqual(data) && first.Filename == "Example.apk");
+                Check.True(AutoSourcarr.Api.Endpoints.ApkUploadSlots.Read(root, sha) is not null, "second confirm");
+                // Still bound to the hash: changed bytes are refused and the slot is removed.
+                File.WriteAllBytes(Path.Combine(root, sha + ".apk"), Encoding.UTF8.GetBytes("changed"));
+                Check.True(AutoSourcarr.Api.Endpoints.ApkUploadSlots.Read(root, sha) is null && !File.Exists(Path.Combine(root, sha + ".apk")), "changed bytes");
+                AutoSourcarr.Api.Endpoints.ApkUploadSlots.Store(root, sha, data, "Example.apk"); AutoSourcarr.Api.Endpoints.ApkUploadSlots.Discard(root, sha);
+                Check.True(AutoSourcarr.Api.Endpoints.ApkUploadSlots.Read(root, sha) is null, "discarded after success");
+            }
+            finally { try { Directory.Delete(root, true); } catch (Exception) { } }
+        });
     }
 }

@@ -216,6 +216,16 @@
           },
           "401": {
             "description": "Invalid admin token"
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -265,7 +275,7 @@
     "/api/v1/auth/password": {
       "post": {
         "operationId": "changePassword",
-        "summary": "Change your own password; other sessions of the account end.",
+        "summary": "Change your own password; other sessions of the account end. 0.6.0: with AUTH_FALLBACK_METHOD=forms the owner, signed in through the sign-in proxy, sets the login-page password here (password only, no current one).",
         "requestBody": {
           "required": true,
           "content": {
@@ -357,7 +367,7 @@
     "/api/v1/auth/status": {
       "get": {
         "operationId": "getAuthStatus",
-        "summary": "Sign-in method, whether the owner account still has to be created, and who is signed in.",
+        "summary": "Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). Admins also get request: the address this request came from, whether it is a trusted proxy and whether it sent the identity header.",
         "responses": {
           "200": {
             "description": "Success",
@@ -1330,7 +1340,7 @@
     "/api/v1/catalog-sharing/stages/{stageId}": {
       "get": {
         "operationId": "getCatalogueStage",
-        "summary": "A staged preview page (state preview, stale or applied with its result). Optional query for the UI: offset, limit (1-200).",
+        "summary": "A staged preview page (state preview, stale or applied with its result). Optional query for the UI: offset, limit (1-200), decision_offset (pages the saved choices; decision_counts covers the whole file).",
         "parameters": [
           {
             "name": "stageId",

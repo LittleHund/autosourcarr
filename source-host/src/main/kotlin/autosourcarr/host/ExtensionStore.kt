@@ -355,10 +355,21 @@ class ExtensionStore(
         apk: File,
         jar: File,
     ) {
+        // 0.6.0: bounded. This reads the APK's local headers, which the app's upload check did not compare with the sizes it
+        // checked, so an entry is read only up to a limit (32 MiB each, 64 MiB together) instead of whatever it inflates to.
         val assets = linkedMapOf<String, ByteArray>()
+        var total = 0L
         ZipInputStream(apk.inputStream()).use { zip ->
             generateSequence { zip.nextEntry }.forEach { entry ->
-                if (entry.name.startsWith("assets/") && !entry.isDirectory) assets[entry.name] = zip.readBytes()
+                if (entry.name.startsWith("assets/") && !entry.isDirectory) {
+                    val bytes = zip.readNBytes(MAX_ASSET_BYTES + 1)
+                    total += bytes.size
+                    if (bytes.size > MAX_ASSET_BYTES || total > MAX_ASSETS_TOTAL_BYTES) {
+                        jar.delete()
+                        throw IllegalArgumentException("The extension's assets are too large to install")
+                    }
+                    assets[entry.name] = bytes
+                }
             }
         }
         val merged = File(jar.parentFile, jar.name + ".assets")
@@ -396,5 +407,10 @@ class ExtensionStore(
             }
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private companion object {
+        const val MAX_ASSET_BYTES = 32 * 1024 * 1024
+        const val MAX_ASSETS_TOTAL_BYTES = 64L * 1024 * 1024
     }
 }

@@ -19,6 +19,21 @@
   const ICON_SETS=Object.freeze([['classic','Book and star'],['gold','Gold gear'],['gear10','Blue gear']]);
   const ICON_FILES=Object.freeze(['favicon.ico','app-icon-32.png','app-icon-64.png','app-icon-192.png']);
   const KEIYOUSHI='https://github.com/keiyoushi/extensions/raw/repo/index.pb';
+  /* 0.6.0: well-known general sources offered first in the Sources step, by package name. A name can have moved to a
+     new package (Comick), so each entry lists its candidates; whatever the loaded list does not have is left out. */
+  const SUGGESTED_LIMIT=8;
+  const SUGGESTED=Object.freeze([
+    ['eu.kanade.tachiyomi.extension.all.mangadex'],
+    ['eu.kanade.tachiyomi.extension.all.comickfun','eu.kanade.tachiyomi.extension.all.comicklive','eu.kanade.tachiyomi.extension.en.comickfan'],
+    ['eu.kanade.tachiyomi.extension.all.mangaplus'],
+    ['eu.kanade.tachiyomi.extension.en.weebcentral'],
+    ['eu.kanade.tachiyomi.extension.en.asurascans'],
+    ['eu.kanade.tachiyomi.extension.all.batoto'],
+    ['eu.kanade.tachiyomi.extension.all.mangafire'],
+    ['eu.kanade.tachiyomi.extension.all.webtoons'],
+    ['eu.kanade.tachiyomi.extension.all.mangapark'],
+    ['eu.kanade.tachiyomi.extension.en.flamecomics']
+  ].map(Object.freeze));
 
   const index=key=>STEPS.findIndex(step=>step.key===key);
   const step=key=>STEPS[index(key)]||null;
@@ -26,9 +41,35 @@
   const plural=(number,one,many)=>`${number} ${number===1?one:many||one+'s'}`;
   const isKeiyoushi=url=>/^https:\/\/(?:github\.com|raw\.githubusercontent\.com)\/keiyoushi\/extensions\//i.test(String(url||''));
 
+  /* 0.6.0: the suggested extensions that the loaded list really has, in the order above, at most eight. */
+  function suggested(extensions){
+    const byPackage=new Map();
+    for(const item of Array.isArray(extensions)?extensions:[])if(item&&typeof item.pkgName==='string'&&!byPackage.has(item.pkgName))byPackage.set(item.pkgName,item);
+    const found=[];
+    for(const packages of SUGGESTED){
+      const item=packages.map(name=>byPackage.get(name)).find(Boolean);
+      if(item&&found.length<SUGGESTED_LIMIT)found.push(item);
+    }
+    return found;
+  }
+  /* 0.6.0: whether the repository index marks an extension as adult (field contentWarning of the extension list).
+     Same rule as the app's index reader: in an index.pb the values 2 and 3, in the older index.min.json any value
+     that is not 0. A main Suwayomi answers with a word instead (SAFE, MIXED, NSFW). */
+  function adult(item){
+    const raw=item?.contentWarning;
+    if(raw===undefined||raw===null||raw===''||raw===false)return false;
+    if(raw===true)return true;
+    const number=Number(raw);
+    if(Number.isFinite(number))return /\.pb(?:[?#]|$)/i.test(String(item.storeIndexUrl||''))?number===2||number===3:number!==0;
+    return !['SAFE','UNKNOWN','NONE'].includes(String(raw).toUpperCase());
+  }
+
   /* The owner step is the only one that can block: while no owner exists nothing behind it can work. */
   function ownerMissing(state){return !!state?.auth?.setup_required;}
   function signedIn(state){return !!state?.auth?.signed_in;}
+  /* 0.6.0: external sign-in with nobody bound as owner (AUTH_OWNER_EXTERNAL_USER is not set or names nobody yet).
+     The setup cannot create that owner, so the step explains what to set and lets the admin go on. */
+  function ownerUnbound(state){const auth=state?.auth||{};return auth.method==='external'&&!!auth.signed_in&&auth.owner_bound===false;}
   function canSkip(key,state){
     const item=step(key);if(!item||!item.skip)return false;
     return !ownerMissing(state);
@@ -48,9 +89,15 @@
       const auth=state.auth||{};
       if(auth.setup_required||!auth.signed_in)return none;
       const who=auth.user?`You are signed in as ${auth.user}${auth.role?` (${auth.role})`:''}.`:'You are signed in.';
-      if(auth.method==='external')return {done:true,line:`${who} Your sign-in portal names the user; AUTH_METHOD is set to external, so AutoSourcarr keeps no password.`};
-      if(auth.method==='basic')return {done:true,line:`${who} The browser's sign-in window asks for the account (AUTH_METHOD is basic).`};
-      return {done:true,line:`The owner account already exists. ${who}`};
+      // The owner's name is told to admins only (GET /api/v1/auth/status); others read where it comes from.
+      const other=auth.role!=='owner'&&auth.owner?String(auth.owner):'';
+      if(auth.method==='external'){
+        if(ownerUnbound(state))return none;
+        const owner=auth.role==='owner'?'AUTH_OWNER_EXTERNAL_USER names you as the owner.':other?`The owner is ${other}, the account named in AUTH_OWNER_EXTERNAL_USER.`:'The owner is the account named in AUTH_OWNER_EXTERNAL_USER.';
+        return {done:true,line:`${who} ${owner} Your sign-in portal checks who you are (AUTH_METHOD is external), so AutoSourcarr keeps no password.`};
+      }
+      if(auth.method==='basic')return {done:true,line:`${who}${other?` The owner account is ${other}.`:''} The browser's sign-in window asks for the account (AUTH_METHOD is basic).`};
+      return {done:true,line:`${other?`The owner account is ${other}.`:'The owner account already exists.'} ${who}`};
     }
     if(key==='reach'){
       const item=setting(state,'AUTOSOURCARR_PUBLIC_URL');
@@ -94,6 +141,8 @@
   function mainLabel(key,state,view={}){
     const item=step(key);if(!item)return 'Continue';
     if(key==='welcome'||key==='finish')return item.action;
+    // Nothing to create here: the owner comes from AUTH_OWNER_EXTERNAL_USER.
+    if(key==='owner'&&ownerUnbound(state))return 'Continue';
     if(view.acted&&!view.dirty)return 'Continue';
     if(already(key,state).done&&!view.dirty)return 'Continue';
     return item.action;
@@ -110,6 +159,8 @@
       if(result?.status==='done')return {key:item.key,title:item.title,status:'done',text:result.text||'Done.'};
       const existing=already(item.key,state);
       if(existing.done)return {key:item.key,title:item.title,status:'already',text:existing.line};
+      // 0.6.0: an owner that is not bound yet is not something the owner chose to skip.
+      if(item.key==='owner'&&ownerUnbound(state))return {key:item.key,title:item.title,status:'missing',text:'No owner is bound yet. Set the environment variable AUTH_OWNER_EXTERNAL_USER to the owner\'s user name at your sign-in portal, then restart AutoSourcarr.'};
       return {key:item.key,title:item.title,status:'skipped',text:'Skipped. You can do this later in Settings.'};
     });
   }
@@ -142,5 +193,5 @@
   }
   const loopback=address=>/^(127\.|::1$|localhost$)/i.test(String(address||''));
 
-  global.AutoSourcarrSetupSteps={STEPS,PROVIDERS,ICON_SETS,ICON_FILES,KEIYOUSHI,index,step,canSkip,lastReachable,already,mainLabel,progress,summary,changeNotes,decide,validPassword,addressProblem,isKeiyoushi,loopback,plural};
+  global.AutoSourcarrSetupSteps={STEPS,PROVIDERS,ICON_SETS,ICON_FILES,KEIYOUSHI,SUGGESTED,suggested,adult,ownerUnbound,index,step,canSkip,lastReachable,already,mainLabel,progress,summary,changeNotes,decide,validPassword,addressProblem,isKeiyoushi,loopback,plural};
 })(typeof globalThis!=='undefined'?globalThis:this);

@@ -85,5 +85,14 @@ but then every container on that network is trusted to say who is signed in. It 
 an empty list nobody can sign in through the proxy. Loopback and the AutoSourcarr container's own
 address are never trusted.
 
+0.6.0: the word `gateway` in AUTH_TRUSTED_PROXIES stands for the AutoSourcarr container's default
+gateway. It fits when NPM runs on the Docker host (not in a container on AutoSourcarr's network) or
+forwards to AutoSourcarr's published port (`forward host` = the host's address, port `8282`), because
+such requests arrive from the gateway. It is wrong when anyone you do not trust can reach that
+published port directly: they could send `Remote-User` themselves. With the setup above (`forward
+host autosourcarr` on a shared Docker network) NPM arrives from its own container address: list that.
+To use AutoSourcarr at its LAN address next to the proxy, set AUTH_FALLBACK_METHOD=forms. Both are
+explained in [authelia.md](authelia.md#the-word-gateway-060).
+
 Do not add a custom location for `/api/v1`, `/api/admin` or `/api/reader/` as a whole
 without Authelia. Check the result with the `curl` lines in [authelia.md](authelia.md).

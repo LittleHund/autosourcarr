@@ -24,7 +24,8 @@ public static partial class ApkInspection
         "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.ACCESS_WIFI_STATE"
     };
 
-    [GeneratedRegex(@"^classes(?:[2-9][0-9]*)?\.dex$")]
+    // 0.6.0: every classesN.dex with N >= 2 (the earlier pattern skipped classes10.dex to classes19.dex, so their addresses were not previewed).
+    [GeneratedRegex(@"^classes(?:[2-9]|[1-9][0-9]+)?\.dex$")]
     private static partial Regex DexName();
 
     [GeneratedRegex(@"https?://([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)", RegexOptions.IgnoreCase)]
@@ -41,6 +42,16 @@ public static partial class ApkInspection
             if (name.StartsWith('/') || name.Contains('\\') || name.Split('/').Contains(".."))
                 throw new InvalidDataException("The APK contains an unsafe path.");
         });
+        // 0.6.0 (hard rule 8): the same limits as SourcePackage.Open. Without the total, a small APK of many highly compressed
+        // entries was inflated, CRC-checked and scanned in full, at upload and again at confirm; a symbolic link is refused.
+        long expanded = 0;
+        foreach (var entry in archive.Entries)
+        {
+            var mode = (uint)entry.ExternalAttributes >> 16;
+            if (entry.IsEncrypted || (mode & 0xf000) == 0xa000 || entry.Length < 0 || entry.Length > MaximumBytes) throw new InvalidDataException("The APK contains an unsafe entry (encrypted, a symbolic link or too large).");
+            expanded += entry.Length;
+            if (expanded > SourcePackage.MaximumExpanded) throw new InvalidDataException("The APK unpacks to more than 160 MiB; this file is refused.");
+        }
         var names = archive.Entries.Select(entry => entry.FullName).ToArray();
         if (names.Distinct(StringComparer.Ordinal).Count() != names.Length) throw new InvalidDataException("The APK contains duplicate paths.");
         if (names.Any(name => name.EndsWith(".so", StringComparison.OrdinalIgnoreCase) || name.StartsWith("lib/", StringComparison.Ordinal) && !name.EndsWith('/')))

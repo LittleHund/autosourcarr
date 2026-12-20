@@ -44,7 +44,8 @@ internal sealed class MetadataHttp : IDisposable
         {
             await Limiter.WaitAsync(Provider, _options.MaxRateWait, cancellationToken).ConfigureAwait(false);
             using var request = build();
-            request.Headers.Accept.ParseAdd("application/json");
+            // 0.6.0: a client may ask for its provider's own JSON type (Kitsu: application/vnd.api+json).
+            if (request.Headers.Accept.Count == 0) request.Headers.Accept.ParseAdd("application/json");
             request.Headers.TryAddWithoutValidation("User-Agent", _options.UserAgent.Length > 0 ? _options.UserAgent : MetadataText.DefaultUserAgent);
             if (_options.Token.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.Token);
             HttpResponseMessage response;
@@ -97,7 +98,14 @@ internal sealed class MetadataHttp : IDisposable
     {
         try
         {
-            var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            // 0.6.0: at most 8 KiB of an error body is read (the 8 MiB limit covers success bodies only; only 200 characters are shown).
+            var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            string text;
+            await using (stream.ConfigureAwait(false))
+            {
+                var buffer = new byte[8192]; var length = await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+                text = System.Text.Encoding.UTF8.GetString(buffer, 0, length);
+            }
             text = MetadataText.Plain(text.Length > 2000 ? text[..2000] : text);
             return text.Length > 200 ? text[..200] : text;
         }

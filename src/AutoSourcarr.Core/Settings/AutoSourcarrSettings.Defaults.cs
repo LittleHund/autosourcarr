@@ -496,6 +496,14 @@ public sealed partial record AutoSourcarrSettings
     [System.Text.Json.Serialization.JsonPropertyName("auth_trusted_proxies")]
     public string AuthTrustedProxies { get; init; } = "";
 
+    /// <summary>0.6.0: with external sign-in, what a request that did not come from a trusted proxy gets: none (refused) or forms (the login page).</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("auth_fallback_method")]
+    public string AuthFallbackMethod { get; init; } = "none";
+
+    /// <summary>0.6.0: addresses and CIDR ranges the fallback is offered to; empty means every address.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("auth_local_networks")]
+    public string AuthLocalNetworks { get; init; } = "";
+
     [System.Text.Json.Serialization.JsonPropertyName("auth_reset_owner")]
     public bool AuthResetOwner { get; init; }
 
@@ -668,6 +676,8 @@ public sealed partial record AutoSourcarrSettings
         new("AUTH_GUEST_GROUPS", nameof(AuthGuestGroups), SettingKind.Text, false, []),
         new("AUTH_OWNER_EXTERNAL_USER", nameof(AuthOwnerExternalUser), SettingKind.Text, false, []),
         new("AUTH_TRUSTED_PROXIES", nameof(AuthTrustedProxies), SettingKind.Text, false, []),
+        new("AUTH_FALLBACK_METHOD", nameof(AuthFallbackMethod), SettingKind.Text, false, ["none", "forms"]),
+        new("AUTH_LOCAL_NETWORKS", nameof(AuthLocalNetworks), SettingKind.Text, false, []),
         new("AUTH_RESET_OWNER", nameof(AuthResetOwner), SettingKind.Boolean, false, []),
     ];
 }

@@ -121,7 +121,7 @@
   async function loadFacts(){
     await load('setup','settings','repositories','keys','connections','imports');
     // The extension list can take a while (the sources engine may still be starting): it never holds the page.
-    loadExtensions().then(()=>{drawSide();}).catch(()=>{});
+    loadExtensions().then(()=>{drawSide();drawButtons();}).catch(()=>{});
   }
   /* A step whose own data could not be loaded says so and offers to try again. */
   function problemNote(names){
@@ -165,8 +165,11 @@
     $('setupBarFill').style.width=progress.percent+'%';
     $('setupSteps').replaceChildren(...S.STEPS.map((step,index)=>{
       const finished=index<position&&(results[step.key]?.status==='done'||S.already(step.key,state).done||step.key==='welcome');
-      const mark=el('span',{class:'setupStepMark','data-state':index===position?'current':finished?'done':'open','aria-hidden':'true',text:finished?'✓':String(index+1)});
-      const label=step.short+(finished?' (done)':index<position?' (skipped)':'');
+      // 0.6.0: a step that was passed without doing it gets its own mark (a dash in a dashed circle, as on Finish),
+      // not its number; the words are in the button's label, the mark itself is decoration.
+      const passed=index<position&&!finished,unbound=passed&&step.key==='owner'&&S.ownerUnbound(state);
+      const mark=el('span',{class:'setupStepMark','data-state':index===position?'current':finished?'done':passed?'skipped':'open','aria-hidden':'true',text:finished?'✓':passed?'–':String(index+1)});
+      const label=step.short+(finished?' (done)':unbound?' (not set)':passed?' (skipped)':'');
       if(index<position)return el('li',{},el('button',{type:'button','aria-label':'Go back to '+label,on:{click:()=>{if(!busy)go(index);}}},mark,document.createTextNode(step.short)));
       return el('li',{},el('span',{class:'setupStepName','aria-current':index===position?'step':undefined},mark,document.createTextNode(step.short)));
     }));
@@ -198,7 +201,7 @@
   }
   // Typing in a field means there is something to save; a search box is not a field to save.
   for(const name of ['input','change'])$('setupCard').addEventListener(name,event=>{
-    if(event.target?.type==='search')return;
+    if(event.target?.type==='search'||event.target?.getAttribute?.('data-setup-filter'))return;
     view.dirty=true;
     // A step may rename the main button after an edit (edited is set by the step that is shown).
     if(edited)edited();
@@ -239,18 +242,32 @@
     owner(card,existing){
       const auth=state.auth||{};
       if(existing.done){action=null;return;}
+      const checkAgain=async()=>{
+        state.auth=await client.getAuthStatus();
+        if(state.auth?.signed_in){await loadFacts();draw(true);}else error('Still not signed in. Sign in first, then check again.');
+        return false;
+      };
+      if(auth.method==='external'){
+        // 0.6.0: with external sign-in the setup never asks for a name or password: the portal says who you are and
+        // AUTH_OWNER_EXTERNAL_USER says who the owner is. It is read when AutoSourcarr starts.
+        if(auth.signed_in){
+          card.append(el('div',{class:'setupNote','data-testid':'setup-owner-unbound'},
+            p(`No owner is bound yet. You are signed in as ${auth.user||'an account of your sign-in portal'}${auth.role?` (${auth.role})`:''}, but until there is an owner nobody can manage accounts, sign-in settings or the admin token.`),
+            p(`Set the environment variable AUTH_OWNER_EXTERNAL_USER to the owner's user name at your sign-in portal${auth.user?` (for example AUTH_OWNER_EXTERNAL_USER=${auth.user})`:''}, then restart AutoSourcarr. It is read at start only.`)));
+          card.append(p('AutoSourcarr keeps no password with external sign-in (AUTH_METHOD is external). The other steps work without an owner.','setupHint'));
+          action=null;return;
+        }
+        card.append(p(auth.notice||'This instance uses your sign-in portal. Open AutoSourcarr through the portal, then come back to this page.'));
+        card.append(p('The owner is the account named in the environment variable AUTH_OWNER_EXTERNAL_USER (your user name at the portal). If it is not set yet, set it and restart AutoSourcarr. No password is kept here (AUTH_METHOD is external).','setupHint'));
+        view.label='Check again';action=checkAgain;
+        return;
+      }
       if(!auth.setup_required){
         // An owner exists but nobody is signed in here.
-        if(auth.method==='external')card.append(p(auth.notice||'This instance uses your sign-in portal. Open AutoSourcarr through the portal, then come back to this page.'));
-        else if(auth.method==='basic')card.append(p('An owner account already exists. Open the start page, sign in in the browser window that appears, then come back to this page.'),el('p',{},el('a',{href:'/',text:'Open the start page'})));
+        if(auth.method==='basic')card.append(p('An owner account already exists. Open the start page, sign in in the browser window that appears, then come back to this page.'),el('p',{},el('a',{href:'/',text:'Open the start page'})));
         else card.append(p('An owner account already exists. Sign in to go on with setup.'));
         view.label=auth.method==='forms'?'Sign in':'Check again';
-        action=async()=>{
-          if(auth.method==='forms'){location.assign('/login?next=%2Fsetup');return 'leave';}
-          state.auth=await client.getAuthStatus();
-          if(state.auth?.signed_in){await loadFacts();draw(true);}else error('Still not signed in. Sign in first, then check again.');
-          return false;
-        };
+        action=auth.method==='forms'?async()=>{location.assign('/login?next=%2Fsetup');return 'leave';}:checkAgain;
         return;
       }
       card.append(p(auth.method==='basic'?'Create the owner account. Your browser will then ask for this name and password.':'Create the owner account. You sign in with this name and password.'));
@@ -289,8 +306,11 @@
         'The address you type to open AutoSourcarr from your phone, for example https://manga.example.org. The reader app needs it. Environment variable: AUTOSOURCARR_PUBLIC_URL.'));
       if(address.environment)card.append(p('This address is set by the environment variable AUTOSOURCARR_PUBLIC_URL. A value you save here is used instead.','setupHint'));
       card.append(field('setupProxies','Trusted proxy',{maxlength:'1024',placeholder:'172.18.0.3',value:trustedNow,autocomplete:'off',spellcheck:'false'},
-        'Only when a reverse proxy such as Nginx Proxy Manager or Authelia sits in front of AutoSourcarr: the address of that one proxy. Leave empty otherwise. Environment variable: AUTH_TRUSTED_PROXIES.'));
-      card.append(p('Trusting a proxy means the app believes the user name this address sends. Enter only the address of the proxy itself, never a whole network or a gateway address that other containers share.','setupHint'));
+        'Only when a reverse proxy such as Nginx Proxy Manager or Authelia sits in front of AutoSourcarr: the address of that one proxy, or the word gateway. Leave empty otherwise. Environment variable: AUTH_TRUSTED_PROXIES.'));
+      card.append(p('Trusting a proxy means the app believes the user name this address sends. Enter only the address of the proxy itself, never a whole network.','setupHint'));
+      // 0.6.0: the keyword is a choice the owner makes knowingly; it is typed into the field, never set by itself.
+      card.append(el('p',{class:'setupHint','data-testid':'setup-gateway'},'Or trust the Docker gateway: the word gateway stands for this container\'s default gateway (the Status page shows the address it found). With Docker\'s default bridge network that is the address every request from outside the Docker network appears to come from (published ports, the Docker host itself). It is right when your reverse proxy runs on the Docker host or reaches the app through its published port. It is wrong when anyone you do not trust can reach the published port directly: they could send the identity header themselves and sign in as anyone. An installed extension runs inside this container and could do the same, so trust the gateway only with extensions you trust. ',
+        el('button',{type:'button',text:'Use gateway',on:{click:()=>{$('setupProxies').value='gateway';$('setupProxies').focus();}}})));
       // Shown as information only, and only when this request passed through a proxy; you type the address yourself.
       const remote=state.setup?.forwarded?String(state.setup.remote_address||''):'';
       if(remote)card.append(el('p',{class:'setupHint','data-testid':'setup-remote',text:`This request reached AutoSourcarr through a proxy, from ${remote}. Check in your proxy's settings that this is its own address before you enter it.`}));
@@ -501,8 +521,8 @@
       const status=el('p',{id:'setupFinishStatus',role:'status','data-testid':'setup-finish-status',text:completed?'Setup is finished.':'Saving that setup is finished…'});
       card.append(status);
       card.append(el('ul',{class:'setupSummary','data-testid':'setup-summary'},S.summary(results,state).map(item=>el('li',{'data-status':item.status,'data-step':item.key},
-        el('span',{class:'setupStepMark','data-state':item.status==='skipped'?'open':'done','aria-hidden':'true',text:item.status==='skipped'?'–':'✓'}),
-        el('div',{},el('strong',{text:item.title+(item.status==='skipped'?' · Skipped':'')}),el('span',{class:item.status==='skipped'?'setupHint':'',text:item.status==='skipped'?'You can do this later in Settings.':item.text}))))));
+        el('span',{class:'setupStepMark','data-state':item.status==='skipped'||item.status==='missing'?'skipped':'done','aria-hidden':'true',text:item.status==='skipped'||item.status==='missing'?'–':'✓'}),
+        el('div',{},el('strong',{text:item.title+(item.status==='skipped'?' · Skipped':item.status==='missing'?' · Not set':'')}),el('span',{class:item.status==='skipped'?'setupHint':'',text:item.status==='skipped'?'You can do this later in Settings.':item.text}))))));
       if(restart){
         const box=el('div',{class:'setupNote'},p('Some changes take effect after AutoSourcarr restarts.'));
         if(state.setup?.can_restart){
@@ -613,33 +633,49 @@
     }
     if(own!==drawn)return;
     drawSide();
-    const rows=el('ul',{class:'setupList','aria-label':'Extensions'}),count=el('p',{class:'setupHint',role:'status'});
+    /* 0.6.0: the list has about 1,700 extensions and, by the alphabet, opens with adult sources. So: a short list of
+       well-known general sources first, then the search; what the index marks as adult stays out until the owner asks
+       for it. Installed extensions always show. */
+    const rows=el('ul',{class:'setupList','aria-label':'Extensions'}),count=el('p',{class:'setupHint',role:'status','data-testid':'setup-extension-count'});
+    const picks=el('ul',{class:'setupList','aria-label':'Suggested extensions'}),picksBox=el('div',{class:'setupSuggested','data-testid':'setup-suggested'},el('h3',{text:'Suggested'}),p('Well-known sources to start with.','setupHint'),picks);
     const search=el('input',{id:'setupExtensionSearch',type:'search',maxlength:'80',placeholder:'For example MangaDex',autocomplete:'off'});
-    search.addEventListener('input',()=>fill());
-    function fill(){
-      const words=search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-      const matches=extensions.filter(item=>item&&typeof item.pkgName==='string'&&words.every(word=>`${item.name||''} ${item.lang||''}`.toLowerCase().includes(word)))
-        .sort((a,b)=>Number(!!b.isInstalled)-Number(!!a.isInstalled)||String(a.name||'').localeCompare(String(b.name||'')));
-      const shown=matches.slice(0,25);
-      rows.replaceChildren(...shown.map(item=>{
-        const state_=el('span',{class:'setupHint',role:'status'});
-        const button=el('button',{type:'button',text:item.isInstalled?'Installed':'Install',disabled:!!item.isInstalled,'aria-label':(item.isInstalled?'Installed: ':'Install ')+String(item.name||item.pkgName)});
-        button.addEventListener('click',async()=>{
-          if(item.isInstalled)return;
-          button.disabled=true;button.textContent='Installing…';state_.textContent='';
-          try{
-            await client.changeSourceExtension(item.pkgName,{action:'install'},{timeoutMs:90000});
-            item.isInstalled=true;state.installed++;button.textContent='Installed';sourcesDone();remember();
-            if(!view.dirty){view.acted=true;drawButtons();}
-            drawSide();
-          }catch(problem){button.disabled=false;button.textContent='Install';state_.textContent='Not installed: '+problem.message;}
-        });
-        return el('li',{},el('span',{},document.createTextNode(String(item.name||item.pkgName)),' ',el('small',{text:String(item.lang||'')})),el('span',{class:'setupRow'},state_,button));
-      }));
-      count.textContent=!extensions.length?'No extensions were found in your repositories yet.':!matches.length?'No extension matches that search.':matches.length>shown.length?`Showing ${shown.length} of ${matches.length}. Type a name to find more.`:`${matches.length} shown.`;
+    const adults=check('setupShowAdult','Show adult sources',false,'Sources that the repository marks as adult (18+) are hidden until you tick this.');
+    const adultBox=adults.children[0];adultBox.setAttribute('data-setup-filter','1');
+    search.addEventListener('input',()=>fill());adultBox.addEventListener('change',()=>fill());
+    const suggested=S.suggested(extensions);
+    function row(item){
+      const state_=el('span',{class:'setupHint',role:'status'});
+      const button=el('button',{type:'button',text:item.isInstalled?'Installed':'Install',disabled:!!item.isInstalled,'aria-label':(item.isInstalled?'Installed: ':'Install ')+String(item.name||item.pkgName)});
+      button.addEventListener('click',async()=>{
+        if(item.isInstalled)return;
+        button.disabled=true;button.textContent='Installing…';state_.textContent='';
+        try{
+          await client.changeSourceExtension(item.pkgName,{action:'install'},{timeoutMs:90000});
+          item.isInstalled=true;state.installed++;button.textContent='Installed';button.setAttribute('aria-label','Installed: '+String(item.name||item.pkgName));sourcesDone();remember();
+          if(!view.dirty){view.acted=true;drawButtons();}
+          drawSide();
+        }catch(problem){button.disabled=false;button.textContent='Install';state_.textContent='Not installed: '+problem.message;}
+      });
+      return el('li',{},el('span',{},document.createTextNode(String(item.name||item.pkgName)),' ',el('small',{text:String(item.lang||'')})),el('span',{class:'setupRow'},state_,button));
     }
-    target.replaceChildren(el('h2',{text:'Install your first extensions'}),
-      el('div',{class:'setupField'},el('label',{for:'setupExtensionSearch',text:'Search by name or language'}),search),count,rows,
+    function fill(){
+      const words=search.value.trim().toLowerCase().split(/\s+/).filter(Boolean),showAdult=!!adultBox.checked;
+      // The suggestions show while nothing is searched; a search looks through everything, the suggestions included.
+      picksBox.hidden=!!words.length||!suggested.length;
+      picks.replaceChildren(...(picksBox.hidden?[]:suggested.map(row)));
+      const named=extensions.filter(item=>item&&typeof item.pkgName==='string'&&words.every(word=>`${item.name||''} ${item.lang||''}`.toLowerCase().includes(word))&&(words.length||!suggested.includes(item)));
+      // A suggested source is never hidden: it was chosen as a general one, whatever the index says about it.
+      const matches=named.filter(item=>showAdult||item.isInstalled||suggested.includes(item)||!S.adult(item))
+        .sort((a,b)=>Number(!!b.isInstalled)-Number(!!a.isInstalled)||String(a.name||'').localeCompare(String(b.name||'')));
+      const shown=matches.slice(0,25),hidden=named.length-matches.length;
+      rows.replaceChildren(...shown.map(row));
+      const kept=hidden?` ${S.plural(hidden,'adult source')} ${hidden===1?'is':'are'} hidden.`:'';
+      count.textContent=!extensions.length?'No extensions were found in your repositories yet.'
+        :!matches.length?(words.length?'No extension matches that search.':'No other extensions to show.')+kept
+        :(matches.length>shown.length?`Showing ${shown.length} of ${matches.length}. Type a name to find more.`:`${matches.length} shown.`)+kept;
+    }
+    target.replaceChildren(el('h2',{text:'Install your first extensions'}),picksBox,
+      el('div',{class:'setupField'},el('label',{for:'setupExtensionSearch',text:'Search by name or language'}),search),adults,count,rows,
       p('You can install more at any time under Sources.','setupHint'));
     fill();
   }

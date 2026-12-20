@@ -151,10 +151,19 @@ fun parseSourcesDto(text: String): SourcesDto {
 
 // Each server slot picks its own prefix: /api/reader/v1 when a reader key is set, /api/v1 otherwise.
 fun absolute(baseUrl: String, value: String, apiPrefix: String = AUTOSOURCARR_API_PREFIX): String {
-    val routed = if (apiPrefix != "/api/v1" && value.startsWith("/api/v1/")) {
-        apiPrefix + value.removePrefix("/api/v1")
+    // 0.6.0: servers before 0.6.0 answered page images as absolute addresses built from the request they saw: behind a TLS
+    // reverse proxy that is the wrong scheme (and no key is sent), and it leaves the reader prefix. Only the path of such an
+    // address is kept, so the image is asked from this slot's own address and prefix like every other call.
+    val local = if (value.startsWith("https://") || value.startsWith("http://")) {
+        val path = "/" + value.substringAfter("://").substringAfter('/', "")
+        if (path.startsWith("/api/v1/pages/")) path else value
     } else {
         value
+    }
+    val routed = if (apiPrefix != "/api/v1" && local.startsWith("/api/v1/")) {
+        apiPrefix + local.removePrefix("/api/v1")
+    } else {
+        local
     }
     return when {
         routed.startsWith("https://") || routed.startsWith("http://") -> routed

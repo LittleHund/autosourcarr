@@ -53,10 +53,15 @@ public sealed partial class CatalogueExchange
             }
         }
         var decisions = new JsonArray();
+        // 0.6.0 (hard rule 1): Apply inspects each saved choice again after this file's entries were added and their shared IDs
+        // attached, so a choice that waits for such an ID now is applied then. The preview says so instead of plain "pending".
+        var joining = items.Where(item => item.S("action") is "new" or "existing" or "batch").SelectMany(item => item.O("record").A("aliases").Select(uid => uid!.GetValue<string>()).Prepend(item.S("uid"))).ToHashSet(StringComparer.Ordinal);
         foreach (var node in bundle.A("decisions"))
         {
             var choice = node!.AsObject(); var old = c.Query("SELECT state,message FROM catalogue_decisions WHERE uid=$p0 AND digest=$p1", P(choice.S("uid"), CatalogueFormat.Digest(choice))).FirstOrDefault();
             var status = old is not null && old.Text("state") is "applied" or "ignored" ? Row(old) : CatalogueDecisions.Inspect(c, choice, native);
+            if (status.S("state") == "pending" && choice.A("entries").Any(uid => joining.Contains(uid!.GetValue<string>())))
+            { status["after_import"] = true; status["message"] = "Refers to an entry this file adds or maps; checked again when the file is added and applied then unless a local choice conflicts."; }
             status["uid"] = choice.S("uid"); status["digest"] = CatalogueFormat.Digest(choice); status["kind"] = choice.S("kind"); decisions.Add(status);
         }
         var projection = new JsonArray();
@@ -65,11 +70,21 @@ public sealed partial class CatalogueExchange
         var revision = CatalogueFormat.Digest(new JsonArray(CatalogueFormat.Digest(bundle), projection, decisions.DeepClone(), CatalogueNativeRecords.Policies(c)));
         return new() { ["revision"] = revision, ["items"] = items, ["decisions"] = decisions, ["added"] = items.Count(item => item.S("action") == "new"), ["reused"] = items.Count(item => item.S("action") is "existing" or "batch"), ["retained"] = items.Count(item => item.S("action") == "review") };
     }
-    private static JsonObject PublicPlan(JsonObject plan, int offset = 0, int limit = 100)
+    /// <summary>0.6.0: the saved choices are paged like the rows (every one can be read before Apply, not only the first 100)
+    /// and counted per kind for the whole file: ready (applied by Apply), after_import (see Plan), pending, conflict, applied, ignored.</summary>
+    private static JsonObject PublicPlan(JsonObject plan, int offset = 0, int limit = 100, int decisionOffset = 0)
     {
         var result = plan.Copy(); var items = new JsonArray();
         foreach (var node in plan.A("items").Skip(offset).Take(limit)) { var item = node!.AsObject().Copy(); item.Remove("record"); item.Remove("incoming"); item.Remove("proof"); items.Add(item); }
-        result["items"] = items; result["decisions"] = Objects(plan.A("decisions").Take(100).Select(node => node!.AsObject())); result["item_total"] = plan.A("items").Count; result["decision_total"] = plan.A("decisions").Count; result["offset"] = offset; result["limit"] = limit; return result;
+        result["items"] = items; result["decisions"] = Objects(plan.A("decisions").Skip(decisionOffset).Take(limit).Select(node => node!.AsObject())); result["decision_offset"] = decisionOffset;
+        var counts = new JsonObject();
+        foreach (var kind in plan.A("decisions").GroupBy(node => node.S("kind")).OrderBy(group => group.Key, StringComparer.Ordinal))
+        {
+            var states = new JsonObject();
+            foreach (var state in kind.GroupBy(node => node?["after_import"] is not null ? "after_import" : node.S("state")).OrderBy(group => group.Key, StringComparer.Ordinal)) states[state.Key] = state.Count();
+            counts[kind.Key] = states;
+        }
+        result["decision_counts"] = counts; result["item_total"] = plan.A("items").Count; result["decision_total"] = plan.A("decisions").Count; result["offset"] = offset; result["limit"] = limit; return result;
     }
     private static JsonObject? AlreadyAdded(DatabaseSession c, JsonObject bundle, JsonObject plan)
     {
@@ -101,13 +116,13 @@ public sealed partial class CatalogueExchange
         if (row is null || row.Number("created_at") < Now - 86400) throw new ArgumentException("Catalogue preview expired; select the file again");
         return (row, JsonNode.Parse(row.Text("payload_json"))!.AsObject());
     }
-    public JsonObject Stage(string id, int offset = 0, int limit = 100)
+    public JsonObject Stage(string id, int offset = 0, int limit = 100, int decisionOffset = 0)
     {
-        if (offset < 0 || limit is < 1 or > 200) throw new ArgumentException("Invalid catalogue preview page");
+        if (offset < 0 || decisionOffset < 0 || limit is < 1 or > 200) throw new ArgumentException("Invalid catalogue preview page");
         lock (_sourceWriteGate) return _database.Read(DatabaseFile.Catalog, c =>
         {
             var (row, bundle) = StageData(c, id); if (row.Text("result_json").Length != 0) return new() { ["id"] = id, ["state"] = "applied", ["result"] = JsonNode.Parse(row.Text("result_json")) };
-            var plan = Plan(c, bundle); var result = PublicPlan(plan, offset, limit); result["id"] = id; result["state"] = row.Text("revision") == plan.S("revision") ? "preview" : "stale"; return result;
+            var plan = Plan(c, bundle); var result = PublicPlan(plan, offset, limit, decisionOffset); result["id"] = id; result["state"] = row.Text("revision") == plan.S("revision") ? "preview" : "stale"; return result;
         });
     }
     /// <summary>Adds a staged file in one catalogue write; a failure rolls back every row, alias, decision and the receipt.

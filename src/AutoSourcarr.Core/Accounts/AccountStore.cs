@@ -190,7 +190,7 @@ public sealed class AccountStore
     /// <summary>
     /// 0.6.0: the owner account exists already (made with forms sign-in, or bound to another external name) and the
     /// server's own configuration names the external owner. The same account, with its id and data, takes that name.
-    /// A password it had is kept unused, so going back to forms sign-in does not need a reset.
+    /// A password from forms sign-in is kept, so going back to forms sign-in does not need a reset.
     /// </summary>
     /// <returns>The owner as it was before, or null when it is bound to this name already.</returns>
     public Account? RebindExternalOwner(string name)
@@ -204,6 +204,11 @@ public sealed class AccountStore
             if (before.Source == "external" && string.Equals(before.Name, name, StringComparison.OrdinalIgnoreCase)) return null;
             if (Users().Any(user => !ReferenceEquals(user, owner) && string.Equals(Text(user, "name"), name, StringComparison.OrdinalIgnoreCase)))
                 throw new AccountException("Another account already has the name " + name + ".");
+            // Sessions made under the old sign-in end here. A password stays only when the account came from forms sign-in
+            // (the same person, who may go back to it); one set under another external name belonged to that name and
+            // must not open the login page (AUTH_FALLBACK_METHOD) for the new owner's account.
+            if (before.Source == "external") owner["password_hash"] = "";
+            owner["session_epoch"] = Epoch(owner) + 1;
             owner["name"] = name; owner["source"] = "external";
             Save();
             return before;
@@ -266,6 +271,26 @@ public sealed class AccountStore
         {
             var user = Users().FirstOrDefault(row => Text(row, "id") == id) ?? throw new AccountException("Unknown account.");
             if (!PasswordHashing.Verify(current, Text(user, "password_hash"))) throw new AccountException("The current password is wrong.");
+            user["password_hash"] = PasswordHashing.Hash(replacement);
+            user["session_epoch"] = Epoch(user) + 1;
+            Save();
+        }
+    }
+
+    /// <summary>
+    /// 0.6.0 (AUTH_FALLBACK_METHOD): the owner bound to an external account has no password, or one kept unused from
+    /// forms sign-in. Signed in through the sign-in proxy, the owner sets the one the login page asks for. There is no
+    /// current password to check: the proxy has already said who this is, and that sign-in reaches everything.
+    /// Only the externally bound owner; sessions of the account end.
+    /// </summary>
+    public void SetExternalOwnerPassword(string id, string replacement)
+    {
+        if (PasswordHashing.Problem(replacement) is { } problem) throw new AccountException(problem);
+        lock (_gate)
+        {
+            var user = Users().FirstOrDefault(row => Text(row, "id") == id) ?? throw new AccountException("Unknown account.");
+            if (Roles.Parse(Text(user, "role")) != Role.Owner || Text(user, "source") != "external")
+                throw new AccountException("Only the owner bound to an external account sets a password this way.");
             user["password_hash"] = PasswordHashing.Hash(replacement);
             user["session_epoch"] = Epoch(user) + 1;
             Save();

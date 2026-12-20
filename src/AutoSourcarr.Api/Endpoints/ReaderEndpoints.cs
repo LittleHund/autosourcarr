@@ -40,12 +40,9 @@ public static class ReaderEndpoints
             try
             {
                 var result = await pages.ResolvePagesAsync(Identity(context, "chapter_id"), context.RequestAborted).ConfigureAwait(false);
-                var requestBase = context.Request.Scheme + "://" + context.Request.Host + context.Request.PathBase;
-                result["pages"] = new JsonArray(result["pages"]!.AsArray().Select(node =>
-                {
-                    var value = node!.GetValue<string>();
-                    return JsonValue.Create(value.StartsWith("http://", StringComparison.Ordinal) || value.StartsWith("https://", StringComparison.Ordinal) ? value : requestBase.TrimEnd('/') + "/" + value.TrimStart('/'));
-                }).ToArray());
+                // 0.6.0 (hard rule 9): page addresses stay relative ("/api/v1/pages/{candidate}/{index}"). An absolute address built
+                // from the request had the wrong scheme behind a TLS reverse proxy, lost a proxy sub-path and left the reader
+                // alias, so every page failed in the reader app; the extension maps the path to its own address and prefix.
                 return Json(result);
             }
             catch (KeyNotFoundException) { throw new ApiProblem(404, "Chapter not found"); }
@@ -86,7 +83,16 @@ public static class ReaderEndpoints
             catch (SourceWorkDeferredException) { throw; }
             catch (WorkDeferredException) { throw; }
             catch (ApiProblem) { throw; }
-            catch (Exception error) { throw new ApiProblem(502, "Source page failed: " + error.Message); }
+            // 0.6.0: the same mapping as the pages list above (hard rule 3): only the kind of failure is answered, never a raw
+            // exception text; an app-side or engine-link failure is 503, only the source's own answer is 502.
+            catch (Exception error)
+            {
+                var kind = error.GetType().Name;
+                if (AppSide(error)) throw new ApiProblem(503, "AutoSourcarr could not open this page right now (" + kind + "); try again, and see the error list in AutoSourcarr");
+                throw SourceResultTracker.IsLocal(error)
+                    ? new ApiProblem(503, "Private source host unavailable while opening this page (" + kind + "); try again shortly")
+                    : new ApiProblem(502, "The source could not provide this page (" + kind + "); reopen the chapter to refresh page addresses");
+            }
         }));
         return group;
     }

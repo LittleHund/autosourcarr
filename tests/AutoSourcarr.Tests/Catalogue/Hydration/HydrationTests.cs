@@ -37,10 +37,12 @@ public static class HydrationTests
             var settings = new AutoSourcarrSettings { MetadataIdentityEnabled = true, MetadataIdentityProviders = "anilist,comicvine,kitsu" };
             using var anilist = new MetadataIdentityTests.FakeProvider("anilist", _ => []);
             var items = MetadataProviderStatus.Status(settings, [anilist]).OfType<JsonObject>().ToDictionary(item => item["key"]!.GetValue<string>());
-            Check.Equal(6, items.Count);
+            Check.Equal(8, items.Count);
             Check.True(items["anilist"]["available"]!.GetValue<bool>());
             Check.Equal("API key required", items["comicvine"]["reason"]!.GetValue<string>());
-            Check.Equal("not available in this version", items["kitsu"]["reason"]!.GetValue<string>());
+            Check.Equal("not in use; check its connection", items["kitsu"]["reason"]!.GetValue<string>());
+            Check.Equal("not available in this version", MetadataProviderStatus.Status(settings with { ComicvineApiKey = "k" }, [anilist]).OfType<JsonObject>().First(item => item["key"]!.GetValue<string>() == "comicvine")["reason"]!.GetValue<string>());
+            Check.Equal("disabled", items["mangabaka"]["reason"]!.GetValue<string>());
             Check.Equal("disabled", items["mangadex"]["reason"]!.GetValue<string>());
             Check.Equal("edition", items["mangadex"]["identity_scope"]!.GetValue<string>());
             var off = MetadataProviderStatus.Status(settings with { MetadataIdentityEnabled = false }, [anilist]).OfType<JsonObject>().First(item => item["key"]!.GetValue<string>() == "anilist");

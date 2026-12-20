@@ -93,6 +93,14 @@ services:
       # Behind Authelia, to keep Authelia as the only sign-in (otherwise 0.5.0 uses its own forms sign-in):
       # AUTH_METHOD: external
       # AUTH_TRUSTED_PROXIES: 172.18.0.3   # the reverse proxy's own address (a whole network trusts every container on it); never loopback
+      # AUTH_TRUSTED_PROXIES: gateway      # or the word gateway = this container's default gateway (Status shows the address found). With Docker's
+      #                                    # default bridge network every request from outside the Docker network appears to come from it (published
+      #                                    # ports, the Docker host). Right when the reverse proxy runs on the Docker host or uses the published port;
+      #                                    # wrong when anyone you do not trust can reach port 8282 directly: they could send the identity header themselves.
+      # Open the app at its LAN address too (http://<host>:8282), next to Authelia: requests that do not come from the
+      # trusted proxy get the login page and a local account's password; identity headers are ignored there.
+      # AUTH_FALLBACK_METHOD: forms          # default none = such requests are refused
+      # AUTH_LOCAL_NETWORKS: 192.168.1.0/24  # optional: only these addresses get the login page (default: every address)
       # Update notice (0.5.4): say how the image is named above, so the notice shows only your update step.
       # UPDATE_IMAGE_TAG: pinned               # pinned = a version such as :0.5.4 (change the tag); latest = :latest (restart)
     # NEW datasets filled from the migration tool's output (docs/upgrade-from-0.4.md); the 0.4.x datasets

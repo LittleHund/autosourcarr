@@ -13,41 +13,51 @@
 <a class="riSkip" href="#mainContent">Skip to content</a>
 <header class="appHeader riHeader">
   <div class="riBrand"><button id="riMenuToggle" data-testid="nav-menu-toggle" class="riIconButton" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="riSidebar"><svg class="riIcon" aria-hidden="true"><use href="#ri-menu"/></svg></button><a href="#/series" class="riBrandLink"><img class="riAppIcon" src="/app-icon/app-icon-64.png" width="32" height="32" alt=""/><h1>AutoSourcarr</h1></a></div>
-  <button type="button" id="riSearchOpen" class="riGlobalSearch"><svg class="riIcon" aria-hidden="true"><use href="#ri-search"/></svg><span>Search your library</span><kbd>/</kbd></button>
+  <button type="button" id="riSearchOpen" class="riGlobalSearch"><svg class="riIcon" aria-hidden="true"><use href="#ri-search"/></svg><span>Search manga, pages and settings</span><kbd>/</kbd></button>
   <div class="riHeaderRight"><span id="riPreviewBadge" hidden>Sample preview</span><button type="button" class="riIconButton" data-testid="color-mode-toggle" id="riThemeToggle" aria-label="Switch light or dark appearance" title="Switch light or dark appearance"><svg class="riIcon" aria-hidden="true"><use href="#ri-sun"/></svg></button><button aria-controls="errorPanel" aria-expanded="false" class="pill healthButton" id="health" title="Open errors and diagnostics" type="button">checking…</button></div>
 </header>
 <div id="riSidebarScrim" hidden></div>
 <aside id="riSidebar" data-testid="nav-sidebar" class="riSidebar" aria-label="Application navigation">
 <nav class="appNav" aria-label="Main navigation">
 <div class="navPrimary">
-<span class="riNavLabel">Library</span>
-<button type="button" data-tab="subbed" data-route="/series" ><svg class="riIcon" aria-hidden="true"><use href="#ri-book"/></svg><span>Manga</span></button>
+<div class="riNavGroup" data-nav-group="library">
+<button type="button" class="riNavGroupToggle" data-nav-toggle="library" aria-expanded="false" aria-controls="riNavGroupLibrary"><svg class="riIcon" aria-hidden="true"><use href="#ri-book"/></svg><span>Library</span><span class="taskNavBadge riNavGroupBadge" data-nav-group-badge="library" hidden></span><svg class="riIcon riNavChevron" aria-hidden="true"><use href="#ri-arrow"/></svg></button>
+<div class="riNavGroupItems" id="riNavGroupLibrary" role="group" aria-label="Library" hidden>
+<button type="button" data-tab="subbed" data-route="/series" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-book"/></svg><span>Manga</span></button>
 <button type="button" data-tab="browse" data-route="/add" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-plus"/></svg><span>Add new</span></button>
-<button type="button" data-tab="imports" data-route="/imports" class="riChildNav" title="Mihon / Tachiyomi backup imports"><svg class="riIcon" aria-hidden="true"><use href="#ri-import"/></svg><span>Library import</span></button>
-<span class="riNavLabel">Workspace</span>
-<button type="button" data-tab="matrix" data-route="/matching" ><svg class="riIcon" aria-hidden="true"><use href="#ri-grid"/></svg><span>Match matrix</span></button>
-<button type="button" data-tab="duplicates" data-route="/duplicates" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-copy"/></svg><span>Duplicates</span></button>
-<button type="button" data-tab="mixed-entries" data-route="/mixed" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-split"/></svg><span>Mixed entries</span></button>
-<button type="button" data-tab="manual-actions" data-route="/decisions" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-check"/></svg><span>Saved decisions</span></button>
-<button type="button" class="riChildNav" data-instance-tool="identities"><svg class="riIcon" aria-hidden="true"><use href="#ri-copy"/></svg><span>Identity review</span></button>
-<span class="riNavLabel">Automation</span>
-<button type="button" data-tab="tasks" data-route="/activity" class="tasksNavButton"><svg class="riIcon" aria-hidden="true"><use href="#ri-activity"/></svg><span>Tasks</span><span class="taskNavBadge" hidden id="taskNavBadge">0</span></button>
-<button type="button" class="riChildNav" data-instance-tool="history"><svg class="riIcon" aria-hidden="true"><use href="#ri-list"/></svg><span>History</span></button>
-<button type="button" class="riChildNav" data-instance-tool="queue"><svg class="riIcon" aria-hidden="true"><use href="#ri-import"/></svg><span>Download queue</span></button>
-<button type="button" data-tab="tasks" data-route="/activity/repairs" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-tool"/></svg><span>Source repairs</span></button>
-<button type="button" data-tab="subbed" data-route="/wanted" ><svg class="riIcon" aria-hidden="true"><use href="#ri-wanted"/></svg><span>Wanted</span></button>
-<button type="button" data-tab="sources" data-route="/sources" ><svg class="riIcon" aria-hidden="true"><use href="#ri-source"/></svg><span>Sources</span></button>
-<button type="button" data-tab="attention" data-route="/attention" ><svg class="riIcon" aria-hidden="true"><use href="#ri-alert"/></svg><span>Needs attention</span><span class="taskNavBadge" hidden id="attentionNavBadge">0</span></button>
+<button type="button" data-tab="subbed" data-route="/wanted" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-wanted"/></svg><span>Wanted</span></button>
+<button type="button" data-tab="imports" data-route="/imports" title="Import a Mihon or Tachiyomi backup" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-import"/></svg><span>Import</span></button>
 </div>
-<div class="navSecondary">
-<span class="riNavLabel">Instance</span>
-<button type="button" data-tab="statistics" data-route="/statistics" ><svg class="riIcon" aria-hidden="true"><use href="#ri-stats"/></svg><span>Statistics</span></button>
-<button type="button" data-tab="settings" data-route="/settings" class="settingsNavButton" aria-label="Settings"><svg class="riIcon" aria-hidden="true"><use href="#ri-settings"/></svg><span>Settings</span><span class="taskNavBadge updateNavBadge" hidden id="updateNavBadge" title="A newer AutoSourcarr version is available">1</span></button>
-<button type="button" class="riChildNav" data-route="/settings/connections"><svg class="riIcon" aria-hidden="true"><use href="#ri-source"/></svg><span>Connections</span></button>
-<button type="button" class="riChildNav" data-instance-tool="backups"><svg class="riIcon" aria-hidden="true"><use href="#ri-import"/></svg><span>Backup &amp; restore</span></button>
-<button type="button" class="riChildNav" data-instance-tool="sharing"><svg class="riIcon" aria-hidden="true"><use href="#ri-copy"/></svg><span>Database sharing</span></button>
-<button type="button" class="riChildNav" data-instance-tool="research"><svg class="riIcon" aria-hidden="true"><use href="#ri-list"/></svg><span>Freshness &amp; performance</span></button>
-<button type="button" data-tab="about" data-route="/system" ><svg class="riIcon" aria-hidden="true"><use href="#ri-system"/></svg><span>System</span></button>
+</div>
+<div class="riNavGroup" data-nav-group="catalogue">
+<button type="button" class="riNavGroupToggle" data-nav-toggle="catalogue" aria-expanded="false" aria-controls="riNavGroupCatalogue"><svg class="riIcon" aria-hidden="true"><use href="#ri-grid"/></svg><span>Catalogue</span><span class="taskNavBadge riNavGroupBadge" data-nav-group-badge="catalogue" hidden></span><svg class="riIcon riNavChevron" aria-hidden="true"><use href="#ri-arrow"/></svg></button>
+<div class="riNavGroupItems" id="riNavGroupCatalogue" role="group" aria-label="Catalogue" hidden>
+<button type="button" data-tab="matrix" data-route="/matching" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-grid"/></svg><span>Match matrix</span></button>
+<button type="button" data-tab="duplicates" data-route="/duplicates" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-copy"/></svg><span>Duplicates</span><span class="taskNavBadge" hidden id="duplicatesNavBadge" title="Duplicate groups waiting for a decision">0</span></button>
+<button type="button" data-tab="mixed-entries" data-route="/mixed" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-split"/></svg><span>Mixed entries</span><span class="taskNavBadge" hidden id="mixedNavBadge" title="Mixed entries to review">0</span></button>
+<button type="button" data-tab="manual-actions" data-route="/decisions" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-check"/></svg><span>Saved decisions</span></button>
+<button type="button" data-instance-tool="identities" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-copy"/></svg><span>Identity review</span></button>
+</div>
+</div>
+<div class="riNavGroup" data-nav-group="activity">
+<button type="button" class="riNavGroupToggle" data-nav-toggle="activity" aria-expanded="false" aria-controls="riNavGroupActivity"><svg class="riIcon" aria-hidden="true"><use href="#ri-activity"/></svg><span>Activity</span><span class="taskNavBadge riNavGroupBadge" data-nav-group-badge="activity" hidden></span><svg class="riIcon riNavChevron" aria-hidden="true"><use href="#ri-arrow"/></svg></button>
+<div class="riNavGroupItems" id="riNavGroupActivity" role="group" aria-label="Activity" hidden>
+<button type="button" data-tab="tasks" data-route="/activity" class="riChildNav tasksNavButton"><svg class="riIcon" aria-hidden="true"><use href="#ri-activity"/></svg><span>Tasks</span><span class="taskNavBadge" hidden id="taskNavBadge" title="Tasks running or waiting">0</span><span class="taskNavBadge riNavWarn" hidden id="taskFailedNavBadge" title="Failed tasks">0</span></button>
+<button type="button" data-instance-tool="history" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-list"/></svg><span>History</span></button>
+<button type="button" data-instance-tool="queue" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-import"/></svg><span>Download queue</span></button>
+<button type="button" data-tab="tasks" data-route="/activity/repairs" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-tool"/></svg><span>Source repairs</span></button>
+<button type="button" data-tab="attention" data-route="/attention" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-alert"/></svg><span>Needs attention</span><span class="taskNavBadge riNavWarn" hidden id="attentionNavBadge" title="Sources that need your help">0</span></button>
+</div>
+</div>
+<button type="button" data-tab="sources" data-route="/sources" class="riNavTop"><svg class="riIcon" aria-hidden="true"><use href="#ri-source"/></svg><span>Sources</span></button>
+<button type="button" data-tab="settings" data-route="/settings" class="settingsNavButton" aria-label="Settings"><svg class="riIcon" aria-hidden="true"><use href="#ri-settings"/></svg><span>Settings</span><span class="taskNavBadge updateNavBadge riNavWarn" hidden id="updateNavBadge" title="A newer AutoSourcarr version is available">1</span></button>
+<div class="riNavGroup" data-nav-group="system">
+<button type="button" class="riNavGroupToggle" data-nav-toggle="system" aria-expanded="false" aria-controls="riNavGroupSystem"><svg class="riIcon" aria-hidden="true"><use href="#ri-system"/></svg><span>System</span><span class="taskNavBadge riNavGroupBadge" data-nav-group-badge="system" hidden></span><svg class="riIcon riNavChevron" aria-hidden="true"><use href="#ri-arrow"/></svg></button>
+<div class="riNavGroupItems" id="riNavGroupSystem" role="group" aria-label="System" hidden>
+<button type="button" data-tab="about" data-route="/system" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-system"/></svg><span>Status</span></button>
+<button type="button" data-tab="statistics" data-route="/statistics" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-stats"/></svg><span>Statistics</span></button>
+</div>
+</div>
 </div>
 </nav>
 <div class="riSidebarFoot"><span class="riInstanceDot"></span><div><strong>AutoSourcarr</strong><span id="riSidebarVersion"></span></div></div>
@@ -404,7 +414,7 @@
 <section class="tab importsTab" id="imports">
 <div class="pageHeading">
 <div>
-<h2>Library import</h2>
+<h2>Import</h2>
 <p class="muted">Resolve backup entries and add them to your main Suwayomi library.</p>
 </div>
 <div class="statusActions"><button class="goodAction" id="showImportUpload" type="button">Import backup</button><button id="refreshImports">Refresh</button><details class="toolbarMenu"><summary>Import actions</summary><div class="menuContent"><button id="resetImportManualAutoresolve">Reset import manual autoresolve</button><button id="resetImportRejections">Reset rejected matches</button><button id="recheckImportsAfterReset" title="After a catalogue reset: restore remembered manual matches, keep automatic matches that still pass, reopen the rest for review">Recheck after reset</button><button class="dangerAction" id="clearImportHistory">Clear history</button></div></details></div>
@@ -525,7 +535,7 @@
 <button class="goodAction" id="saveSettings">Save current file</button>
 </div>
 </div>
-<div aria-label="Settings sections" class="settingsSubtabs" role="tablist">
+<div class="settingsTabRow"><div aria-label="Settings sections" class="settingsSubtabs" role="tablist">
 <button class="settingsSubtab active" data-settings-subtab="customization" type="button">Customization</button>
 <button class="settingsSubtab" data-settings-subtab="configuration" type="button">Application settings</button>
 <button class="settingsSubtab" data-settings-subtab="services" type="button">Services</button>
@@ -533,6 +543,11 @@
 <button class="settingsSubtab" data-settings-subtab="connections" type="button">Connections</button>
 <button class="settingsSubtab" data-settings-subtab="security" type="button">Security</button>
 </div>
+<div aria-label="Settings tools" class="settingsToolTabs" role="group">
+<button class="settingsToolTab" data-instance-tool="backups" type="button" aria-haspopup="dialog">Backup &amp; restore</button>
+<button class="settingsToolTab" data-instance-tool="sharing" type="button" aria-haspopup="dialog">Database sharing</button>
+<button class="settingsToolTab" data-instance-tool="research" type="button" aria-haspopup="dialog">Freshness &amp; performance</button>
+</div></div>
 <div class="settingsSubpane active" id="settingsCustomizationPane"><div class="browserStatus muted" id="preferenceSaveState" role="status">Preferences load from your user profile.</div>
 <button hidden="" id="retryPreferenceSave" type="button">Retry saving preferences</button><div class="appearanceWorkspace"><div class="appearanceControls"><details class="statusPanel appearanceSettingsPanel" data-customization-section="theme" data-default-open="true" open="">
 <summary class="statusPanelHeader"><h3>Theme</h3><span class="muted" id="uiPreferenceUser">Loading user preferences…</span></summary>
@@ -603,6 +618,7 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 </div>
 <div class="settingsSubpane" hidden id="settingsSecurityPane">
 <div class="toolbar wrap"><p class="muted grow" id="securityWho">Accounts, keys and the security log.</p><button id="securityRefresh" type="button">Refresh</button><button id="securitySignOut" type="button">Sign out</button></div>
+<div class="toolbar wrap" id="securityOwnPassword" hidden><p class="muted grow">Password for the login page at the direct address (AUTH_FALLBACK_METHOD=forms). The sign-in portal does not use it. Saving a new one signs out the sessions made with the old one.</p><label>New password<input id="securityOwnPasswordValue" type="password" autocomplete="new-password" maxlength="1024"/></label><button id="securitySetOwnPassword" class="goodAction" type="button">Save password</button></div>
 <section class="statusPanel"><h3>Admin token</h3><p class="muted">Created automatically. Scripts and the old admin-token prompt use it. Only the owner can replace it.</p><p><code id="securityAdminToken">…</code></p><div class="toolbar wrap"><button id="securityShowToken" type="button">Show</button><button id="securityRegenerateToken" class="dangerAction" type="button">Replace token</button></div></section>
 <section class="statusPanel"><h3>Keys</h3><p class="muted">One reader key per device (a lost phone is cut off without touching others), script keys with admin or read-only rights, and at most one permanent admin key. A key's secret is shown once.</p>
 <div class="toolbar wrap"><label>Name<input id="securityKeyName" maxlength="64" placeholder="Phone, script name…"/></label><label>Kind<select id="securityKeyKind"><option value="reader">Reader device</option><option value="script:guest">Script (read only)</option><option value="script:admin">Script (admin)</option><option value="admin">Permanent admin key</option></select></label><button id="securityCreateKey" class="goodAction" type="button">Create key</button></div>
@@ -694,9 +710,9 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 <div class="setupNoticeActions"><button id="setupNoticeLater" type="button" data-testid="setup-notice-later">Not now</button><button id="setupNoticeGo" class="primaryAction" type="button" data-testid="setup-notice-go">Go through setup</button></div>
 </section>
 <dialog id="riSearchDialog" class="riCommandDialog" aria-labelledby="riSearchTitle">
-<form method="dialog" class="riCommandHead"><h2 id="riSearchTitle">Search library</h2><button aria-label="Close search" value="close" type="submit">Esc</button></form>
-<label class="riCommandInput"><span class="srOnly">Title, alias or portable media ID</span><input type="search" id="riCommandQuery" autocomplete="off" placeholder="Search titles or paste an ASC Media ID…"/></label>
-<div id="riCommandResults" class="riCommandResults" role="list" aria-label="Search results"></div><p id="riCommandStatus" class="muted" role="status">Type to search your saved catalog.</p>
+<form method="dialog" class="riCommandHead"><h2 id="riSearchTitle">Search</h2><button aria-label="Close search" value="close" type="submit">Esc</button></form>
+<label class="riCommandInput"><span class="srOnly">Manga title, page name, setting or portable media ID</span><input type="search" id="riCommandQuery" autocomplete="off" placeholder="Search manga, pages and settings, or paste an ASC Media ID…"/></label>
+<div id="riCommandPages" class="riCommandResults riCommandPages" role="list" aria-label="Pages and settings" hidden></div><div id="riCommandResults" class="riCommandResults" role="list" aria-label="Manga"></div><p id="riCommandStatus" class="muted" role="status">Type to search your saved catalog.</p>
 </dialog>
 <dialog id="updateDialog" class="riToolDialog" aria-labelledby="updateTitle"><header><h2 id="updateTitle">Update available</h2><button id="updateClose" type="button">Close</button></header><div id="updateBody"></div><footer><p id="updateStatus" role="status"></p><button id="updateCheckNow" type="button">Check now</button><button id="updateDismiss" type="button">Dismiss this version</button></footer></dialog>
 <dialog id="riInstanceDialog" class="riToolDialog" aria-labelledby="riInstanceTitle"><header><h2 id="riInstanceTitle">Instance tools</h2><button id="riInstanceClose" type="button">Close</button></header><div id="riInstanceBody"></div><footer><p id="riInstanceStatus" role="status"></p></footer></dialog>

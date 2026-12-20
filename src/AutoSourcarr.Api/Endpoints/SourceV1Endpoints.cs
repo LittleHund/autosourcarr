@@ -55,12 +55,14 @@ internal static class ApkUploadSlots
         return expires;
     }
 
-    /// <summary>Takes a waiting upload out of its slot (the slot is removed); null when unknown, expired or changed.</summary>
-    public static (byte[] Data, string Filename)? Take(string root, string sha256)
+    /// <summary>Reads a waiting upload; null when unknown, expired or changed (such a slot is removed).
+    /// 0.6.0: a readable slot stays until <see cref="Discard"/> (after a successful install) or its expiry, so a failed
+    /// install (engine busy or restarting) can be confirmed again without a new upload.</summary>
+    public static (byte[] Data, string Filename)? Read(string root, string sha256)
     {
         lock (Gate)
         {
-            Prune(root);
+            Prune(root); var keep = false;
             var apk = new FileInfo(Path.Combine(root, sha256 + ".apk"));
             var meta = new FileInfo(Path.Combine(root, sha256 + ".json"));
             try
@@ -71,12 +73,15 @@ internal static class ApkUploadSlots
                 var data = File.ReadAllBytes(apk.FullName);
                 if (Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(data)) != sha256) return null;
                 var filename = record?["filename"] is JsonValue name && name.TryGetValue<string>(out var text) ? text : sha256 + ".apk";
-                return (data, filename);
+                keep = true; return (data, filename);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return null; }
-            finally { Remove(root, sha256); }
+            finally { if (!keep) Remove(root, sha256); }
         }
     }
+
+    /// <summary>Removes a slot: after its install succeeded, or when its bytes can never be installed.</summary>
+    public static void Discard(string root, string sha256) { lock (Gate) Remove(root, sha256); }
 
     private static void Prune(string root)
     {
@@ -348,11 +353,12 @@ internal static class SourceV1Endpoints
                 var body = await ApiJson.ReadObjectAsync(context.Request, 4096).ConfigureAwait(false);
                 var sha = body["sha256"] is JsonValue value && value.TryGetValue<string>(out var text) ? text.Trim().ToLowerInvariant() : "";
                 if (!ApkUploadSlots.IsDigest(sha)) return Problem(400, "sha256 of a checked upload is required.");
-                if (ApkUploadSlots.Take(ApkUploadSlots.Root(sources), sha) is not { } waiting)
+                var slots = ApkUploadSlots.Root(sources);
+                if (ApkUploadSlots.Read(slots, sha) is not { } waiting)
                     return Problem(404, "This upload is unknown or older than 10 minutes. Drop the APK again.");
                 AutoSourcarr.Core.Repair.ApkReport report;
                 try { report = AutoSourcarr.Core.Repair.ApkInspection.Inspect(waiting.Data, waiting.Filename); }
-                catch (InvalidDataException error) { return Problem(400, error.Message); }
+                catch (InvalidDataException error) { ApkUploadSlots.Discard(slots, sha); return Problem(400, error.Message); }
                 await sources.AdminLock.WaitAsync(context.RequestAborted).ConfigureAwait(false);
                 try
                 {
@@ -362,6 +368,8 @@ internal static class SourceV1Endpoints
                     var extension = (installed["extensions"] as JsonArray ?? []).OfType<JsonObject>()
                         .FirstOrDefault(row => SourceConfigurationJson.Text(row["pkgName"]) == report.Package && SourceConfigurationJson.Flag(row["isInstalled"]));
                     if (extension is null) return Problem(502, "The source engine did not confirm the installation.");
+                    // 0.6.0: only now; a failed install above keeps the checked upload for another confirm within its 10 minutes.
+                    ApkUploadSlots.Discard(slots, sha);
                     _ = SyncAsync(sources);
                     return Results.Json(new JsonObject
                     {

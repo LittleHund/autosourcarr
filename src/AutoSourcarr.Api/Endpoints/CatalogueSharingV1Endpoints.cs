@@ -96,10 +96,11 @@ internal static class CatalogueSharingV1Endpoints
                 var id = context.Request.RouteValues["stageId"]?.ToString() ?? "";
                 if (!Regex.IsMatch(id, "\\A[0-9a-f]{32}\\z", RegexOptions.CultureInvariant)) throw new ApiProblem(422, "Invalid stage id");
                 var offset = QueryInteger(context, "offset", 0, int.MaxValue, 0); var limit = QueryInteger(context, "limit", 1, 200, 100);
-                return Read(services, context, () => services.Exchange.Stage(id, offset, limit));
+                var decisionOffset = QueryInteger(context, "decision_offset", 0, int.MaxValue, 0);
+                return Read(services, context, () => services.Exchange.Stage(id, offset, limit, decisionOffset));
             })))
             .WithName("getCatalogueStage")
-            .WithSummary("A staged preview page (state preview, stale or applied with its result). Optional query for the UI: offset, limit (1-200).")
+            .WithSummary("A staged preview page (state preview, stale or applied with its result). Optional query for the UI: offset, limit (1-200), decision_offset (pages the saved choices; decision_counts covers the whole file).")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status409Conflict)
             .Produces<ProblemResponse>(StatusCodes.Status422UnprocessableEntity);

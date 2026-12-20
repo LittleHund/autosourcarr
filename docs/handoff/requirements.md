@@ -125,6 +125,7 @@ Agreed requirements, grouped by area. Status: **Done** = built and tested · **P
 | META-5 | Combine catalogues additively, including manual decisions. | Done |  | X5 |
 | META-6 | Sharing format independent of the database engine (SQLite and Postgres instances can exchange). | Changed |  | O9 |
 | META-7 | Each field prefers official data; you can override it with your own text or a chosen source's data. | Changed | "Official first" default to verify. | X6 |
+| META-8 | More metadata providers next to MangaDex, AniList and MangaUpdates: MyAnimeList (through the public Jikan API), Kitsu, MangaBaka and Bangumi. Each is a connection type you can switch on or off, with a test call. Ids are linked across providers only through a cross-link a provider itself publishes, or through a candidate that passes the existing identity checks; a record fetched through a cross-link is checked like any candidate (0.94 title floor, creators, year, type) before it is attached, and a failed check is recorded and the link is not used. Matching rule 2 applies unchanged: a provider id never links two editions by id alone. | Changed | 0.6.0. Anime-Planet and Novel Updates have no documented public API and are not used; Comic Vine waits (key, terms). | owner request 2026-12 |
 
 ## 9. Chapters and serving (CHAP)
 

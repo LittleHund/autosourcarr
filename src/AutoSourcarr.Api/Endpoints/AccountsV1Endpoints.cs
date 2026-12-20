@@ -24,24 +24,52 @@ internal static class AccountsV1Endpoints
                 context.Response.Headers.CacheControl = "no-store";
                 if (services.Access is not { } access) return Unavailable();
                 var caller = AccessControlMiddleware.CallerOf(context);
-                var method = services.Settings().AuthMethod;
+                var settings = services.Settings();
+                var configured = settings.AuthMethod;
+                // 0.6.0 (AUTH_FALLBACK_METHOD): a request the fallback applies to reads "forms" and fallback=true, so the login
+                // page shows its form; it learns nothing else of the configuration (no proxy problem, no addresses).
+                var fallback = configured == "external" && AccessControlMiddleware.UsesLoginPage(context);
+                var method = fallback ? "forms" : configured;
                 // 0.6.0: this route is public and the detailed problem quotes the configured proxy entries, so only
                 // admins get it; everyone else reads which setting to look at and nothing of its value.
-                var problem = method == "external" ? AutoSourcarr.Core.Settings.TrustedProxies.Problems(services.Settings().AuthTrustedProxies, external: true).FirstOrDefault() : null;
-                if (problem is not null && caller.Role < Role.Admin) problem = AutoSourcarr.Core.Settings.TrustedProxies.PublicMessage;
-                return Results.Json(new JsonObject
+                var problem = configured == "external" ? AutoSourcarr.Core.Settings.TrustedProxies.Problems(settings.AuthTrustedProxies, external: true).FirstOrDefault() : null;
+                if (problem is not null && caller.Role < Role.Admin) problem = fallback ? null : AutoSourcarr.Core.Settings.TrustedProxies.PublicMessage;
+                // 0.6.0: the setup's Owner account step says who the owner is and, with external sign-in, whether one is
+                // bound at all (AUTH_OWNER_EXTERNAL_USER; a password owner does not count there). The name is for the
+                // owner and admins only, the yes/no for anyone signed in; a visitor learns neither.
+                var owner = access.Accounts.Accounts().FirstOrDefault(account => account.Role == Role.Owner && (configured != "external" || account.Source == "external"));
+                var answer = new JsonObject
                 {
                     ["method"] = method,
-                    ["setup_required"] = access.Accounts.SetupRequired && method != "external",
+                    ["fallback"] = fallback,
+                    // Owner setup stays closed with external sign-in, with the fallback too: the owner is the bound account.
+                    ["setup_required"] = access.Accounts.SetupRequired && configured != "external",
                     ["setup_code_required"] = access.Accounts.SetupCodeRequired,
                     ["signed_in"] = caller.Role != Role.None,
                     ["user"] = caller.Name, ["role"] = Roles.Name(caller.Role),
                     // Phase 13 audit: external sign-in without AUTH_TRUSTED_PROXIES trusts nobody; the login page says why.
                     ["notice"] = problem,
-                }, json.JsonObject);
+                    ["owner"] = Roles.IsAdmin(caller.Role) ? owner?.Name : null,
+                    ["owner_bound"] = configured == "external" && caller.Role != Role.None ? JsonValue.Create(owner is not null) : null,
+                };
+                // 0.6.0, admins only (never a visitor): where this request came from as the app sees it, whether that address
+                // is a trusted proxy and whether it sent the identity header (never what the header says), so the owner
+                // can see which address to trust. gateway is the resolved keyword ("gateway = 172.18.0.1").
+                if (configured == "external" && caller.AdminReach)
+                {
+                    var header = settings.AutheliaUserHeader.Trim() is { Length: > 0 } named ? named : "Remote-User";
+                    answer["request"] = new JsonObject
+                    {
+                        ["address"] = context.Connection.RemoteIpAddress is { } peer ? (peer.IsIPv4MappedToIPv6 ? peer.MapToIPv4() : peer).ToString() : null,
+                        ["trusted_proxy"] = context.Items.TryGetValue(AccessControlMiddleware.TrustedProxyItem, out var trusted) && trusted is true,
+                        ["identity_header_sent"] = context.Request.Headers.ContainsKey(header),
+                        ["gateway"] = AutoSourcarr.Core.Settings.TrustedProxies.GatewayNote(settings.AuthTrustedProxies),
+                    };
+                }
+                return Results.Json(answer, json.JsonObject);
             }))
             .WithName("getAuthStatus")
-            .WithSummary("Sign-in method, whether the owner account still has to be created, and who is signed in.")
+            .WithSummary("Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). Admins also get request: the address this request came from, whether it is a trusted proxy and whether it sent the identity header.")
             .Produces<JsonObject>(StatusCodes.Status200OK);
 
         auth.MapPost("/setup", (Func<HttpContext, Task<IResult>>)(async context =>
@@ -67,12 +95,13 @@ internal static class AccountsV1Endpoints
         auth.MapPost("/login", (Func<HttpContext, Task<IResult>>)(async context =>
             {
                 if (services.Access is not { } access) return Unavailable();
-                if (services.Settings().AuthMethod != "forms") return Problem(409, "This instance does not use the login page.");
+                // 0.6.0: also for a request the forms fallback applies to (external sign-in, not from a trusted proxy).
+                if (!AccessControlMiddleware.UsesLoginPage(context)) return Problem(409, "This instance does not use the login page.");
                 var body = await Body(context).ConfigureAwait(false);
                 var name = Text(body["username"]);
                 var account = await AccessControlMiddleware.SignInAsync(access, context, name, Text(body["password"])).ConfigureAwait(false);
                 if (account is null) return Problem(401, "Wrong name or password, or too many attempts; wait and try again.");
-                access.Log.Record("login", account.Name, AccessControlMiddleware.Address(context), "forms");
+                access.Log.Record("login", account.Name, AccessControlMiddleware.Address(context), services.Settings().AuthMethod == "forms" ? "forms" : "forms (fallback, not through the sign-in proxy)");
                 AccessControlMiddleware.IssueCookie(context, access.Accounts.IssueSession(account.Id));
                 return Results.Json(new JsonObject { ["user"] = account.Name, ["role"] = Roles.Name(account.Role) }, json.JsonObject);
             }))
@@ -80,7 +109,8 @@ internal static class AccountsV1Endpoints
             .WithName("login")
             .WithSummary("Sign in with name and password (login page). Failed attempts slow down and are logged.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
-            .Produces<ProblemResponse>(StatusCodes.Status401Unauthorized);
+            .Produces<ProblemResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemResponse>(StatusCodes.Status409Conflict);
 
         auth.MapPost("/logout", (Func<HttpContext, IResult>)(context =>
             {
@@ -101,7 +131,12 @@ internal static class AccountsV1Endpoints
         auth.MapGet("/me", (Func<HttpContext, IResult>)(context =>
             {
                 var caller = AccessControlMiddleware.CallerOf(context);
-                return Results.Json(new JsonObject { ["user"] = caller.Name, ["role"] = Roles.Name(caller.Role), ["via"] = caller.Via }, json.JsonObject);
+                return Results.Json(new JsonObject
+                {
+                    ["user"] = caller.Name, ["role"] = Roles.Name(caller.Role), ["via"] = caller.Via,
+                    // 0.6.0: the externally signed-in owner may set the password the fallback login page asks for.
+                    ["can_set_password"] = ExternalOwnerSetsPassword(caller, services.Settings()),
+                }, json.JsonObject);
             }))
             .WithName("getMe")
             .WithSummary("Who is calling: name, role and how they signed in.")
@@ -111,6 +146,15 @@ internal static class AccountsV1Endpoints
             {
                 if (services.Access is not { } access) return Unavailable();
                 var caller = AccessControlMiddleware.CallerOf(context);
+                // 0.6.0 (AUTH_FALLBACK_METHOD=forms): the owner, signed in through the trusted proxy, sets the password for the
+                // login page. No current password: the account may have none, and this sign-in already reaches everything.
+                if (ExternalOwnerSetsPassword(caller, services.Settings()))
+                {
+                    try { access.Accounts.SetExternalOwnerPassword(caller.KeyId!, Text((await Body(context).ConfigureAwait(false))["password"])); }
+                    catch (AccountException error) { return Problem(400, error.Message); }
+                    access.Log.Record("password-changed", caller.Name, AccessControlMiddleware.Address(context), "set through external sign-in, for the login page (AUTH_FALLBACK_METHOD)");
+                    return Results.Json(new JsonObject { ["changed"] = true }, json.JsonObject);
+                }
                 if (caller.Via is not ("session" or "basic") || caller.KeyId is null) return Problem(409, "Only accounts with a password can change it here.");
                 var body = await Body(context).ConfigureAwait(false);
                 var address = AccessControlMiddleware.Address(context);
@@ -131,7 +175,7 @@ internal static class AccountsV1Endpoints
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("changePassword")
-            .WithSummary("Change your own password; other sessions of the account end.")
+            .WithSummary("Change your own password; other sessions of the account end. 0.6.0: with AUTH_FALLBACK_METHOD=forms the owner, signed in through the sign-in proxy, sets the login-page password here (password only, no current one).")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest);
 
@@ -266,6 +310,9 @@ internal static class AccountsV1Endpoints
             .WithSummary("Security log: sign-ins, failed sign-ins, slow-downs, key, token and account events, newest first; filter with ?kind=.")
             .Produces<JsonObject>(StatusCodes.Status200OK);
     }
+
+    private static bool ExternalOwnerSetsPassword(Caller caller, AutoSourcarr.Core.Settings.AutoSourcarrSettings settings) =>
+        caller is { Via: "external", Role: Role.Owner, KeyId: not null } && settings.AuthMethod == "external" && settings.AuthFallbackMethod == "forms";
 
     private static JsonNode KeyJson(ApiKey key) => new JsonObject
     {

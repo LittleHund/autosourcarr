@@ -52,6 +52,7 @@
         state.me = await client().getMe();
         $('securityWho').textContent = `Signed in as ${state.me.user || 'unknown'} (${state.me.role}, ${state.me.via}).`;
         $('securitySignOut').hidden = state.me.via !== 'session';
+        $('securityOwnPassword').hidden = !state.me.can_set_password;
         const admin = ['owner', 'admin'].includes(state.me.role) || state.me.via === 'admin-token';
         for (const panel of document.querySelectorAll('#settingsSecurityPane > section')) panel.hidden = !admin;
         if (!admin) return;
@@ -77,6 +78,15 @@
     $('securityRegenerateToken').onclick = async () => {
       if (!window.confirm('Replace the admin token? Scripts using the old token stop working at once.')) return;
       try { state.token = (await client().regenerateAdminToken()).admin_token || ''; state.shown = true; renderToken(); } catch (error) { toast(error.message); }
+    };
+    // 0.6.0 (AUTH_FALLBACK_METHOD=forms): the owner, signed in through the sign-in portal, sets the login-page password.
+    $('securitySetOwnPassword').onclick = async () => {
+      const password = $('securityOwnPasswordValue').value;
+      if (!password) { toast('Enter the new password.'); return; }
+      try {
+        await client().changePassword({ password });
+        $('securityOwnPasswordValue').value = ''; toast('Password saved. Use it with your name on the login page at the direct address.');
+      } catch (error) { toast(error.message); }
     };
     $('securityCreateKey').onclick = async () => {
       const [kind, role] = $('securityKeyKind').value.split(':');

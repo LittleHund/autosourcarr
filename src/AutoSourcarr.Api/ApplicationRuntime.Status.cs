@@ -22,7 +22,7 @@ internal sealed partial class ApplicationRuntime
             ["source_sandbox"] = SourceSandboxService(),
             ["sign_in"] = settings.AuthMethod != "external" ? Service("Sign-in", "ready", "Sign-in method: " + settings.AuthMethod + ".")
                 : SignInProblem is { } problem ? Service("Sign-in", "degraded", problem)
-                : Service("Sign-in", "ready", "External sign-in trusts identity headers only from AUTH_TRUSTED_PROXIES."),
+                : Service("Sign-in", "ready", SignInDetail),
             ["webview"] = WebViewService(),
             ["solver"] = SolverService(),
             ["repair"] = RepairService(integrated),
@@ -144,7 +144,7 @@ internal sealed partial class ApplicationRuntime
         catch (Exception error) when (error is Core.Settings.ConfigurationException or IOException or UnauthorizedAccessException or ArgumentException)
         { return Service("Metadata providers", "degraded", "The metadata provider connections could not be read."); }
         // An enabled connection whose secrets cannot be read is "degraded", not "off" or "ready" (the matcher runs without it).
-        var unusable = new[] { "anilist", "mangaupdates", "mangadex" }.SelectMany(type =>
+        var unusable = new[] { "anilist", "mangaupdates", "mangadex", "myanimelist", "kitsu", "mangabaka", "bangumi" }.SelectMany(type =>
         {
             try { return _connections?.Unusable(type) ?? []; }
             catch (Exception error) when (error is Core.Settings.ConfigurationException or IOException or UnauthorizedAccessException) { return (IReadOnlyList<string>)[error.Message]; }
