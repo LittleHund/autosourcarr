@@ -703,7 +703,7 @@ body.diagnosticsOpen{overflow:hidden}
 @font-face{font-family:Fraunces;src:url('/static/fonts/fraunces-latin-400-italic.woff2') format('woff2');font-weight:400;font-style:italic;font-display:swap}
 @font-face{font-family:'JetBrains Mono';src:url('/static/fonts/jetbrains-mono-latin-400-normal.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap}
 
-html[data-ui=reimagined]{--ri-sidebar-width:220px;--header-height:56px;--activity-height:36px;--ri-header:var(--header);--ri-sidebar:var(--sidebar);--ri-toolbar:var(--toolbar);--ri-sidebar-active:var(--sidebar-active);--ri-page-pad:32px;scroll-padding-top:120px;min-height:100%;background:var(--bg)}
+html[data-ui=reimagined]{--ri-sidebar-width:220px;--header-height:56px;--activity-height:36px;--ri-header:var(--header);--ri-sidebar:var(--sidebar);--ri-toolbar:var(--toolbar);--ri-sidebar-active:var(--sidebar-active);--ri-page-pad:32px;--ri-radius:12px;--ri-radius-control:8px;--ri-card-pad:20px;--ri-control-height:36px;scroll-padding-top:120px;min-height:100%;background:var(--bg)}
 html[data-ui=reimagined] body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,sans-serif;font-size:13px;line-height:1.55;min-width:0;min-height:100vh}
 html[data-ui=reimagined] *,html[data-ui=reimagined] *::before,html[data-ui=reimagined] *::after{box-sizing:border-box}
 html[data-ui=reimagined] button,html[data-ui=reimagined] input,html[data-ui=reimagined] select,html[data-ui=reimagined] textarea{font-family:inherit;font-size:12px;border-radius:6px;min-height:34px}
@@ -740,38 +740,42 @@ html[data-ui=reimagined] #health{margin:0;padding:5px 8px;min-height:28px;max-wi
 #riPreviewBadge{font-size:10px;white-space:nowrap;color:var(--header-muted)}
 html[data-ui=reimagined] #riMenuToggle{display:none}
 
-.riSidebar{position:fixed;top:56px;bottom:0;left:0;width:var(--ri-sidebar-width);background:var(--ri-sidebar);border-right:1px solid color-mix(in srgb,var(--line) 50%,transparent);z-index:55;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
-html[data-ui=reimagined] .appNav{display:flex;position:static;width:100%;flex-direction:column;flex-wrap:nowrap;align-items:stretch;justify-content:flex-start;flex:1;padding:10px 0 12px;gap:0;border:0;background:none;overflow:visible;white-space:normal}
-html[data-ui=reimagined] .appNav .navPrimary,html[data-ui=reimagined] .appNav .navSecondary{display:flex;flex-direction:column;gap:0;align-items:stretch;flex:none;border:0;margin:0;padding:0;width:100%}
-html[data-ui=reimagined] .appNav .navSecondary{margin-top:4px}
-.riNavLabel{padding:14px 20px 7px;text-transform:uppercase;letter-spacing:.09em;font-size:9px;font-weight:600;line-height:1.4;color:var(--muted)}
-html[data-ui=reimagined] .appNav button{position:relative;display:flex;align-items:center;justify-content:flex-start;gap:10px;width:calc(100% - 16px)!important;margin:1px 8px;padding:8px 12px!important;min-height:36px;height:auto;background:transparent!important;border:0!important;border-radius:8px;color:var(--text);font-size:12px;font-weight:500;line-height:1.5;box-shadow:none!important;text-align:left}
-html[data-ui=reimagined] .appNav button>.riIcon{width:17px;height:17px;opacity:.8}
+/* 0.6.0 sidebar: groups that open one at a time, single links for Sources and Settings, count badges. The list
+   scrolls on its own and the version line keeps its own row below it, so the two can never overlap. */
+.riSidebar{position:fixed;top:56px;bottom:0;left:0;width:var(--ri-sidebar-width);background:var(--ri-sidebar);border-right:1px solid var(--line);z-index:55;display:flex;flex-direction:column;overflow:hidden}
+html[data-ui=reimagined] .appNav{display:block;position:static;width:100%;flex:1 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:12px 0;gap:0;border:0;background:none;white-space:normal}
+html[data-ui=reimagined] .appNav .navPrimary{display:flex;flex-direction:column;flex-wrap:nowrap;gap:2px;align-items:stretch;border:0;margin:0;padding:0;width:100%}
+.riNavGroup{display:flex;flex-direction:column;gap:2px;min-width:0}
+.riNavGroupItems{display:flex;flex-direction:column;gap:1px;margin:0 0 6px 25px;padding-left:5px;border-left:1px solid var(--line)}
+.riNavGroupItems[hidden]{display:none}
+html[data-ui=reimagined] .appNav button{position:relative;display:flex;align-items:center;justify-content:flex-start;gap:10px;width:calc(100% - 16px)!important;min-width:0;margin:0 8px;padding:8px 12px!important;min-height:38px;height:auto;background:transparent!important;border:0!important;border-radius:var(--ri-radius-control);color:var(--text);font-size:13px;font-weight:500;line-height:1.4;box-shadow:none!important;text-align:left}
+html[data-ui=reimagined] .appNav button>span:not(.taskNavBadge){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-ui=reimagined] .appNav button>.riIcon{width:18px;height:18px;opacity:.85}
 html[data-ui=reimagined] .appNav button:hover{background:var(--control-hover)!important;color:var(--text)!important}
 html[data-ui=reimagined] .appNav button.active{background:var(--ri-sidebar-active)!important;color:var(--text)!important;font-weight:600;box-shadow:none!important}
-html[data-ui=reimagined] .appNav button.active::before{position:absolute;left:-4px;top:calc(50% - 7px);width:2px;height:14px;border-radius:10px;background:var(--accent);content:''}
-html[data-ui=reimagined] .appNav button.riChildNav{padding:6px 12px 6px 40px!important;min-height:31px;font-size:11px;font-weight:400;color:var(--muted)}
-html[data-ui=reimagined] .appNav button.riChildNav .riIcon{width:14px;height:14px;opacity:.6}
-.appNav .taskNavBadge{display:inline-grid;place-items:center;min-width:19px;min-height:17px;padding:1px 5px;margin-left:auto;border:0;border-radius:5px;background:var(--control-hover);color:var(--accent);font:10px/1.4 'JetBrains Mono',monospace}
-.riSidebarFoot{display:flex;align-items:center;gap:9px;flex:none;padding:15px 20px;border-top:1px solid var(--line);font-size:10px;color:var(--muted)}
-.riSidebarFoot>div{display:grid;gap:1px}
-.riSidebarFoot strong{font-weight:500;color:var(--text)}
-.riSidebarFoot span{font-size:9px}
+html[data-ui=reimagined] .appNav button.active::before{position:absolute;left:0;top:calc(50% - 8px);width:3px;height:16px;border-radius:3px;background:var(--accent);content:''}
+html[data-ui=reimagined] .appNav button.riChildNav{width:calc(100% - 8px)!important;margin:0 8px 0 0;padding:7px 10px!important;min-height:34px;font-size:12.5px;font-weight:400;color:var(--muted)}
+html[data-ui=reimagined] .appNav button.riChildNav.active{color:var(--text)!important;font-weight:600}
+html[data-ui=reimagined] .appNav button.riChildNav .riIcon{width:15px;height:15px;opacity:.75}
+html[data-ui=reimagined] .appNav .riNavChevron{width:14px;height:14px;margin-left:auto;opacity:.6;transition:transform 160ms}
+html[data-ui=reimagined] .appNav .taskNavBadge:not([hidden])+.riNavChevron{margin-left:0}
+html[data-ui=reimagined] .appNav .riNavGroupToggle[aria-expanded=true] .riNavChevron{transform:rotate(90deg)}
+/* A closed group that holds the page being shown keeps a quiet marker, so the owner still sees where they are. */
+html[data-ui=reimagined] .appNav .riNavGroup.hasCurrent:not(.open)>.riNavGroupToggle{color:var(--accent)!important}
+.appNav .taskNavBadge{display:inline-grid;place-items:center;flex:none;min-width:20px;min-height:18px;padding:1px 6px;margin-left:auto;border:0;border-radius:999px;background:var(--control-hover);color:var(--text);font:600 11px/1.4 Inter,ui-sans-serif,system-ui,sans-serif}
+.appNav .taskNavBadge:not([hidden])~.taskNavBadge{margin-left:0}
+/* Counts that need the owner use the warning colour; --bg on --warn has the same contrast as warning text on the page. */
+.appNav .taskNavBadge.riNavWarn{background:var(--warn);color:var(--bg)}
+.riSidebarFoot{display:flex;align-items:center;gap:10px;flex:none;min-height:52px;padding:10px 20px;border-top:1px solid var(--line);background:var(--ri-sidebar);font-size:12px;color:var(--muted)}
+.riSidebarFoot>div{display:grid;gap:1px;min-width:0}
+.riSidebarFoot strong{font-weight:600;color:var(--text)}
+.riSidebarFoot span{font-size:11px}
+@media(prefers-reduced-motion:reduce){html[data-ui=reimagined] .appNav .riNavChevron{transition:none}}
 .riInstanceDot{width:6px;height:6px;border-radius:50%;background:var(--good)}
 
 html[data-ui=reimagined] main{margin:56px 0 0 var(--ri-sidebar-width)!important;padding:0 0 calc(var(--activity-height) + 20px)!important;width:calc(100% - var(--ri-sidebar-width))!important;max-width:none;min-width:0;min-height:calc(100vh - 56px);outline:none}
 html[data-ui=reimagined] main>.tab{padding:0 var(--ri-page-pad) 28px;min-width:0;max-width:none}
-html[data-ui=reimagined] .riPageToolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;margin:0 calc(-1 * var(--ri-page-pad)) 24px;padding:8px 24px;background:var(--ri-toolbar);border-bottom:1px solid var(--line);flex-wrap:wrap}
 .riPageActions,.riToolbarRight{display:flex;align-items:center;flex-wrap:wrap;gap:7px;min-width:0}
-html[data-ui=reimagined] .riPageToolbar .statusActions{margin:0;display:flex;gap:5px;align-items:center;flex-wrap:wrap}
-html[data-ui=reimagined] .riPageToolbar button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:11px;background:transparent!important;border:1px solid transparent!important;padding:5px 8px;min-height:30px;white-space:nowrap}
-html[data-ui=reimagined] .riPageToolbar button:hover{background:var(--panel)!important;color:var(--accent)!important}
-html[data-ui=reimagined] .riPageToolbar .riAddButton{background:var(--panel)!important;border-color:var(--line)!important}
-html[data-ui=reimagined] .pageHeading{align-items:baseline;justify-content:space-between;gap:10px;min-height:45px;margin:0 0 20px;padding:0;background:none;border:0}
-html[data-ui=reimagined] .pageHeading h2{font-size:13px;font-weight:600;letter-spacing:0;line-height:1.5;margin:0;color:var(--text)}
-html[data-ui=reimagined] .pageHeading p{margin:3px 0 0;color:var(--muted);font:italic 15px/1.5 Fraunces,Georgia,serif;max-width:80ch}
-#riLibraryHeadingCount{font:11px/1.5 'JetBrains Mono',monospace;color:var(--muted);font-weight:400}
-.riSettingsIntro{font-size:11px;line-height:1.7;max-width:100ch;margin:-4px 0 20px}
 html[data-ui=reimagined] :is(.filterToolbar,.browseToolbar){align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap;padding:0 0 16px;margin:0 0 18px;border:0;border-bottom:1px solid var(--line);background:none;max-width:100%}
 html[data-ui=reimagined] :is(.filterToolbar,.browseToolbar)>input{flex:1 1 220px;max-width:360px;min-width:120px}
 html[data-ui=reimagined] :is(.filterToolbar,.browseToolbar)>select{font-size:11px;max-width:190px}
@@ -787,9 +791,6 @@ html[data-ui=reimagined] .riViewMenu .menuContent button{justify-content:flex-st
 html[data-ui=reimagined] .riViewMenu button[aria-pressed=true]{color:var(--accent)!important;background:var(--accent-soft)!important}
 .riSizeMenu .browsePageSizeControl{display:grid;gap:8px;margin:0;padding:0;border:0;max-width:220px}
 .riSizeMenu .browsePageSizeControl label{font-size:11px}
-html[data-ui=reimagined] .scopeChips,html[data-ui=reimagined] .browseModeBar{display:flex;gap:0;align-items:center;border-bottom:1px solid var(--line);padding:0;margin:0 0 24px;flex-wrap:wrap;background:none}
-html[data-ui=reimagined] .scopeChips button,html[data-ui=reimagined] .browseModeBar button{border:0!important;border-bottom:2px solid transparent!important;border-radius:0;background:transparent!important;color:var(--muted);padding:9px 14px;margin:0;font-size:11px;min-height:36px}
-html[data-ui=reimagined] .scopeChips button.active,html[data-ui=reimagined] .browseModeBar button.active{border-bottom-color:var(--accent)!important;color:var(--text)!important;box-shadow:none!important}
 
 .riLibraryGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,max(120px,calc(var(--browse-card-width,190px) * .8))),1fr));gap:25px 22px;align-items:start;width:100%;min-width:0}
 .riPoster{display:block;min-width:0;background:none;border:0;padding:0}
@@ -896,14 +897,7 @@ html[data-ui=reimagined] :is(.statusPanel,.card,.taskCard,.sourceExtensionCard,.
 html[data-ui=reimagined] .statusPanel{padding:20px;margin-top:16px}
 html[data-ui=reimagined] .statusPanelHeader h3{font-size:15px;font-weight:500;letter-spacing:-.015em}
 html[data-ui=reimagined] .statusPanelHeader .muted{font-size:11px}
-html[data-ui=reimagined] :is(.sourceSubtabs,.taskSubtabs,.settingsSubtabs,.manualActionSubtabs,.importStateFilters){gap:0;border-bottom:1px solid var(--line);margin:0 0 24px;padding:0;flex-wrap:wrap;background:transparent;border-radius:0}
-html[data-ui=reimagined] :is(.sourceSubtab,.taskSubtabs button,.settingsSubtab,.manualActionSubtab,.importStateFilter){padding:10px 14px;font-size:11px;border:0!important;border-bottom:2px solid transparent!important;border-radius:0;background:transparent!important;color:var(--muted);box-shadow:none!important}
-html[data-ui=reimagined] :is(.sourceSubtab,.taskSubtabs button,.settingsSubtab,.manualActionSubtab,.importStateFilter).active{border-bottom-color:var(--accent)!important;color:var(--text)!important}
 html[data-ui=reimagined] .taskSections{gap:18px}
-html[data-ui=reimagined] .taskCard{box-shadow:none;padding:15px;border:1px solid var(--line);border-left:2px solid var(--accent)}
-html[data-ui=reimagined] .taskCard h3{font-size:12px;font-weight:500}
-html[data-ui=reimagined] .taskCard .muted{font-size:10px}
-html[data-ui=reimagined] :is(.emptyTaskState,.emptyDuplicateState){border:1px solid var(--line);padding:25px 18px;background:var(--panel2);border-radius:7px;font-size:12px}
 html[data-ui=reimagined] .notice{background:var(--panel2);border-color:var(--line);border-radius:7px;color:var(--muted);font-size:11px;padding:12px 15px}
 html[data-ui=reimagined] .compareDesk,html[data-ui=reimagined] .importWorkbench{gap:24px;grid-template-columns:230px minmax(0,1fr)}
 html[data-ui=reimagined] .reviewQueue{padding:0;border:0;background:transparent;gap:3px}
@@ -980,6 +974,134 @@ html[data-ui=reimagined] .riCommandResults button:hover{background:var(--control
 #riCommandStatus{font-size:10px;padding:14px 20px;margin:8px 0 0;border-top:1px solid var(--line)}
 
 @media(min-width:1600px){.riLibraryGrid,html[data-ui=reimagined] .browseGrid{grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:28px 24px}}
+/* ===== 0.6.0 restyle: the look of the first-boot setup for every page ==========================================
+   Calm panels, rounded cards with a hairline border, generous spacing, one filled main button per view and quiet
+   secondary buttons. Every colour comes from the variables theme.js sets; the tokens below are sizes only. */
+html[data-ui=reimagined] body{font-size:14px;line-height:1.5}
+html[data-ui=reimagined] button,html[data-ui=reimagined] input,html[data-ui=reimagined] select,html[data-ui=reimagined] textarea{font-size:13px;border-radius:var(--ri-radius-control);min-height:var(--ri-control-height)}
+html[data-ui=reimagined] button{padding:7px 14px}
+/* The main button of a view or form is filled with the accent; per-row mini buttons stay quiet. */
+html[data-ui=reimagined] button:is(.primaryAction,.goodAction,.riAddButton):not(.miniButton){background:var(--accent-fill,var(--accent))!important;border-color:var(--accent-fill,var(--accent))!important;color:var(--on-accent-fill,var(--on-accent))!important;font-weight:600}
+html[data-ui=reimagined] button:is(.primaryAction,.goodAction,.riAddButton):not(.miniButton):hover{background:var(--accent-fill,var(--accent))!important;border-color:var(--text)!important;color:var(--on-accent-fill,var(--on-accent))!important}
+/* A main action that was moved into a drop-down menu reads as a menu entry, not as a second main button. */
+html[data-ui=reimagined] .toolbarMenu .menuContent button:is(.primaryAction,.goodAction){background:transparent!important;border-color:var(--line)!important;color:var(--text)!important;font-weight:500}
+html[data-ui=reimagined] .toolbarMenu .menuContent button:is(.primaryAction,.goodAction):hover{background:var(--control-hover)!important;border-color:var(--control-border)!important;color:var(--text)!important}
+html[data-ui=reimagined] input:not([type=range]):not([type=checkbox]):not([type=radio]),html[data-ui=reimagined] select,html[data-ui=reimagined] textarea{padding:8px 10px}
+html[data-ui=reimagined] label{font-size:13px}
+
+/* Top bar */
+html[data-ui=reimagined] .riBrand h1{font-size:16px}
+html[data-ui=reimagined] .riHeader button.riGlobalSearch{width:360px;max-width:38vw;min-height:36px;padding:6px 12px;border-radius:var(--ri-radius-control);font-size:13px}
+html[data-ui=reimagined] .riHeader button.riGlobalSearch>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Page header: breadcrumb, title and one line of help on the left; the page's buttons on the right. */
+html[data-ui=reimagined] .pageHeading{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px 24px;min-height:0;margin:0 0 22px;padding:26px 0 0;background:none;border:0}
+html[data-ui=reimagined] .pageHeading>div:first-child{flex:1 1 300px;min-width:0}
+html[data-ui=reimagined] .pageHeading h2{font-size:24px;font-weight:650;letter-spacing:-.02em;line-height:1.25;margin:0;color:var(--text)}
+html[data-ui=reimagined] .pageHeading p{margin:6px 0 0;color:var(--muted);font:400 14px/1.5 Inter,ui-sans-serif,system-ui,sans-serif;max-width:80ch}
+html[data-ui=reimagined] .riBreadcrumb{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 6px;font-size:12px;font-weight:500;line-height:1.4;color:var(--muted)}
+html[data-ui=reimagined] .riBreadcrumbCurrent{color:var(--text)}
+html[data-ui=reimagined] .riBreadcrumb:empty{display:none}
+/* The breadcrumb already says "System / Status". */
+html[data-ui=reimagined] .statusHeading .riBreadcrumb~.eyebrow{display:none}
+html[data-ui=reimagined] .riPageToolbar{display:flex;flex:0 1 auto;align-items:center;justify-content:flex-end;gap:8px;min-width:0;min-height:0;margin:0;padding:0;background:none;border:0;flex-wrap:wrap}
+html[data-ui=reimagined] .riPageToolbar .statusActions{margin:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+html[data-ui=reimagined] .riPageToolbar button,html[data-ui=reimagined] .pageHeading>button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;background:transparent;border:1px solid var(--line);padding:7px 12px;white-space:nowrap}
+html[data-ui=reimagined] .riPageToolbar button:hover,html[data-ui=reimagined] .pageHeading>button:hover{background:var(--control-hover);border-color:var(--control-border)}
+.riSettingsIntro{font-size:13px;line-height:1.6;max-width:100ch;margin:-8px 0 20px}
+#riLibraryHeadingCount{font:400 14px/1.5 'JetBrains Mono',monospace;color:var(--muted)}
+
+/* Tabs are chips. */
+html[data-ui=reimagined] :is(.sourceSubtabs,.taskSubtabs,.settingsSubtabs,.manualActionSubtabs,.importStateFilters,.scopeChips,.browseModeBar){display:flex;gap:8px;align-items:center;border-bottom:0;margin:0 0 20px;padding:2px;flex-wrap:wrap;background:transparent;border-radius:0}
+html[data-ui=reimagined] :is(.sourceSubtab,.taskSubtabs button,.settingsSubtab,.settingsToolTab,.manualActionSubtab,.importStateFilter,.scopeChips button,.browseModeBar button){padding:6px 14px;margin:0;font-size:13px;font-weight:500;border:1px solid var(--line)!important;border-radius:999px;background:transparent!important;color:var(--muted);box-shadow:none!important}
+html[data-ui=reimagined] :is(.sourceSubtab,.taskSubtabs button,.settingsSubtab,.settingsToolTab,.manualActionSubtab,.importStateFilter,.scopeChips button,.browseModeBar button):hover{background:var(--control-hover)!important;color:var(--text)}
+html[data-ui=reimagined] :is(.sourceSubtab,.taskSubtabs button,.settingsSubtab,.manualActionSubtab,.importStateFilter,.scopeChips button,.browseModeBar button).active{background:var(--accent-soft)!important;border-color:var(--accent-border)!important;color:var(--text)!important;font-weight:600}
+.settingsTabRow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 4px;margin:0 0 20px}
+html[data-ui=reimagined] .settingsTabRow>.settingsSubtabs{margin:0}
+.settingsToolTabs{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:2px}
+html[data-ui=reimagined] .settingsToolTab::after{content:'…';margin-left:2px}
+
+/* The library's scope chips wrap like every other chip row instead of scrolling sideways. */
+html[data-ui=reimagined] #subbed>.scopeChips{flex-wrap:wrap;overflow-x:visible;white-space:normal}
+html[data-ui=reimagined] .riPageToolbar .toolbarMenu>summary{background:transparent;border:1px solid var(--line)}
+
+/* Cards, panels and tiles: one radius, one hairline, one padding. Card colours stay with the theme settings. */
+html[data-ui=reimagined] :is(.statusPanel,.card,.taskCard,.sourceExtensionCard,.comparisonCard,.comparisonEvidence,.reviewDecisionBar,.importEvidenceDetails,.importReferenceDetails,.sourceHealthCard,.settingsField,.statusCard,.attentionCard,.metricCard,.riMetricCard,.riStatPanel,.appearancePreview,.notice,.connectionRow,.simpleMetric,.statusHero,.statusAdvanced){border-radius:var(--ri-radius)}
+html[data-ui=reimagined] .statusPanel{padding:var(--ri-card-pad);margin-top:16px}
+html[data-ui=reimagined] .statusPanelHeader h3,html[data-ui=reimagined] .statusPanel>h3{font-size:16px;font-weight:600;letter-spacing:-.01em}
+html[data-ui=reimagined] .statusPanel>h3{margin:0 0 8px}
+html[data-ui=reimagined] .statusPanelHeader .muted{font-size:13px}
+html[data-ui=reimagined] .settingsField{padding:16px}
+html[data-ui=reimagined] .settingsGroup>summary{font-size:15px;font-weight:600}
+html[data-ui=reimagined] .notice{font-size:13px;padding:12px 16px}
+
+/* Task cards and their state chips */
+html[data-ui=reimagined] .taskCard{box-shadow:none;padding:16px;border:1px solid var(--line);border-left:3px solid var(--accent)}
+html[data-ui=reimagined] .taskCard h3,html[data-ui=reimagined] .taskCardHead strong{font-size:14px;font-weight:600}
+html[data-ui=reimagined] .taskCard .muted{font-size:12px}
+html[data-ui=reimagined] .taskSectionHead h3{font-size:15px;font-weight:600}
+
+/* Status tiles */
+.riMetricCard{padding:20px}
+.riMetricCard>span{font-size:13px}
+.riMetricCard p{font-size:12px}
+.riStatPanel{padding:var(--ri-card-pad)}
+.riStatPanel h3{font-size:16px;font-weight:600}
+.riStatPanel button{font-size:13px!important}
+.riCoverageNumber span,.riChartLegend,.riPublicationRow,.riProvenanceMetrics span{font-size:12px}
+.riPublicationRow strong{font-size:12px}
+
+/* Empty states */
+html[data-ui=reimagined] :is(.emptyTaskState,.emptyDuplicateState){border:1px dashed var(--line);padding:28px 20px;background:transparent;border-radius:var(--ri-radius);font-size:13px;color:var(--muted);text-align:center;justify-items:center}
+.riEmpty{border:1px dashed var(--line);border-radius:var(--ri-radius);padding:56px 24px;min-height:280px}
+.riEmpty h3{font-size:18px;font-weight:600}
+.riEmpty p{max-width:60ch;margin:0 0 16px;font-size:14px}
+
+/* Tables */
+html[data-ui=reimagined] .matrixTable{font-size:12.5px}
+html[data-ui=reimagined] .matrixTable th{font-size:12px;font-weight:600}
+html[data-ui=reimagined] main table:not(.matrixTable) th{font-size:12px;font-weight:600;color:var(--muted);text-align:left}
+html[data-ui=reimagined] .entryWorkspace>.tablewrap{border:1px solid var(--line);border-radius:var(--ri-radius)}
+
+/* Filters and menus */
+html[data-ui=reimagined] :is(.filterToolbar,.browseToolbar)>select,html[data-ui=reimagined] .advancedFilters>summary,html[data-ui=reimagined] .toolbarMenu>summary,html[data-ui=reimagined] .advancedFilters>.menuContent>select{font-size:13px}
+html[data-ui=reimagined] .advancedFilters>summary,html[data-ui=reimagined] .toolbarMenu>summary{border-radius:var(--ri-radius-control);min-height:var(--ri-control-height)}
+html[data-ui=reimagined] :is(.advancedFilters,.toolbarMenu)>.menuContent{border-radius:var(--ri-radius);border-color:var(--line)}
+html[data-ui=reimagined] .filterToolbar>.muted{font-size:12px}
+
+/* Review desks */
+html[data-ui=reimagined] .reviewQueue button{border-radius:var(--ri-radius-control);font-size:13px}
+html[data-ui=reimagined] .queueText strong{font-size:13px}
+html[data-ui=reimagined] .comparisonLabel{font-size:11px}
+html[data-ui=reimagined] .reviewFields dd{font-size:13px}
+
+/* Library posters */
+.riPosterTitle{font-size:13px}
+.riPosterMeta,.riChapterCount{font-size:11px}
+.riPosterArtwork{border-radius:var(--ri-radius)}
+
+/* Dialogs and toasts */
+html[data-ui=reimagined] :is(.modalShell,.riToolDialog,.riCommandDialog,.riProgressDialog,.confirmationDialog){border:1px solid var(--line);border-radius:var(--ri-radius)}
+html[data-ui=reimagined] .riToolDialog>header{border-bottom:1px solid var(--line)}
+html[data-ui=reimagined] .riToolDialog>footer{border-top:1px solid var(--line)}
+html[data-ui=reimagined] .riToolDialog>header h2,html[data-ui=reimagined] .modalHeader h2{font-size:18px;font-weight:600;letter-spacing:-.01em}
+html[data-ui=reimagined] #toast{border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--ri-radius);padding:12px 16px;font-size:13px}
+
+/* Search: pages and settings above the manga results */
+.riCommandHead h2{font-size:14px!important;font-weight:600}
+html[data-ui=reimagined] .riCommandHead button{font-size:11px}
+html[data-ui=reimagined] .riCommandInput input{border-radius:var(--ri-radius-control)}
+html[data-ui=reimagined] .riCommandResults button{border-radius:var(--ri-radius-control)}
+.riCommandResults strong{font-size:13px}
+.riCommandResults small{font-size:12px}
+.riCommandPages[hidden]{display:none}
+.riCommandPages{padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid var(--line)}
+.riCommandPages button>.riIcon:first-child{width:18px;height:18px;margin:0 8px;color:var(--accent)}
+#riCommandStatus{font-size:12px}
+
+/* Activity strip */
+html[data-ui=reimagined] .activityCell,html[data-ui=reimagined] .activityCell strong,html[data-ui=reimagined] .activityCell span{font-size:11px}
+
 @media(max-width:1199px){html[data-ui=reimagined]{--ri-page-pad:24px}.riLibraryGrid,html[data-ui=reimagined] .browseGrid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:22px 18px}.riStatisticsMetrics{grid-template-columns:repeat(2,1fr)}html[data-ui=reimagined] .riHeaderRight{gap:8px}.riExperiment{display:none}html[data-ui=reimagined] .compareDesk,html[data-ui=reimagined] .importWorkbench{grid-template-columns:190px minmax(0,1fr);gap:16px}html[data-ui=reimagined] .comparePair{grid-template-columns:1fr}}
 @media(max-width:991px){.riStatisticsPanels{grid-template-columns:1fr}.riStatPanel{margin-bottom:0}html[data-ui=reimagined] :is(.workbenchDrawer,.inlineInspector) .inspectorCover{width:115px!important;height:172px!important;min-width:115px}html[data-ui=reimagined] .settingsFieldGrid{grid-template-columns:1fr}html[data-ui=reimagined] .compareDesk,html[data-ui=reimagined] .importWorkbench{grid-template-columns:1fr}.riHeaderRight #riPreviewBadge{display:none}}
 @media(max-width:767px){
@@ -988,7 +1110,12 @@ html[data-ui=reimagined] .riCommandResults button:hover{background:var(--control
   .riBrand{flex:0 0 auto;padding:0;gap:8px}
   html[data-ui=reimagined] #riMenuToggle{display:inline-flex}
   html[data-ui=reimagined] .riBrand h1{display:none}
-  html[data-ui=reimagined] .riHeader button.riGlobalSearch{max-width:none;flex:1;width:auto;min-width:110px;font-size:11px}
+  html[data-ui=reimagined] .riHeader button.riGlobalSearch{max-width:none;flex:1;width:auto;min-width:110px;font-size:12px}
+  html[data-ui=reimagined] .pageHeading{padding-top:18px;margin-bottom:18px;gap:12px}
+  html[data-ui=reimagined] .pageHeading h2{font-size:21px}
+  html[data-ui=reimagined] .pageHeading>div:first-child{flex-basis:100%}
+  html[data-ui=reimagined] .riPageToolbar{justify-content:flex-start;width:100%}
+  html[data-ui=reimagined] .activityCell span{max-width:90px}
   .riGlobalSearch kbd{display:none}
   .riHeaderRight{flex:0 0 auto;margin-left:0!important;gap:5px}
   html[data-ui=reimagined] #health{width:25px;height:25px;min-height:25px;font-size:0;padding:0}
@@ -998,17 +1125,11 @@ html[data-ui=reimagined] .riCommandResults button:hover{background:var(--control
   #riSidebarScrim{position:fixed;inset:56px 0 0;background:#080d17aa;z-index:75;backdrop-filter:blur(3px)}
   .riSidebarOpen body{overflow:hidden}
   html[data-ui=reimagined] main{margin-left:0!important;width:100%!important}
-  html[data-ui=reimagined] .riPageToolbar{padding:8px 10px;min-height:48px;gap:5px;margin-bottom:20px}
-  html[data-ui=reimagined] .riPageToolbar button{font-size:10px;padding:5px}
-  html[data-ui=reimagined] .riPageActions{gap:2px}
   .riToolbarRight{margin-left:auto}
-  html[data-ui=reimagined] .pageHeading{margin-bottom:18px}
-  html[data-ui=reimagined] .pageHeading p{font-size:14px}
   html[data-ui=reimagined] :is(.filterToolbar,.browseToolbar)>input{max-width:none;flex-basis:100%;font-size:12px}
   html[data-ui=reimagined] :is(.filterToolbar,.browseToolbar)>select{min-width:140px;max-width:calc(50% - 4px);flex:1;font-size:10px}
   html[data-ui=reimagined] .filterToolbar>.muted{font-size:9px;flex:1 1 100%;text-align:left;order:5}
   .riLibraryGrid,html[data-ui=reimagined] .browseGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 16px}
-  .riPosterTitle{font-size:12px}.riPosterMeta{font-size:8px}.riChapterCount{font-size:8px}
   .riPosterOpen{display:none}
   .riLibraryGrid[data-view=overview]{grid-template-columns:1fr}
   .riLibraryGrid[data-view=overview] .riPosterButton{grid-template-columns:75px minmax(0,1fr);gap:15px}
@@ -1025,10 +1146,6 @@ html[data-ui=reimagined] .riCommandResults button:hover{background:var(--control
   html[data-ui=reimagined] :is(.workbenchDrawer,.inlineInspector) .inspectorInfo h2{font-size:20px}
   html[data-ui=reimagined] :is(.workbenchDrawer,.inlineInspector) .entryDescription{font-size:11px}
   html[data-ui=reimagined] .activityStrip{left:0;padding:0 16px;gap:16px}
-  html[data-ui=reimagined] .activityCell span{max-width:90px;font-size:8px}
-  html[data-ui=reimagined] .activityCell strong{font-size:8px}
-  html[data-ui=reimagined] :is(.sourceSubtabs,.taskSubtabs,.settingsSubtabs,.manualActionSubtabs){gap:0}
-  html[data-ui=reimagined] :is(.sourceSubtab,.taskSubtabs button,.settingsSubtab,.manualActionSubtab,.importStateFilter){padding:9px 10px;font-size:10px}
   html[data-ui=reimagined] .modalBackdrop{padding:8px}
   html[data-ui=reimagined] .modalShell{max-width:100%;border-radius:10px}
   html[data-ui=reimagined] .modalHeader{padding:16px}
@@ -1100,6 +1217,11 @@ html[data-ui=reimagined] #riInstanceBody .riCatalogSharing .riCheck input{width:
 html[data-ui=reimagined] #subbed:has(.riFilterSummary) [data-clear-library-filters]{display:none}
 @media(max-width:950px){.riRepairLayout,.riIdentityColumns{grid-template-columns:minmax(0,1fr)}.riRepairInspector{position:static;max-height:none}.riRepairTable th:first-child{width:30%}}
 @media(max-width:480px){.riRepairTable{font-size:.8rem}.riRepairTable th:last-child{width:90px}.riRepairTable button{padding:7px 5px}.riRepairInspector{padding:10px}.riManageTabs{gap:4px}.riManageTabs button{padding-inline:10px}}
+
+/* 0.6.0: a task's state and its buttons keep their own width; the title beside them wraps instead. */
+.taskCardActions{flex:none}
+.taskCardActions>*{flex:none;white-space:nowrap}
+.taskCardHead>:first-child{min-width:0}
 
 
 /* library.css */

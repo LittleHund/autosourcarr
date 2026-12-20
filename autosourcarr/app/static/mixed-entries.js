@@ -13,6 +13,7 @@ async function loadMixedEntries(reset=false){
     // Findings come from the saved catalogue-wide check (a resumable job); start the first one automatically.
     if(check&&!check.run_id){progress=' · first check starting';startMixedCheck(false);}
     else if(check&&!check.completed_at)progress=` · check running (${Number(check.checked||0)} entries so far)`;
+    globalThis.AutoSourcarrReimagined?.navCount?.('mixed',data.counts?.needs_review);
     document.querySelector('#mixedSummary').textContent=`${Number(data.counts?.needs_review||0)} need review · ${Number(data.counts?.reviewed||0)} reviewed · ${Number(data.counts?.all||0)} entries with multiple records${progress}`;
     if(!state.items.some(item=>item.entry_id===state.selected))state.selected=state.items[0]?.entry_id??null;
     renderMixedQueue();

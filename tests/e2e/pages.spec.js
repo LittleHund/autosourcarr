@@ -8,6 +8,12 @@ async function closeSidebarIfOpen(page) {
   if (await page.evaluate(() => document.documentElement.classList.contains('riSidebarOpen'))) await page.locator('#riMenuToggle').click();
 }
 
+/** Only the open sidebar group lists its pages: opens the group that holds this entry (0.6.0 navigation). */
+async function showNavEntry(entry) {
+  const toggle = entry.locator('xpath=ancestor::div[@data-nav-group]/button[@data-nav-toggle]');
+  if (await toggle.count() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+}
+
 async function checkLayout(page, problems, where) {
   await page.waitForLoadState('networkidle', {timeout: 5_000}).catch(() => {});
   await expectNoHorizontalScroll(page, where);
@@ -25,11 +31,34 @@ test('sidebar is reachable', async ({page, sizeName, theme}) => {
   const nav = page.locator('#riSidebar button[data-tab]');
   expect(await nav.count(), 'sidebar lists the pages').toBeGreaterThan(5);
   for (const button of await nav.all()) {
+    await showNavEntry(button);
     await button.scrollIntoViewIfNeeded();
     await expect(button).toBeVisible();
   }
   const box = await page.locator('#riSidebar').boundingBox();
   expect(box && box.x >= -1 && box.x + Math.min(box.width, 200) <= page.viewportSize().width + 1, 'sidebar is inside the viewport').toBe(true);
+  // One group lists its pages at a time, and the version line never covers an entry.
+  expect(await page.locator('#riSidebar [data-nav-toggle][aria-expanded="true"]').count(), 'one sidebar group is open').toBe(1);
+  const last = page.locator('#riSidebar .riNavGroupItems:not([hidden]) button').last();
+  await last.scrollIntoViewIfNeeded();
+  const entry = await last.boundingBox(), foot = await page.locator('.riSidebarFoot').boundingBox();
+  expect(entry && foot && entry.y + entry.height <= foot.y + 1, 'the version line does not overlap a sidebar entry').toBe(true);
+});
+
+test('a sidebar group opens by keyboard and the choice survives a reload', async ({page, theme}) => {
+  await signIn(page, theme);
+  await openSidebar(page);
+  const toggle = page.locator('#riSidebar [data-nav-toggle="system"]');
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#riSidebar button[data-route="/statistics"]')).toBeVisible();
+  await expect(page.locator('#riSidebar [data-nav-toggle="library"]'), 'the other groups close').toHaveAttribute('aria-expanded', 'false');
+  await page.reload();
+  await page.locator('#riSidebar').waitFor({state: 'attached'});
+  await expect(page.locator('#riSidebar [data-nav-toggle="system"]'), 'the open group is kept').toHaveAttribute('aria-expanded', 'true');
+  // Leave the default state for the tests that follow in this browser profile.
+  await page.evaluate(() => localStorage.removeItem('autosourcarr.reimagined.navGroup'));
 });
 
 test('every page and sub-tab keeps the layout', async ({page, problems, theme}) => {
@@ -44,6 +73,7 @@ test('every page and sub-tab keeps the layout', async ({page, problems, theme}) 
   const visited = new Set();
   for (const {tab, route} of routes) {
     await openSidebar(page);
+    await showNavEntry(page.locator(`#riSidebar button[data-route="${route}"]`));
     await page.locator(`#riSidebar button[data-route="${route}"]`).click();
     await closeSidebarIfOpen(page);
     await expect(page.locator(`section.tab#${CSS_ID(tab)}`), `${route} shows its page`).toHaveClass(/\bactive\b/);

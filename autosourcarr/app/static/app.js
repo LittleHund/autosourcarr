@@ -1509,6 +1509,8 @@ function renderTasks(){
   if(typeof updateActivityStrip==='function')updateActivityStrip();
   const repair=t=>['source-repair','source-repair-preparation','source-raw-input','source-raw-acquisition'].includes(t.kind);
   const all=tasksState.items||[],general=all.filter(t=>!repair(t)),repairs=all.filter(repair);
+  // 0.6.0: failed tasks show as a warning count on Activity → Tasks in the sidebar, whatever lane filter is chosen.
+  globalThis.AutoSourcarrReimagined?.navCount?.('tasksFailed',all.filter(t=>String(t.state||'')==='failed').length);
   const generalItems=typeof workbenchTaskItems==='function'?workbenchTaskItems(general):general;
   const repairItems=typeof workbenchRepairTaskItems==='function'?workbenchRepairTaskItems(repairs):repairs;
   const items=[...generalItems,...repairItems];
