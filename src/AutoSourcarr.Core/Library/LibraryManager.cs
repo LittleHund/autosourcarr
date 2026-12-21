@@ -265,7 +265,7 @@ public sealed class LibraryManager : IAsyncDisposable
 
     // ---- downloads -----------------------------------------------------------------------------------------------------
 
-    /// <summary>POST /library/{id}/download: queues every catalogue chapter without a CBZ (failed ones are retried).</summary>
+    /// <summary>POST /library/{id}/download: queues every catalogue chapter without a CBZ (failed and cancelled ones are retried).</summary>
     /// <remarks>0.6.0: <paramref name="automatic"/> (monitoring) leaves out chapters the owner removed from the queue and
     /// failed chapters that are not due for another try (LibraryStore.Enqueue).</remarks>
     public async Task<JsonObject> EnqueueMissingAsync(long entryId, DecisionActor actor, CancellationToken cancellationToken = default, bool automatic = false)
@@ -318,7 +318,7 @@ public sealed class LibraryManager : IAsyncDisposable
                     _store.Move(chapterId, index);
                     break;
                 case "retry":
-                    if (item is null || item.State != "failed") throw new LibraryConflictException("Only a failed chapter can be retried");
+                    if (item is null || item.State is not ("failed" or LibraryStore.CancelledState)) throw new LibraryConflictException("Only a failed or cancelled chapter can be retried");
                     _store.Retry(chapterId);
                     _downloads.Kick();
                     break;

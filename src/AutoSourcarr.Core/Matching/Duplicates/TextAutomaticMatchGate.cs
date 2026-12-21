@@ -88,7 +88,8 @@ public sealed partial class TextAutomaticMatchGate(Func<AutoSourcarrSettings>? s
         };
 
         // Identity checks: a trusted (locked / manual / source-exact) shared identity is the user's or the source's own
-        // statement and outranks the creator/year heuristics; everything else is blocked by a creator or year conflict.
+        // statement and outranks the creator/year heuristics (not the title floor, below); everything else is blocked by a
+        // creator or year conflict.
         if (trusted.Length == 0)
         {
             var creators = CreatorScore(left, right);
@@ -98,8 +99,15 @@ public sealed partial class TextAutomaticMatchGate(Func<AutoSourcarrSettings>? s
             if (CreatorsDiverge(left, right)) return AutomaticMatchDecision.No("different adaptation creators", evidence2);
             var ly = Year(left); var ry = Year(right);
             if (ly is { } a && ry is { } b && Math.Abs(a - b) > 1) return AutomaticMatchDecision.No("different publication years (" + a.ToString(CultureInfo.InvariantCulture) + "/" + b.ToString(CultureInfo.InvariantCulture) + ")", evidence2);
-            if (exact.Length == 0 && rawBest >= TitleFloor && bestTitle < TitleFloor) return AutomaticMatchDecision.No("titles differ only in a part, volume or sequel number", evidence2);
         }
+        // 0.6.0: the part/sequel check applies to every pair, a trusted identity included (hard rule 2).
+        if (exact.Length == 0 && rawBest >= TitleFloor && bestTitle < TitleFloor) return AutomaticMatchDecision.No("titles differ only in a part, volume or sequel number", evidence2);
+        // 0.6.0 (owner decision 2026-12-21): a trusted shared identity no longer merges on its own. The native titles must
+        // also reach the 0.94 floor (an exact normalised title, or the number-aware automatic score); a pair that does not
+        // stays a duplicate review candidate with the shared identity as its evidence.
+        if (trusted.Length != 0 && exact.Length == 0 && bestTitle < TitleFloor)
+            return AutomaticMatchDecision.No("trusted shared " + trusted[0].Provider + " identity " + trusted[0].Id + ", but native titles " + bestTitle.ToString("0.000", CultureInfo.InvariantCulture)
+                + " < " + TitleFloor.ToString("0.00", CultureInfo.InvariantCulture) + ": needs review", evidence2);
 
         var identityOk = trusted.Length != 0 || shared.Length != 0 && distinctive.Length >= 1;
         // A title alone never merges automatically (hard rule 2; owner decision 2026-11-02 option C, extended to the sweep
@@ -111,7 +119,7 @@ public sealed partial class TextAutomaticMatchGate(Func<AutoSourcarrSettings>? s
         var thumbnailOk = thumbs && distinctive.Length >= 1;
         var fuzzyOk = bestTitle >= TitleFloor && (Distinctive(TextMatcher.NormalizeTitle(bestLeft)) || Distinctive(TextMatcher.NormalizeTitle(bestRight))) && creatorsAgree;
         string reason;
-        if (trusted.Length != 0) reason = "trusted shared " + trusted[0].Provider + " identity " + trusted[0].Id;
+        if (trusted.Length != 0) reason = "trusted shared " + trusted[0].Provider + " identity " + trusted[0].Id + " + native title at the " + TitleFloor.ToString("0.00", CultureInfo.InvariantCulture) + " floor";
         else if (identityOk) reason = "shared " + shared[0].Provider + " identity " + shared[0].Id + " + exact native title";
         else if (titleOk) reason = exact.Length.ToString(CultureInfo.InvariantCulture) + " exact native titles";
         else if (summaryOk) reason = "exact native title + source summary " + summary.ToString("P0", CultureInfo.InvariantCulture);

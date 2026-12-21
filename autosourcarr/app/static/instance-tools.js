@@ -185,7 +185,7 @@
     for(const row of queue.queue){
       const tr=document.createElement('tr');tr.innerHTML=`<td><strong>${esc(row.manga?.title||'Unknown manga')}</strong><br>${esc(row.chapter?.name||'Chapter')}${row.source?.name?' · '+esc(row.source.name):''}</td><td>${esc(row.state)}${row.error?'<br><span class="muted">'+esc(row.error)+'</span>':''}</td><td>${Math.round(Number(row.progress||0)*100)}%</td><td></td>`;
       const controls=tr.lastElementChild;
-      if(row.state==='ERROR')controls.append(action('Retry',()=>api('/api/v1/downloads',{method:'POST',body:JSON.stringify({action:'retry',revision:queue.revision,chapter_id:row.chapter.id}),timeoutMs:45000}),{after:update}));
+      if(row.state==='ERROR'||row.state==='CANCELLED')controls.append(action('Retry',()=>api('/api/v1/downloads',{method:'POST',body:JSON.stringify({action:'retry',revision:queue.revision,chapter_id:row.chapter.id}),timeoutMs:45000}),{after:update}));
       if(Number(row.position)>0)controls.append(action('Move to top',()=>api('/api/v1/downloads',{method:'POST',body:JSON.stringify({action:'move',revision:queue.revision,chapter_id:row.chapter.id,to:0}),timeoutMs:45000}),{after:update}));
       controls.append(action('Remove',()=>api('/api/v1/downloads',{method:'POST',body:JSON.stringify({action:'remove',revision:queue.revision,chapter_id:row.chapter.id}),timeoutMs:45000}),{after:update}));
       byId('riQueueRows').append(tr);

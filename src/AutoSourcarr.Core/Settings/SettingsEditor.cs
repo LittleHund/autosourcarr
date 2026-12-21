@@ -365,6 +365,9 @@ public sealed partial class SettingsEditor
         {
             if (key == "AUTOSOURCARR_READER_API_TOKEN" && !ReaderToken().IsMatch(text))
                 throw new SettingsValidationException("Reader API key must contain 32–256 letters, digits, dots, tildes, dashes or underscores.");
+            // 0.6.0: the proxy sends it as a header value inside a quoted proxy_set_header; short ones could be guessed.
+            if (key == "AUTH_PROXY_SECRET" && (text.Length is < 16 or > 256 || text.Any(c => c is < ' ' or > '~' or '"')))
+                throw new SettingsValidationException("Proxy secret must be 16 to 256 printable ASCII characters without double quotes.");
             if (key == "REPAIR_AI_API_KEY" && text.Any(c => c > 126))
                 throw new SettingsValidationException("AI API key must contain printable ASCII characters.");
             return text;

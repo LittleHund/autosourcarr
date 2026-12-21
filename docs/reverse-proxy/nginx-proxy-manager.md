@@ -94,5 +94,17 @@ host autosourcarr` on a shared Docker network) NPM arrives from its own containe
 To use AutoSourcarr at its LAN address next to the proxy, set AUTH_FALLBACK_METHOD=forms. Both are
 explained in [authelia.md](authelia.md#the-word-gateway-060).
 
+0.6.0, optional: a proxy secret. Add this line to the Advanced tab, inside `location /` above (and, if
+you like, the two reader locations), and set AUTH_PROXY_SECRET in AutoSourcarr to the same value:
+
+```nginx
+proxy_set_header X-AutoSourcarr-Proxy-Secret "a-long-random-value";
+```
+
+AutoSourcarr then believes `Remote-User` only on requests that carry it, so an installed extension or
+another container on a trusted address (the weakness of `gateway` and of a whole trusted network)
+cannot sign in as you. Add the line in NPM first, then set the setting. Details:
+[authelia.md](authelia.md#optional-proxy-secret-060).
+
 Do not add a custom location for `/api/v1`, `/api/admin` or `/api/reader/` as a whole
 without Authelia. Check the result with the `curl` lines in [authelia.md](authelia.md).

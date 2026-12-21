@@ -11,7 +11,7 @@ namespace AutoSourcarr.Core.Library;
 /// <item>library_series: membership of a work in AutoSourcarr's own library and its fixed series folder.</item>
 /// <item>download_queue: chapters waiting to download, in queue order, with the serving source (one lane per source).</item>
 /// <item>library_downloads: chapters on disk (relative file, page count, size, source).</item>
-/// <item>download_history: downloaded / failed / removed events for the activity history.</item>
+/// <item>download_history: downloaded / failed / cancelled / removed events for the activity history.</item>
 /// <item>library_state: small switches (downloader paused).</item>
 /// </list>
 /// </summary>

@@ -64,12 +64,16 @@ internal static class AccountsV1Endpoints
                         ["trusted_proxy"] = context.Items.TryGetValue(AccessControlMiddleware.TrustedProxyItem, out var trusted) && trusted is true,
                         ["identity_header_sent"] = context.Request.Headers.ContainsKey(header),
                         ["gateway"] = AutoSourcarr.Core.Settings.TrustedProxies.GatewayNote(settings.AuthTrustedProxies),
+                        // 0.6.0 (AUTH_PROXY_SECRET): whether a secret is set and whether this request came from a trusted
+                        // address with the matching header; never the value. With a secret set, trusted_proxy needs both.
+                        ["proxy_secret_configured"] = settings.AuthProxySecret.Trim().Length > 0,
+                        ["proxy_secret_matched"] = context.Items.TryGetValue(AccessControlMiddleware.ProxySecretItem, out var secret) && secret is true,
                     };
                 }
                 return Results.Json(answer, json.JsonObject);
             }))
             .WithName("getAuthStatus")
-            .WithSummary("Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). Admins also get request: the address this request came from, whether it is a trusted proxy and whether it sent the identity header.")
+            .WithSummary("Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). Admins also get request: the address this request came from, whether it is a trusted proxy, whether it sent the identity header, and whether a proxy secret (AUTH_PROXY_SECRET) is set and this request carried it (never the value).")
             .Produces<JsonObject>(StatusCodes.Status200OK);
 
         auth.MapPost("/setup", (Func<HttpContext, Task<IResult>>)(async context =>

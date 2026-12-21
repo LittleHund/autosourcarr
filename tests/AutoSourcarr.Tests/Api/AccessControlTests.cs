@@ -70,6 +70,7 @@ public static class AccessControlTests
         suite.Add("trusted proxies: the word gateway is read from /proc/net/route (default route, several routes, none, malformed) and matches only that address", Gateway);
         suite.Add("sign-in: without the fallback an off-proxy request is refused and its identity headers are ignored; admins see where a request came from (auth status, Status)", () => OffProxyWithoutFallback().GetAwaiter().GetResult());
         suite.Add("sign-in: the forms fallback (AUTH_FALLBACK_METHOD) signs in off-proxy with a local password, ignores identity headers there, and a session gives a proxy request no rights", () => FormsFallback().GetAwaiter().GetResult());
+        suite.Add("sign-in: the optional proxy secret (AUTH_PROXY_SECRET): unset changes nothing; set, a trusted address is the proxy only with the matching header, and the value is never answered or logged", () => ProxySecret().GetAwaiter().GetResult());
         suite.Add("accounts: rebinding the owner ends its sessions; a forms password stays, a password set under another external name goes", Rebind);
         suite.Add("accounts: a damaged accounts.json never reopens owner setup; a missing config.key is not recreated over saved secrets", Damage);
     }
@@ -273,6 +274,101 @@ public static class AccessControlTests
         private readonly Func<IReadOnlySet<System.Net.IPAddress>> _before = TrustedProxies.OwnAddresses;
         public NoOwnAddresses() => TrustedProxies.OwnAddresses = () => new HashSet<System.Net.IPAddress>();
         public void Dispose() => TrustedProxies.OwnAddresses = _before;
+    }
+
+    private static async Task ProxySecret()
+    {
+        using var temp = new Sandbox();
+        using var noOwnAddresses = new NoOwnAddresses();
+        const string Secret = "proxy-secret-0123456789abcdef", Header = TrustedProxies.SecretHeader;
+        Check.Equal("X-AutoSourcarr-Proxy-Secret", Header);
+        var external = Settings(temp.Path, "external") with { AuthOwnerExternalUser = "boss", AuthTrustedProxies = Proxy };
+        async Task<JsonObject> RequestSeen(App app, params (string, string)[] headers)
+        {
+            using var client = app.Client([.. headers, ("X-Admin-Token", "configured-admin-token")]);
+            return (await client.GetFromJsonAsync<JsonObject>("/api/v1/auth/status"))!["request"]!.AsObject();
+        }
+        // Unset (the default): the address alone decides, as before; a header sent anyway changes nothing.
+        await using (var app = await Start(temp.Path, external))
+        {
+            Check.Equal("owner", await RoleSeen(app, Peer(Proxy, ("Remote-User", "boss"))));
+            Check.Equal("owner", await RoleSeen(app, Peer(Proxy, ("Remote-User", "boss"), (Header, "anything"))));
+            Check.Equal("401", await RoleSeen(app, Peer(Lan, ("Remote-User", "boss"))));
+            var seen = await RequestSeen(app, Peer(Proxy, ("Remote-User", "boss")));
+            Check.True(seen["trusted_proxy"]!.GetValue<bool>() && !seen["proxy_secret_configured"]!.GetValue<bool>() && !seen["proxy_secret_matched"]!.GetValue<bool>(), seen.ToJsonString());
+            Check.True(app.Runtime.SignInDetail.Contains("No proxy secret is set", StringComparison.Ordinal), app.Runtime.SignInDetail);
+            // The setting is the owner's, and a short or quoted value is refused.
+            using var admin = app.Client(Peer(Lan, ("X-Admin-Token", "configured-admin-token")));
+            using var boss = app.Client(Peer(Proxy, ("Remote-User", "boss")));
+            var revision = (await admin.GetFromJsonAsync<JsonObject>("/api/v1/settings"))!["revision"]!.GetValue<string>();
+            Check.Equal(HttpStatusCode.Forbidden, (await admin.PutAsync("/api/v1/settings", Json(new() { ["revision"] = revision, ["values"] = new JsonObject { ["AUTH_PROXY_SECRET"] = Secret } }))).StatusCode);
+            foreach (var bad in new[] { "short", "has-a-\"quote\"-inside-0123456789" })
+                Check.Equal(HttpStatusCode.BadRequest, (await boss.PutAsync("/api/v1/settings", Json(new() { ["revision"] = revision, ["values"] = new JsonObject { ["AUTH_PROXY_SECRET"] = bad } }))).StatusCode);
+        }
+        // Set, without the fallback: only the matching header makes a trusted address the proxy.
+        await using (var app = await Start(temp.Path, external with { AuthProxySecret = Secret }))
+        {
+            Check.Equal("owner", await RoleSeen(app, Peer(Proxy, ("Remote-User", "boss"), (Header, Secret))));
+            Check.Equal("admin", await RoleSeen(app, Peer(Proxy, ("Remote-User", "alice"), ("Remote-Groups", "admins"), (Header, Secret))));
+            // Missing, wrong, a prefix, sent twice: the identity headers are ignored exactly as off the proxy.
+            Check.Equal("401", await RoleSeen(app, Peer(Proxy, ("Remote-User", "boss"), ("Remote-Groups", "admins"))));
+            Check.Equal("401", await RoleSeen(app, Peer(Proxy, ("Remote-User", "boss"), (Header, "wrong-secret-0123456789abcdef"))));
+            Check.Equal("401", await RoleSeen(app, Peer(Proxy, ("Remote-User", "boss"), (Header, Secret[..^1]))));
+            Check.Equal("401", await RoleSeen(app, Peer(Proxy, ("Remote-User", "boss"), (Header, Secret), (Header, Secret))));
+            // The secret alone, from an address that is not trusted, is nothing.
+            Check.Equal("401", await RoleSeen(app, Peer(Lan, ("Remote-User", "boss"), (Header, Secret))));
+            using (var page = app.Client(Peer(Proxy, ("Remote-User", "boss"))))
+            {
+                Check.Equal(HttpStatusCode.Unauthorized, (await page.GetAsync("/")).StatusCode);
+                var visitor = (await page.GetFromJsonAsync<JsonObject>("/api/v1/auth/status"))!;
+                Check.True(visitor["method"]!.GetValue<string>() == "external" && !visitor["signed_in"]!.GetValue<bool>() && visitor["request"] is null, visitor.ToJsonString());
+            }
+            // Admins read whether a secret is set and whether this request carried it.
+            var with = await RequestSeen(app, Peer(Proxy, ("Remote-User", "boss"), (Header, Secret)));
+            Check.True(with["trusted_proxy"]!.GetValue<bool>() && with["proxy_secret_configured"]!.GetValue<bool>() && with["proxy_secret_matched"]!.GetValue<bool>(), with.ToJsonString());
+            var without = await RequestSeen(app, Peer(Proxy, ("Remote-User", "boss")));
+            Check.True(!without["trusted_proxy"]!.GetValue<bool>() && without["proxy_secret_configured"]!.GetValue<bool>() && !without["proxy_secret_matched"]!.GetValue<bool>()
+                && without["identity_header_sent"]!.GetValue<bool>(), without.ToJsonString());
+            var lan = await RequestSeen(app, Peer(Lan, (Header, Secret)));
+            Check.True(!lan["trusted_proxy"]!.GetValue<bool>() && !lan["proxy_secret_matched"]!.GetValue<bool>(), lan.ToJsonString());
+            // Without the header the forwarded client address is not believed either (the security log shows the peer).
+            using (var denied = app.Client(Peer(Proxy, ("Remote-User", "kim"), ("Remote-Groups", "family"), ("X-Forwarded-For", "203.0.113.7"), (Header, Secret))))
+                Check.Equal(HttpStatusCode.Forbidden, (await denied.GetAsync("/api/v1/keys")).StatusCode);
+            Check.True(app.Runtime.Access!.Log.Snapshot("access-denied")["items"]!.AsArray().Any(row => row!["address"]!.GetValue<string>() == "203.0.113.7"), "with the secret the proxy's X-Forwarded-For counts");
+            Check.True(app.Runtime.SignInDetail.Contains("A proxy secret is set", StringComparison.Ordinal), app.Runtime.SignInDetail);
+            // The value appears in no answer and no log: sign-in status, settings, Status, security log, admin notices.
+            using var owner = app.Client(Peer(Proxy, ("Remote-User", "boss"), (Header, Secret)));
+            var answers = new StringBuilder();
+            foreach (var path in new[] { "/api/v1/auth/status", "/api/v1/auth/me", "/api/v1/settings", "/api/v1/status", "/api/v1/settings/schema" })
+            {
+                var answer = await owner.GetAsync(path);
+                if (path is "/api/v1/auth/status" or "/api/v1/auth/me" or "/api/v1/settings") Check.Equal(HttpStatusCode.OK, answer.StatusCode);
+                answers.Append(await answer.Content.ReadAsStringAsync());
+            }
+            answers.Append(app.Runtime.InternalServices().ToJsonString()).Append(app.Runtime.Access.Log.Snapshot().ToJsonString())
+                .Append(app.Runtime.Errors.Snapshot(200, includeResolved: true).ToJsonString()).Append(app.Runtime.SignInDetail);
+            Check.True(answers.Length > 1000 && !answers.ToString().Contains(Secret, StringComparison.Ordinal), "the secret is never answered or logged");
+            Check.True(answers.ToString().Contains("AUTH_PROXY_SECRET", StringComparison.Ordinal), "the settings page lists the setting");
+        }
+        // Set, with the forms fallback: a trusted address without the header gets the login page like any other address.
+        await using (var app = await Start(temp.Path, external with { AuthProxySecret = Secret, AuthFallbackMethod = "forms" }))
+        {
+            Check.Equal("owner", await RoleSeen(app, Peer(Proxy, ("Remote-User", "boss"), (Header, Secret))));
+            Check.Equal("401", await RoleSeen(app, Peer(Proxy, ("Remote-User", "boss"))));
+            using var visitor = app.Client(Peer(Proxy, ("Remote-User", "boss")));
+            var page = await visitor.GetAsync("/");
+            Check.True(page.StatusCode == HttpStatusCode.Redirect && page.Headers.Location!.ToString().StartsWith("/login", StringComparison.Ordinal), page.StatusCode.ToString());
+            var shown = (await visitor.GetFromJsonAsync<JsonObject>("/api/v1/auth/status"))!;
+            Check.True(shown["method"]!.GetValue<string>() == "forms" && shown["fallback"]!.GetValue<bool>() && shown["request"] is null, shown.ToJsonString());
+            // A local password signs in there; that session gives a real proxy request (with the secret) no rights.
+            using (var boss = app.Client(Peer(Proxy, ("Remote-User", "boss"), (Header, Secret))))
+                Check.Equal(HttpStatusCode.OK, (await boss.PostAsync("/api/v1/auth/password", Json(new() { ["password"] = "lan-password-1" }))).StatusCode);
+            var login = await Login(app, Proxy, "boss", "lan-password-1");
+            Check.Equal(HttpStatusCode.OK, login.StatusCode);
+            var session = ("Cookie", login.Headers.GetValues("Set-Cookie").First().Split(';')[0]);
+            Check.Equal("owner", await RoleSeen(app, Peer(Proxy, session)));
+            Check.Equal("401", await RoleSeen(app, Peer(Proxy, session, (Header, Secret))));
+        }
     }
 
     private static async Task FormsFallback()

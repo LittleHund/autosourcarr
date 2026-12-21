@@ -700,7 +700,7 @@
        */
       downloadBackup(backupId, options) { return call('GET', `/api/v1/backups/${encodeURIComponent(backupId)}/download`, undefined, options); },
       /**
-       * Queue every chapter of the work that has no CBZ yet (failed ones are retried); answers queued and remaining.
+       * Queue every chapter of the work that has no CBZ yet (failed and cancelled ones are retried); answers queued and remaining.
        * POST /api/v1/library/{entryId}/download
        * @param {string} entryId
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -779,7 +779,7 @@
        */
       getAccounts(options) { return call('GET', '/api/v1/accounts', undefined, options); },
       /**
-       * Finished general tasks (up to 300, seven days; query offset and limit) plus one page of 50 download events (downloaded, failed, removed), newest first; query downloads_before = downloads.next_before continues (page-first, no count).
+       * Finished general tasks (up to 300, seven days; query offset and limit) plus one page of 50 download events (downloaded, failed, cancelled, removed), newest first; query downloads_before = downloads.next_before continues (page-first, no count).
        * GET /api/v1/activity/history
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -793,7 +793,7 @@
        */
       getAttention(options) { return call('GET', '/api/v1/attention', undefined, options); },
       /**
-       * Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). Admins also get request: the address this request came from, whether it is a trusted proxy and whether it sent the identity header.
+       * Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). Admins also get request: the address this request came from, whether it is a trusted proxy, whether it sent the identity header, and whether a proxy secret (AUTH_PROXY_SECRET) is set and this request carried it (never the value).
        * GET /api/v1/auth/status
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -873,7 +873,7 @@
        */
       getDiagnostics(options) { return call('GET', '/api/v1/diagnostics', undefined, options); },
       /**
-       * The download queue: state (STARTED or STOPPED), queued chapters in order with source, progress and errors, and its revision.
+       * The download queue: state (STARTED or STOPPED), queued chapters in order with source, progress and errors, and its revision. Row state: QUEUED, DOWNLOADING, ERROR (failed) or CANCELLED (a person cancelled it in Tasks; not a failure, retry queues it again).
        * GET /api/v1/downloads
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}

@@ -97,6 +97,10 @@ services:
       #                                    # default bridge network every request from outside the Docker network appears to come from it (published
       #                                    # ports, the Docker host). Right when the reverse proxy runs on the Docker host or uses the published port;
       #                                    # wrong when anyone you do not trust can reach port 8282 directly: they could send the identity header themselves.
+      # Optional, closes that weakness (also for an installed extension, which can reach the port through the gateway):
+      # a secret only the proxy sends. Requests from a trusted address without it are treated like any other address.
+      # In the proxy (Nginx Proxy Manager: Advanced tab): proxy_set_header X-AutoSourcarr-Proxy-Secret "the-same-value";
+      # AUTH_PROXY_SECRET: change-me-to-a-long-random-value   # 16+ characters, e.g. openssl rand -hex 32; default empty = off
       # Open the app at its LAN address too (http://<host>:8282), next to Authelia: requests that do not come from the
       # trusted proxy get the login page and a local account's password; identity headers are ignored there.
       # AUTH_FALLBACK_METHOD: forms          # default none = such requests are refused

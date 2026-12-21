@@ -30,6 +30,22 @@ whole app that fixed what did not work correctly.
   the metadata providers publish (native, romanised, English, synonyms). A LibreTranslate connection only adds
   machine translation on top, and not having one is no longer shown as a problem. Bangumi lookups prefer the manga
   over art books.
+- **Optional proxy secret:** with external sign-in, `AUTH_PROXY_SECRET` makes AutoSourcarr believe your proxy only
+  when it sends the header `X-AutoSourcarr-Proxy-Secret` with that value (one `proxy_set_header` line in Nginx Proxy
+  Manager). This closes the `gateway` weakness for installed extensions. Empty by default: nothing changes until you
+  set it.
+- **Duplicates follow the title rule everywhere:** two entries that share an identity you locked, set by hand or
+  that a source states exactly are merged automatically only when their titles also reach the 0.94 score and have the
+  same part number; otherwise they wait in the duplicate review.
+- **Extensions built for a newer extension API** now install and load. Only a function that really needs a missing
+  part fails, with a message that names the part and says the extension needs a newer AutoSourcarr; such a failure
+  does not pause the source or count as an outage.
+- **Cancelled downloads** show as "cancelled" instead of "failed"; Retry still queues them again.
+- **Imports, resets and repairs:** merging works through a reviewed catalogue import keeps the manual aliases, main
+  title and title scopes of the merged-away work. A reset is refused when a decision or library membership changed
+  after its preview, right up to the moment it clears. Automatic repair follows a redirect only to a site with the
+  same name; any other address is recorded as a proposal for you to start yourself, and every repair report says
+  whether the source host was sandboxed.
 - **Chapters in Mihon behind an HTTPS proxy:** page addresses are now relative to the reader address, so pages no
   longer fail to load, and the reader extension shows a readable reason instead of "HTTP error 503".
 - **Extension uploads and catalogue imports:** an uploaded APK has a limit on its total unpacked size, and a failed
