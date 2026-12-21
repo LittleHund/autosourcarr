@@ -467,6 +467,8 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                     var configured = owner._apiV1 is { } api ? SourceInventoryV1Endpoints.ConfiguredRepositories(api) : null;
                     return AutoSourcarr.Core.Sources.Inventory.SourceOrphans.MaintainedVersion(rows, package, configured);
                 });
+            // 0.6.0 (audit 06 #6): repair reports say what the source host runs under (reporting only).
+            domainRepair.SourceSandbox = () => owner._hostProcess?.SandboxState;
             domainRepair.ReportWritten = package => owner.Events.PulseKeys("repairs", LiveWindow, "packages", [JsonValue.Create(package)!], "report");
             // Hard rule 6: one store of the user's Fixed verdicts, shown in Tasks → Repairs and Sources → Health (audit A10).
             var repairConfirmations = new AutoSourcarr.Core.Repair.RepairConfirmations(maintenanceRoot);

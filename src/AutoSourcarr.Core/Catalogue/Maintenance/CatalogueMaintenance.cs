@@ -145,7 +145,7 @@ public sealed partial class CatalogueMaintenance
 
     /// <summary>reset_database / full_reset_database tables only (no seeds, hooks or restore); the routes use <see cref="ResetAsync"/>.</summary>
     /// <param name="seeds">The subscriptions to recreate; saved with the clearing so an interrupted reset can finish (null: nothing to finish).</param>
-    /// <param name="previewToken">0.6.0: the confirmed preview; checked under the write gate right before the clearing (hard rule 1).</param>
+    /// <param name="previewToken">0.6.0: the confirmed preview; checked inside the clearing transaction (hard rule 1).</param>
     public JsonObject ClearTables(bool full, DecisionActor actor, IReadOnlyList<JsonObject>? seeds = null, string? previewToken = null)
     {
         ArgumentNullException.ThrowIfNull(actor);
@@ -157,10 +157,12 @@ public sealed partial class CatalogueMaintenance
         var downloadKeys = !full && existing.Contains("library_downloads") ? CaptureDownloadKeys() : null;
         lock (_gate)
         {
-        if (previewToken is not null && (_manual.PreviewReset(ManualResetScope.All)["preview_token"]?.GetValue<string>() ?? "") != previewToken)
-            throw new InvalidOperationException((full ? "Full reset" : "Database reset") + " not started: the saved decisions changed after the preview; nothing was reset. Open the preview again.");
+        // 0.6.0: compared inside the clearing transaction, so no decision saved after the last check is cleared unseen.
+        var current = previewToken is null ? null : _manual.ResetTokenReader();
         Write(c =>
         {
+            if (current is not null && current(c) != previewToken)
+                throw new InvalidOperationException((full ? "Full reset" : "Database reset") + " not started: the saved decisions changed after the preview; nothing was reset. Open the preview again.");
             // A normal reset keeps the id-based manual decisions: remember which records their entries held, for the re-key.
             if (!full) CaptureKeptDecisions(c);
             if (!full && existing.Contains("duplicate_reviews")) c.Execute("DELETE FROM duplicate_reviews WHERE decision<>'not_duplicate'");

@@ -41,7 +41,7 @@ public static class CatalogueStructureTests
             f.C(c => c.Execute("INSERT INTO source_matches(entry_id,source_id,source_manga_id,source_title,active,last_checked) VALUES(1,'18',999,'Old tombstone',0,'now')")); f.Apply(f.Choice("group", [1], [("17", 111), ("18", 222)]));
             Check.Equal(2L, f.Count("source_matches")); Check.Equal(0L, f.Scalar("SELECT COUNT(*) FROM source_matches WHERE source_manga_id=999")!); Check.Equal(1L, f.Scalar("SELECT entry_id FROM source_matches WHERE source_manga_id=222")!);
         });
-        suite.Add("catalogue structure: provider ranking and losing entry-local manual titles remain scoped", () =>
+        suite.Add("catalogue structure: a reviewed import merge keeps the merged-away entry's manual titles; provider ranking stays", () =>
         {
             using var f = new Setup(); f.Native(1, "17", 111, "Surviving user title", locked: true); f.Native(2, "18", 222, "Absorbed user title");
             f.C(c =>
@@ -51,11 +51,36 @@ public static class CatalogueStructureTests
                 c.Execute("INSERT INTO identity_links(entry_id,provider,external_id,confidence,locked,title,last_checked) VALUES(1,'anilist','1',.94,0,'Provider original','now'),(2,'anilist','2',.99,1,'Provider stronger','now')"); return 0;
             });
             var result = f.Apply(f.Choice("group", [1], [("17", 111), ("18", 222)])); Check.True(S(result, "state") == "applied", result.ToJsonString()); Check.Equal("Surviving user title", f.Scalar("SELECT preferred_title FROM entries") as string); Check.Equal("2", f.Scalar("SELECT external_id FROM identity_links") as string);
-            // Released export/_associate also round-trip text as cached facts. The losing
-            // manual row must disappear, while retained portable text cannot become native proof.
-            Check.Equal(0L, f.Scalar("SELECT COUNT(*) FROM titles WHERE title='Do not inherit manual alias' AND title_type<>'cached'")!); Check.Equal(1L, f.Scalar("SELECT COUNT(*) FROM titles WHERE title='Do not inherit manual alias' AND title_type='cached'")!);
+            // 0.6.0 (hard rule 1): the merged-away entry's manual alias moves to the survivor as a manual alias (0.4.5 kept it
+            // only as a cached fact); the survivor's own main-title override still wins.
+            Check.Equal(1L, f.Scalar("SELECT COUNT(*) FROM titles WHERE entry_id=1 AND title='Do not inherit manual alias' AND title_type='manual'")!); Check.Equal(1L, f.Scalar("SELECT COUNT(*) FROM titles WHERE title='Do not inherit manual alias' AND title_type='cached'")!);
             Check.Equal(1L, f.Scalar("SELECT COUNT(*) FROM titles WHERE title='Retained source alias' AND title_type='source'")!); Check.Equal(1L, f.Scalar("SELECT COUNT(*) FROM titles WHERE title='Retained source alias' AND title_type='cached'")!); Check.Equal(1L, f.Count("preferred_title_overrides"));
-            var snapshot = f.Database.Read(DatabaseFile.Catalog, c => f.Evidence.Snapshot(c, 1)); Check.True(!snapshot["titles"]!.AsArray().Any(value => value!.GetValue<string>() == "Do not inherit manual alias"), snapshot.ToJsonString());
+            var snapshot = f.Database.Read(DatabaseFile.Catalog, c => f.Evidence.Snapshot(c, 1)); Check.True(snapshot["titles"]!.AsArray().Any(value => value!.GetValue<string>() == "Do not inherit manual alias"), snapshot.ToJsonString());
+        });
+        suite.Add("catalogue structure: a reviewed import merge moves the main-title override, manual aliases and title scopes of the merged-away entry", () =>
+        {
+            const string Manual = "UPDATE entries SET preferred_title='My own title',manual_preferred_title=1 WHERE id=$p0; INSERT INTO preferred_title_overrides VALUES($p0,'My own title','now'); INSERT INTO titles(entry_id,title,normalized,title_type) VALUES($p0,'My alias','my alias','manual')";
+            static void Kept(Setup f, long survivor)
+            {
+                Check.Equal(1L, f.Count("entries")); Check.Equal("My own title", f.Scalar("SELECT title FROM preferred_title_overrides WHERE entry_id=" + survivor) as string);
+                Check.Equal("My own title", f.Scalar("SELECT preferred_title FROM entries WHERE manual_preferred_title=1 AND id=" + survivor) as string);
+                Check.Equal(1L, f.Scalar("SELECT COUNT(*) FROM titles WHERE title='My alias' AND title_type='manual' AND entry_id=" + survivor)!);
+            }
+            using (var f = new Setup())
+            {
+                // Reviewed group: the locked entry 1 survives, entry 2 (with the person's titles) is merged away.
+                f.Native(1, "17", 111, "Surviving title", locked: true); f.Native(2, "18", 222, "Absorbed title");
+                f.C(c => { c.Execute(Manual, ("$p0", 2L)); return c.Execute("INSERT INTO manual_title_scopes(entry_id,source_id,source_manga_id,title,captured_at) VALUES(2,'18',222,'Scoped title','now')"); });
+                var result = f.Apply(f.Choice("group", [1], [("17", 111), ("18", 222)])); Check.True(S(result, "state") == "applied", result.ToJsonString());
+                Kept(f, 1); Check.Equal(1L, f.Scalar("SELECT COUNT(*) FROM manual_title_scopes WHERE entry_id=1 AND source_id='18'")!); Check.Equal(0L, f.Scalar("SELECT COUNT(*) FROM manual_title_scopes WHERE entry_id=2")!);
+            }
+            using (var f = new Setup())
+            {
+                // Reviewed source match: the shared entry 1 (no records, with the person's titles) joins the native entry 2.
+                f.Native(2, "17", 111, "Actual native counterpart"); var exported = f.Exchange.Export()["catalogue"]!["entries"]!.AsArray().Single()!; var fact = exported["sources"]![0]!;
+                f.C(c => { c.Execute("INSERT INTO entries(id,preferred_title,created_at,updated_at) VALUES(1,'Shared unverified work','now','now'); INSERT INTO catalogue_shared_entries VALUES(1)"); CatalogueIdentity.Ensure(c, 1); c.Execute(Manual, ("$p0", 1L)); return c.Execute("INSERT INTO catalogue_source_facts VALUES(1,$p0,'17',$p1)", ("$p0", S(fact, "reference")), ("$p1", CatalogueFormat.Canonical(fact))); });
+                Check.Equal("applied", S(f.Apply(f.Choice("source-match", [1], [("17", 111)])), "state")); Check.Equal(2L, f.Canonical(1)); Kept(f, 2);
+            }
         });
         suite.Add("catalogue structure: profile, tracking, display, identity and portable lineage retain history", () =>
         {

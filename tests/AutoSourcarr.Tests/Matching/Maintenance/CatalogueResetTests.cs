@@ -175,6 +175,44 @@ public static class CatalogueResetTests
             f.WaitForRebuild();
         });
 
+        suite.Add("catalogue reset: a decision saved while the covers are cleared refuses the reset inside its transaction", () =>
+        {
+            using var f = new Setup();
+            f.Database.Write(DatabaseFile.Catalog, c => c.Execute("INSERT INTO entries(id,preferred_title,created_at,updated_at) VALUES(41,'Work','now','now')"));
+            ManualFixture.Record(f.Database, 41, "a", 10, "Work");
+            var token = f.Manual.PreviewReset(ManualResetScope.All)["preview_token"]!.GetValue<string>();
+            // The API stays writable during the snapshot and the cover deletion: a title is set after the last check before the clearing.
+            f.Covers = () => f.Database.Write(DatabaseFile.Catalog, c => c.Execute("INSERT INTO preferred_title_overrides(entry_id,title,updated_at) VALUES(41,'My title','t')"));
+            var logged = f.Log.Kinds.Count;
+            var refused = Check.Throws<InvalidOperationException>(() => f.Maintenance().ResetAsync(full: true, Owner, previewToken: token).GetAwaiter().GetResult());
+            Check.True(refused.Message.Contains("changed after the preview; nothing was reset", StringComparison.Ordinal), refused.Message);
+            Check.Equal(1L, ManualFixture.Count(f.Database, "SELECT COUNT(*) FROM entries WHERE id=41"));
+            Check.Equal(1L, ManualFixture.Count(f.Database, "SELECT COUNT(*) FROM source_matches"));
+            Check.Equal(1L, ManualFixture.Count(f.Database, "SELECT COUNT(*) FROM preferred_title_overrides WHERE title='My title'"));
+            Check.Equal(0L, ManualFixture.Count(f.Database, "SELECT COUNT(*) FROM settings WHERE key='" + CatalogueMaintenance.PendingSetting + "'"));
+            Check.Equal(logged, f.Log.Kinds.Count);
+        });
+
+        suite.Add("catalogue reset: library membership and monitoring are part of the preview token", () =>
+        {
+            using var f = new Setup();
+            f.Database.Write(DatabaseFile.Catalog, c => c.Execute("INSERT INTO entries(id,preferred_title,created_at,updated_at) VALUES(41,'Work','now','now')"));
+            string Token() => f.Manual.PreviewReset(ManualResetScope.All)["preview_token"]!.GetValue<string>();
+            var preview = f.Manual.PreviewReset(ManualResetScope.All); var empty = Token();
+            f.Database.Write(DatabaseFile.Catalog, c => c.Execute("INSERT INTO library_series(entry_id,in_library,series_name,folder,folder_key,added_at,updated_at) VALUES(41,1,'Work','Work','WORK','t','t')"));
+            var member = Token(); Check.True(member != empty, "library membership changes the token");
+            f.Database.Write(DatabaseFile.Catalog, c => c.Execute("INSERT INTO library_tracking(entry_id,monitored,revision,observation_json,observed_at,updated_at) VALUES(41,1,1,'{}','t','t')"));
+            var monitored = Token(); Check.True(monitored != member, "monitoring changes the token");
+            // Bookkeeping of the same membership (revision, clocks) is no change, and the shown counts stay those of the decisions.
+            f.Database.Write(DatabaseFile.Catalog, c => c.Execute("UPDATE library_tracking SET revision=2,observed_at='u',updated_at='u'; UPDATE library_series SET updated_at='u'"));
+            Check.Equal(monitored, Token());
+            Check.Equal(preview["counts"]!.ToJsonString(), f.Manual.PreviewReset(ManualResetScope.All)["counts"]!.ToJsonString());
+            // The clearing itself refuses the older preview and clears nothing.
+            Check.Throws<InvalidOperationException>(() => f.Maintenance().ClearTables(full: true, Owner, previewToken: empty));
+            Check.Equal(1L, ManualFixture.Count(f.Database, "SELECT COUNT(*) FROM library_series"));
+            Check.Equal(1L, ManualFixture.Count(f.Database, "SELECT COUNT(*) FROM entries"));
+        });
+
         suite.Add("catalogue reset: download keys left after a work's rebuild are dropped and counted", () =>
         {
             using var f = new Setup();
@@ -240,6 +278,8 @@ public static class CatalogueResetTests
         public int Discovery;
         public int Rechecks;
         public volatile bool Fail;
+        /// <summary>Runs where the reset clears the cover cache (after its token checks, before the clearing transaction).</summary>
+        public Action? Covers;
 
         public Setup()
         {
@@ -262,6 +302,7 @@ public static class CatalogueResetTests
                 lock (Rebuilt) Rebuilt.Add(entry + ":" + string.Join("|", hints.OfType<JsonObject>().Select(hint => hint["source_id"] + ":" + hint["source_manga_id"])));
                 return Fail ? throw new InvalidOperationException("no source record yet; 1 source request(s) were not answered") : Task.FromResult(1L);
             },
+            ClearCovers = _ => { Covers?.Invoke(); return Task.FromResult(0); },
             AfterResetRebuild = _ => { Interlocked.Increment(ref Rechecks); return new JsonObject(); },
         }, Library, Jobs);
 
