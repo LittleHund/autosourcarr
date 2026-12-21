@@ -9,7 +9,8 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Per-source back-off: after [threshold] failed calls in a row a source is paused for 30 min, then 2 h, 6 h and
  * 12 h on each further failed round. One successful call ends the pause ladder. Local pacing deferrals
- * ([LocalPacingDeferred], also when wrapped) do not count; everything else thrown inside the call does: network errors,
+ * ([LocalPacingDeferred], also when wrapped) and extension API mismatches ([ExtensionApiMismatch], 0.6.0) do not count;
+ * everything else thrown inside the call does: network errors,
  * HTTP errors and parse failures, including the NoSuchElementException or IllegalArgumentException an extension throws
  * after a site layout change (0.6.0; they were passed through as "not found"/"bad request" and never counted). The
  * host's own "not installed" and "bad request" answers are HostApi.HttpError and are raised outside [run].
@@ -61,6 +62,9 @@ class SourceBackoff(
         } catch (error: Throwable) {
             // A local capacity deferral says nothing about the source.
             if (LocalPacingDeferred.of(error) != null) throw error
+            // 0.6.0: neither does extension code that needs a part of the extension API this host lacks: not counted, no
+            // pause, and answered with the missing part's name. Only the linkage kinds; any other Error goes on below.
+            ExtensionApiMismatch.of(error)?.let { throw it }
             synchronized(state) {
                 state.failures++
                 state.lastError = (error.message ?: error.javaClass.simpleName).take(300)

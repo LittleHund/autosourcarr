@@ -41,7 +41,9 @@ public sealed class SourceResultTracker(Func<AutoSourcarrSettings> settings, Tim
         HttpRequestException { StatusCode: null } => true,
         System.Net.Sockets.SocketException => true,
         IOException { InnerException: System.Net.Sockets.SocketException } => true,
-        _ => SourceFailures.Kind(error) is "deferred" or "timeout"
+        // 0.6.0: "extension_incompatible" (the extension needs a newer AutoSourcarr) is a fault of the installed code, not of
+        // the website: no failure count and no pause.
+        _ => SourceFailures.Kind(error) is "deferred" or "timeout" or "extension_incompatible"
             || EngineLinkMarkers.Any(marker => error.Message.Contains(marker, StringComparison.OrdinalIgnoreCase))
             || error.InnerException is { } inner && IsLocal(inner),
     };

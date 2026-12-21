@@ -107,7 +107,18 @@ object ExtensionBytecodeRepair {
             } catch (error: AnalyzerException) {
                 val insn = error.node ?: return inserted to (error.message ?: "verifier error")
                 val frame = analyzer.frames.getOrNull(method.instructions.indexOf(insn)) ?: return inserted to (error.message ?: "verifier error")
-                if (!castOperand(method, insn, frame, verifier)) return inserted to (error.message ?: "verifier error")
+                // 0.6.0: the check for a cast loads the classes named in the code. One the host does not have (an extension
+                // built for a newer extension API) made the whole install fail here; the method is left as it is instead,
+                // as the class comment says. The JVM still verifies it and reports the missing class if that code runs.
+                val cast =
+                    try {
+                        castOperand(method, insn, frame, verifier)
+                    } catch (missing: TypeNotPresentException) {
+                        return inserted to (missing.message ?: "class not present")
+                    } catch (missing: LinkageError) {
+                        return inserted to (missing.message ?: missing.javaClass.simpleName)
+                    }
+                if (!cast) return inserted to (error.message ?: "verifier error")
                 inserted++
             } catch (error: Throwable) {
                 // A class the hierarchy cannot load: nothing to repair here.
