@@ -176,7 +176,7 @@ if command -v node >/dev/null 2>&1; then
     echo 'ERROR: simple entry mutation again waits for both 500-row matrices' >&2
     exit 1
   fi
-  grep -q "item.backup_thumbnail_url" autosourcarr/app/static/app.js
+  grep -q "item.backup_thumbnail_url" autosourcarr/app/static/workbench.js
   grep -q "comparisonCover" autosourcarr/app/static/workbench.js
   grep -q "importAcceptedMatchHtml" autosourcarr/app/static/app.js
   grep -q "rejectImportMatch" autosourcarr/app/static/app.js
