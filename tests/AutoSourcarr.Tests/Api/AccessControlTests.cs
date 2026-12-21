@@ -749,6 +749,12 @@ public static class AccessControlTests
         Check.Equal("guest", (await guest.GetFromJsonAsync<JsonObject>("/api/v1/auth/me"))!["role"]!.GetValue<string>());
         // Guest reads the policy allows also pass the /api/v1 filter.
         Check.Equal(HttpStatusCode.OK, (await guest.GetAsync("/api/v1/health")).StatusCode);
+        // 0.6.0: a guest reads health without the sign-in setup (gateway, fallback, proxy secret); an admin reads it.
+        if ((await guest.GetFromJsonAsync<JsonObject>("/api/v1/health"))!["sign_in"] is JsonObject guestSignIn)
+        {
+            Check.True(!guestSignIn.ContainsKey("gateway") && !guestSignIn.ContainsKey("fallback") && !guestSignIn.ContainsKey("proxy_secret_configured"), guestSignIn.ToJsonString());
+            Check.True((await adminClient.GetFromJsonAsync<JsonObject>("/api/v1/health"))!["sign_in"] is JsonObject adminSignIn && adminSignIn.ContainsKey("gateway"), "an admin reads the sign-in setup");
+        }
         Check.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync("/API/V1/KEYS")).StatusCode);
         Check.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync("/api/v1/keys/")).StatusCode);
         // Case and trailing slash cannot skip the cross-site check or the policy.

@@ -619,7 +619,17 @@ public static class ApiV1Endpoints
             {
                 context.Response.Headers.CacheControl = "no-store";
                 if (services.Health is null) return Problem(503, "Health is not available in this host.");
-                return Results.Json(await services.Health(context.RequestAborted).ConfigureAwait(false), json.JsonObject);
+                var health = await services.Health(context.RequestAborted).ConfigureAwait(false);
+                // 0.6.0: guests and reader keys may read health, but how sign-in is set up (the proxy problem text, which
+                // quotes configured entries, the resolved gateway, the fallback, whether a proxy secret exists) is for
+                // admins only, as in /api/v1/auth/status. Everyone else reads the method and that there is a problem.
+                if (!AccessControlMiddleware.CallerOf(context).AdminReach && health["sign_in"] is JsonObject signIn)
+                    health["sign_in"] = new JsonObject
+                    {
+                        ["method"] = signIn["method"]?.DeepClone(),
+                        ["problem"] = signIn["problem"] is null ? null : AutoSourcarr.Core.Settings.TrustedProxies.PublicMessage,
+                    };
+                return Results.Json(health, json.JsonObject);
             }))
             .WithName("getHealth")
             .WithSummary("Status page: version, databases, catalogue counts, active errors and dependency checks.")
