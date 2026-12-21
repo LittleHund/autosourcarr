@@ -753,6 +753,9 @@ public static class AccessControlTests
         if ((await guest.GetFromJsonAsync<JsonObject>("/api/v1/health"))!["sign_in"] is JsonObject guestSignIn)
         {
             Check.True(!guestSignIn.ContainsKey("gateway") && !guestSignIn.ContainsKey("fallback") && !guestSignIn.ContainsKey("proxy_secret_configured"), guestSignIn.ToJsonString());
+            var guestHealth = (await guest.GetFromJsonAsync<JsonObject>("/api/v1/health"))!;
+            Check.True(guestHealth["errors"] is not JsonObject guestErrors || guestErrors["items"] is JsonArray { Count: 0 } && guestErrors["groups"] is JsonArray { Count: 0 }, "a guest reads error counts only");
+            Check.True(!guestHealth.ContainsKey("main_suwayomi") && !guestHealth.ContainsKey("repair_isolation"), "no service addresses for a guest");
             Check.True((await adminClient.GetFromJsonAsync<JsonObject>("/api/v1/health"))!["sign_in"] is JsonObject adminSignIn && adminSignIn.ContainsKey("gateway"), "an admin reads the sign-in setup");
         }
         Check.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync("/API/V1/KEYS")).StatusCode);

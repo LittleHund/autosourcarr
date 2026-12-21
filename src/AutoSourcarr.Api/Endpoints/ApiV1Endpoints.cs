@@ -623,12 +623,25 @@ public static class ApiV1Endpoints
                 // 0.6.0: guests and reader keys may read health, but how sign-in is set up (the proxy problem text, which
                 // quotes configured entries, the resolved gateway, the fallback, whether a proxy secret exists) is for
                 // admins only, as in /api/v1/auth/status. Everyone else reads the method and that there is a problem.
-                if (!AccessControlMiddleware.CallerOf(context).AdminReach && health["sign_in"] is JsonObject signIn)
-                    health["sign_in"] = new JsonObject
-                    {
-                        ["method"] = signIn["method"]?.DeepClone(),
-                        ["problem"] = signIn["problem"] is null ? null : AutoSourcarr.Core.Settings.TrustedProxies.PublicMessage,
-                    };
+                if (!AccessControlMiddleware.CallerOf(context).AdminReach)
+                {
+                    if (health["sign_in"] is JsonObject signIn)
+                        health["sign_in"] = new JsonObject
+                        {
+                            ["method"] = signIn["method"]?.DeepClone(),
+                            ["problem"] = signIn["problem"] is null ? null : AutoSourcarr.Core.Settings.TrustedProxies.PublicMessage,
+                        };
+                    // The error list is admin-only at /api/v1/errors and can quote configuration (the sign-in problem is
+                    // one of its entries): everyone else reads the counts.
+                    if (health["errors"] is JsonObject errors)
+                        health["errors"] = new JsonObject
+                        {
+                            ["active"] = errors["active"]?.DeepClone(), ["active_errors"] = errors["active_errors"]?.DeepClone(),
+                            ["active_warnings"] = errors["active_warnings"]?.DeepClone(), ["items"] = new JsonArray(), ["groups"] = new JsonArray(),
+                        };
+                    // Addresses and paths of the host's own services are not a guest's business either.
+                    foreach (var key in new[] { "repair_isolation", "main_suwayomi", "source_sandbox", "translation" }) health.Remove(key);
+                }
                 return Results.Json(health, json.JsonObject);
             }))
             .WithName("getHealth")
