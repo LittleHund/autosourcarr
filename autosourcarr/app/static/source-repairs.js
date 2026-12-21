@@ -241,7 +241,14 @@
     try{
       const body={pkg_name:byId('sourceRepairPackage').value};
       if(newHost.host){body.new_host=newHost.host;if(newHost.https)body.https=true;}
-      const job=await api('/api/v1/source-maintenance/jobs',{method:'POST',timeoutMs:45000,body:JSON.stringify(body)});
+      const start=()=>api('/api/v1/source-maintenance/jobs',{method:'POST',timeoutMs:45000,body:JSON.stringify(body)});
+      let job;
+      try{job=await start();}
+      catch(e){
+        // 0.6.0: an unsandboxed source host needs the admin's explicit confirmation (409); OK sends it.
+        if(e.status_code!==409||!/source host is not sandboxed/i.test(e.message)||!confirm(e.message+'\n\nRepair anyway, without the source sandbox?'))throw e;
+        body.accept_unsandboxed=true;job=await start();
+      }
       await window.openSourceRepairTask(job.id);
     }catch(e){toast(e.message);}finally{repairSubmitting=false;submit.disabled=repairBlocked()||!!storageError;}
   });

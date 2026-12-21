@@ -46,6 +46,9 @@ whole app that fixed what did not work correctly.
   after its preview, right up to the moment it clears. Automatic repair follows a redirect only to a site with the
   same name; any other address is recorded as a proposal for you to start yourself, and every repair report says
   whether the source host was sandboxed.
+- **Repair sandbox:** the repair runner now starts in a normal Docker container with all capabilities dropped; no
+  custom seccomp profile is needed. Automatic repairs are refused when the source host is not sandboxed, and a
+  repair you start yourself asks you to confirm first.
 - **Chapters in Mihon behind an HTTPS proxy:** page addresses are now relative to the reader address, so pages no
   longer fail to load, and the reader extension shows a readable reason instead of "HTTP error 503".
 - **Extension uploads and catalogue imports:** an uploaded APK has a limit on its total unpacked size, and a failed

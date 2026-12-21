@@ -40,9 +40,12 @@ public sealed class DomainRepairException(int status, string code, string messag
 /// overall deadline (default <see cref="ContentCheck.DefaultDeadline"/>, kept shorter than the repair job's stall timeout).
 /// 0.6.0 (audit 06 #5): <paramref name="RequireSharedNameLabel"/> (unattended runs) refuses an observed redirect to a site
 /// whose name differs from the old one (reason name_label_differs, the address in proposed_new_host): nothing is installed
-/// until a person starts the repair with that address.</summary>
+/// until a person starts the repair with that address.
+/// 0.6.0 (audit 06 #6): <paramref name="AcceptUnsandboxed"/> is a person's explicit acknowledgement that the repaired code
+/// may run in a source host without its sandbox; without it such a run is refused (reason source_host_not_sandboxed).
+/// Unattended runs never set it.</summary>
 public sealed record DomainRepairOptions(string? NewHost = null, string? OldHost = null, string? Query = null, bool UpgradeToHttps = false,
-    TimeSpan? ContentDeadline = null, bool RequireSharedNameLabel = false);
+    TimeSpan? ContentDeadline = null, bool RequireSharedNameLabel = false, bool AcceptUnsandboxed = false);
 
 /// <summary>
 /// Phase 6e domain repair of one installed extension:
@@ -68,9 +71,29 @@ public sealed class DomainRepair
     /// <summary>Raised with the package after a repair report was written (live UI topic <c>repairs</c>).</summary>
     public Action<string>? ReportWritten { get; set; }
     /// <summary>0.6.0 (audit 06 #6): what the source host runs under now. Every repair and rollback report carries it as
-    /// source_host_sandbox (sandboxed or not, and why), so the owner sees what the repaired code ran under. Reporting
-    /// only: a repair is not refused for it.</summary>
+    /// source_host_sandbox (sandboxed or not, and why), so the owner sees what the repaired code ran under.
+    /// Owner decision 2026-12-21 (hard rule 13): where this is wired, a repair is refused (reason
+    /// <see cref="NotSandboxedReason"/>, nothing installed) unless the host is sandboxed or the request carries
+    /// <see cref="DomainRepairOptions.AcceptUnsandboxed"/>; unknown (no proof yet) counts as not sandboxed.</summary>
     public Func<Sources.Runtime.SourceHostSandboxState?>? SourceSandbox { get; set; }
+    public const string NotSandboxedReason = "source_host_not_sandboxed";
+
+    /// <summary>0.6.0 (audit 06 #6): null when the source host is sandboxed (or this host has no sandbox reporting wired);
+    /// otherwise its state for a message, for example "unsandboxed: sandbox-missing" or "unknown: no-proof".</summary>
+    public string? UnsandboxedSourceHost()
+    {
+        if (SourceSandbox is not { } read) return null;
+        Sources.Runtime.SourceHostSandboxState? state = null;
+        try { state = read(); }
+        catch (Exception) { }
+        if (state is { Sandboxed: true }) return null;
+        return state is null ? "unknown: not-reported" : state.Reason.Length == 0 ? state.State : state.State + ": " + state.Reason;
+    }
+
+    /// <summary>What a person is told when a repair they start is refused for it (API 409).</summary>
+    public static string UnsandboxedRefusal(string state) =>
+        "Nothing was started: the source host is not sandboxed (" + state + "), so the repaired extension code would run without the sandbox and could reach "
+        + "everything AutoSourcarr itself can. To repair anyway, confirm it: send \"accept_unsandboxed\": true (the repair form asks for this confirmation).";
 
     public const int KeptPerPackage = 5;
     private static readonly Regex Package = new(@"\A[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){1,20}\z", RegexOptions.CultureInvariant);
@@ -454,6 +477,16 @@ public sealed class DomainRepair
                     return Finish("refused", "Nothing was installed: " + oldHost + " now redirects to " + newHost + ", a site with a different name, and an automatic repair does not follow that on its own. "
                         + "If the source really moved there, start a repair of " + packageName + " under Tasks \u2192 Repairs with the new address " + newHost + ".");
                 }
+            }
+            // 0.6.0 (audit 06 #6, hard rule 13): the repaired jar is third-party code that would run in the source host. Without
+            // that host's sandbox nothing is installed unless a person accepted it; the address found is kept as a proposal.
+            if (!options.AcceptUnsandboxed && UnsandboxedSourceHost() is { } unsandboxed)
+            {
+                NoteSandbox(report);
+                report["reason"] = NotSandboxedReason; report["proposed_new_host"] = newHost; report["needs_confirmation"] = true;
+                return Finish("refused", "Nothing was installed: the source host is not sandboxed (" + unsandboxed + "), so the repaired extension code would run without the sandbox. "
+                    + "An automatic repair never does that. To repair anyway, start a repair of " + packageName + " under Tasks \u2192 Repairs with the new address " + newHost
+                    + " and confirm running without the sandbox (API: \"accept_unsandboxed\": true).");
             }
             report["new_host"] = newHost;
 

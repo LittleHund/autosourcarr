@@ -22,6 +22,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/time.h>
 #include <sys/uio.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -36,11 +37,38 @@
  * Landlock network rules match a TCP port, never an address, so "connect only to the proxy
  * port" alone would still allow 203.0.113.9:<proxy-port>. The runner therefore stays as a
  * small supervisor: the program's connect() calls are delivered to it through a seccomp user
- * notification, it compares the requested address with 127.0.0.1:<proxy-port>, and performs an
- * allowed connect itself on a duplicate of the program's socket using its own constant address
- * (pidfd_getfd). The program's argument memory is only read to choose allow or deny; it never
- * decides where the socket goes, so rewriting it after the check cannot redirect the connection.
+ * notification and it compares the requested address with 127.0.0.1:<proxy-port>. For an allowed
+ * request it creates its OWN TCP socket, connects that to its own constant proxy address and
+ * installs it over the program's descriptor number (SECCOMP_IOCTL_NOTIF_ADDFD with SETFD), then
+ * answers the program's connect() with success. The program's argument memory is only read to
+ * choose allow or deny; it never decides where a socket goes, so rewriting it after the check
+ * cannot redirect the connection. The program's own connect() never runs.
  * Landlock still limits both processes to the proxy port as the second layer.
+ *
+ * 0.6.0: the gate used to connect a duplicate of the program's socket taken with pidfd_getfd,
+ * which Docker's default seccomp profile allows only with CAP_SYS_PTRACE, so the runner could not
+ * start in a container with cap_drop: [ALL]. Nothing here needs a capability or a custom seccomp
+ * profile now; what the supervisor calls and why Docker's default profile allows it without
+ * capabilities (Moby default.json, unconditional list unless noted):
+ *   seccomp(SET_MODE_FILTER, NEW_LISTENER)  unconditional; needs no_new_privs (set) instead of CAP_SYS_ADMIN
+ *   ioctl on the listener (NOTIF_RECV/ID_VALID/ADDFD/SEND)  ioctl is unconditional; the listener is our own fd
+ *   process_vm_readv  allowed on kernels >= 4.8 without a capability; when a profile refuses it
+ *     (EPERM/ENOSYS) the same bytes are read from /proc/<tid>/mem with openat + pread64
+ *   openat/read/pread64/readlink on /proc/<tid>/{mem,fd,fdinfo,stat}  unconditional; the kernel's
+ *     ptrace access check decides (same uid, the program is our dumpable child, our Landlock
+ *     domain is the parent of its domain; Yama ptrace_scope 0 or 1 allows a parent, 2 and 3 do not)
+ *   socket(AF_INET/AF_INET6, SOCK_STREAM), setsockopt, fcntl, connect, close  unconditional
+ *   pidfd_open (only to poll for the program's exit), poll, wait4, kill  unconditional
+ *   landlock_*, prctl, capset, setpgid, setrlimit/prlimit64, close_range, socketpair,
+ *     sendmsg/recvmsg, fork (clone without namespace flags), execve  unconditional
+ * The kernel side (ADDFD with SETFD: Linux 5.9) is implied by the Landlock ABI 6 requirement (6.12).
+ * Start-up proves that the program's memory is readable and refuses to run otherwise.
+ *
+ * What the replacement changes for the program: socket options set before connect() are not
+ * carried over (the file status flag O_NONBLOCK and close-on-exec are), a non-blocking connect()
+ * returns 0 instead of EINPROGRESS, and other descriptors duplicated from the same socket before
+ * connect() stay unconnected. Curl and the JDK's HTTP clients connect first and do not depend on
+ * any of these.
  *
  * Signals: the program runs as the app's uid, so without scoping it could kill the app.
  * Landlock's signal scope (ABI 6) is the in-kernel rule and is required. Seccomp is a second,
@@ -83,9 +111,11 @@ struct as_port { uint64_t access; uint64_t port; };
 #define AS_JOB (AS_EXEC | AS_WRITE | AS_READ | AS_DIR | AS_REMOVE_DIR | AS_REMOVE_FILE | AS_MAKE_DIR \
     | AS_MAKE_REG | AS_MAKE_FIFO | AS_MAKE_SYM | AS_REFER | AS_TRUNCATE)
 #define AS_JOB_SCOPE "/source-maintenance/runner-jobs/"
-#ifndef PIDFD_THREAD
-#define PIDFD_THREAD O_EXCL
-#endif
+/* Stable seccomp ADDFD layout (Linux 5.9); no dependency on newer host UAPI headers. */
+struct as_addfd { uint64_t id; uint32_t flags, srcfd, newfd, newfd_flags; };
+#define AS_ADDFD_SETFD 1U
+#define AS_NOTIF_ADDFD _IOW('!', 3, struct as_addfd)
+#define AS_CONNECT_SECONDS 10
 #define AS_NS_FLAGS (CLONE_NEWNS | CLONE_NEWUTS | CLONE_NEWIPC | CLONE_NEWUSER | CLONE_NEWPID \
     | CLONE_NEWNET | CLONE_NEWCGROUP)
 
@@ -95,6 +125,10 @@ static uint64_t scoped_rights = AS_SCOPE_ALL;
 /* Collected before any domain: inside one, /etc itself is no longer listable. */
 static glob_t java_config;
 static int java_config_found;
+/* Start-up proof that the supervisor reads the program's memory, not its own. */
+static volatile uint64_t gate_canary;
+/* Test builds can force the /proc/<tid>/mem path. */
+static int proc_memory_only;
 
 static void fail(const char *stage)
 {
@@ -236,7 +270,8 @@ static int build_ruleset(const char *job, const char *jdk, unsigned port, int su
         allow_path(ruleset, readonly[i], AS_RO, 1);
     for (size_t i = 0; java_config_found && i < java_config.gl_pathc; ++i)
         allow_path(ruleset, java_config.gl_pathv[i], AS_RO, 1);
-    /* The supervisor resolves a notifying thread's process through /proc/<tid>/status. */
+    /* The supervisor reads a notifying thread's memory, descriptor table and process group
+       through /proc/<tid>. */
     allow_path(ruleset, supervisor ? "/proc" : "/proc/self", AS_RO, 0);
     allow_path(ruleset, "/dev/null", AS_READ | AS_WRITE | AS_TRUNCATE, 0);
     allow_path(ruleset, "/dev/urandom", AS_READ, 0);
@@ -283,6 +318,21 @@ static void enter_domain(int ruleset)
     BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)), \
     BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, 0x40000000, 0, 1), \
     AS_RET(SECCOMP_RET_KILL_PROCESS)
+/* Only TCP over IPv4/IPv6: no UDP/DNS, raw, netlink, packet or Unix-path sockets.
+   Landlock network rules cover TCP alone, and Unix sockets ignore them entirely. */
+#define AS_TCP_SOCKET_ONLY \
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_socket, 0, 11), \
+    BPF_STMT(BPF_LD | BPF_W | BPF_ABS, AS_ARG(0)), \
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AF_INET, 1, 0), \
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AF_INET6, 0, 7), \
+    BPF_STMT(BPF_LD | BPF_W | BPF_ABS, AS_ARG(1)), \
+    BPF_STMT(BPF_ALU | BPF_AND | BPF_K, ~(uint32_t)(SOCK_NONBLOCK | SOCK_CLOEXEC)), \
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SOCK_STREAM, 0, 4), \
+    BPF_STMT(BPF_LD | BPF_W | BPF_ABS, AS_ARG(2)), \
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 1, 0), \
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, IPPROTO_TCP, 0, 1), \
+    AS_RET(SECCOMP_RET_ALLOW), \
+    AS_ERR(EACCES)
 /* Shared with the launcher's list, minus the socket calls a JVM needs (gated below instead). */
 #define AS_COMMON_DENY \
     AS_DENY(__NR_ptrace), AS_DENY(__NR_process_vm_writev), AS_DENY(__NR_kcmp), \
@@ -314,20 +364,7 @@ static int restrict_program(pid_t self, pid_t group)
         AS_HEADER,
         /* Every connect() is decided by the supervisor (see the file comment). */
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_connect, 0, 1), AS_RET(SECCOMP_RET_USER_NOTIF),
-        /* Only TCP over IPv4/IPv6: no UDP/DNS, raw, netlink, packet or Unix-path sockets.
-           Landlock network rules cover TCP alone, and Unix sockets ignore them entirely. */
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_socket, 0, 11),
-        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, AS_ARG(0)),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AF_INET, 1, 0),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AF_INET6, 0, 7),
-        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, AS_ARG(1)),
-        BPF_STMT(BPF_ALU | BPF_AND | BPF_K, ~(uint32_t)(SOCK_NONBLOCK | SOCK_CLOEXEC)),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SOCK_STREAM, 0, 4),
-        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, AS_ARG(2)),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 1, 0),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, IPPROTO_TCP, 0, 1),
-        AS_RET(SECCOMP_RET_ALLOW),
-        AS_ERR(EACCES),
+        AS_TCP_SOCKET_ONLY,
         /* TCP Fast Open connects from sendto/sendmsg without connect(). */
         AS_DENY_FLAGS(__NR_sendto, 3, MSG_FASTOPEN, EOPNOTSUPP),
         AS_DENY_FLAGS(__NR_sendmsg, 2, MSG_FASTOPEN, EOPNOTSUPP),
@@ -357,10 +394,11 @@ static int restrict_program(pid_t self, pid_t group)
 
 static void restrict_supervisor(void)
 {
-    /* The supervisor never creates sockets or runs programs; it only duplicates and connects. */
+    /* The supervisor never runs programs; its only sockets are the TCP sockets it connects to
+       the proxy for the program (0.6.0), and Landlock holds those to the proxy port. */
     const struct sock_filter instructions[] = {
         AS_HEADER,
-        AS_DENY(__NR_socket), AS_DENY(__NR_socketpair), AS_DENY(__NR_execve), AS_DENY(__NR_execveat),
+        AS_TCP_SOCKET_ONLY, AS_DENY(__NR_socketpair), AS_DENY(__NR_execve), AS_DENY(__NR_execveat),
         AS_DENY(__NR_clone), AS_DENY(__NR_clone3), AS_DENY(__NR_fork), AS_DENY(__NR_vfork),
         AS_DENY(__NR_sendto), AS_DENY(__NR_sendmmsg),
         AS_COMMON_DENY,
@@ -413,40 +451,56 @@ static int notification_valid(int listener, uint64_t id)
     return ioctl(listener, SECCOMP_IOCTL_NOTIF_ID_VALID, &id) == 0;
 }
 
-static pid_t thread_group(pid_t tid)
+/* Bytes of the program's memory: 0, or -1 when they cannot be read (the caller fails closed). */
+static int read_program(pid_t task, uint64_t address, void *buffer, size_t length)
 {
-    char path[64], buffer[1024];
-    snprintf(path, sizeof path, "/proc/%d/status", (int)tid);
+    if (!proc_memory_only) {
+        struct iovec local = { .iov_base = buffer, .iov_len = length };
+        struct iovec remote = { .iov_base = (void *)(uintptr_t)address, .iov_len = length };
+        if (process_vm_readv(task, &local, 1, &remote, 1, 0) == (ssize_t)length)
+            return 0;
+        /* A seccomp profile without process_vm_readv; a ptrace refusal fails below as well. */
+        if (errno != EPERM && errno != ENOSYS)
+            return -1;
+    }
+    char path[64];
+    snprintf(path, sizeof path, "/proc/%d/mem", (int)task);
     int fd = open(path, O_RDONLY | O_CLOEXEC);
     if (fd < 0)
         return -1;
-    ssize_t length = read(fd, buffer, sizeof buffer - 1);
+    ssize_t got = pread(fd, buffer, length, (off_t)address);
     close(fd);
+    return got == (ssize_t)length ? 0 : -1;
+}
+
+/* 0 and the open flags (O_NONBLOCK, O_CLOEXEC, ...) of the program's descriptor when it is a
+   socket; otherwise the errno to answer. Only sockets are replaced. */
+static int program_socket(pid_t task, int fd, int *flags)
+{
+    char path[64], text[512];
+    if (fd < 0)
+        return EBADF;
+    snprintf(path, sizeof path, "/proc/%d/fd/%d", (int)task, fd);
+    ssize_t length = readlink(path, text, sizeof text - 1);
+    if (length < 0)
+        return errno == ENOENT ? EBADF : EACCES;
+    text[length] = '\0';
+    if (strncmp(text, "socket:[", 8) != 0)
+        return ENOTSOCK;
+    snprintf(path, sizeof path, "/proc/%d/fdinfo/%d", (int)task, fd);
+    int info = open(path, O_RDONLY | O_CLOEXEC);
+    if (info < 0)
+        return errno == ENOENT ? EBADF : EACCES;
+    length = read(info, text, sizeof text - 1);
+    close(info);
     if (length <= 0)
-        return -1;
-    buffer[length] = '\0';
-    char *line = strstr(buffer, "\nTgid:");
+        return EACCES;
+    text[length] = '\0';
+    char *line = strstr(text, "flags:");
     if (!line)
-        return -1;
-    long value = strtol(line + 6, NULL, 10);
-    return value > 0 && value <= INT_MAX ? (pid_t)value : -1;
-}
-
-static int open_task(pid_t tid)
-{
-    int pidfd = (int)syscall(SYS_pidfd_open, tid, PIDFD_THREAD);
-    if (pidfd >= 0 || errno != EINVAL)
-        return pidfd;
-    /* Kernels before 6.9 accept only thread-group leaders. */
-    pid_t leader = thread_group(tid);
-    return leader > 0 ? (int)syscall(SYS_pidfd_open, leader, 0) : -1;
-}
-
-static int socket_option(int fd, int option)
-{
-    int value = -1;
-    socklen_t size = sizeof value;
-    return getsockopt(fd, SOL_SOCKET, option, &value, &size) == 0 && size == sizeof value ? value : -1;
+        return EACCES;
+    *flags = (int)strtol(line + 6, NULL, 8);
+    return 0;
 }
 
 static unsigned refusals_logged;
@@ -458,9 +512,7 @@ static int decide_connect(int listener, const struct seccomp_notif *request, uns
     memset(&requested, 0, sizeof requested);
     if (length < sizeof(sa_family_t) || length > sizeof requested)
         return EINVAL;
-    struct iovec local = { .iov_base = &requested, .iov_len = (size_t)length };
-    struct iovec remote = { .iov_base = (void *)(uintptr_t)request->data.args[1], .iov_len = (size_t)length };
-    if (process_vm_readv((pid_t)request->pid, &local, 1, &remote, 1, 0) != (ssize_t)length)
+    if (read_program((pid_t)request->pid, request->data.args[1], &requested, (size_t)length) != 0)
         return EFAULT;
     if (!notification_valid(listener, request->id))
         return ESRCH;
@@ -484,34 +536,48 @@ static int decide_connect(int listener, const struct seccomp_notif *request, uns
         }
         return EACCES;
     }
-    int pidfd = open_task((pid_t)request->pid);
-    if (pidfd < 0)
+    /* 0.6.0: the supervisor's own socket and its own constant address; never the program's
+       socket and never the bytes it just inspected. */
+    int descriptor = (int)(uint32_t)request->data.args[0], flags = 0;
+    int error = program_socket((pid_t)request->pid, descriptor, &flags);
+    if (error)
+        return error;
+    int domain = requested.ss_family;
+    int fresh = socket(domain, SOCK_STREAM | SOCK_CLOEXEC, IPPROTO_TCP);
+    if (fresh < 0)
+        return errno;
+    struct sockaddr_in v4 = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr = { htonl(INADDR_LOOPBACK) } };
+    struct sockaddr_in6 v6 = { .sin6_family = AF_INET6, .sin6_port = htons((uint16_t)port) };
+    static const unsigned char mapped[16] = { 0,0,0,0,0,0,0,0,0,0,0xff,0xff,127,0,0,1 };
+    memcpy(&v6.sin6_addr, mapped, 16);
+    /* The supervisor serves one request at a time: a proxy that does not accept must not stall it. */
+    struct timeval limit = { .tv_sec = AS_CONNECT_SECONDS }, unlimited = { 0 };
+    int dual = 0, status;
+    if ((domain == AF_INET6 && setsockopt(fresh, IPPROTO_IPV6, IPV6_V6ONLY, &dual, sizeof dual) != 0)
+        || setsockopt(fresh, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof limit) != 0) {
+        close(fresh);
         return EACCES;
-    if (!notification_valid(listener, request->id)) {
-        close(pidfd);
-        return ESRCH;
     }
-    int target = (int)syscall(SYS_pidfd_getfd, pidfd, (int)request->data.args[0], 0);
-    close(pidfd);
-    if (target < 0)
-        return errno == EBADF ? EBADF : EACCES;
-    int result = EACCES;
-    if (socket_option(target, SO_DOMAIN) == requested.ss_family && socket_option(target, SO_TYPE) == SOCK_STREAM
-        && socket_option(target, SO_PROTOCOL) == IPPROTO_TCP) {
-        int domain = requested.ss_family;
-        /* The supervisor's own constant address; never the bytes it just inspected. */
-        struct sockaddr_in v4 = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr = { htonl(INADDR_LOOPBACK) } };
-        struct sockaddr_in6 v6 = { .sin6_family = AF_INET6, .sin6_port = htons((uint16_t)port) };
-        static const unsigned char mapped[16] = { 0,0,0,0,0,0,0,0,0,0,0xff,0xff,127,0,0,1 };
-        memcpy(&v6.sin6_addr, mapped, 16);
-        int status;
-        do status = domain == AF_INET ? connect(target, (struct sockaddr *)&v4, sizeof v4)
-                                      : connect(target, (struct sockaddr *)&v6, sizeof v6);
-        while (status != 0 && errno == EINTR);
-        result = status == 0 ? 0 : errno;
+    status = domain == AF_INET ? connect(fresh, (struct sockaddr *)&v4, sizeof v4)
+                               : connect(fresh, (struct sockaddr *)&v6, sizeof v6);
+    if (status != 0) {
+        /* A blocking connect that ran into SO_SNDTIMEO reports EINPROGRESS. */
+        error = errno == EINPROGRESS || errno == EINTR || errno == EALREADY ? ETIMEDOUT : errno;
+        close(fresh);
+        return error;
     }
-    close(target);
-    return result;
+    if (setsockopt(fresh, SOL_SOCKET, SO_SNDTIMEO, &unlimited, sizeof unlimited) != 0
+        || ((flags & O_NONBLOCK) && fcntl(fresh, F_SETFL, O_RDWR | O_NONBLOCK) != 0)) {
+        close(fresh);
+        return EACCES;
+    }
+    /* Replaces the program's descriptor (as dup2 would) while it waits in connect(). */
+    struct as_addfd install = { .id = request->id, .flags = AS_ADDFD_SETFD, .srcfd = (uint32_t)fresh,
+        .newfd = (uint32_t)descriptor, .newfd_flags = (uint32_t)(flags & O_CLOEXEC) };
+    int installed = ioctl(listener, AS_NOTIF_ADDFD, &install);
+    error = installed == descriptor ? 0 : installed < 0 && errno == ENOENT ? ESRCH : EACCES;
+    close(fresh);
+    return error;
 }
 
 /* Process group of a task (thread ids work too), or -1 when it is gone or unreadable. */
@@ -676,6 +742,9 @@ int main(int argc, char **argv)
     /* Lets the check prove the seccomp signal gate on its own, without Landlock's scope. */
     if (getenv("AUTOSOURCARR_TEST_NO_SIGNAL_SCOPE"))
         scoped_rights = 0;
+    /* Lets the check prove the gate when a seccomp profile refuses process_vm_readv. */
+    if (getenv("AUTOSOURCARR_TEST_PROC_MEM"))
+        proc_memory_only = 1;
     /* A small task budget so the check can prove the ceiling without thousands of processes. */
     const char *budget = getenv("AUTOSOURCARR_TEST_NPROC_BUDGET");
     if (budget && atoi(budget) > 0) {
@@ -782,12 +851,15 @@ int main(int argc, char **argv)
     if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, channel) != 0)
         fail("Cannot prepare the connect gate");
     pid_t supervisor = getpid();
+    uint64_t canary = ((uint64_t)supervisor << 32) ^ (uint64_t)(uintptr_t)job ^ 0x6173726570616972ULL;
+    gate_canary = canary;
     pid_t child = fork();
     if (child < 0)
         fail("Cannot start the repair program");
     if (child == 0) {
         close(channel[0]);
         arm_parent(supervisor);
+        gate_canary = ~canary;
         enter_domain(build_ruleset(job, jdk, port, 0));
         int listener = restrict_program(getpid(), supervisor);
         send_fd(channel[1], listener);
@@ -806,13 +878,15 @@ int main(int argc, char **argv)
     close(channel[1]);
     int pidfd = (int)syscall(SYS_pidfd_open, child, 0);
     int listener = receive_fd(channel[0]);
-    int probe = pidfd >= 0 ? (int)syscall(SYS_pidfd_getfd, pidfd, 2, 0) : -1;
-    if (pidfd < 0 || listener < 0 || probe < 0) {
+    /* The program waits for 'G' with its canary set: reading it back proves the gate can inspect
+       connect() arguments (ptrace access to our own child; no capability involved). */
+    uint64_t seen = 0;
+    if (pidfd < 0 || listener < 0
+        || read_program(child, (uint64_t)(uintptr_t)&gate_canary, &seen, sizeof seen) != 0 || seen != ~canary) {
         kill(child, SIGKILL);
         waitpid(child, NULL, 0);
-        refuse("The connect gate (pidfd_open, pidfd_getfd, seccomp user notification) is unavailable; no isolation fallback is enabled");
+        refuse("The connect gate (seccomp user notification, pidfd_open, reading the repair program's memory) is unavailable; no isolation fallback is enabled");
     }
-    close(probe);
     restrict_supervisor();
     if (getppid() != parent_pid) {
         kill(child, SIGKILL);

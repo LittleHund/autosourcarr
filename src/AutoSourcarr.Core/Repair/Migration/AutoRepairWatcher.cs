@@ -254,6 +254,7 @@ public sealed class AutoRepairWatcher
         summary["results"] = results; summary["skipped_recent"] = recent; summary["not_moved"] = notMoved; summary["observation_failed"] = unobserved;
         // 0.6.0: moves to a site with another name, left for the owner to confirm (Tasks → Repairs); nothing was installed.
         var proposals = new JsonArray(); summary["needs_confirmation"] = proposals;
+        var unsandboxed = 0;
         if (StateProblem() is { } problem)
             return Finish(summary, "failed", "The automatic repair state cannot be read (" + problem + "); no package was attempted, so nothing is retried without its skip window.");
         IReadOnlyList<AutoRepairCandidate> candidates;
@@ -316,11 +317,15 @@ public sealed class AutoRepairWatcher
                     : await _runner(package, (progress, token) => _repair(package, attemptOptions, progress, token), cancellationToken).ConfigureAwait(false);
                 state = SourceResponseContract.Text(report["state"]); message = SourceResponseContract.Text(report["message"]);
                 if (report["new_host"] is JsonValue repairedHost) entry["new_host"] = repairedHost.DeepClone();
-                if (SourceResponseContract.Text(report["reason"]) == "name_label_differs")
+                // 0.6.0 (audit 06 #6): an unsandboxed source host refuses the same way; the address is a proposal as well.
+                if (SourceResponseContract.Text(report["reason"]) is "name_label_differs" or DomainRepair.NotSandboxedReason)
                 {
-                    entry["reason_refused"] = "name_label_differs"; entry["needs_confirmation"] = true;
+                    var refusedFor = SourceResponseContract.Text(report["reason"]);
+                    entry["reason_refused"] = refusedFor; entry["needs_confirmation"] = true;
                     entry["proposed_new_host"] = report["proposed_new_host"]?.DeepClone();
-                    proposals.Add(new JsonObject { ["package"] = package, ["old_host"] = oldHost, ["proposed_new_host"] = report["proposed_new_host"]?.DeepClone() });
+                    var proposal = new JsonObject { ["package"] = package, ["old_host"] = oldHost, ["proposed_new_host"] = report["proposed_new_host"]?.DeepClone() };
+                    if (refusedFor == DomainRepair.NotSandboxedReason) { proposal["reason"] = refusedFor; unsandboxed++; }
+                    proposals.Add(proposal);
                 }
                 if (state.Length == 0) state = "failed";
             }
@@ -338,7 +343,9 @@ public sealed class AutoRepairWatcher
         var text = attempted == 0
             ? packages.Count == 0 ? "No failing or orphaned installed sources." : "No failing source has moved to a new address."
             : repaired.ToString(CultureInfo.InvariantCulture) + " of " + attempted.ToString(CultureInfo.InvariantCulture) + " moved source(s) repaired.";
-        if (proposals.Count != 0) text += " " + proposals.Count.ToString(CultureInfo.InvariantCulture) + " source(s) redirect to a site with a different name: nothing was installed; confirm the new address under Tasks \u2192 Repairs.";
+        if (proposals.Count - unsandboxed != 0) text += " " + (proposals.Count - unsandboxed).ToString(CultureInfo.InvariantCulture) + " source(s) redirect to a site with a different name: nothing was installed; confirm the new address under Tasks \u2192 Repairs.";
+        if (unsandboxed != 0) text += " " + unsandboxed.ToString(CultureInfo.InvariantCulture) + " moved source(s) were not repaired because the source host is not sandboxed: nothing was installed; "
+            + "restore the sandbox (the status page says why it is missing) or start the repair yourself under Tasks \u2192 Repairs and confirm running without it.";
         if (unobserved.Count != 0) text += " " + unobserved.Count.ToString(CultureInfo.InvariantCulture) + " source website(s) could not be observed, so whether they moved is unknown.";
         if (summary["stopped"] is JsonValue stopped) text += " " + stopped.ToString();
         return Finish(summary, summary["stopped"] is null ? "done" : "failed", text);

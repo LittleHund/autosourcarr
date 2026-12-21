@@ -37,7 +37,12 @@
 6. Readers: **System → Reader setup** shows per server slot a QR code/link for the repository
    (`https://<your address>/api/reader/repo/index.min.json`) and one with the slot's address and device key.
    Reinstall the AutoSourcarr extension from that repository.
-7. Repairs that run code need Linux Landlock ABI ≥ 6; without it they are refused and everything else works.
+7. Repairs that run code need Linux Landlock ABI ≥ 6 (Linux 6.12 or newer); without it they are refused and everything else works.
+   From 0.6.0 the repair runner needs no added capability and no custom seccomp profile: it starts with Docker's default
+   profile, `cap_drop: [ALL]` and `no-new-privileges`, as the Compose file sets them. Do not add `security/repair-seccomp.json`
+   for it; that file belongs to the 0.4.x rollback Compose files below and does nothing for this runner. The one host setting
+   that still stops it is `kernel.yama.ptrace_scope` 2 or 3 (0 and 1 work). **Check** under Tasks → Repairs shows whether
+   the runner really starts on your host.
 
 Rollback: 0.5.0 runs on **new** datasets filled by the migration tool; the 0.4.x datasets stay untouched. To go back, stop 0.5.0 and start 0.4.5 with its old Compose file on the original 0.4.x datasets. Never point 0.4.x at the 0.5.0 folders: the 0.5.0 database migrations are forward-only, and 0.4.5 never reads `config.json` (it reads only `autosourcarr.env` and `source-host.env`), so everything changed in 0.5.0 would silently be missing. Decisions made in 0.5.0 after the switch are not in the 0.4.x data. The 0.4.x setup is described below.
 

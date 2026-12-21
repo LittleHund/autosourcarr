@@ -3,6 +3,8 @@
 # home, cannot connect anywhere directly, reaches only allowed hosts through the proxy, cannot
 # signal the app's other processes, and has a bounded task count.
 # Needs: gcc, python3, curl, Linux with Landlock ABI >= 6, a non-root user.
+# 0.6.0: needs no capability and no custom seccomp profile; inside Docker run it with the default profile, for example
+#   docker run --rm --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 ... bash scripts/repair-runner-check.sh
 # As root (development containers), run it as another user, for example:
 #   setpriv --reuid=nobody --regid=nogroup --clear-groups env HOME=<dir owned by nobody> bash scripts/repair-runner-check.sh
 # Without direct egress, chain the stand-in proxy: EGRESS_STANDIN_UPSTREAM=host:port.
@@ -148,6 +150,85 @@ if run e "$runner" /usr/bin/curl -x "http://127.0.0.1:$port" -sS -m 30 "https://
     && grep -q "ALLOWED $allowed_host:443" "$work/proxy.log"; then
     pass "e. https://$allowed_host through the proxy succeeds"
 else fail "e. example.com through the proxy: $(head -c 600 "$work/err")"; fi
+
+# k. 0.6.0: the connect gate hands the program a socket the supervisor connected itself (no pidfd_getfd, so no
+#    capability and no custom seccomp profile). Blocking, non-blocking, threaded and IPv6 connects; a sockaddr that
+#    is rewritten while the gate decides; a descriptor that is no socket.
+cat > "$job/gate.py" <<'PY'
+import ctypes, errno, fcntl, os, select, socket, struct, sys, threading
+port = int(sys.argv[1])
+libc = ctypes.CDLL(None, use_errno=True)
+def line(name, value): print(name, value, flush=True)
+def name_of(code): return errno.errorcode.get(code, str(code))
+def flags(s): return "nonblock=%d cloexec=%d" % (bool(fcntl.fcntl(s, fcntl.F_GETFL) & os.O_NONBLOCK), bool(fcntl.fcntl(s, fcntl.F_GETFD) & fcntl.FD_CLOEXEC))
+def sockaddr(ip): return struct.pack("=H", socket.AF_INET) + struct.pack("!H", port) + socket.inet_aton(ip) + bytes(8)
+def attempt(name, family, address):
+    try: s = socket.socket(family)
+    except OSError: return line(name, "unavailable")
+    try: s.connect((address, port)); line(name, "%s:%d %s" % (s.getpeername()[0], s.getpeername()[1], flags(s)))
+    except OSError as e: line(name, name_of(e.errno))
+    s.close()
+
+attempt("proxy", socket.AF_INET, "127.0.0.1")
+attempt("decoy", socket.AF_INET, "127.0.0.2")
+attempt("any", socket.AF_INET, "0.0.0.0")
+attempt("v6loop", socket.AF_INET6, "::1")
+attempt("v6mapped", socket.AF_INET6, "::ffff:127.0.0.1")
+t = threading.Thread(target=attempt, args=("thread", socket.AF_INET, "127.0.0.1")); t.start(); t.join()
+
+s = socket.socket(); s.setblocking(False); os.set_inheritable(s.fileno(), True)
+code = s.connect_ex(("127.0.0.1", port))
+select.select([], [s], [], 10)
+state = "%s so_error=%d %s %s:%d" % (name_of(code) if code else "0", s.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR), flags(s), *s.getpeername())
+s.sendall(b"CONNECT gate-check.invalid:443 HTTP/1.1\r\nHost: gate-check.invalid:443\r\n\r\n")
+select.select([s], [], [], 10)
+line("nonblocking", state + " " + s.recv(64).split(b"\r\n")[0].decode("ascii", "replace"))
+s.close()
+
+r, w = os.pipe()
+result = libc.connect(r, sockaddr("127.0.0.1"), 16); code = ctypes.get_errno()
+line("pipe", "%s still-pipe=%d" % (name_of(code) if result else "CONNECTED", (os.fstat(r).st_mode & 0o170000) == 0o010000))
+
+# One thread rewrites the address between the proxy and the same-port decoy while connect() calls are decided.
+good, bad, shared, stop = sockaddr("127.0.0.1"), sockaddr("127.0.0.2"), ctypes.create_string_buffer(16), []
+def flip():
+    while not stop:
+        ctypes.memmove(shared, bad, 16); ctypes.memmove(shared, good, 16)
+t = threading.Thread(target=flip); t.start()
+ok = refused = wrong = 0
+for _ in range(300):
+    s = socket.socket()
+    if libc.connect(s.fileno(), shared, 16) == 0:
+        if s.getpeername() == ("127.0.0.1", port): ok += 1
+        else: wrong += 1
+    else: refused += 1
+    s.close()
+stop.append(1); t.join()
+line("race", "ok=%d refused=%d wrong=%d" % (ok, refused, wrong))
+PY
+gate_check() { # gate_check <label> <runner-binary> [env...]
+    local label=$1 binary=$2; shift 2
+    rm -f "$work/decoy-hit"
+    env "$@" timeout 120 "$binary" "$job" "$port" -- /usr/bin/python3 -I "$job/gate.py" "$port" >"$work/out" 2>"$work/err" </dev/null
+    local code=$?
+    if [ "$code" = 0 ] && grep -qx "proxy 127.0.0.1:$port nonblock=0 cloexec=1" "$work/out" && grep -qx "thread 127.0.0.1:$port nonblock=0 cloexec=1" "$work/out" \
+        && grep -qx "decoy EACCES" "$work/out" && grep -qx "any EACCES" "$work/out"; then
+        pass "k. $label: a connect reaches only 127.0.0.1:$port (main thread and another thread; 127.0.0.2 and 0.0.0.0 on the same port refused)"
+    else fail "k. $label: gated connect (exit $code): $(head -c 500 "$work/out") $(grep -v AUTOSOURCARR "$work/err" | head -c 400)"; fi
+    if grep -Eqx "nonblocking (0|EINPROGRESS) so_error=0 nonblock=1 cloexec=0 127\.0\.0\.1:$port HTTP/1\.[01] 403.*" "$work/out"; then
+        pass "k. $label: a non-blocking connect completes, keeps O_NONBLOCK and its close-on-exec setting, and carries data ($(grep '^nonblocking' "$work/out"))"
+    else fail "k. $label: non-blocking connect: $(grep '^nonblocking' "$work/out") $(grep -v AUTOSOURCARR "$work/err" | head -c 400)"; fi
+    if grep -Eqx "v6loop (EACCES|unavailable)" "$work/out" && grep -Eqx "v6mapped (::ffff:127\.0\.0\.1:$port nonblock=0 cloexec=1|unavailable)" "$work/out"; then
+        pass "k. $label: IPv6 loopback is refused, the IPv4-mapped proxy address is allowed ($(grep '^v6' "$work/out" | tr '\n' ' '))"
+    else fail "k. $label: IPv6: $(grep '^v6' "$work/out" | tr '\n' ' ')"; fi
+    if grep -qx "pipe ENOTSOCK still-pipe=1" "$work/out"; then pass "k. $label: a descriptor that is no socket is left alone (ENOTSOCK)"
+    else fail "k. $label: non-socket descriptor: $(grep '^pipe' "$work/out")"; fi
+    if grep -Eqx "race ok=[0-9]+ refused=[0-9]+ wrong=0" "$work/out" && [ ! -e "$work/decoy-hit" ]; then
+        pass "k. $label: rewriting the sockaddr during the check never redirects a connection ($(grep '^race' "$work/out"))"
+    else fail "k. $label: sockaddr rewrite: $(grep '^race' "$work/out") decoy-hit=$([ -e "$work/decoy-hit" ] && echo yes || echo no)"; fi
+}
+gate_check "process_vm_readv" "$runner"
+gate_check "/proc/<tid>/mem only" "$test_runner" AUTOSOURCARR_TEST_PROC_MEM=1
 
 # h. a JVM (the real repair workload) starts, uses the proxy from JAVA_TOOL_OPTIONS and is gated.
 java_bin=$(command -v java 2>/dev/null && readlink -f "$(command -v java)")
