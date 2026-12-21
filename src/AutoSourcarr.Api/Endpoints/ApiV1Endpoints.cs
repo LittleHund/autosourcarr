@@ -926,20 +926,29 @@ public static class ApiV1Endpoints
             };
         if (health["library"] is JsonObject library)
         {
-            var copy = (JsonObject)library.DeepClone();
-            if (copy["download_size"] is JsonObject size) { size.Remove("path"); size.Remove("error"); }
-            copy.Remove("error");
-            guest["library"] = copy;
+            guest["library"] = CountsOnly(library);
         }
         if (health["stats"] is JsonObject stats) guest["stats"] = GuestStats(stats);
         return guest;
     }
 
-    /// <summary>0.6.0: the status counts without the host's folder paths (never changes the cached snapshot).</summary>
-    internal static JsonObject GuestStats(JsonObject stats)
+    /// <summary>
+    /// 0.6.0: the status counts for a caller without admin reach: numbers, yes/no values and times only. Every other
+    /// text (folder paths, addresses, error messages such as a crawler's last_error) is left out wherever it sits, so a
+    /// field added later is not shown by accident. Never changes the cached snapshot.
+    /// </summary>
+    internal static JsonObject GuestStats(JsonObject stats) => (JsonObject)CountsOnly(stats)!;
+
+    private static JsonNode? CountsOnly(JsonNode? node, string key = "") => node switch
     {
-        var copy = (JsonObject)stats.DeepClone();
-        if (copy["storage"] is JsonObject storage) { storage.Remove("database_dir"); storage.Remove("data_dir"); }
-        return copy;
-    }
+        JsonObject found => new JsonObject(found.Select(pair => KeyValuePair.Create(pair.Key, CountsOnly(pair.Value, pair.Key)))
+            .Where(pair => pair.Value is not null || found[pair.Key] is null)),
+        JsonArray list => new JsonArray(list.Where(item => item is not JsonValue value || value.GetValueKind() != System.Text.Json.JsonValueKind.String)
+            .Select(item => CountsOnly(item)).ToArray()),
+        JsonValue value when value.GetValueKind() == System.Text.Json.JsonValueKind.String =>
+            (key.EndsWith("_at", StringComparison.Ordinal) || key is "state" or "status") && value.GetValue<string>() is { Length: <= 40 } text
+                && !text.Contains('/') && !text.Contains('\\') ? JsonValue.Create(text) : null,
+        null => null,
+        _ => node.DeepClone(),
+    };
 }
