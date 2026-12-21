@@ -756,6 +756,11 @@ public static class AccessControlTests
             var guestHealth = (await guest.GetFromJsonAsync<JsonObject>("/api/v1/health"))!;
             Check.True(guestHealth["errors"] is not JsonObject guestErrors || guestErrors["items"] is JsonArray { Count: 0 } && guestErrors["groups"] is JsonArray { Count: 0 }, "a guest reads error counts only");
             Check.True(!guestHealth.ContainsKey("main_suwayomi") && !guestHealth.ContainsKey("repair_isolation"), "no service addresses for a guest");
+            // The allow-list itself: a made-up health answer with an address or path in every part leaves none behind.
+            var made = JsonNode.Parse("""{"ok":true,"version":"x","source_host":{"ok":true,"url":"http://secret-host:1","warning":"secret-host","detail":{"x":"secret-host"},"engine":{"mode":"m","state":"s","ready":true,"error":"secret-host"}},"sign_in":{"method":"external","problem":"secret-host","gateway":"secret-host"},"errors":{"active":1,"items":[{"m":"secret-host"}],"groups":[{"m":"secret-host"}]},"library":{"error":"secret-host","download_size":{"path":"/secret-host","error":"secret-host","bytes":1}},"stats":{"storage":{"database_dir":"/secret-host","data_dir":"/secret-host","total_bytes":1}},"main_suwayomi":{"url":"secret-host"},"new_field":"secret-host"}""")!.AsObject();
+            var projected = AutoSourcarr.Api.Endpoints.ApiV1Endpoints.GuestHealth(made).ToJsonString();
+            Check.True(!projected.Contains("secret-host", StringComparison.Ordinal), projected);
+            Check.True(made.ToJsonString().Contains("/secret-host", StringComparison.Ordinal), "the original answer is not changed");
             Check.True((await adminClient.GetFromJsonAsync<JsonObject>("/api/v1/health"))!["sign_in"] is JsonObject adminSignIn && adminSignIn.ContainsKey("gateway"), "an admin reads the sign-in setup");
         }
         Check.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync("/API/V1/KEYS")).StatusCode);

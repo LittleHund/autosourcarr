@@ -609,6 +609,7 @@ public static class ApiV1Endpoints
             {
                 if (services.Status is null) return Problem(503, "Status counts are not available in this host.");
                 var value = await services.Status.SnapshotAsync(context.RequestAborted).ConfigureAwait(false);
+                if (!AccessControlMiddleware.CallerOf(context).AdminReach) value = GuestStats(value);
                 return Results.Json(value, json.JsonObject);
             }))
             .WithName("getStatusStats")
@@ -623,25 +624,7 @@ public static class ApiV1Endpoints
                 // 0.6.0: guests and reader keys may read health, but how sign-in is set up (the proxy problem text, which
                 // quotes configured entries, the resolved gateway, the fallback, whether a proxy secret exists) is for
                 // admins only, as in /api/v1/auth/status. Everyone else reads the method and that there is a problem.
-                if (!AccessControlMiddleware.CallerOf(context).AdminReach)
-                {
-                    if (health["sign_in"] is JsonObject signIn)
-                        health["sign_in"] = new JsonObject
-                        {
-                            ["method"] = signIn["method"]?.DeepClone(),
-                            ["problem"] = signIn["problem"] is null ? null : AutoSourcarr.Core.Settings.TrustedProxies.PublicMessage,
-                        };
-                    // The error list is admin-only at /api/v1/errors and can quote configuration (the sign-in problem is
-                    // one of its entries): everyone else reads the counts.
-                    if (health["errors"] is JsonObject errors)
-                        health["errors"] = new JsonObject
-                        {
-                            ["active"] = errors["active"]?.DeepClone(), ["active_errors"] = errors["active_errors"]?.DeepClone(),
-                            ["active_warnings"] = errors["active_warnings"]?.DeepClone(), ["items"] = new JsonArray(), ["groups"] = new JsonArray(),
-                        };
-                    // Addresses and paths of the host's own services are not a guest's business either.
-                    foreach (var key in new[] { "repair_isolation", "main_suwayomi", "source_sandbox", "translation" }) health.Remove(key);
-                }
+                if (!AccessControlMiddleware.CallerOf(context).AdminReach) health = GuestHealth(health);
                 return Results.Json(health, json.JsonObject);
             }))
             .WithName("getHealth")
@@ -909,5 +892,54 @@ public static class ApiV1Endpoints
             if (!string.Equals(normalized ?? "", current ?? "", StringComparison.Ordinal)) return key;
         }
         return null;
+    }
+
+    /// <summary>
+    /// 0.6.0: what a caller without admin reach (guest account, reader key) reads from /api/v1/health: an allow-list.
+    /// How sign-in is set up, the error list (admin-only at /api/v1/errors), and every address or path of the host's
+    /// own services stay with admins, as in /api/v1/auth/status.
+    /// </summary>
+    internal static JsonObject GuestHealth(JsonObject health)
+    {
+        var guest = new JsonObject();
+        foreach (var key in new[] { "ok", "version", "captured_at", "instance_id" }) guest[key] = health[key]?.DeepClone();
+        if (health["source_host"] is JsonObject host)
+        {
+            var engine = host["engine"] as JsonObject;
+            guest["source_host"] = new JsonObject
+            {
+                ["ok"] = host["ok"]?.DeepClone(), ["checked"] = host["checked"]?.DeepClone(), ["configured"] = host["configured"]?.DeepClone(),
+                ["engine"] = new JsonObject { ["mode"] = engine?["mode"]?.DeepClone(), ["state"] = engine?["state"]?.DeepClone(), ["ready"] = engine?["ready"]?.DeepClone() },
+            };
+        }
+        if (health["sign_in"] is JsonObject signIn)
+            guest["sign_in"] = new JsonObject
+            {
+                ["method"] = signIn["method"]?.DeepClone(),
+                ["problem"] = signIn["problem"] is null ? null : AutoSourcarr.Core.Settings.TrustedProxies.PublicMessage,
+            };
+        if (health["errors"] is JsonObject errors)
+            guest["errors"] = new JsonObject
+            {
+                ["active"] = errors["active"]?.DeepClone(), ["active_errors"] = errors["active_errors"]?.DeepClone(),
+                ["active_warnings"] = errors["active_warnings"]?.DeepClone(), ["items"] = new JsonArray(), ["groups"] = new JsonArray(),
+            };
+        if (health["library"] is JsonObject library)
+        {
+            var copy = (JsonObject)library.DeepClone();
+            if (copy["download_size"] is JsonObject size) { size.Remove("path"); size.Remove("error"); }
+            copy.Remove("error");
+            guest["library"] = copy;
+        }
+        if (health["stats"] is JsonObject stats) guest["stats"] = GuestStats(stats);
+        return guest;
+    }
+
+    /// <summary>0.6.0: the status counts without the host's folder paths (never changes the cached snapshot).</summary>
+    internal static JsonObject GuestStats(JsonObject stats)
+    {
+        var copy = (JsonObject)stats.DeepClone();
+        if (copy["storage"] is JsonObject storage) { storage.Remove("database_dir"); storage.Remove("data_dir"); }
+        return copy;
     }
 }
