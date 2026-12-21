@@ -82,9 +82,11 @@ public sealed class RepairIsolation
     private volatile JsonObject? _lastCheck;
 
     /// <summary>What the owner does when the runner is installed but refuses to start (the usual cause under Docker).</summary>
-    public const string RefusedAdvice = " The runner needs the pidfd_getfd system call, which Docker's default seccomp profile allows only with CAP_SYS_PTRACE: "
-        + "start the container with a seccomp profile that allows pidfd_getfd (security_opt: seccomp=<file>, applied as TRUENAS.md shows for security/repair-seccomp.json; "
-        + "that file still has the same restriction), then run Check again. Domain-move repairs do not use the runner and keep working.";
+    // 0.6.0 (audit 06 #2): the runner no longer needs pidfd_getfd (CAP_SYS_PTRACE under Docker's default profile), so no profile is advised any more.
+    public const string RefusedAdvice = " The runner needs no added capability and no custom seccomp profile (Docker's default profile with cap_drop ALL is enough), so do not add one. "
+        + "What can still stop it: a kernel without Landlock ABI 6 (Linux 6.12 or newer with Landlock enabled), the host setting kernel.yama.ptrace_scope at 2 or 3 "
+        + "(the runner reads the repair program's connect addresses; 0 or 1 is needed), or a stricter-than-default seccomp or AppArmor profile on the container. "
+        + "The runner's own line above names the step that failed; fix that on the host, then run Check again. Domain-move repairs do not use the runner and keep working.";
 
     public RepairIsolation(string instanceDataRoot, Action<string>? log = null, IRepairIsolationHost? host = null, Func<string>? runnerPath = null,
         Func<IsolatedRunRequest, CancellationToken, Task<IsolatedRunResult>>? run = null)

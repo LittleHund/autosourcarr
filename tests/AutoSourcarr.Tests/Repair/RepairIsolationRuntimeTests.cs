@@ -66,7 +66,7 @@ public static class RepairIsolationRuntimeTests
             var refused = refusing.Status();
             Check.Equal("unavailable", refused["state"]!.GetValue<string>());
             Check.Equal("runner-refused", refused["reason"]!.GetValue<string>());
-            Check.True(refused["message"]!.GetValue<string>().Contains("pidfd_getfd", StringComparison.Ordinal) && refused["message"]!.GetValue<string>().Contains("repair-seccomp.json", StringComparison.Ordinal), refused["message"]!.GetValue<string>());
+            Check.True(refused["message"]!.GetValue<string>().Contains("no custom seccomp profile", StringComparison.Ordinal) && refused["message"]!.GetValue<string>().Contains("ptrace_scope", StringComparison.Ordinal) && !refused["message"]!.GetValue<string>().Contains("pidfd_getfd", StringComparison.Ordinal), refused["message"]!.GetValue<string>());
         });
 
         suite.Add("repair isolation: rebuilding a source is refused with 'Isolation unavailable' before anything else when the runner is missing", () =>

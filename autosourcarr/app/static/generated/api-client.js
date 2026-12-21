@@ -572,7 +572,7 @@
        */
       createSourceGroup(body, options) { return call('POST', '/api/v1/source-groups', body, options); },
       /**
-       * Start a domain-move repair of an installed source (body: pkg_name, optional new_host, old_host, query, https) as a job; answers the job's task id.
+       * Start a domain-move repair of an installed source (body: pkg_name, optional new_host, old_host, query, https, accept_unsandboxed) as a job; answers the job's task id. 409 when the source host is not sandboxed and accept_unsandboxed is not true.
        * POST /api/v1/source-maintenance/jobs
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1863,7 +1863,7 @@
        */
       repairMissingMetadata(body, options) { return call('POST', '/api/v1/maintenance/refresh-metadata', body, options); },
       /**
-       * Repair an installed source whose website moved: keep its jar, rewrite the old host in its compiled strings (new_host, or the observed redirect), check the structure, install, check content, and roll back when the check fails. Runs as a job.
+       * Repair an installed source whose website moved: keep its jar, rewrite the old host in its compiled strings (new_host, or the observed redirect), check the structure, install, check content, and roll back when the check fails. Runs as a job. 409 when the source host is not sandboxed and the body does not carry accept_unsandboxed: true.
        * POST /api/v1/source-repairs/{pkgName}/domain
        * @param {string} pkgName
        * @param {JsonObject} body

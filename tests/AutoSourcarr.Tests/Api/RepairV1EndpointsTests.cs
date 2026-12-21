@@ -103,6 +103,37 @@ public static class RepairV1EndpointsTests
             Check.Equal("database-move", general["kind"]!.GetValue<string>());
         });
 
+        suite.Add("repair v1: a manual repair on an unsandboxed source host answers 409 unless accept_unsandboxed is true; a sandboxed host needs no field", () =>
+        {
+            using var setup = new Setup();
+            AutoSourcarr.Core.Sources.Runtime.SourceHostSandboxState state = new("unsandboxed", 0, false, false, null, "sandbox-missing");
+            setup.Domain.SourceSandbox = () => state;
+            foreach (var path in new[] { Root + "/jobs", "/api/v1/source-repairs/" + Package + "/domain" })
+            {
+                var body = new JsonObject { ["pkg_name"] = Package, ["new_host"] = "new-site.example" };
+                var refused = setup.Send(HttpMethod.Post, path, body);
+                var detail = Body(refused, HttpStatusCode.Conflict)["detail"]!.GetValue<string>();
+                Check.True(detail.Contains("source host is not sandboxed (unsandboxed: sandbox-missing)", StringComparison.Ordinal)
+                    && detail.Contains("without the sandbox", StringComparison.Ordinal) && detail.Contains("\"accept_unsandboxed\": true", StringComparison.Ordinal), detail);
+                body["accept_unsandboxed"] = false;
+                Check.Equal(HttpStatusCode.Conflict, setup.Send(HttpMethod.Post, path, body).StatusCode);
+                body["accept_unsandboxed"] = "yes";
+                Check.Equal(HttpStatusCode.BadRequest, setup.Send(HttpMethod.Post, path, body).StatusCode);
+            }
+            Check.True((Body(setup.Send(HttpMethod.Get, "/api/v1/tasks"), HttpStatusCode.OK)["items"] as JsonArray ?? []).Count == 0, "nothing was queued");
+            // No proof yet counts as not sandboxed.
+            state = AutoSourcarr.Core.Sources.Runtime.SourceHostSandboxState.Unknown;
+            Check.Equal(HttpStatusCode.Conflict, setup.Send(HttpMethod.Post, Root + "/jobs", new JsonObject { ["pkg_name"] = Package }).StatusCode);
+
+            var accepted = Body(setup.Send(HttpMethod.Post, Root + "/jobs", new JsonObject { ["pkg_name"] = Package, ["accept_unsandboxed"] = true }), HttpStatusCode.Accepted);
+            setup.WaitFinished(accepted["id"]!.GetValue<string>());
+            Check.Equal(HttpStatusCode.Accepted, setup.Send(HttpMethod.Post, "/api/v1/source-repairs/" + Package + "/domain", new JsonObject { ["accept_unsandboxed"] = true }).StatusCode);
+
+            state = new("sandboxed", 6, true, false, 568, "");
+            var plain = Body(setup.Send(HttpMethod.Post, Root + "/jobs", new JsonObject { ["pkg_name"] = Package }), HttpStatusCode.Accepted);
+            setup.WaitFinished(plain["id"]!.GetValue<string>());
+        });
+
         suite.Add("repair v1: rollback delegates to the domain repair and installs the kept jar as a job", () =>
         {
             using var setup = new Setup();

@@ -252,6 +252,9 @@ internal static class RepairV1Endpoints
                 var package = body["pkg_name"] is JsonValue name && name.TryGetValue<string>(out var text) ? text.Trim() : "";
                 if (!DomainRepair.IsPackageName(package)) return Problem(400, "Select an installed source package (pkg_name)");
                 var options = Options(body);
+                // 0.6.0 (audit 06 #6): a person may repair on an unsandboxed source host only with an explicit acknowledgement.
+                if (!options.AcceptUnsandboxed && services.SourceRepair.Domain.UnsandboxedSourceHost() is { } unsandboxed)
+                    return Problem(409, DomainRepair.UnsandboxedRefusal(unsandboxed));
                 var handle = QueueRepair(services, package, options, "manual");
                 return Answer(new JsonObject
                 {
@@ -261,7 +264,7 @@ internal static class RepairV1Endpoints
             })))
             .Accepts<JsonObject>("application/json")
             .WithName("createSourceRepairJob")
-            .WithSummary("Start a domain-move repair of an installed source (body: pkg_name, optional new_host, old_host, query, https) as a job; answers the job's task id.")
+            .WithSummary("Start a domain-move repair of an installed source (body: pkg_name, optional new_host, old_host, query, https, accept_unsandboxed) as a job; answers the job's task id. 409 when the source host is not sandboxed and accept_unsandboxed is not true.")
             .Produces<JsonObject>(StatusCodes.Status202Accepted)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status409Conflict)
@@ -493,10 +496,12 @@ internal static class RepairV1Endpoints
     {
         foreach (var name in new[] { "new_host", "old_host", "query" })
             if (body[name] is not null && !(body[name] is JsonValue item && item.TryGetValue<string>(out _))) throw new ApiProblem(400, name + " must be a string");
-        if (body["https"] is not null && !(body["https"] is JsonValue flag && flag.TryGetValue<bool>(out _))) throw new ApiProblem(400, "https must be a boolean");
+        foreach (var name in new[] { "https", "accept_unsandboxed" })
+            if (body[name] is not null && !(body[name] is JsonValue flag && flag.TryGetValue<bool>(out _))) throw new ApiProblem(400, name + " must be a boolean");
         string? Optional(string name) => body[name] is JsonValue value && value.TryGetValue<string>(out var text) && text.Trim().Length > 0 ? text.Trim() : null;
         var options = new DomainRepairOptions(Optional("new_host"), Optional("old_host"), Optional("query"),
-            body["https"] is JsonValue https && https.TryGetValue<bool>(out var upgrade) && upgrade);
+            body["https"] is JsonValue https && https.TryGetValue<bool>(out var upgrade) && upgrade,
+            AcceptUnsandboxed: body["accept_unsandboxed"] is JsonValue accept && accept.TryGetValue<bool>(out var accepted) && accepted);
         if (options.NewHost is { } newHost)
         {
             try { DomainMigration.NormalizeHost(newHost); }

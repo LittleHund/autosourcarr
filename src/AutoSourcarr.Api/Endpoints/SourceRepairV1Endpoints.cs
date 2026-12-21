@@ -55,15 +55,19 @@ internal static class SourceRepairV1Endpoints
                 string? Optional(string name) => body[name] is JsonValue value && value.TryGetValue<string>(out var text) && text.Trim().Length > 0 ? text.Trim() : null;
                 foreach (var name in new[] { "new_host", "old_host", "query" })
                     if (body[name] is not null && !(body[name] is JsonValue item && item.TryGetValue<string>(out _))) return Problem(400, name + " must be a string");
-                if (body["https"] is not null && !(body["https"] is JsonValue flag && flag.TryGetValue<bool>(out _))) return Problem(400, "https must be a boolean");
+                foreach (var name in new[] { "https", "accept_unsandboxed" })
+                    if (body[name] is not null && !(body[name] is JsonValue flag && flag.TryGetValue<bool>(out _))) return Problem(400, name + " must be a boolean");
                 var options = new DomainRepairOptions(Optional("new_host"), Optional("old_host"), Optional("query"),
-                    body["https"] is JsonValue https && https.TryGetValue<bool>(out var upgrade) && upgrade);
+                    body["https"] is JsonValue https && https.TryGetValue<bool>(out var upgrade) && upgrade,
+                    AcceptUnsandboxed: body["accept_unsandboxed"] is JsonValue accept && accept.TryGetValue<bool>(out var accepted) && accepted);
                 if (options.NewHost is { } newHost)
                 {
                     try { DomainMigration.NormalizeHost(newHost); }
                     catch (DomainMigrationException error) { return Problem(400, error.Message); }
                 }
                 var domain = repair.Domain; var record = repair.RecordError;
+                // 0.6.0 (audit 06 #6): a person may repair on an unsandboxed source host only with an explicit acknowledgement.
+                if (!options.AcceptUnsandboxed && domain.UnsandboxedSourceHost() is { } unsandboxed) return Problem(409, DomainRepair.UnsandboxedRefusal(unsandboxed));
                 var title = "Repair source domain " + package;
                 if (services.Jobs is { } jobs)
                 {
@@ -91,7 +95,7 @@ internal static class SourceRepairV1Endpoints
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("repairSourceDomain")
-            .WithSummary("Repair an installed source whose website moved: keep its jar, rewrite the old host in its compiled strings (new_host, or the observed redirect), check the structure, install, check content, and roll back when the check fails. Runs as a job.")
+            .WithSummary("Repair an installed source whose website moved: keep its jar, rewrite the old host in its compiled strings (new_host, or the observed redirect), check the structure, install, check content, and roll back when the check fails. Runs as a job. 409 when the source host is not sandboxed and the body does not carry accept_unsandboxed: true.")
             .Produces<JsonObject>(StatusCodes.Status202Accepted)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status409Conflict);

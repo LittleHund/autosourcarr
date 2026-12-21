@@ -351,7 +351,7 @@ public static class DomainMigrationTests
             Check.Equal(installs + 1, host.Installs.Count);
         });
 
-        suite.Add("domain repair: every repair and rollback report says what the source host runs under; an unsandboxed host does not refuse the repair", () =>
+        suite.Add("domain repair: every repair and rollback report says what the source host runs under; an accepted unsandboxed repair says the code ran unsandboxed", () =>
         {
             using var temp = new Sandbox();
             var original = SampleJar();
@@ -365,7 +365,7 @@ public static class DomainMigrationTests
 
             var state = new AutoSourcarr.Core.Sources.Runtime.SourceHostSandboxState("unsandboxed", 0, false, false, null, "sandbox-missing");
             repair.SourceSandbox = () => state;
-            var open = repair.RunAsync(FakeHost.Package, new DomainRepairOptions(NewHost: "new-site.example")).GetAwaiter().GetResult();
+            var open = repair.RunAsync(FakeHost.Package, new DomainRepairOptions(NewHost: "new-site.example", AcceptUnsandboxed: true)).GetAwaiter().GetResult();
             Check.True(open["state"]!.GetValue<string>() == "repaired", open.ToJsonString());
             Check.Equal("unsandboxed", open["source_host_sandbox"]!["state"]!.GetValue<string>());
             Check.Equal("sandbox-missing", open["source_host_sandbox"]!["reason"]!.GetValue<string>());
@@ -382,6 +382,63 @@ public static class DomainMigrationTests
             var refused = repair.RunAsync(FakeHost.Package, new DomainRepairOptions(NewHost: "new-site.example")).GetAwaiter().GetResult();
             Check.Equal("refused", refused["state"]!.GetValue<string>());
             Check.Equal("sandboxed", refused["source_host_sandbox"]!["state"]!.GetValue<string>());
+        });
+
+        suite.Add("domain repair: an unsandboxed or unproven source host refuses the repair and installs nothing unless a person accepted it; a sandboxed host is unaffected", () =>
+        {
+            using var temp = new Sandbox();
+            var original = SampleJar();
+            var host = new FakeHost(original) { ContentWorks = true };
+            var final = "https://www.old.net/";
+            var repair = new DomainRepair(Path.Combine(temp.Path, "source-maintenance"), host, new SemaphoreSlim(1, 1),
+                (url, _) => Task.FromResult(new JsonObject { ["requested_url"] = url, ["final_url"] = final, ["state"] = "working",
+                    ["redirects"] = new JsonArray((JsonNode?)final) }));
+            Check.True(repair.UnsandboxedSourceHost() is null, "no sandbox reporting wired: no gate");
+            AutoSourcarr.Core.Sources.Runtime.SourceHostSandboxState? state = new("unsandboxed", 0, false, false, null, "sandbox-missing");
+            repair.SourceSandbox = () => state;
+            Check.Equal("unsandboxed: sandbox-missing", repair.UnsandboxedSourceHost());
+
+            // Automatic (the watcher's options): refused, the observed address kept as a proposal, nothing installed.
+            var unattended = new DomainRepairOptions(RequireSharedNameLabel: true);
+            var refused = repair.RunAsync(FakeHost.Package, unattended).GetAwaiter().GetResult();
+            Check.Equal("refused", refused["state"]!.GetValue<string>());
+            Check.Equal(DomainRepair.NotSandboxedReason, refused["reason"]!.GetValue<string>());
+            Check.Equal("www.old.net", refused["proposed_new_host"]!.GetValue<string>());
+            Check.True(refused["needs_confirmation"]!.GetValue<bool>() && refused["new_host"] is null, refused.ToJsonString());
+            Check.Equal("unsandboxed", refused["source_host_sandbox"]!["state"]!.GetValue<string>());
+            Check.True(refused["message"]!.GetValue<string>().Contains("Nothing was installed", StringComparison.Ordinal)
+                && refused["message"]!.GetValue<string>().Contains("not sandboxed (unsandboxed: sandbox-missing)", StringComparison.Ordinal)
+                && refused["message"]!.GetValue<string>().Contains("accept_unsandboxed", StringComparison.Ordinal), refused["message"]!.GetValue<string>());
+            Check.Equal(0, host.Installs.Count);
+            Check.True(host.Jar.AsSpan().SequenceEqual(original), "the installed jar is untouched");
+            Check.True(!repair.HasPending(FakeHost.Package), "no install was prepared");
+            Check.Equal(DomainRepair.NotSandboxedReason, repair.LastReport(FakeHost.Package)!["reason"]!.GetValue<string>());
+
+            // A person's run without the acknowledgement is refused the same way; no proof yet and no report count as not sandboxed.
+            var manual = repair.RunAsync(FakeHost.Package, new DomainRepairOptions(NewHost: "new-site.example")).GetAwaiter().GetResult();
+            Check.True(manual["state"]!.GetValue<string>() == "refused" && manual["reason"]!.GetValue<string>() == DomainRepair.NotSandboxedReason
+                && manual["proposed_new_host"]!.GetValue<string>() == "new-site.example", manual.ToJsonString());
+            state = new("unknown", 0, false, false, null, "no-proof");
+            Check.Equal(DomainRepair.NotSandboxedReason, repair.RunAsync(FakeHost.Package, unattended).GetAwaiter().GetResult()["reason"]!.GetValue<string>());
+            state = null;
+            Check.Equal("unknown: not-reported", repair.UnsandboxedSourceHost());
+            Check.Equal(DomainRepair.NotSandboxedReason, repair.RunAsync(FakeHost.Package, unattended).GetAwaiter().GetResult()["reason"]!.GetValue<string>());
+            Check.Equal(0, host.Installs.Count);
+
+            // With the acknowledgement the repair runs and its report says the code ran unsandboxed.
+            state = new("unsandboxed", 0, false, false, null, "sandbox-missing");
+            var accepted = repair.RunAsync(FakeHost.Package, new DomainRepairOptions(NewHost: "new-site.example", AcceptUnsandboxed: true)).GetAwaiter().GetResult();
+            Check.True(accepted["state"]!.GetValue<string>() == "repaired", accepted.ToJsonString());
+            Check.True(accepted["message"]!.GetValue<string>().Contains("without a sandbox", StringComparison.Ordinal), accepted["message"]!.GetValue<string>());
+            Check.Equal(1, host.Installs.Count);
+
+            // Sandboxed: automatic and manual runs are unaffected.
+            state = new("sandboxed", 6, true, false, 568, "");
+            Check.True(repair.UnsandboxedSourceHost() is null, "sandboxed");
+            host.Jar = original;
+            var followed = repair.RunAsync(FakeHost.Package, unattended).GetAwaiter().GetResult();
+            Check.True(followed["state"]!.GetValue<string>() == "repaired" && followed["new_host"]!.GetValue<string>() == "www.old.net", followed.ToJsonString());
+            Check.True(!followed["message"]!.GetValue<string>().Contains("sandbox", StringComparison.OrdinalIgnoreCase), followed["message"]!.GetValue<string>());
         });
 
         suite.Add("domain repair: SRC-8 a maintained version in a configured repository refuses the repair", () =>

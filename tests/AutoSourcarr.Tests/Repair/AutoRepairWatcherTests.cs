@@ -226,6 +226,34 @@ public static class AutoRepairWatcherTests
             finally { queue.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         });
 
+        suite.Add("auto repair: the watcher never accepts an unsandboxed source host; such a refusal is a proposal in the summary, not a repair", () =>
+        {
+            using var temp = new Sandbox();
+            var world = new World();
+            world.Moved.Add("ok.example"); world.Moved.Add("open.example");
+            world.Candidates.AddRange([
+                new(Prefix + "ok", "https://ok.example", "health-failed"),
+                new(Prefix + "open", "https://open.example", "orphan"),
+            ]);
+            world.Report = package => package.EndsWith(".open", StringComparison.Ordinal)
+                ? new JsonObject { ["state"] = "refused", ["reason"] = DomainRepair.NotSandboxedReason, ["proposed_new_host"] = "new-open.example", ["needs_confirmation"] = true, ["message"] = "Nothing was installed: the source host is not sandboxed" }
+                : null;
+            var watcher = world.Watcher(temp.Path);
+            var summary = watcher.RunOnceAsync().GetAwaiter().GetResult();
+            Check.True(world.Repairs.Count == 2 && world.Repairs.All(run => !run.Options.AcceptUnsandboxed), "an automatic run never accepts an unsandboxed host");
+            Check.Equal(1, summary["repaired"]!.GetValue<int>());
+            var proposal = summary["needs_confirmation"]!.AsArray().OfType<JsonObject>().Single();
+            Check.Equal(Prefix + "open", proposal["package"]!.GetValue<string>());
+            Check.Equal("new-open.example", proposal["proposed_new_host"]!.GetValue<string>());
+            Check.Equal(DomainRepair.NotSandboxedReason, proposal["reason"]!.GetValue<string>());
+            var result = summary["results"]!.AsArray().OfType<JsonObject>().Single(row => row["package"]!.GetValue<string>() == Prefix + "open");
+            Check.True(result["state"]!.GetValue<string>() == "refused" && result["reason_refused"]!.GetValue<string>() == DomainRepair.NotSandboxedReason
+                && result["needs_confirmation"]!.GetValue<bool>() && result["new_host"] is null, result.ToJsonString());
+            Check.True(summary["message"]!.GetValue<string>().Contains("1 moved source(s) were not repaired because the source host is not sandboxed", StringComparison.Ordinal)
+                && !summary["message"]!.GetValue<string>().Contains("different name", StringComparison.Ordinal), summary["message"]!.GetValue<string>());
+            Check.Equal("refused", watcher.State()["packages"]![Prefix + "open"]!["state"]!.GetValue<string>());
+        });
+
         suite.Add("auto repair: a redirect to a parking service is not a move", () =>
         {
             var parked = new JsonObject { ["state"] = "working", ["final_url"] = "https://www.sedoparking.com/old.example", ["redirects"] = new JsonArray() };
