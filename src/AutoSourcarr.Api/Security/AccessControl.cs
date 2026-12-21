@@ -168,11 +168,29 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
     /// </summary>
     public static bool FromTrustedProxy(System.Net.IPAddress? remote, string configured) => AutoSourcarr.Core.Settings.TrustedProxies.Trusted(remote, configured);
 
+    /// <summary>0.6.0: true when this request came from a trusted address and carried the matching AUTH_PROXY_SECRET.</summary>
+    public const string ProxySecretItem = "AutoSourcarr.ProxySecret";
+
+    /// <summary>
+    /// 0.6.0 (AUTH_PROXY_SECRET, owner decision 2026-12-21): whether the request carries the header
+    /// X-AutoSourcarr-Proxy-Secret with exactly the configured value (constant time). An empty setting never matches;
+    /// a header sent twice never matches. The value is only compared here: it is never logged, answered or passed on.
+    /// </summary>
+    public static bool ProxySecretMatches(HttpRequest request, AutoSourcarrSettings settings) =>
+        request.Headers.TryGetValue(AutoSourcarr.Core.Settings.TrustedProxies.SecretHeader, out var sent) && sent.Count == 1
+        && Same((sent[0] ?? "").Trim(), settings.AuthProxySecret.Trim());
+
     private async Task<Caller> ResolveAsync(HttpContext context)
     {
         var request = context.Request;
         var settings = services.Settings();
         var trusted = FromTrustedProxy(context.Connection.RemoteIpAddress, settings.AuthTrustedProxies);
+        // 0.6.0: with AUTH_PROXY_SECRET set, a trusted address alone is not the proxy (an extension or another container
+        // can have one): without the matching header the request is treated exactly like one from any other address, so
+        // its identity and forwarding headers are ignored and the fallback rules below apply to it.
+        var matched = trusted && ProxySecretMatches(request, settings);
+        context.Items[ProxySecretItem] = matched;
+        if (settings.AuthProxySecret.Trim().Length > 0) trusted = matched;
         context.Items[TrustedProxyItem] = trusted;
         var forms = settings.AuthMethod == "forms" || FormsFallback(settings, trusted, context.Connection.RemoteIpAddress);
         context.Items[LoginPageItem] = forms;

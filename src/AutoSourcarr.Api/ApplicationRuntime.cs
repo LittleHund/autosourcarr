@@ -269,6 +269,12 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             if (AutoSourcarr.Core.Settings.TrustedProxies.GatewayNote(settings.AuthTrustedProxies) is { } gateway)
                 text += " (" + gateway + "). " + AutoSourcarr.Core.Settings.TrustedProxies.GatewayHint;
             else text += ".";
+            // 0.6.0 (AUTH_PROXY_SECRET): said either way, never the value.
+            text += settings.AuthProxySecret.Trim().Length > 0
+                ? " A proxy secret is set (AUTH_PROXY_SECRET): a request from a trusted address counts as the proxy only with the matching X-AutoSourcarr-Proxy-Secret header."
+                : " No proxy secret is set (AUTH_PROXY_SECRET, optional): the address alone decides.";
+            if (settings.AuthProxySecret.Trim().Length is > 0 and < 16)
+                text += " The secret is shorter than 16 characters, which is easy to guess: use a longer one.";
             if (settings.AuthFallbackMethod != "forms") return text + " Requests from other addresses are refused (AUTH_FALLBACK_METHOD=none).";
             text += " Requests from " + (settings.AuthLocalNetworks.Trim().Length > 0 ? "AUTH_LOCAL_NETWORKS (" + settings.AuthLocalNetworks.Trim() + ") that are not a trusted proxy" : "every other address")
                 + " get the login page (AUTH_FALLBACK_METHOD=forms); identity headers are ignored there.";
@@ -467,6 +473,8 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                     var configured = owner._apiV1 is { } api ? SourceInventoryV1Endpoints.ConfiguredRepositories(api) : null;
                     return AutoSourcarr.Core.Sources.Inventory.SourceOrphans.MaintainedVersion(rows, package, configured);
                 });
+            // 0.6.0 (audit 06 #6): repair reports say what the source host runs under (reporting only).
+            domainRepair.SourceSandbox = () => owner._hostProcess?.SandboxState;
             domainRepair.ReportWritten = package => owner.Events.PulseKeys("repairs", LiveWindow, "packages", [JsonValue.Create(package)!], "report");
             // Hard rule 6: one store of the user's Fixed verdicts, shown in Tasks → Repairs and Sources → Health (audit A10).
             var repairConfirmations = new AutoSourcarr.Core.Repair.RepairConfirmations(maintenanceRoot);
@@ -993,6 +1001,8 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                 ["method"] = settings.AuthMethod, ["problem"] = SignInProblem,
                 ["fallback"] = settings.AuthMethod == "external" ? settings.AuthFallbackMethod : null,
                 ["gateway"] = settings.AuthMethod == "external" ? AutoSourcarr.Core.Settings.TrustedProxies.GatewayNote(settings.AuthTrustedProxies) : null,
+                // 0.6.0: whether AUTH_PROXY_SECRET is set (never the value); null without external sign-in.
+                ["proxy_secret_configured"] = settings.AuthMethod == "external" ? settings.AuthProxySecret.Trim().Length > 0 : null,
             },
             ["repair_isolation"] = _repairIsolation?.Status(),
             ["main_suwayomi"] = MainSuwayomiHealth(settings),

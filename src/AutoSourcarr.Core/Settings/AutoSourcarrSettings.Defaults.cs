@@ -504,6 +504,12 @@ public sealed partial record AutoSourcarrSettings
     [System.Text.Json.Serialization.JsonPropertyName("auth_local_networks")]
     public string AuthLocalNetworks { get; init; } = "";
 
+    /// <summary>0.6.0: optional shared secret of the trusted proxy (header X-AutoSourcarr-Proxy-Secret). Empty: the address alone
+    /// decides. Set: a request from a trusted address counts as a proxy request only with the matching header.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("auth_proxy_secret")]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string AuthProxySecret { get; init; } = "";
+
     [System.Text.Json.Serialization.JsonPropertyName("auth_reset_owner")]
     public bool AuthResetOwner { get; init; }
 
@@ -678,6 +684,7 @@ public sealed partial record AutoSourcarrSettings
         new("AUTH_TRUSTED_PROXIES", nameof(AuthTrustedProxies), SettingKind.Text, false, []),
         new("AUTH_FALLBACK_METHOD", nameof(AuthFallbackMethod), SettingKind.Text, false, ["none", "forms"]),
         new("AUTH_LOCAL_NETWORKS", nameof(AuthLocalNetworks), SettingKind.Text, false, []),
+        new("AUTH_PROXY_SECRET", nameof(AuthProxySecret), SettingKind.Text, true, []),
         new("AUTH_RESET_OWNER", nameof(AuthResetOwner), SettingKind.Boolean, false, []),
     ];
 }

@@ -105,14 +105,14 @@ internal static class LibraryDownloadsV1Endpoints
         group.MapPost("/library/{entryId}/download", (Func<HttpContext, Task<IResult>>)(context => Guard(context, false, async (manager, _) =>
                 Answer(await manager.EnqueueMissingAsync(EntryId(context), ManualDecisionsV1Endpoints.Actor(context), context.RequestAborted).ConfigureAwait(false)))))
             .WithName("downloadLibraryEntry")
-            .WithSummary("Queue every chapter of the work that has no CBZ yet (failed ones are retried); answers queued and remaining.")
+            .WithSummary("Queue every chapter of the work that has no CBZ yet (failed and cancelled ones are retried); answers queued and remaining.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status409Conflict);
 
         group.MapGet("/downloads", (Func<HttpContext, Task<IResult>>)(context => Guard(context, false, (manager, _) =>
                 Task.FromResult(Answer(manager.Queue())))))
             .WithName("getDownloadQueue")
-            .WithSummary("The download queue: state (STARTED or STOPPED), queued chapters in order with source, progress and errors, and its revision.")
+            .WithSummary("The download queue: state (STARTED or STOPPED), queued chapters in order with source, progress and errors, and its revision. Row state: QUEUED, DOWNLOADING, ERROR (failed) or CANCELLED (a person cancelled it in Tasks; not a failure, retry queues it again).")
             .Produces<JsonObject>(StatusCodes.Status200OK);
 
         group.MapPost("/downloads", (Func<HttpContext, Task<IResult>>)(context => Guard(context, true, async (manager, body) =>
@@ -146,7 +146,7 @@ internal static class LibraryDownloadsV1Endpoints
                 return Task.FromResult(Answer(result));
             })))
             .WithName("getActivityHistory")
-            .WithSummary("Finished general tasks (up to 300, seven days; query offset and limit) plus one page of 50 download events (downloaded, failed, removed), newest first; query downloads_before = downloads.next_before continues (page-first, no count).")
+            .WithSummary("Finished general tasks (up to 300, seven days; query offset and limit) plus one page of 50 download events (downloaded, failed, cancelled, removed), newest first; query downloads_before = downloads.next_before continues (page-first, no count).")
             .Produces<JsonObject>(StatusCodes.Status200OK);
     }
 

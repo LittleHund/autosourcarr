@@ -51,10 +51,15 @@ public static class SourceFailures
             return (int)Math.Min(int.MaxValue, Math.Max(delay, Math.Truncate((deadline - (now ?? DateTimeOffset.UtcNow)).TotalSeconds) + 1));
         return delay;
     }
+    /// <summary>Lower-case start of the source host's ExtensionApiMismatch message (ExtensionApiMismatch.kt).</summary>
+    public const string ExtensionIncompatibleMarker = "this extension needs a newer autosourcarr";
     private static string Kind(string original, bool deferred, bool timeout, int? status)
     {
         var text = original.ToLowerInvariant();
         if (deferred || Has(text, "capacity busy", "request deferred before upstream")) return "deferred";
+        // 0.6.0: the source host's ExtensionApiMismatch answer: the installed extension needs a part of the extension API this
+        // version lacks. It says nothing about the website (hard rule 3 spirit), so it is its own kind, checked before the others.
+        if (Has(text, ExtensionIncompatibleMarker)) return "extension_incompatible";
         if (Has(text, "captcha", "cloudflare challenge", "cloudflare protection", "cf-chl-", "challenge-platform", "cloudflarebypassexception", "failed to bypass cloudflare", "cloudflare bypass currently disabled", "human verification")) return "captcha";
         if (status == 429 || Has(text, "too many requests", "rate limit")) return "rate_limit";
         if (status == 403 || Has(text, "web application firewall", "waf block")) return "access_denied";
@@ -73,6 +78,8 @@ public static class SourceFailures
             "access_denied" => $"{name} denied access. Inspect this source in WebView; a WAF or access restriction may require manual action.",
             "origin_unavailable" => $"{name} website origin is unavailable (HTTP {status}); retry later or use another source.",
             "timeout" => $"{name} lookup timed out; other enabled sources can still be searched.",
+            // The host's sentence names the missing class or member; it is shown as it is.
+            "extension_incompatible" => $"{name}: {ShortError(text)}",
             _ => $"{name} lookup failed: {ShortError(text)}"
         };
     }

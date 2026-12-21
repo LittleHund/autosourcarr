@@ -47,7 +47,7 @@ public static class SettingsSchema
     public static IReadOnlySet<string> OwnerOnly { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         "ADMIN_TOKEN", "AUTH_METHOD", "AUTH_TRUSTED_PROXIES", "AUTH_ADMIN_GROUPS", "AUTH_GUEST_GROUPS", "AUTH_OWNER_EXTERNAL_USER",
-        "AUTHELIA_USER_HEADER", "AUTH_GROUPS_HEADER", "AUTH_FALLBACK_METHOD", "AUTH_LOCAL_NETWORKS",
+        "AUTHELIA_USER_HEADER", "AUTH_GROUPS_HEADER", "AUTH_FALLBACK_METHOD", "AUTH_LOCAL_NETWORKS", "AUTH_PROXY_SECRET",
     };
 
     /// <summary>Wizard-only fields that are not AutoSourcarr settings (EXTENSION_STORES lives in the source_host section).</summary>

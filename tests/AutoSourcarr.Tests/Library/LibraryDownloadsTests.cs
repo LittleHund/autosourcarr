@@ -505,7 +505,7 @@ public static class LibraryDownloadsTests
             Check.Equal(0, Directory.GetDirectories(setup.Options.StagingRoot).Length);
             setup.Manager.EnqueueMissingAsync(entry, Person).GetAwaiter().GetResult();
             Check.True(SpinWait.SpinUntil(() => setup.Pages.Fetched.Any(page => page.Chapter == 901), TimeSpan.FromSeconds(10)), "the lane started");
-            // A person's Cancel of the lane's task: that chapter stops (failed, Retry available); the lane goes on with the rest.
+            // A person's Cancel of the lane's task: that chapter stops (cancelled, Retry available); the lane goes on with the rest.
             var lane = setup.Jobs.Snapshot()["running"]!.AsArray().Single()!["id"]!.GetValue<string>();
             Check.True(setup.Tasks.RequestCancelAsync(lane).GetAwaiter().GetResult(), "the lane is cancellable");
             Check.True(SpinWait.SpinUntil(() => setup.Pages.Fetched.Any(page => page.Chapter == 902), TimeSpan.FromSeconds(10)), "the lane started again");
@@ -517,10 +517,21 @@ public static class LibraryDownloadsTests
             setup.WaitIdle();
             var failed = setup.Manager.Queue()["queue"]!.AsArray().Single()!;
             Check.Equal(901L, failed["chapter"]!["id"]!.GetValue<long>());
-            Check.Equal("ERROR", failed["state"]!.GetValue<string>());
+            // 0.6.0 (owner decision 2026-12-21): its own state "cancelled", not a failure: no failed history event.
+            Check.Equal("CANCELLED", failed["state"]!.GetValue<string>());
             Check.True(failed["error"]!.GetValue<string>().Contains("cancelled", StringComparison.Ordinal), failed.ToJsonString());
+            Check.Equal(LibraryStore.CancelledState, setup.Store.Queued(901)!.State);
+            var events = setup.Store.DownloadHistory(0, 10)["items"]!.AsArray().Select(item => item!["event"]!.GetValue<string>()).ToArray();
+            Check.True(events.Contains("cancelled") && !events.Contains("failed"), "history: " + string.Join(",", events));
+            Check.True(!Directory.Exists(Path.Combine(setup.Options.StagingRoot, "901")), "cancelled chapter staging removed");
             Check.True(setup.Store.Downloaded(entry).ContainsKey(902) && setup.Store.Downloaded(entry).ContainsKey(903), "the rest was downloaded");
-            // Monitoring does not start the cancelled chapter again; the owner's Retry does.
+            // Kept across a restart (the recovery only touches "downloading" rows), and monitoring never starts the cancelled
+            // chapter again, however old the cancel is; the owner's Retry does.
+            setup.Store.ResetInterrupted();
+            Check.Equal(LibraryStore.CancelledState, setup.Store.Queued(901)!.State);
+            Check.True(setup.Store.HeldChapters(entry).Contains(901), "held from monitoring");
+            setup.Database.Write(DatabaseFile.Catalog, c => c.Execute("UPDATE download_queue SET updated_at=$at WHERE chapter_id=901",
+                ("$at", AutoSourcarr.Core.Jobs.DueScheduler.Iso(DateTimeOffset.UtcNow.AddDays(-30)))));
             Check.Equal(0, setup.Manager.EnqueueMissingAsync(entry, DecisionActor.Automatic, automatic: true).GetAwaiter().GetResult()["queued"]!.GetValue<int>());
             setup.Manager.QueueActionAsync("retry", setup.Manager.Queue()["revision"]!.GetValue<string>(), 901, null, Person).GetAwaiter().GetResult();
             setup.WaitIdle();

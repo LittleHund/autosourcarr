@@ -38,7 +38,8 @@ public sealed record AutoRepairOptions
 /// REP-6 automatic orphan repair (opt-in through the source maintenance watch switch). Once a day, and on demand, a
 /// pass collects installed packages whose sources failed their health check or that are installed orphans; for each
 /// one whose old website address now redirects to a different site it runs the domain repair on the discovery path
-/// (no explicit new host). At most <see cref="AutoRepairOptions.MaxPerPass"/> packages per pass, a package attempted in
+/// (no explicit new host; 0.6.0: only when the new site shares the old one's name, any other target is a proposal the
+/// owner confirms by starting the repair with that address). At most <see cref="AutoRepairOptions.MaxPerPass"/> packages per pass, a package attempted in
 /// the last seven days is skipped, two passes never run at once and every pass ends in a summary. State lives in
 /// &lt;maintenance&gt;/auto-repair.json. <see cref="RunAsync"/> is the background loop: it never throws and ends when
 /// its token is cancelled.
@@ -251,6 +252,8 @@ public sealed class AutoRepairWatcher
         var summary = new JsonObject { ["kind"] = "auto-repair-pass", ["started_at"] = Now(), ["state"] = "running" };
         var results = new JsonArray(); var recent = new JsonArray(); var notMoved = new JsonArray(); var unobserved = new JsonArray();
         summary["results"] = results; summary["skipped_recent"] = recent; summary["not_moved"] = notMoved; summary["observation_failed"] = unobserved;
+        // 0.6.0: moves to a site with another name, left for the owner to confirm (Tasks → Repairs); nothing was installed.
+        var proposals = new JsonArray(); summary["needs_confirmation"] = proposals;
         if (StateProblem() is { } problem)
             return Finish(summary, "failed", "The automatic repair state cannot be read (" + problem + "); no package was attempted, so nothing is retried without its skip window.");
         IReadOnlyList<AutoRepairCandidate> candidates;
@@ -304,12 +307,21 @@ public sealed class AutoRepairWatcher
             string state, message;
             try
             {
-                var attemptOptions = new DomainRepairOptions(OldHost: oldHost);
+                // 0.6.0 (audit 06 #5): unattended, only a redirect to a site of the same name is followed. The repair itself
+                // decides on its own observation (this pass's observation is an earlier request) and records any other
+                // target as a proposal in its report and task; nothing is installed for it.
+                var attemptOptions = new DomainRepairOptions(OldHost: oldHost, RequireSharedNameLabel: true);
                 var report = _runner is null
                     ? await _repair(package, attemptOptions, null, cancellationToken).ConfigureAwait(false)
                     : await _runner(package, (progress, token) => _repair(package, attemptOptions, progress, token), cancellationToken).ConfigureAwait(false);
                 state = SourceResponseContract.Text(report["state"]); message = SourceResponseContract.Text(report["message"]);
                 if (report["new_host"] is JsonValue repairedHost) entry["new_host"] = repairedHost.DeepClone();
+                if (SourceResponseContract.Text(report["reason"]) == "name_label_differs")
+                {
+                    entry["reason_refused"] = "name_label_differs"; entry["needs_confirmation"] = true;
+                    entry["proposed_new_host"] = report["proposed_new_host"]?.DeepClone();
+                    proposals.Add(new JsonObject { ["package"] = package, ["old_host"] = oldHost, ["proposed_new_host"] = report["proposed_new_host"]?.DeepClone() });
+                }
                 if (state.Length == 0) state = "failed";
             }
             catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -326,6 +338,7 @@ public sealed class AutoRepairWatcher
         var text = attempted == 0
             ? packages.Count == 0 ? "No failing or orphaned installed sources." : "No failing source has moved to a new address."
             : repaired.ToString(CultureInfo.InvariantCulture) + " of " + attempted.ToString(CultureInfo.InvariantCulture) + " moved source(s) repaired.";
+        if (proposals.Count != 0) text += " " + proposals.Count.ToString(CultureInfo.InvariantCulture) + " source(s) redirect to a site with a different name: nothing was installed; confirm the new address under Tasks \u2192 Repairs.";
         if (unobserved.Count != 0) text += " " + unobserved.Count.ToString(CultureInfo.InvariantCulture) + " source website(s) could not be observed, so whether they moved is unknown.";
         if (summary["stopped"] is JsonValue stopped) text += " " + stopped.ToString();
         return Finish(summary, summary["stopped"] is null ? "done" : "failed", text);

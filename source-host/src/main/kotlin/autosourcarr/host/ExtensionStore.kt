@@ -45,6 +45,9 @@ class ExtensionStore(
         }
     }
     private val installed = linkedMapOf<String, InstalledExtension>()
+
+    // 0.6.0: per package, the sources its last load left out (see load and loadNote).
+    private val skippedSources = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val index = File(root, "installed.json")
 
     // Set when installed.json could not be read: nothing may rewrite it from the partial list in memory (every other
@@ -143,10 +146,15 @@ class ExtensionStore(
         val pkg = info.packageName
         val features = info.reqFeatures.orEmpty().mapNotNull { it.name }
         if (PackageTools.EXTENSION_FEATURE !in features) throw IllegalArgumentException("This file is not a Tachiyomi extension")
-        val libVersion = info.versionName.substringBeforeLast('.').toDouble()
-        if (libVersion < PackageTools.LIB_VERSION_MIN || libVersion > PackageTools.LIB_VERSION_MAX) {
+        // 0.6.0: only a library older than the host knows is refused. A newer one is loaded anyway (owner decision
+        // 2026-12-21) with a note (loadNote); when it needs a part the host lacks, loading or the call says which.
+        // Compared as integers: "1.10" is newer than "1.6", which the decimal comparison used before got wrong.
+        val libVersion = info.versionName.substringBeforeLast('.')
+        val libMajor = libVersion.substringBefore('.').toIntOrNull()
+        val libMinor = libVersion.substringAfter('.', "").toIntOrNull()
+        if (libMajor == null || libMinor == null || libMajor < LIB_MAJOR_KNOWN || (libMajor == LIB_MAJOR_KNOWN && libMinor < LIB_MINOR_OLDEST)) {
             throw IllegalArgumentException(
-                "Extension library $libVersion is not supported (${PackageTools.LIB_VERSION_MIN} to ${PackageTools.LIB_VERSION_MAX})",
+                "Extension library $libVersion is not supported ($LIB_MAJOR_KNOWN.$LIB_MINOR_OLDEST or newer)",
             )
         }
         val meta = info.applicationInfo.metaData
@@ -317,6 +325,7 @@ class ExtensionStore(
         }
 
     private fun unload(extension: InstalledExtension) {
+        skippedSources.remove(extension.pkg)
         SourceRegistry.unregisterPackage(extension.pkg)
         PackageTools.jarLoaderMap.remove(File(root, extension.jar).toPath().absolutePathString())?.close()
     }
@@ -327,16 +336,74 @@ class ExtensionStore(
         className: String,
         contentWarning: Int,
     ): List<Long> {
-        val instance = runBlocking { PackageTools.loadExtensionSources(jar, className) }
+        // 0.6.0: a class or member the host lacks surfaces here as a linkage error (an Error) or inside the reflection
+        // exception of the constructor call. It becomes the clear "needs a newer AutoSourcarr" load error; other
+        // failures pass unchanged. Only these kinds are caught: never out of memory or a stack overflow.
         val sources: List<Source> =
-            when (instance) {
-                is Source -> listOf(instance)
-                is SourceFactory -> instance.createSources()
-                else -> throw IllegalStateException("Unknown source class type ${instance.javaClass.name}")
+            try {
+                when (val instance = runBlocking { PackageTools.loadExtensionSources(jar, className) }) {
+                    is Source -> listOf(instance)
+                    is SourceFactory -> instance.createSources()
+                    else -> throw IllegalStateException("Unknown source class type ${instance.javaClass.name}")
+                }
+            } catch (error: ClassNotFoundException) {
+                // The extension's own entry class is not an API part.
+                if (error.message == className) throw IllegalStateException("The extension jar does not contain its source class $className", error)
+                throw ExtensionApiMismatch.of(error) ?: error
+            } catch (error: ReflectiveOperationException) {
+                throw ExtensionApiMismatch.of(error) ?: error
+            } catch (error: LinkageError) {
+                throw ExtensionApiMismatch.of(error) ?: error
             }
+        // 0.6.0: one source of a multi-source extension that cannot be read (its id, name or language fails) is left out
+        // with a note; the others are registered. When none is usable the first failure is the load error.
+        val usable = mutableListOf<Pair<Long, Source>>()
+        val skipped = mutableListOf<String>()
+        var firstFailure: Throwable? = null
+        for (source in sources) {
+            val failure: Throwable =
+                try {
+                    val id = source.id
+                    val label = "${source.name} (${source.lang})"
+                    usable += id to source
+                    logger.debug { "Loaded source $label of $pkg" }
+                    continue
+                } catch (error: LinkageError) {
+                    ExtensionApiMismatch.of(error) ?: error
+                } catch (error: RuntimeException) {
+                    error
+                }
+            logger.warn(failure) { "A source of $pkg (${source.javaClass.name}) could not be loaded" }
+            skipped += "${source.javaClass.simpleName}: ${failure.message ?: failure.javaClass.simpleName}"
+            if (firstFailure == null) firstFailure = failure
+        }
+        if (usable.isEmpty()) firstFailure?.let { throw it }
         SourceRegistry.unregisterPackage(pkg)
-        sources.forEach { SourceRegistry.register(it, pkg, contentWarning) }
-        return sources.map { it.id }
+        usable.forEach { (_, source) -> SourceRegistry.register(source, pkg, contentWarning) }
+        if (skipped.isEmpty()) {
+            skippedSources.remove(pkg)
+        } else {
+            skippedSources[pkg] = "${skipped.size} of ${sources.size} sources not loaded: ${skipped.take(3).joinToString("; ")}".take(600)
+        }
+        return usable.map { it.first }
+    }
+
+    /**
+     * 0.6.0: what a person should know about an extension that did load: it declares a newer extension library than
+     * this host knows, or some of its sources were left out. Null when there is nothing to say. In memory only.
+     */
+    fun loadNote(extension: InstalledExtension): String? {
+        val parts = extension.libVersion.split('.')
+        val major = parts[0].toIntOrNull()
+        val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        val newer =
+            if (major != null && (major > LIB_MAJOR_KNOWN || (major == LIB_MAJOR_KNOWN && minor > LIB_MINOR_KNOWN))) {
+                "Built for extension library ${extension.libVersion}, newer than this AutoSourcarr knows ($LIB_MAJOR_KNOWN.$LIB_MINOR_KNOWN). " +
+                    "It was loaded anyway; a function that needs a newer part will say so."
+            } else {
+                null
+            }
+        return listOfNotNull(newer, skippedSources[extension.pkg]).joinToString(" ").ifEmpty { null }
     }
 
     private fun save() {
@@ -412,5 +479,11 @@ class ExtensionStore(
     private companion object {
         const val MAX_ASSET_BYTES = 32 * 1024 * 1024
         const val MAX_ASSETS_TOTAL_BYTES = 64L * 1024 * 1024
+
+        // 0.6.0: the extension libraries this host was written against, 1.3 to 1.6 (PackageTools.LIB_VERSION_MIN/MAX), as
+        // integers. Older than 1.3 is refused; newer than 1.6 is loaded with a note.
+        const val LIB_MAJOR_KNOWN = 1
+        const val LIB_MINOR_OLDEST = 3
+        const val LIB_MINOR_KNOWN = 6
     }
 }

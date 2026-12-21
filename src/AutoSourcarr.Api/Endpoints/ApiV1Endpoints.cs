@@ -877,7 +877,8 @@ public static class ApiV1Endpoints
         foreach (var (key, value) in changes)
         {
             if (!SettingsSchema.OwnerOnly.Contains(key)) continue;
-            if (key == "ADMIN_TOKEN" || !SettingsSchema.ByKey.TryGetValue(key, out var field)) return key;
+            // 0.6.0: a secret (AUTH_PROXY_SECRET) cannot be compared with the current value here: any change is the owner's.
+            if (key == "ADMIN_TOKEN" || !SettingsSchema.ByKey.TryGetValue(key, out var field) || field.Secret) return key;
             string? normalized;
             try { normalized = SettingsEditor.Normalize(field, value); }
             catch (Exception error) when (error is SettingsValidationException or FormatException or InvalidOperationException) { return key; }

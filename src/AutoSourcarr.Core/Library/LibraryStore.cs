@@ -158,6 +158,10 @@ public sealed class LibraryStore
 
     /// <summary>A chapter the owner took out of the queue: the row stays (hidden) so monitoring does not queue it again.</summary>
     public const string RemovedState = "removed";
+    /// <summary>0.6.0: a download a person cancelled in Tasks. Its own state: listed in the queue, not a failure (no failed
+    /// history row), never queued again by monitoring, queued again by the owner's Retry or Download; the row survives a
+    /// restart like any other. Rows cancelled before 0.6.0 stay "failed" (their text says so).</summary>
+    public const string CancelledState = "cancelled";
     /// <summary>Monitoring gives a failed chapter this many download attempts in all; after that only the owner's Retry or Download does.</summary>
     public const int AutomaticTries = 5;
 
@@ -174,11 +178,11 @@ public sealed class LibraryStore
     }
 
     /// <summary>What an automatic (monitoring) request leaves alone: removed by the owner, or failed and not due again.</summary>
-    private bool Held(DatabaseRow row) => row.Text("state") == RemovedState || row.Text("state") == "failed" && !RetryDue(row);
+    private bool Held(DatabaseRow row) => row.Text("state") is RemovedState or CancelledState || row.Text("state") == "failed" && !RetryDue(row);
 
     /// <summary>The chapters of a work that monitoring does not queue (see <see cref="Enqueue"/>).</summary>
     public IReadOnlySet<long> HeldChapters(long entryId) => database.Read(DatabaseFile.Catalog, c =>
-        c.Query("SELECT chapter_id,state,tries,updated_at FROM download_queue WHERE entry_id=$entry AND state IN ('failed','removed')", ("$entry", entryId))
+        c.Query("SELECT chapter_id,state,tries,updated_at FROM download_queue WHERE entry_id=$entry AND state IN ('failed','removed','cancelled')", ("$entry", entryId))
             .Where(Held).Select(row => row.Integer("chapter_id")).ToHashSet());
 
     /// <summary>
@@ -196,7 +200,7 @@ public sealed class LibraryStore
             var existing = c.Query("SELECT state,tries,updated_at,position FROM download_queue WHERE chapter_id=$chapter", ("$chapter", chapter.ChapterId)).FirstOrDefault();
             if (existing is not null)
             {
-                if (existing.Text("state") is not ("failed" or RemovedState) || automatic && Held(existing)) continue;
+                if (existing.Text("state") is not ("failed" or RemovedState or CancelledState) || automatic && Held(existing)) continue;
                 // A removed chapter comes back at the end of the queue; an automatic retry keeps counting its attempts.
                 c.Execute("UPDATE download_queue SET state='queued',error='',tries=$tries,progress=0,position=$position,entry_id=$entry,source_id=$source,source_name=$name,chapter_json=$json,updated_at=$now WHERE chapter_id=$chapter",
                     ("$tries", automatic ? existing.Integer("tries") : 0), ("$position", existing.Text("state") == RemovedState ? ++position : existing.Integer("position")), ("$entry", entryId),
@@ -257,6 +261,15 @@ public sealed class LibraryStore
         return 0;
     });
 
+    /// <summary>0.6.0: a person cancelled the download (see <see cref="CancelledState"/>); history event "cancelled".</summary>
+    public void Cancel(DownloadItem item, string detail) => database.Write(DatabaseFile.Catalog, c =>
+    {
+        c.Execute("UPDATE download_queue SET state='cancelled',error=$detail,progress=0,updated_at=$now WHERE chapter_id=$chapter",
+            ("$detail", detail), ("$now", Now()), ("$chapter", item.ChapterId));
+        History(c, item.EntryId, item.ChapterId, CancelledState, detail);
+        return 0;
+    });
+
     /// <summary>Restart recovery: anything left "downloading" by a stopped process is queued again.</summary>
     public int ResetInterrupted() => database.Write(DatabaseFile.Catalog, c =>
         c.Execute("UPDATE download_queue SET state='queued',updated_at=$now WHERE state='downloading'", ("$now", Now())));
@@ -289,7 +302,7 @@ public sealed class LibraryStore
     });
 
     public void Retry(long chapterId) => database.Write(DatabaseFile.Catalog, c =>
-        c.Execute("UPDATE download_queue SET state='queued',error='',tries=0,progress=0,updated_at=$now WHERE chapter_id=$chapter AND state='failed'", ("$now", Now()), ("$chapter", chapterId)));
+        c.Execute("UPDATE download_queue SET state='queued',error='',tries=0,progress=0,updated_at=$now WHERE chapter_id=$chapter AND state IN ('failed','cancelled')", ("$now", Now()), ("$chapter", chapterId)));
 
     /// <summary>Moves a chapter to queue index <paramref name="to"/> (0 = first) and renumbers the queue.</summary>
     public void Move(long chapterId, int to) => database.Write(DatabaseFile.Catalog, c =>

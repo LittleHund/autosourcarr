@@ -97,6 +97,11 @@ class HostApi(
             reply(exchange, 400, problem(error.message ?: "Bad request"))
         } catch (error: SourceBackoff.BackedOff) {
             reply(exchange, 503, problem(error.message ?: "Source paused", "SourceBackedOff"))
+        } catch (error: ExtensionApiMismatch) {
+            // 0.6.0: the extension needs a part of the extension API this host lacks. One line; the host keeps running.
+            logger.warn { "Request ${exchange.requestMethod} ${exchange.requestURI.rawPath} failed: ${error.message}" }
+            logger.debug(error) { "Extension API mismatch details" }
+            reply(exchange, 502, problem(error.message ?: "Extension API mismatch", ExtensionApiMismatch.ERROR_TYPE))
         } catch (error: Throwable) {
             val deferred = LocalPacingDeferred.of(error)
             if (deferred != null) {
@@ -622,6 +627,7 @@ class HostApi(
             put("apkName", remote?.apkName)
             put("libVersion", local?.libVersion ?: remote?.libVersion)
             put("loadError", local?.loadError)
+            put("loadNote", local?.let { store.loadNote(it) })
             put("source", buildJsonObject {
                 val nodes =
                     if (local != null) {
@@ -687,8 +693,13 @@ class HostApi(
     private fun preferences(entry: SourceRegistry.Entry): List<Preference> {
         val source = entry.source as? ConfigurableSource ?: return emptyList()
         val screen = PreferenceScreen(Injekt.get<android.app.Application>())
-        screen.sharedPreferences = source.sourcePreferences()
-        source.setupPreferenceScreen(screen)
+        // 0.6.0: extension code outside a counted source call; a missing API part gets the same clear answer.
+        try {
+            screen.sharedPreferences = source.sourcePreferences()
+            source.setupPreferenceScreen(screen)
+        } catch (error: LinkageError) {
+            throw ExtensionApiMismatch.of(error) ?: error
+        }
         return screen.preferences
     }
 

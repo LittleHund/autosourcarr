@@ -42,6 +42,21 @@ public sealed partial class ManualDecisions
 
     private const string RejectedChapters = "SELECT * FROM chapter_candidate_rejections";
 
+    private static readonly (string Table, string Sql)[] LibraryDigest =
+    [
+        ("library_series", "SELECT entry_id FROM library_series WHERE in_library=1"),
+        ("library_tracking", "SELECT entry_id FROM library_tracking WHERE monitored=1"),
+    ];
+
+    /// <summary>0.6.0: the current reset preview token, readable inside a catalogue transaction: the database reset compares
+    /// it with the confirmed preview in the transaction that clears the tables (hard rule 1). Call it before that
+    /// transaction starts (it reads the rejected chapters from the origins file).</summary>
+    internal Func<DatabaseSession, string> ResetTokenReader()
+    {
+        var rejected = _database.Read(DatabaseFile.Origins, o => Digest(o, RejectedChapters));
+        return c => Snapshot(c, ManualResetScope.All, rejected)["preview_token"]!.GetValue<string>();
+    }
+
     private static IEnumerable<(string Key, string Sql, string Label)> CatalogQueries(ManualResetScope scope) => scope switch
     {
         ManualResetScope.Groups =>
@@ -103,6 +118,15 @@ public sealed partial class ManualDecisions
         }
         foreach (var (key, sql, label) in CatalogQueries(scope)) Add(key, label, Digest(c, sql));
         if (scope == ManualResetScope.All) Add("reset_origins.chapter_candidate_rejections", "Rejected chapters", rejected);
+        // 0.6.0: library membership and monitoring belong to the confirmed state too (a full reset clears them): they are
+        // part of the token, not of the counts (the decision reset keeps them). No timestamps, so downloads do not change it.
+        if (scope == ManualResetScope.All)
+            foreach (var (table, sql) in LibraryDigest)
+            {
+                if (c.Scalar("SELECT 1 FROM sqlite_master WHERE type='table' AND name=$p0", P(table)) is null) continue;
+                digest.AppendData(Encoding.UTF8.GetBytes("library." + table));
+                foreach (var row in Digest(c, sql).Rows) digest.AppendData(Encoding.UTF8.GetBytes(row));
+            }
         var revision = Convert.ToHexStringLower(digest.GetHashAndReset());
         return new JsonObject
         {

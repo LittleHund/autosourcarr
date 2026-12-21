@@ -109,7 +109,7 @@
     "/api/v1/activity/history": {
       "get": {
         "operationId": "getActivityHistory",
-        "summary": "Finished general tasks (up to 300, seven days; query offset and limit) plus one page of 50 download events (downloaded, failed, removed), newest first; query downloads_before = downloads.next_before continues (page-first, no count).",
+        "summary": "Finished general tasks (up to 300, seven days; query offset and limit) plus one page of 50 download events (downloaded, failed, cancelled, removed), newest first; query downloads_before = downloads.next_before continues (page-first, no count).",
         "responses": {
           "200": {
             "description": "Success",
@@ -367,7 +367,7 @@
     "/api/v1/auth/status": {
       "get": {
         "operationId": "getAuthStatus",
-        "summary": "Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). Admins also get request: the address this request came from, whether it is a trusted proxy and whether it sent the identity header.",
+        "summary": "Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). Admins also get request: the address this request came from, whether it is a trusted proxy, whether it sent the identity header, and whether a proxy secret (AUTH_PROXY_SECRET) is set and this request carried it (never the value).",
         "responses": {
           "200": {
             "description": "Success",
@@ -2203,7 +2203,7 @@
     "/api/v1/downloads": {
       "get": {
         "operationId": "getDownloadQueue",
-        "summary": "The download queue: state (STARTED or STOPPED), queued chapters in order with source, progress and errors, and its revision.",
+        "summary": "The download queue: state (STARTED or STOPPED), queued chapters in order with source, progress and errors, and its revision. Row state: QUEUED, DOWNLOADING, ERROR (failed) or CANCELLED (a person cancelled it in Tasks; not a failure, retry queues it again).",
         "responses": {
           "200": {
             "description": "Success",
@@ -5518,7 +5518,7 @@
     "/api/v1/library/{entryId}/download": {
       "post": {
         "operationId": "downloadLibraryEntry",
-        "summary": "Queue every chapter of the work that has no CBZ yet (failed ones are retried); answers queued and remaining.",
+        "summary": "Queue every chapter of the work that has no CBZ yet (failed and cancelled ones are retried); answers queued and remaining.",
         "parameters": [
           {
             "name": "entryId",

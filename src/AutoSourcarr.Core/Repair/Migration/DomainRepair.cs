@@ -37,9 +37,12 @@ public sealed class DomainRepairException(int status, string code, string messag
 
 /// <summary>Domain repair inputs: an explicit new host (else the old site's redirect is observed), the old host when the
 /// package's sources use several, a search text for the content check, an http-to-https upgrade, and the content check's
-/// overall deadline (default <see cref="ContentCheck.DefaultDeadline"/>, kept shorter than the repair job's stall timeout).</summary>
+/// overall deadline (default <see cref="ContentCheck.DefaultDeadline"/>, kept shorter than the repair job's stall timeout).
+/// 0.6.0 (audit 06 #5): <paramref name="RequireSharedNameLabel"/> (unattended runs) refuses an observed redirect to a site
+/// whose name differs from the old one (reason name_label_differs, the address in proposed_new_host): nothing is installed
+/// until a person starts the repair with that address.</summary>
 public sealed record DomainRepairOptions(string? NewHost = null, string? OldHost = null, string? Query = null, bool UpgradeToHttps = false,
-    TimeSpan? ContentDeadline = null);
+    TimeSpan? ContentDeadline = null, bool RequireSharedNameLabel = false);
 
 /// <summary>
 /// Phase 6e domain repair of one installed extension:
@@ -64,6 +67,10 @@ public sealed class DomainRepair
 {
     /// <summary>Raised with the package after a repair report was written (live UI topic <c>repairs</c>).</summary>
     public Action<string>? ReportWritten { get; set; }
+    /// <summary>0.6.0 (audit 06 #6): what the source host runs under now. Every repair and rollback report carries it as
+    /// source_host_sandbox (sandboxed or not, and why), so the owner sees what the repaired code ran under. Reporting
+    /// only: a repair is not refused for it.</summary>
+    public Func<Sources.Runtime.SourceHostSandboxState?>? SourceSandbox { get; set; }
 
     public const int KeptPerPackage = 5;
     private static readonly Regex Package = new(@"\A[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){1,20}\z", RegexOptions.CultureInvariant);
@@ -150,7 +157,8 @@ public sealed class DomainRepair
     }
 
     /// <summary>True when both hosts share their name label (the label before the public suffix, e.g. "mangasite" in
-    /// mangasite.com and www.mangasite.net). Informational: the content check decides.</summary>
+    /// mangasite.com and www.mangasite.net). Informational for a repair a person started (the content check decides);
+    /// required for an unattended one (<see cref="DomainRepairOptions.RequireSharedNameLabel"/>).</summary>
     public static bool SharesNameLabel(string first, string second)
     {
         static string Label(string host)
@@ -302,6 +310,7 @@ public sealed class DomainRepair
             ["kind"] = "domain-repair", ["package"] = packageName, ["started_at"] = Now(), ["state"] = "running",
             ["requested_new_host"] = options.NewHost, ["requested_old_host"] = options.OldHost,
         };
+        NoteSandbox(report);
         if (!_changing.TryAdd(packageName, 0))
         {
             // Not saved: the running repair owns the package's last report.
@@ -328,6 +337,9 @@ public sealed class DomainRepair
         }
         JsonObject Finish(string state, string message)
         {
+            // 0.6.0 (audit 06 #6): once the repaired jar went to the host its code ran there; say so when that host has no sandbox.
+            if (marked && NoteSandbox(report)["source_host_sandbox"] is JsonObject { } sandbox && SourceResponseContract.Text(sandbox["state"]) == "unsandboxed")
+                message += " Note: the source host runs without a sandbox (" + SourceResponseContract.Text(sandbox["reason"]) + "), so the repaired source code ran unsandboxed.";
             report["state"] = state; report["message"] = message; report["finished_at"] = Now();
             if (state is "refused" or "failed" or "rolled_back" && previous is not null
                 && (jarSha.Length == 0 || SameSha(SourceResponseContract.Text(previous["installed_sha256"]), jarSha)))
@@ -432,7 +444,16 @@ public sealed class DomainRepair
                 if (final.StartsWith("https://", StringComparison.Ordinal) && oldBase.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) upgrade = true;
                 report["address_basis"] = "observed-redirect";
                 // A different name is allowed (sites rename when they move) but only the content check can accept it.
-                report["shares_name_label"] = SharesNameLabel(oldHost, newHost);
+                var sharesName = SharesNameLabel(oldHost, newHost);
+                report["shares_name_label"] = sharesName;
+                // 0.6.0 (audit 06 #5): an expired domain can redirect to a look-alike that serves manga and passes the content
+                // check. Unattended, that is too little evidence to install: the address becomes a proposal for the owner.
+                if (options.RequireSharedNameLabel && !sharesName)
+                {
+                    report["reason"] = "name_label_differs"; report["proposed_new_host"] = newHost; report["needs_confirmation"] = true;
+                    return Finish("refused", "Nothing was installed: " + oldHost + " now redirects to " + newHost + ", a site with a different name, and an automatic repair does not follow that on its own. "
+                        + "If the source really moved there, start a repair of " + packageName + " under Tasks \u2192 Repairs with the new address " + newHost + ".");
+                }
             }
             report["new_host"] = newHost;
 
@@ -546,7 +567,7 @@ public sealed class DomainRepair
         if (keptSha is not null && !Digest.IsMatch(keptSha)) throw new DomainRepairException(400, "invalid_sha", "A kept jar is named by its sha256.");
         if (!_changing.TryAdd(packageName, 0))
             throw new DomainRepairException(409, "busy", "A repair or rollback of " + packageName + " is already running.");
-        var report = new JsonObject { ["kind"] = "domain-repair-rollback", ["package"] = packageName, ["started_at"] = Now() };
+        var report = NoteSandbox(new JsonObject { ["kind"] = "domain-repair-rollback", ["package"] = packageName, ["started_at"] = Now() });
         var locked = false;
         try
         {
@@ -799,8 +820,25 @@ public sealed class DomainRepair
 
     // ------------------------------------------------------------------ helpers
 
+    /// <summary>Writes source_host_sandbox into the report (the state at this moment).</summary>
+    private JsonObject NoteSandbox(JsonObject report)
+    {
+        Sources.Runtime.SourceHostSandboxState? state = null;
+        try { state = SourceSandbox?.Invoke(); }
+        catch (Exception) { }
+        var note = state?.Json() ?? new JsonObject
+        {
+            ["state"] = "unknown", ["reason"] = "not-reported",
+            ["message"] = "This host did not report what the source host runs under.",
+        };
+        note["sandboxed"] = state?.Sandboxed ?? false;
+        report["source_host_sandbox"] = note;
+        return report;
+    }
+
     private void SaveReport(string packageName, JsonObject report)
     {
+        NoteSandbox(report);
         ConfigFiles.WriteAtomic(ReportPath(packageName), Encoding.UTF8.GetBytes(report.ToJsonString(Indented)));
         ReportWritten?.Invoke(packageName);
     }

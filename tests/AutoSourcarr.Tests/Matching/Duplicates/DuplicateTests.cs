@@ -72,7 +72,26 @@ public static class DuplicateTests
             Check.True(!gate.Decide(S(["First Love"]), S(["First Love"])).Eligible, "generic exact titles are not proof");
             var trusted = S(["Generic"]); trusted["identity_details"] = new JsonArray(new JsonObject { ["provider"] = "anilist", ["external_id"] = "7", ["match_type"] = "manual", ["locked"] = true });
             var other = S(["Other Name"], "Different Person"); other["identity_details"] = trusted["identity_details"]!.DeepClone();
-            Check.True(gate.Decide(trusted, other).Eligible, "a locked/manual shared identity is trusted proof");
+            // 0.6.0 (owner decision 2026-12-21, hard rule 2): a trusted identity alone no longer merges; the titles must reach
+            // the 0.94 floor and pass the sequel-number check. A pair that fails keeps the shared identity as review evidence.
+            var refused = gate.Decide(trusted, other);
+            Check.True(!refused.Eligible && refused.Reason.Contains("needs review", StringComparison.Ordinal), "a trusted identity with unlike titles goes to review: " + refused.Reason);
+            Check.Equal("[[\"anilist\",\"7\"]]", refused.Evidence["trusted_shared_identities"]!.ToJsonString());
+            var same = S(["Generic"], "Different Person"); same["identity_details"] = trusted["identity_details"]!.DeepClone();
+            var allowed = gate.Decide(trusted, same);
+            Check.True(allowed.Eligible && allowed.Reason.StartsWith("trusted shared anilist identity 7", StringComparison.Ordinal), "a trusted identity with a title at the floor merges, creators aside: " + allowed.Reason);
+            var near = S(["The Long Journey Home!"], "Different Person"); near["identity_details"] = trusted["identity_details"]!.DeepClone();
+            var longer = S(["The Long Journey Home"]); longer["identity_details"] = trusted["identity_details"]!.DeepClone();
+            Check.True(gate.Decide(longer, near).Eligible, "a trusted identity with a punctuation variant merges");
+            var sequel = S(["The Long Journey Home 2"]); sequel["identity_details"] = trusted["identity_details"]!.DeepClone();
+            var part = S(["The Long Journey Home 3"]); part["identity_details"] = trusted["identity_details"]!.DeepClone();
+            Check.True(!gate.Decide(sequel, part).Eligible, "a trusted identity never merges different sequel numbers");
+            foreach (var kind in new[] { "source-exact", "manual-search" })
+            {
+                var a = S(["Generic"]); a["identity_details"] = new JsonArray(new JsonObject { ["provider"] = "mal", ["external_id"] = "9", ["match_type"] = kind });
+                var b = S(["Entirely Unrelated Words"]); b["identity_details"] = a["identity_details"]!.DeepClone();
+                Check.True(!gate.Decide(a, b).Eligible, kind + " identity with unlike titles is not merged");
+            }
             Check.True(!gate.Decide(S(["The Long Journey Home"], "A, B"), S(["The Long Journey Home"], "A, C")).Eligible, "two adaptations with different artists never merge");
             // Hard rule 2 / owner decision C (2026-11-04: the sweep too): a title alone never merges automatically. Exact
             // titles need agreeing creators; a summary, an exact cover or a shared identity are the other corroborations.

@@ -63,8 +63,8 @@ outside the Docker network appears to come from (published ports, the Docker hos
   and sign in as anyone. Then do not publish the port (or bind it to `127.0.0.1` on the host), or list the proxy
   container's own address instead.
 - An installed extension runs inside the container and can reach the published port through the gateway, so it could
-  send the identity header too. Trust the gateway only with extensions you trust; listing the proxy container's own
-  address does not have this weakness.
+  send the identity header too. Trust the gateway only with extensions you trust, or set a proxy secret (next
+  section), which closes this weakness; listing the proxy container's own address does not have it either.
 - Wrong with host networking (`network_mode: host`): the gateway is your router.
 
 A proxy in a container on the same Docker network as AutoSourcarr (the usual Nginx Proxy Manager setup with
@@ -74,6 +74,40 @@ To see what to trust, open `/api/v1/auth/status` as an administrator (or with th
 `request.address` is the address the request came from as AutoSourcarr sees it, `request.trusted_proxy` whether it
 is trusted and `request.identity_header_sent` whether the user header arrived. Visitors never get these fields, and
 the header's value is never shown.
+
+### Optional proxy secret (0.6.0)
+
+By default a request counts as "from the proxy" by its address alone. `AUTH_PROXY_SECRET` adds a second proof: a
+value only your reverse proxy knows, sent in the header `X-AutoSourcarr-Proxy-Secret`.
+
+| `AUTH_PROXY_SECRET` | A request from a trusted address |
+|---|---|
+| empty (default) | is the proxy; nothing changes |
+| set, header matches | is the proxy: `Remote-User`, `Remote-Groups` and `X-Forwarded-For` are read |
+| set, header missing or wrong | is treated exactly like a request from any other address: identity headers are ignored; it is refused, or gets the login page with `AUTH_FALLBACK_METHOD=forms` |
+
+This closes the weakness of `gateway` and of a whole trusted network: an installed extension or another container
+can reach AutoSourcarr from a trusted address, but does not know the secret.
+
+1. Make a long random value, for example `openssl rand -hex 32` (16 to 256 printable ASCII characters, no double
+   quotes).
+2. In the proxy, add it to every `location` that passes requests to AutoSourcarr (at least `location /`, the one
+   that sets `Remote-User`). In Nginx Proxy Manager that is the proxy host's Advanced tab:
+
+   ```nginx
+   proxy_set_header X-AutoSourcarr-Proxy-Secret "the-value";
+   ```
+
+   `proxy_set_header` replaces whatever a browser sent under that name. Do not add it to the Authelia
+   verification location: Authelia does not need it.
+3. Set `AUTH_PROXY_SECRET` to the same value in AutoSourcarr (Compose environment, or Settings > Security as the
+   owner). Do step 2 first: once the secret is set, the proxy is not believed without the header.
+
+Only the owner can change it, and no page or API shows it again. `/api/v1/auth/status` tells an administrator
+whether it is working: `request.proxy_secret_configured` and `request.proxy_secret_matched` (never the value);
+Status says whether a secret is set. A location without the header still works for the reader API and the
+extension repository (they do not use the proxy's identity), but AutoSourcarr then sees the proxy's address
+instead of the client's for those requests.
 
 ### Opening the app at its LAN address as well (0.6.0)
 
@@ -91,9 +125,10 @@ With external sign-in a request that does not come from a trusted proxy has no u
 - Everyone who can reach the port can then try passwords on the login page; attempts are slowed, refused after too
   many, and written to the security log. `AUTH_LOCAL_NETWORKS` (for example `192.168.1.0/24`) limits the login
   page to those addresses; others are refused as before.
-- A request counts as "from the proxy" by its address alone. If the LAN reaches AutoSourcarr from the same address
+- Without `AUTH_PROXY_SECRET` a request counts as "from the proxy" by its address alone. If the LAN reaches AutoSourcarr from the same address
   as the proxy (for example `gateway` with Docker Desktop or rootless Docker, where every published-port request
-  comes from the gateway), it is treated as the proxy: no login page, and the warning above applies.
+  comes from the gateway), it is treated as the proxy: no login page, and the warning above applies. With the
+  secret set, only the proxy's own requests carry the header, so the LAN gets the login page there too.
 - The default is `none`: nothing changes until you set it.
 
 ## Checking it

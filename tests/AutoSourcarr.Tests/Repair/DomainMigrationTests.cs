@@ -313,6 +313,77 @@ public static class DomainMigrationTests
             Check.Equal("refused", refused["state"]!.GetValue<string>());
         });
 
+        suite.Add("domain repair: an automatic run follows a redirect only to a site of the same name; another name is a proposal and installs nothing", () =>
+        {
+            using var temp = new Sandbox();
+            var original = SampleJar();
+            var host = new FakeHost(original) { ContentWorks = true };
+            var final = "https://lookalike-manga.example/";
+            var repair = new DomainRepair(Path.Combine(temp.Path, "source-maintenance"), host, new SemaphoreSlim(1, 1),
+                (url, _) => Task.FromResult(new JsonObject { ["requested_url"] = url, ["final_url"] = final, ["state"] = "working",
+                    ["redirects"] = new JsonArray((JsonNode?)final) }));
+            var unattended = new DomainRepairOptions(RequireSharedNameLabel: true);
+            var proposal = repair.RunAsync(FakeHost.Package, unattended).GetAwaiter().GetResult();
+            Check.Equal("refused", proposal["state"]!.GetValue<string>());
+            Check.Equal("name_label_differs", proposal["reason"]!.GetValue<string>());
+            Check.Equal("lookalike-manga.example", proposal["proposed_new_host"]!.GetValue<string>());
+            Check.True(proposal["needs_confirmation"]!.GetValue<bool>() && !proposal["shares_name_label"]!.GetValue<bool>(), proposal.ToJsonString());
+            Check.True(proposal["new_host"] is null, "no new host is accepted");
+            Check.True(proposal["message"]!.GetValue<string>().Contains("Nothing was installed", StringComparison.Ordinal)
+                && proposal["message"]!.GetValue<string>().Contains("lookalike-manga.example", StringComparison.Ordinal), proposal["message"]!.GetValue<string>());
+            Check.Equal(0, host.Installs.Count);
+            Check.True(host.Jar.AsSpan().SequenceEqual(original), "the installed jar is untouched");
+            Check.True(!repair.HasPending(FakeHost.Package), "no install was prepared");
+            Check.Equal("name_label_differs", repair.LastReport(FakeHost.Package)!["reason"]!.GetValue<string>());
+
+            // The owner confirms by starting the repair with that address.
+            var confirmed = repair.RunAsync(FakeHost.Package, new DomainRepairOptions(NewHost: "lookalike-manga.example")).GetAwaiter().GetResult();
+            Check.Equal("repaired", confirmed["state"]!.GetValue<string>());
+            Check.Equal("explicit", confirmed["address_basis"]!.GetValue<string>());
+
+            // The same name under another ending is followed unattended.
+            host.Jar = original; var installs = host.Installs.Count;
+            final = "https://www.old.net/";
+            var followed = repair.RunAsync(FakeHost.Package, unattended).GetAwaiter().GetResult();
+            Check.True(followed["state"]!.GetValue<string>() == "repaired", followed.ToJsonString());
+            Check.Equal("www.old.net", followed["new_host"]!.GetValue<string>());
+            Check.True(followed["shares_name_label"]!.GetValue<bool>(), "same name label");
+            Check.Equal(installs + 1, host.Installs.Count);
+        });
+
+        suite.Add("domain repair: every repair and rollback report says what the source host runs under; an unsandboxed host does not refuse the repair", () =>
+        {
+            using var temp = new Sandbox();
+            var original = SampleJar();
+            var host = new FakeHost(original) { ContentWorks = true };
+            var repair = new DomainRepair(Path.Combine(temp.Path, "source-maintenance"), host, new SemaphoreSlim(1, 1));
+            // A host that reports nothing: unknown, never "sandboxed".
+            var silent = repair.RunAsync(FakeHost.Package, new DomainRepairOptions(NewHost: "new-site.example")).GetAwaiter().GetResult();
+            Check.Equal("unknown", silent["source_host_sandbox"]!["state"]!.GetValue<string>());
+            Check.True(!silent["source_host_sandbox"]!["sandboxed"]!.GetValue<bool>(), "unknown is not sandboxed");
+            repair.RollbackAsync(FakeHost.Package).GetAwaiter().GetResult();
+
+            var state = new AutoSourcarr.Core.Sources.Runtime.SourceHostSandboxState("unsandboxed", 0, false, false, null, "sandbox-missing");
+            repair.SourceSandbox = () => state;
+            var open = repair.RunAsync(FakeHost.Package, new DomainRepairOptions(NewHost: "new-site.example")).GetAwaiter().GetResult();
+            Check.True(open["state"]!.GetValue<string>() == "repaired", open.ToJsonString());
+            Check.Equal("unsandboxed", open["source_host_sandbox"]!["state"]!.GetValue<string>());
+            Check.Equal("sandbox-missing", open["source_host_sandbox"]!["reason"]!.GetValue<string>());
+            Check.True(!open["source_host_sandbox"]!["sandboxed"]!.GetValue<bool>(), "not sandboxed");
+            Check.True(open["message"]!.GetValue<string>().Contains("without a sandbox (sandbox-missing)", StringComparison.Ordinal), open["message"]!.GetValue<string>());
+            Check.Equal("unsandboxed", repair.LastReport(FakeHost.Package)!["source_host_sandbox"]!["state"]!.GetValue<string>());
+
+            state = new("sandboxed", 6, true, false, 568, "");
+            var back = repair.RollbackAsync(FakeHost.Package).GetAwaiter().GetResult();
+            Check.Equal("rolled_back", back["state"]!.GetValue<string>());
+            Check.True(back["source_host_sandbox"]!["sandboxed"]!.GetValue<bool>() && back["source_host_sandbox"]!["landlock_abi"]!.GetValue<int>() == 6, back.ToJsonString());
+            // A refusal carries it too, without the note about repaired code (none ran).
+            host.Jar = SampleJar("https://elsewhere.example/api");
+            var refused = repair.RunAsync(FakeHost.Package, new DomainRepairOptions(NewHost: "new-site.example")).GetAwaiter().GetResult();
+            Check.Equal("refused", refused["state"]!.GetValue<string>());
+            Check.Equal("sandboxed", refused["source_host_sandbox"]!["state"]!.GetValue<string>());
+        });
+
         suite.Add("domain repair: SRC-8 a maintained version in a configured repository refuses the repair", () =>
         {
             using var temp = new Sandbox();

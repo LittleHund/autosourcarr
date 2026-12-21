@@ -27,9 +27,12 @@ public static class TrustedProxies
         + "appears to come from (published ports, the Docker host itself). So gateway is right when your reverse proxy runs on the Docker host or reaches "
         + "the app through its published port, and wrong when anyone you do not trust can reach the published port directly: they could send the "
         + "identity header themselves and sign in as anyone. That includes an installed extension, which runs inside this container and can reach "
-        + "the published port through the gateway: trust the gateway only with extensions you trust. With host networking the gateway is your router: do not use the keyword there.";
+        + "the published port through the gateway: trust the gateway only with extensions you trust, or set AUTH_PROXY_SECRET and make your proxy send it "
+        + "(header X-AutoSourcarr-Proxy-Secret), which closes this weakness: an extension does not know the secret. With host networking the gateway is your router: do not use the keyword there.";
     public const string GatewayUnknownMessage = "AUTH_TRUSTED_PROXIES says gateway, but this system's default gateway could not be read "
         + "(/proc/net/route, Linux only), so the word matches nothing. Enter the reverse proxy's address instead.";
+    /// <summary>0.6.0: the fixed header a trusted proxy sends AUTH_PROXY_SECRET in. Its value is never logged or answered.</summary>
+    public const string SecretHeader = "X-AutoSourcarr-Proxy-Secret";
     private static readonly Lock Gate = new();
     private static readonly Lazy<IPAddress?> GatewayOnce = new(ReadGateway);
 

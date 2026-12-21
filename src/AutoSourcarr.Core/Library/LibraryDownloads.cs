@@ -152,7 +152,7 @@ public sealed class LibraryDownloads : IAsyncDisposable
         {
             rows.Add(new System.Text.Json.Nodes.JsonObject
             {
-                ["state"] = item.State switch { "downloading" => "DOWNLOADING", "failed" => "ERROR", _ => "QUEUED" },
+                ["state"] = item.State switch { "downloading" => "DOWNLOADING", "failed" => "ERROR", LibraryStore.CancelledState => "CANCELLED", _ => "QUEUED" },
                 ["progress"] = item.Progress, ["tries"] = item.Tries, ["position"] = position++, ["error"] = item.Error,
                 ["source"] = new System.Text.Json.Nodes.JsonObject { ["id"] = item.SourceId, ["name"] = item.SourceName },
                 ["chapter"] = new System.Text.Json.Nodes.JsonObject
@@ -230,9 +230,9 @@ public sealed class LibraryDownloads : IAsyncDisposable
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 // 0.6.0: the lane starts again after any stop, so a person's Cancel (Tasks) now stops this chapter itself:
-                // it stays in the queue as failed until the owner retries it. A chapter the watchdog had to stop three times
+                // it stays in the queue as cancelled (its own state, not a failure) until the owner retries it. A chapter the watchdog had to stop three times
                 // fails too instead of freezing the lane for ever. Every other stop (pause, shutdown, reset) resumes it.
-                if (job.CancelledByUser) { _store.Fail(item, "Download cancelled in Tasks; Retry queues it again", final: true); DropStaging(item.ChapterId); }
+                if (job.CancelledByUser) { _store.Cancel(item, "Download cancelled in Tasks; Retry queues it again"); DropStaging(item.ChapterId); }
                 else if (job.CancellationToken.IsCancellationRequested && !_jobs.Paused && _stops.AddOrUpdate(item.ChapterId, 1, (_, count) => count + 1) >= 3)
                 {
                     _stops.TryRemove(item.ChapterId, out _);

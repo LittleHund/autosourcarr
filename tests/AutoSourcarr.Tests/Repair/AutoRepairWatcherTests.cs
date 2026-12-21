@@ -189,6 +189,43 @@ public static class AutoRepairWatcherTests
             finally { queue.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         });
 
+        suite.Add("auto repair: the watcher asks for a shared name; a move to another name is a proposal in the summary and a finished task, not a repair", () =>
+        {
+            using var temp = new Sandbox();
+            var tasks = new TaskRegistry();
+            var queue = new JobQueue(tasks);
+            try
+            {
+                var world = new World { Runner = AutoRepairWatcher.JobRunner(queue) };
+                world.Moved.Add("ok.example"); world.Moved.Add("renamed.example");
+                world.Candidates.AddRange([
+                    new(Prefix + "ok", "https://ok.example", "health-failed"),
+                    new(Prefix + "renamed", "https://renamed.example", "orphan"),
+                ]);
+                world.Report = package => package.EndsWith(".renamed", StringComparison.Ordinal)
+                    ? new JsonObject { ["state"] = "refused", ["reason"] = "name_label_differs", ["proposed_new_host"] = "lookalike.example", ["needs_confirmation"] = true, ["message"] = "Nothing was installed: confirm lookalike.example" }
+                    : null;
+                var watcher = world.Watcher(temp.Path);
+                var summary = watcher.RunOnceAsync().GetAwaiter().GetResult();
+                Check.Equal("done", summary["state"]!.GetValue<string>());
+                Check.True(world.Repairs.Count == 2 && world.Repairs.All(run => run.Options.RequireSharedNameLabel && run.Options.NewHost is null), "every automatic run requires a shared name label");
+                Check.Equal(1, summary["repaired"]!.GetValue<int>());
+                var proposal = summary["needs_confirmation"]!.AsArray().OfType<JsonObject>().Single();
+                Check.Equal(Prefix + "renamed", proposal["package"]!.GetValue<string>());
+                Check.Equal("renamed.example", proposal["old_host"]!.GetValue<string>());
+                Check.Equal("lookalike.example", proposal["proposed_new_host"]!.GetValue<string>());
+                Check.True(summary["message"]!.GetValue<string>().Contains("nothing was installed; confirm the new address", StringComparison.Ordinal), summary["message"]!.GetValue<string>());
+                var result = summary["results"]!.AsArray().OfType<JsonObject>().Single(row => row["package"]!.GetValue<string>() == Prefix + "renamed");
+                Check.True(result["needs_confirmation"]!.GetValue<bool>() && result["state"]!.GetValue<string>() == "refused" && result["new_host"] is null, result.ToJsonString());
+                // Tasks → Repairs shows it as a finished automatic task with the message; it is not retried within the skip window.
+                var row = (tasks.Snapshot()["items"] as JsonArray ?? []).OfType<JsonObject>().Single(item => item["context"]?.GetValue<string>() == Prefix + "renamed");
+                Check.Equal("completed", row["state"]!.GetValue<string>());
+                Check.True(row.ToJsonString().Contains("confirm lookalike.example", StringComparison.Ordinal), row.ToJsonString());
+                Check.Equal("refused", watcher.State()["packages"]![Prefix + "renamed"]!["state"]!.GetValue<string>());
+            }
+            finally { queue.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        });
+
         suite.Add("auto repair: a redirect to a parking service is not a move", () =>
         {
             var parked = new JsonObject { ["state"] = "working", ["final_url"] = "https://www.sedoparking.com/old.example", ["redirects"] = new JsonArray() };
@@ -265,6 +302,8 @@ public static class AutoRepairWatcherTests
         public List<string> Observed { get; } = [];
         public List<(string Package, DomainRepairOptions Options)> Repairs { get; } = [];
         public Func<string, string> Outcome { get; set; } = _ => "repaired";
+        /// <summary>A whole repair report for a package (null: the <see cref="Outcome"/> report).</summary>
+        public Func<string, JsonObject?>? Report { get; set; }
         public Func<Task>? Gate { get; set; }
         public Exception? CandidateError { get; set; }
         public CancellationToken RepairToken { get; private set; }
@@ -294,6 +333,7 @@ public static class AutoRepairWatcherTests
                     RepairToken = token;
                     progress?.Invoke("Repairing " + package);
                     if (Gate is { } gate) await gate();
+                    if (Report?.Invoke(package) is { } whole) return whole;
                     return new JsonObject { ["state"] = Outcome(package), ["message"] = "test " + Outcome(package), ["new_host"] = "new.example" };
                 },
                 options, Time, record, Runner);
