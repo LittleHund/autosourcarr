@@ -1,3 +1,7 @@
+## 0.6.1 - YYYY-MM-DD
+
+0.6.1 is in development.
+
 ## 0.6.0 - 2026-12-21
 
 0.6.0 brings a new first-boot setup, a new navigation and look, more metadata providers, sign-in on the LAN next
