@@ -135,6 +135,27 @@ mounts and files, rebuild/redeploy the existing image, and refresh the browser.
 Rebuild the reader extension when the release requires it. Restarting an older
 image alone does not load changed source files.
 
+AutoSourcarr keeps its own backups under **Settings → Backup & restore**, in
+`instance-backups/` of the data folder. A backup is of one of four kinds:
+
+- **Manual**: created there by you, optionally with a passphrase; up to 10, kept
+  until you delete them.
+- **Scheduled** (0.6.1): one a day at a set time when switched on (off by
+  default). After each one, older scheduled backups are deleted so that the newest
+  7 daily and 4 weekly ones remain (the weekly one is Sunday's; a number of
+  monthly ones can be kept too). The numbers, the time and the weekday are set in
+  the same place or with the `BACKUP_SCHEDULE_*` variables in
+  [settings](settings.md). The time follows `TZ`. A run missed while the app was
+  off is made once after the start; it waits while a restore, a reset or another
+  backup runs, and is skipped with a message when the data folder is nearly full.
+  Scheduled backups have no passphrase.
+- **Automatic (before update)** and **Before a restore**: made by the app itself;
+  the newest 3 of each are kept.
+
+Only scheduled backups are removed by the schedule. No backup contains secrets,
+accounts, keys or downloaded chapters, and they are stored next to the data they
+protect: keep a copy elsewhere as well.
+
 Encrypted instance backups are replacement restores for their original application
 version and paths. Restore an older backup using that version first, then upgrade.
 Do not bypass restore checks or open upgraded data with an older application.

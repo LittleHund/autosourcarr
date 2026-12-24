@@ -347,6 +347,9 @@ public sealed partial class SettingsEditor
                     throw new SettingsValidationException(field.Label + ": enter a " + (field.Type == "integer" ? "whole " : "") + "number.");
                 if ((field.Minimum is { } minimum && number < minimum) || (field.Maximum is { } maximum && number > maximum))
                     throw new SettingsValidationException(FormattableString.Invariant($"{field.Label}: use {field.Minimum}–{field.Maximum}."));
+                // 0.6.1: the scheduled-backup counts are not wizard fields, so their limits are checked here.
+                if (Backup.BackupScheduleOptions.CountProblem(key, number) is { } count)
+                    throw new SettingsValidationException(count);
                 return field.Type == "integer"
                     ? ((long)number).ToString(CultureInfo.InvariantCulture)
                     : number.ToString("R", CultureInfo.InvariantCulture);
@@ -415,6 +418,9 @@ public sealed partial class SettingsEditor
                 try { _ = TimeZoneInfo.FindSystemTimeZoneById(text); }
                 catch (Exception error) when (error is TimeZoneNotFoundException or InvalidTimeZoneException)
                 { throw new SettingsValidationException("Time zone must be an IANA name such as Europe/Amsterdam."); }
+                break;
+            case "BACKUP_SCHEDULE_TIME":
+                text = Backup.BackupScheduleOptions.NormalizeTime(text) ?? throw new SettingsValidationException(Backup.BackupScheduleOptions.TimeMessage);
                 break;
             case "AUTHELIA_USER_HEADER" or "AUTH_GROUPS_HEADER":
                 if (!HeaderName().IsMatch(text))

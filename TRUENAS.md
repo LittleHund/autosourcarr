@@ -1391,6 +1391,15 @@ Back up the persistent configuration and data locations:
 
 The `project` folder is replaceable from this source bundle, and `python-deps` is disposable/cacheable.
 
+AutoSourcarr also makes its own backups (Settings → Backup & restore) in `instance-backups/` under the data location.
+There are four kinds: manual (up to 10, kept until you delete them), scheduled (0.6.1: one a day when switched on,
+pruned to the newest 7 daily and 4 weekly by default), automatic before an update and before a restore (the newest 3 of
+each). Only scheduled backups are removed by the schedule. Switch it on in Settings → Backup & restore or with
+`BACKUP_SCHEDULE_ENABLED=true` (time, weekday and counts: `BACKUP_SCHEDULE_TIME`, `BACKUP_SCHEDULE_KEEP_DAILY`,
+`BACKUP_SCHEDULE_KEEP_WEEKLY`, `BACKUP_SCHEDULE_WEEKDAY`, `BACKUP_SCHEDULE_KEEP_MONTHLY`; see `docs/settings.md`). These
+files are on the same dataset as the data, so they protect against a bad change, not against losing the pool: keep the
+dataset snapshots or copies above as well. A backup holds no secrets, accounts or downloaded chapters.
+
 ## Troubleshooting
 
 ### AutoSourcarr says source host offline

@@ -196,7 +196,10 @@
   // passphrase is a form field, never a header) uses api() directly; downloads are plain links (streamed by the server).
   const v1=()=>(window.AutoSourcarrApi||globalThis.AutoSourcarrApi).createClient({request:(path,options)=>api(path,options)});
   const when=value=>value?new Date(value).toLocaleString():'unknown time';
-  const kindLabel=kind=>({manual:'Manual',automatic:'Automatic (before update)','pre-restore':'Before a restore'}[kind]||kind);
+  const kindLabel=kind=>({manual:'Manual',scheduled:'Scheduled',automatic:'Automatic (before update)','pre-restore':'Before a restore'}[kind]||kind);
+  // 0.6.1 (SET-10): the kinds the list can show, for the filter (the server names them; this is the order when it does not).
+  const backupKinds=['manual','scheduled','automatic','pre-restore'];
+  let kindFilter='',scheduleFormShown=false;
   const headerToken=()=>{try{return typeof token==='string'&&token?token:'';}catch(_){return '';}};
   function downloadLink(item,label='Download'){
     const url='/api/v1/backups/'+encodeURIComponent(item.id)+'/download';
@@ -215,7 +218,7 @@
   }
   async function openBackups(){
     if(!show('Backup & restore'))return;
-    body.innerHTML='<div id="riBackupNotice"></div><p>A backup is one file with both databases (catalogue, manual decisions, chapter provenance), the settings without secrets, matching/serving/source profiles; optionally also the portable catalogue export (slow on a large catalogue). It can also be shared: secrets, accounts, keys, cookies and downloads are never included.</p><p class="muted">The passphrase is optional (12 to 1024 characters) and never saved; without it the file is not encrypted. An automatic backup is taken before every update or database migration. A restore restarts AutoSourcarr and is applied before the databases open. A running backup can be cancelled in Tasks.</p><label>Backup passphrase (optional)<input id="riBackupPassword" type="password" autocomplete="new-password" minlength="12"/></label><label class="checkLabel"><input id="riBackupShare" type="checkbox"/> Also include the portable catalogue export (slow on a large catalogue)</label><div id="riBackupCreate" class="riToolActions"></div><h3>Saved backups</h3><div id="riBackupList"></div><h3>Restore from a file</h3><label>Backup file<input id="riRestoreFile" type="file" accept=".ascbackup"/></label><label>Its passphrase (if protected)<input id="riRestorePassword" type="password" autocomplete="off"/></label><div id="riRestoreActions" class="riToolActions"></div><div id="riRestorePreview"></div>';
+    body.innerHTML='<div id="riBackupNotice"></div><p>A backup is one file with both databases (catalogue, manual decisions, chapter provenance), the settings without secrets, matching/serving/source profiles; optionally also the portable catalogue export (slow on a large catalogue). It can also be shared: secrets, accounts, keys, cookies and downloads are never included.</p><p class="muted">The passphrase is optional (12 to 1024 characters) and never saved; without it the file is not encrypted. An automatic backup is taken before every update or database migration; scheduled backups can be switched on below. A restore restarts AutoSourcarr and is applied before the databases open. A running backup can be cancelled in Tasks.</p><label>Backup passphrase (optional)<input id="riBackupPassword" type="password" autocomplete="new-password" minlength="12"/></label><label class="checkLabel"><input id="riBackupShare" type="checkbox"/> Also include the portable catalogue export (slow on a large catalogue)</label><div id="riBackupCreate" class="riToolActions"></div><h3>Scheduled backups</h3><div id="riBackupSchedule"><div id="riScheduleFacts" class="riFacts"></div><div id="riScheduleForm"></div></div><h3>Saved backups</h3><div id="riBackupKinds" class="scopeChips" role="group" aria-label="Show backups of one kind"></div><p class="muted">Only scheduled backups are removed automatically, by the rules above. Manual backups, automatic backups before an update and backups before a restore are never removed by the schedule: manual ones stay until you delete them, and the newest of each other kind are kept.</p><div id="riBackupList"></div><h3>Restore from a file</h3><label>Backup file<input id="riRestoreFile" type="file" accept=".ascbackup"/></label><label>Its passphrase (if protected)<input id="riRestorePassword" type="password" autocomplete="off"/></label><div id="riRestoreActions" class="riToolActions"></div><div id="riRestorePreview"></div>';
     byId('riBackupCreate').append(action('Create backup',()=>{
       const passphrase=byId('riBackupPassword').value;byId('riBackupPassword').value='';
       const request=byId('riBackupShare').checked?{share_export:true}:{};if(passphrase)request.passphrase=passphrase;
@@ -229,7 +232,52 @@
       try{const result=await api('/api/v1/backups/restore/preview',{method:'POST',body:upload.body,headers:{'Content-Type':upload.type},timeoutMs:3600000});view.finish('The backup was checked. Review the preview before restoring.',true);return result;}
       catch(error){view.finish('The backup could not be checked: '+error.message,false);throw error;}
     },{after:renderRestorePreview}));
+    kindFilter='';scheduleFormShown=false;
     await refreshBackups();
+  }
+  const weekdays=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+  const scheduleStatus={completed:'Completed',failed:'Failed',skipped:'Skipped',cancelled:'Cancelled'};
+  function scheduleNext(schedule){
+    if(!schedule.enabled)return 'Off';
+    if(schedule.next_run_state==='running')return 'Running now (see Tasks)';
+    if(schedule.next_run_state==='waiting')return 'Waiting: '+(schedule.waiting||'other work is running')+'. It starts when that is over.';
+    if(schedule.next_run_state==='due')return 'Due now; it starts within a few minutes';
+    return schedule.next_run_at?when(schedule.next_run_at):'Not planned';
+  }
+  /** Next and last scheduled backup; refreshed with the list. The form is filled once per opening, so typing is never overwritten. */
+  function renderSchedule(schedule){
+    const facts=byId('riScheduleFacts'),form=byId('riScheduleForm');
+    if(!schedule||!schedule.available){
+      facts.innerHTML='';form.innerHTML='<p class="muted">Scheduled backups are not available now (safe mode, or an older server). Backups can still be created and restored here.</p>';scheduleFormShown=false;return;
+    }
+    const last=schedule.last;
+    facts.innerHTML=line('Next scheduled backup',scheduleNext(schedule))
+      +line('Last scheduled backup',last?when(last.at)+' · '+(scheduleStatus[last.status]||last.status)+(last.message?' · '+last.message:''):'None yet')
+      +line('Scheduled backups kept now',Number(schedule.kept||0)+' · '+(Number(schedule.kept_bytes||0)/1048576).toFixed(1)+' MiB');
+    if(scheduleFormShown)return;
+    scheduleFormShown=true;
+    form.innerHTML=(schedule.problem?'<div class="notice"><strong>A schedule setting is not valid</strong><p>'+esc(schedule.problem)+'</p></div>':'')
+      +'<label class="checkLabel"><input id="riScheduleEnabled" type="checkbox"/> Take a backup every day</label>'
+      +'<label>Time of day (server time, '+esc(schedule.time_zone||'TZ')+')<input id="riScheduleTime" type="time" required/></label>'
+      +'<label>Daily backups to keep (the newest ones, 1 to 365)<input id="riScheduleDaily" type="number" min="1" max="365" step="1" inputmode="numeric"/></label>'
+      +'<label>Weekly backups to keep (0 to 104; 0 keeps none)<input id="riScheduleWeekly" type="number" min="0" max="104" step="1" inputmode="numeric"/></label>'
+      +'<label>The weekly backup is the one taken on<select id="riScheduleWeekday">'+weekdays.map(day=>'<option value="'+day+'">'+day[0].toUpperCase()+day.slice(1)+'</option>').join('')+'</select></label>'
+      +'<label>Monthly backups to keep (the first of each month, 0 to 120; 0 keeps none)<input id="riScheduleMonthly" type="number" min="0" max="120" step="1" inputmode="numeric"/></label>'
+      +'<p class="muted">One backup is made each day at this time, without a passphrase (a passphrase is never saved) and without the portable catalogue export. A backup missed because AutoSourcarr was off is made once shortly after the start. It waits while a restore, a reset or another backup runs, and is skipped when the data folder is nearly full. After each scheduled backup, older scheduled backups beyond these numbers are deleted; one backup can count as daily, weekly and monthly. The same settings are in Application settings under Backup &amp; restore (BACKUP_SCHEDULE_…) and can be set as environment variables.</p>'
+      +'<div id="riScheduleActions" class="riToolActions"></div>';
+    byId('riScheduleEnabled').checked=!!schedule.enabled;byId('riScheduleTime').value=schedule.time||'03:00';
+    byId('riScheduleDaily').value=String(schedule.keep_daily??7);byId('riScheduleWeekly').value=String(schedule.keep_weekly??4);
+    byId('riScheduleWeekday').value=schedule.weekday||'sunday';byId('riScheduleMonthly').value=String(schedule.keep_monthly??0);
+    byId('riScheduleActions').append(action('Save schedule',async()=>{
+      const count=(id,label,min,max)=>{const text=String(byId(id).value).trim(),value=Number(text);if(!/^[0-9]+$/.test(text)||value<min||value>max)throw Error(label+': use a whole number from '+min+' to '+max+'.');return value;};
+      const time=String(byId('riScheduleTime').value).trim();
+      if(!/^([01]?[0-9]|2[0-3]):[0-5][0-9]$/.test(time))throw Error('Time of day: use the 24-hour form HH:MM, for example 03:00.');
+      const values={BACKUP_SCHEDULE_ENABLED:!!byId('riScheduleEnabled').checked,BACKUP_SCHEDULE_TIME:time,
+        BACKUP_SCHEDULE_KEEP_DAILY:count('riScheduleDaily','Daily backups to keep',1,365),BACKUP_SCHEDULE_KEEP_WEEKLY:count('riScheduleWeekly','Weekly backups to keep',0,104),
+        BACKUP_SCHEDULE_WEEKDAY:byId('riScheduleWeekday').value,BACKUP_SCHEDULE_KEEP_MONTHLY:count('riScheduleMonthly','Monthly backups to keep',0,120)};
+      const current=await v1().getSettings({suppressClientError:true});
+      return v1().saveSettings({revision:current.revision,values});
+    },{after:async()=>{scheduleFormShown=false;await refreshBackups();status('Schedule saved. It is in use now; no restart is needed.');}}));
   }
   function renderRestorePreview(result){
     staged=result;
@@ -295,9 +343,22 @@
   async function refreshBackups(){
     const own=generation,result=await v1().listBackups({signal:read.signal,suppressClientError:true});if(own!==generation)return;
     renderNotices(result);
+    renderSchedule(result.schedule);
+    // The kind of each backup, with a filter (0.6.1): a chip per kind that exists or can exist, with its count.
+    const kinds=[...new Set([...(Array.isArray(result.kinds)&&result.kinds.length?result.kinds:backupKinds),...result.items.map(item=>item.kind)])];
+    if(kindFilter&&!kinds.includes(kindFilter))kindFilter='';
+    const chips=byId('riBackupKinds');chips.replaceChildren();
+    for(const kind of ['',...kinds]){
+      const chip=document.createElement('button');chip.type='button';chip.setAttribute('data-backup-kind',kind);
+      chip.textContent=(kind?kindLabel(kind):'All')+' ('+(kind?result.items.filter(item=>item.kind===kind).length:result.items.length)+')';
+      chip.className=kind===kindFilter?'active':'';chip.setAttribute('aria-pressed',String(kind===kindFilter));
+      chip.onclick=()=>{kindFilter=kind;return refreshBackups().catch(error=>status(error.message));};chips.append(chip);
+    }
+    const shown=result.items.filter(item=>!kindFilter||item.kind===kindFilter);
     const root=byId('riBackupList');root.replaceChildren();
     if(!result.items.length)root.textContent='No backups saved yet.';
-    for(const item of result.items){
+    else if(!shown.length)root.textContent='No '+kindLabel(kindFilter).toLowerCase()+' backups saved.';
+    for(const item of shown){
       const row=document.createElement('div');row.className='riBackupRow';row.innerHTML=`<span>${esc(when(item.created_at))} · ${esc(kindLabel(item.kind))} · ${(item.bytes/1048576).toFixed(1)} MiB · ${Number(item.entries)} entries${item.protected?' · password protected':''}</span>`;
       row.append(downloadLink(item));
       row.append(previewSaved(item));
@@ -306,7 +367,7 @@
         return v1().deleteBackup(item.id);
       },{danger:true,after:()=>refreshBackups()}));root.append(row);
     }
-    status(`${result.items.length} backups · manual backups kept: up to ${Number(result.limits?.manual)} · automatic: newest ${Number(result.limits?.automatic_kept)}`);
+    status(`${kindFilter?shown.length+' of ':''}${result.items.length} backups · manual backups kept: up to ${Number(result.limits?.manual)} · automatic and before-restore: newest ${Number(result.limits?.automatic_kept)} each · scheduled: by the schedule`);
   }
   async function openReview(){
     if(!show('Matching evidence & reviewed decisions'))return;

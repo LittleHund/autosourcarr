@@ -199,7 +199,8 @@ public sealed partial class InstanceBackupStore
     // ---- create ---------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Takes a backup. <paramref name="kind"/> is manual, automatic (before an update/migration, SET-9) or pre-restore.
+    /// Takes a backup. <paramref name="kind"/> is manual, automatic (before an update/migration, SET-9), pre-restore or
+    /// scheduled (0.6.1, SET-10: taken by <see cref="BackupSchedule"/>, which alone prunes that kind).
     /// The share export runs first (it records portable ids); then both databases are snapshotted in one drained lease.
     /// Everything streams through files in a work folder; a full disk answers 507 and leaves nothing behind.
     /// </summary>
@@ -208,7 +209,7 @@ public sealed partial class InstanceBackupStore
     public BackupSummary Create(string kind, string? reason = null, string? passphrase = null, Func<long, JsonObject>? sharePage = null,
         TimeSpan? drain = null, Action<string>? report = null, CancellationToken cancellationToken = default)
     {
-        if (kind is not ("manual" or "automatic" or "pre-restore")) throw new ArgumentException("Unknown backup kind.", nameof(kind));
+        if (!Kinds.Contains(kind, StringComparer.Ordinal)) throw new ArgumentException("Unknown backup kind.", nameof(kind));
         if (passphrase is not null) BackupCrypto.CheckPassphrase(passphrase);
         lock (_gate)
         {
@@ -224,6 +225,10 @@ public sealed partial class InstanceBackupStore
             finally { TryDeleteDirectory(work); Volatile.Write(ref _creating, 0); }
         }
     }
+
+    /// <summary>0.6.1: every kind a backup can have, in the order the UI lists them.</summary>
+    public static readonly string[] Kinds = ["manual", ScheduledKind, "automatic", "pre-restore"];
+    public const string ScheduledKind = "scheduled";
 
     private int _creating;
 
@@ -364,7 +369,8 @@ public sealed partial class InstanceBackupStore
     /// <summary>Automatic and pre-restore backups keep the newest <see cref="AutomaticKeep"/> of their kind.</summary>
     private void Prune(string kind)
     {
-        if (kind == "manual") return;
+        // 0.6.1: scheduled backups have their own retention (BackupSchedule, SET-10); the keep-3 rule never touches them.
+        if (kind is "manual" or ScheduledKind) return;
         var marker = UpgradeGuard.Marker(this);
         var named = new HashSet<string?>(StringComparer.Ordinal)
         {

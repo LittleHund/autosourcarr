@@ -8,6 +8,11 @@
   Accounts from your sign-in portal keep the portal's own two-factor.
 - **Handing over ownership.** The owner can hand ownership to an admin (Settings > Security); the admin confirms
   within 15 minutes, both are signed out, and the security log records both steps.
+- **Scheduled backups.** AutoSourcarr can make one backup every day at a time you choose (Settings > Backup &
+  restore, or the `BACKUP_SCHEDULE_*` variables; off by default) and keeps the newest 7 daily and 4 weekly ones,
+  optionally monthly ones too. Only scheduled backups are ever removed by this. A missed backup is made once after
+  the start, it waits for a restore, reset or other backup, and is skipped with a message when the disk is nearly
+  full. The list shows each backup's kind.
 - **Current extensions open titles and chapters again.** Extensions rebuilt upstream on 22 December use new parts
   of the extension API; with 0.6.0 they listed titles but failed on details with "needs a newer AutoSourcarr". The
   source host now has those parts. It also records whether a source marks a chapter as locked or scheduled; the

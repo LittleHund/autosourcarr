@@ -291,7 +291,7 @@
     {label:'Connections',group:'Settings',icon:'source',route:'/settings/connections',connections:true,words:'suwayomi kavita solver metadata provider providers anilist mangadex mangaupdates myanimelist kitsu mangabaka bangumi flaresolverr byparr komf libretranslate translation malwarebazaar'},
     {label:'Security',group:'Settings',icon:'settings',settings:'security',words:'keys admin token accounts users sign-in log password reader key device proxy two-factor 2fa authenticator app code recovery codes lost phone owner transfer hand over ownership'},
     {label:'Run setup again',group:'Settings',icon:'settings',route:'/settings',press:'runSetup',words:'setup wizard first start owner address reader icon'},
-    {label:'Backup & restore',group:'Settings',icon:'import',tool:'backups',words:'backups export restore'},
+    {label:'Backup & restore',group:'Settings',icon:'import',tool:'backups',words:'backups export restore scheduled schedule daily weekly monthly retention keep prune automatic nightly'},
     {label:'Database sharing',group:'Settings',icon:'copy',tool:'sharing',words:'share catalogue export'},
     {label:'Freshness & performance',group:'Settings',icon:'list',tool:'research',words:'refresh speed engine compatibility'},
     {label:'Status',group:'System',icon:'system',route:'/system',words:'system health version about logs diagnostic sign-in gateway proxy'},

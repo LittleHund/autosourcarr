@@ -208,6 +208,14 @@ need collecting separately.
 source inputs** deliberately exports selected original JAR/APK files and hashes;
 these are unredacted source packages and should be shared privately.
 
+**Settings → Backup & restore** creates, downloads and restores backups of both
+databases and the settings (without secrets). The list names each backup's kind
+(manual, scheduled, automatic before an update, before a restore) and can be
+filtered by it. Scheduled backups are off by default: switch them on there, choose
+the time of day and how many daily, weekly and monthly ones to keep. Only
+scheduled backups are deleted by those rules; the page shows when the next one is
+due and how the last one ended.
+
 Keep a consistent backup of config, both application databases and persistent
 data. See [installation and backup guidance](INSTALLATION.md#upgrading-and-backups)
 before upgrades, relocations, replacement restores or resets. Release-specific

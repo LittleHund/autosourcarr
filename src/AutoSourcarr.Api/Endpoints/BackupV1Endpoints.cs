@@ -32,6 +32,8 @@ public sealed class BackupV1Services
     public JsonObject? StartNotice { get; init; }
     /// <summary>Tells the app that a restore is armed (changes are refused until the restart) or cancelled.</summary>
     public Action<bool>? RestoreArmed { get; init; }
+    /// <summary>0.6.1 (SET-10): the scheduled backups (absent in safe mode, where no job runs).</summary>
+    public BackupSchedule? Schedule { get; init; }
 }
 
 /// <summary>
@@ -127,11 +129,14 @@ internal static class BackupV1Endpoints
                         ["manual"] = InstanceBackupStore.ManualLimit, ["automatic_kept"] = InstanceBackupStore.AutomaticKeep,
                         ["max_upload_bytes"] = InstanceBackupStore.MaxUploadBytes, ["format_version"] = InstanceBackupStore.FormatVersion,
                     },
+                    // 0.6.1: every kind the list can show (the UI's filter) and the scheduled backups' settings, next run and last result.
+                    ["kinds"] = new JsonArray(InstanceBackupStore.Kinds.Select(name => (JsonNode?)name).ToArray()),
+                    ["schedule"] = backups.Schedule?.Status() ?? new JsonObject { ["available"] = false },
                     ["always_excluded"] = new JsonArray(InstanceBackupStore.AlwaysExcluded.Select(name => (JsonNode?)name).ToArray()),
                 });
             }))
             .WithName("listBackups")
-            .WithSummary("Saved backups (manual, automatic before an update, pre-restore), newest first; the update notice, the safe-mode notice after a failed update, the result of the last restore at start and an armed restore.")
+            .WithSummary("Saved backups (kind manual, scheduled, automatic before an update, or pre-restore), newest first; the update notice, the safe-mode notice after a failed update, the result of the last restore at start, an armed restore, and schedule: the scheduled backups' settings in use, next_run_at, next_run_state (off, scheduled, due, waiting, running) and the last result. Only scheduled backups are pruned by the schedule.")
             .Produces<JsonObject>(StatusCodes.Status200OK);
 
         group.MapPost("/backups", (Func<HttpContext, Task<IResult>>)(context => Guard(async () =>

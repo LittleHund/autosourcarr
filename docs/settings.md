@@ -103,6 +103,17 @@ Precedence, lowest first: built-in default, `config.json`, Compose environment v
 | `THUMBNAIL_FINGERPRINT_TIMEOUT` | number | `8` | Time limit for downloading a cover to fingerprint it, in seconds. |  |  |
 | `THUMBNAIL_FINGERPRINT_TTL_SECONDS` | integer | `2592000` | How long a cover fingerprint is kept, in seconds. |  |  |
 
+## Backup & restore
+
+| Variable | Type | Default | Description | Compose | Wizard step |
+| --- | --- | --- | --- | --- | --- |
+| `BACKUP_SCHEDULE_ENABLED` | boolean | `false` | Take one backup every day at the set time and remove older scheduled backups by the rules below. Scheduled backups are not password protected (a passphrase is never saved) and hold no secrets. Manual backups, backups before an update and backups before a restore are never removed by the schedule. Also in Settings, Backup & restore. The schedule settings apply without a restart. |  |  |
+| `BACKUP_SCHEDULE_KEEP_DAILY` | integer | `7` | How many of the newest scheduled backups are kept (1 to 365). |  |  |
+| `BACKUP_SCHEDULE_KEEP_MONTHLY` | integer | `0` | How many monthly backups are kept in addition (0 to 120; 0 keeps none). The monthly backup is the first scheduled backup of a calendar month. |  |  |
+| `BACKUP_SCHEDULE_KEEP_WEEKLY` | integer | `4` | How many weekly backups are kept in addition (0 to 104; 0 keeps none). The weekly backup is the scheduled backup taken on BACKUP_SCHEDULE_WEEKDAY. |  |  |
+| `BACKUP_SCHEDULE_TIME` | text | `03:00` | Time of day of the scheduled backup, 24-hour HH:MM (for example 03:00), in the server's time zone (TZ). A backup missed because AutoSourcarr was off is taken once shortly after the start. |  |  |
+| `BACKUP_SCHEDULE_WEEKDAY` | choice (sunday, monday, tuesday, wednesday, thursday, friday, saturday) | `sunday` | The weekday whose scheduled backup counts as the weekly backup. After a change, weekly backups of the old weekday are removed at the next scheduled backup. |  |  |
+
 ## Browse & cache
 
 | Variable | Type | Default | Description | Compose | Wizard step |

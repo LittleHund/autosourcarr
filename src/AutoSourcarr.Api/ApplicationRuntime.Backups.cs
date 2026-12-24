@@ -35,7 +35,73 @@ internal sealed partial class ApplicationRuntime
         Invalidate = () => _duplicates?.Invalidate(), SafeMode = SafeMode,
         StartNotice = _upgrade is { } outcome ? UpgradeGuard.OutcomeNotice(outcome) : null,
         RestoreArmed = armed => _restoreArmed = armed,
+        Schedule = SafeMode ? null : Schedule(),
     };
+
+    private BackupSchedule? _schedule;
+    /// <summary>For tests: one look of the schedule without waiting for the loop.</summary>
+    internal BackupSchedule? ScheduledBackupsForTests => _schedule;
+
+    /// <summary>
+    /// 0.6.1 (SET-10): the scheduled backups, built once with the backup routes. The six settings are read from
+    /// config.json at every look, so a change applies without a restart. An offline run (the cutover tool) never starts
+    /// the loop.
+    /// </summary>
+    private BackupSchedule Schedule()
+    {
+        if (_schedule is not null) return _schedule;
+        var schedule = _schedule = new BackupSchedule(_backups!, () =>
+        {
+            try { if (_apiV1 is { } api) return BackupScheduleOptions.From(api.Editor.Effective()); }
+            catch (Exception error) when (error is ConfigurationException or IOException or UnauthorizedAccessException) { _ = error; }
+            return BackupScheduleOptions.From(Settings);
+        }, new ScheduledBackups(this));
+        if (!_offline) _ = Task.Run(() => schedule.RunAsync(_healthStop.Token));
+        return schedule;
+    }
+
+    private sealed class ScheduledBackups(ApplicationRuntime owner) : IBackupScheduleHost
+    {
+        private static readonly string[] Resets = [MaintenanceV1Endpoints.DatabaseResetJob.Name, MaintenanceV1Endpoints.FullResetJob.Name];
+        private static readonly string[] Backups = [BackupV1Endpoints.CreateJob.Name, BackupV1Endpoints.RetryJob.Name];
+
+        public string? Busy() =>
+            owner._restoreArmed ? "a restore is armed for the next start"
+            : owner.Jobs.Active(Resets) > 0 ? "a reset is running"
+            : owner.Jobs.Active(Backups) > 0 ? "another backup is waiting or running"
+            : owner.Jobs.ExclusivePending ? "the databases are being moved"
+            : owner.Jobs.Paused ? "background work is paused for a reset or a restore" : null;
+
+        /// <summary>The same job type as "Create backup" (starts at once, cancellable in Tasks), told apart by its title and origin.</summary>
+        public async Task<BackupRunResult> RunAsync(Func<Action<string>, CancellationToken, string> work, CancellationToken stop)
+        {
+            var handle = owner.Jobs.Enqueue(BackupV1Endpoints.CreateJob, InstanceBackupStore.ScheduledKind, async job =>
+            {
+                await Task.Yield();
+                job.Result(work(message => job.Report(message: message), job.CancellationToken));
+            }, origin: "automatic", title: "Scheduled backup");
+            var outcome = await handle.Completion.WaitAsync(stop).ConfigureAwait(false);
+            var task = owner.Tasks.Find(handle.Id);
+            if (outcome == AutoSourcarr.Core.Jobs.JobOutcome.Completed)
+            {
+                owner.Events.Publish("backups", new JsonObject { ["change"] = "created", ["kind"] = InstanceBackupStore.ScheduledKind });
+                return new("completed", task?.Message ?? "");
+            }
+            owner.Events.Publish("backups", new JsonObject { ["change"] = "scheduled-" + (outcome == AutoSourcarr.Core.Jobs.JobOutcome.Cancelled ? "cancelled" : "failed") });
+            return new(outcome == AutoSourcarr.Core.Jobs.JobOutcome.Cancelled ? "cancelled" : "failed",
+                owner.Privacy.Text(task is null ? "" : task.Error.Length > 0 ? task.Error : task.Message));
+        }
+
+        public void Skipped(string reason)
+        {
+            var task = owner.Tasks.Create("Scheduled backup", origin: "automatic", kind: BackupV1Endpoints.CreateJob.Name);
+            owner.Tasks.Fail(task, reason, "Skipped: not enough free space");
+            owner.Errors.Record("Backup", reason, "scheduled-backup-skipped");
+            owner.Events.Publish("backups", new JsonObject { ["change"] = "scheduled-skipped" });
+        }
+
+        public void Log(string line) => owner.Logs.Record("Backup", line);
+    }
 
     /// <summary>
     /// The minimal safe mode (phase 12 audit): after a rolled-back or blocked update nothing that reads or writes the

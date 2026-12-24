@@ -167,6 +167,8 @@ AutoSourcarr.Tests.Matching.Phase10WiringTests.Register(suite);
 Phase11WiringTests.Register(suite);
 // Phase 12 "Backup and rollback" (SET-3, SET-4, SET-6, SET-8, SET-9).
 AutoSourcarr.Tests.Backup.BackupTests.Register(suite);
+// 0.6.1 scheduled backups and retention (SET-10).
+AutoSourcarr.Tests.Backup.BackupScheduleTests.Register(suite);
 SourceResultTrackerTests.Register(suite);
 PageFirstTests.Register(suite);
 LiveTopicTests.Register(suite);

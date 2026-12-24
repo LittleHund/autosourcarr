@@ -936,7 +936,7 @@
     "/api/v1/backups": {
       "get": {
         "operationId": "listBackups",
-        "summary": "Saved backups (manual, automatic before an update, pre-restore), newest first; the update notice, the safe-mode notice after a failed update, the result of the last restore at start and an armed restore.",
+        "summary": "Saved backups (kind manual, scheduled, automatic before an update, or pre-restore), newest first; the update notice, the safe-mode notice after a failed update, the result of the last restore at start, an armed restore, and schedule: the scheduled backups\u0027 settings in use, next_run_at, next_run_state (off, scheduled, due, waiting, running) and the last result. Only scheduled backups are pruned by the schedule.",
         "responses": {
           "200": {
             "description": "Success",

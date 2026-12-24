@@ -697,6 +697,36 @@
       "description": "How your Compose file names the image, so the update notice says what to do: latest (restart to update), pinned (a fixed version such as 0.5.4: change the tag) or auto (shows both).",
       "compose": "allowed"
     },
+    "BACKUP_SCHEDULE_ENABLED": {
+      "group": "Backup & restore",
+      "description": "Take one backup every day at the set time and remove older scheduled backups by the rules below. Scheduled backups are not password protected (a passphrase is never saved) and hold no secrets. Manual backups, backups before an update and backups before a restore are never removed by the schedule. Also in Settings, Backup & restore. The schedule settings apply without a restart.",
+      "compose": "allowed"
+    },
+    "BACKUP_SCHEDULE_TIME": {
+      "group": "Backup & restore",
+      "description": "Time of day of the scheduled backup, 24-hour HH:MM (for example 03:00), in the server's time zone (TZ). A backup missed because AutoSourcarr was off is taken once shortly after the start.",
+      "compose": "allowed"
+    },
+    "BACKUP_SCHEDULE_KEEP_DAILY": {
+      "group": "Backup & restore",
+      "description": "How many of the newest scheduled backups are kept (1 to 365).",
+      "compose": "allowed"
+    },
+    "BACKUP_SCHEDULE_KEEP_WEEKLY": {
+      "group": "Backup & restore",
+      "description": "How many weekly backups are kept in addition (0 to 104; 0 keeps none). The weekly backup is the scheduled backup taken on BACKUP_SCHEDULE_WEEKDAY.",
+      "compose": "allowed"
+    },
+    "BACKUP_SCHEDULE_WEEKDAY": {
+      "group": "Backup & restore",
+      "description": "The weekday whose scheduled backup counts as the weekly backup. After a change, weekly backups of the old weekday are removed at the next scheduled backup.",
+      "compose": "allowed"
+    },
+    "BACKUP_SCHEDULE_KEEP_MONTHLY": {
+      "group": "Backup & restore",
+      "description": "How many monthly backups are kept in addition (0 to 120; 0 keeps none). The monthly backup is the first scheduled backup of a calendar month.",
+      "compose": "allowed"
+    },
     "APP_ICON": {
       "group": "Runtime",
       "description": "The icon AutoSourcarr shows in the browser tab, on a phone's home screen and on its own pages: classic (book and star, the default), gold (gold gear) or gear10 (blue gear). In the app you choose it from the pictures on the Customization tab of Settings, and the change shows at once.",
