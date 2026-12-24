@@ -145,7 +145,7 @@ Nothing in this guide touches your server until you decide to. When the report s
 6. Start 0.5.0. The first start finds the data already migrated; it runs the network work listed above in the
    background. Settings shows the update notice until you dismiss it.
 7. Extensions: 0.5.0 runs its own source host (`/data/source-host`); reinstall your sources from your repositories under
-   Sources if they are not listed. Your main Suwayomi (optional in 0.5.0) can be connected under Connections → Suwayomi.
+   Sources if they are not listed. Your main Suwayomi (optional in 0.5.0) can be connected under Settings → Connections.
 
 ## 5. Roll back
 

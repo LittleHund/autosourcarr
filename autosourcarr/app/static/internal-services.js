@@ -37,7 +37,7 @@
       const badge=document.createElement('span');badge.className='publicationPill';badge.textContent=state.state||'idle';
       card.append(title,badge,message);
       if(name==='repair'){
-        // Navigation only: repair jobs live under Tasks → Repairs.
+        // Navigation only: repair jobs live under Activity → Source repairs.
         const button=document.createElement('button');button.type='button';button.textContent='Open repair tools & account';button.disabled=!integrated;
         button.onclick=()=>{switchTab('sources');setSourceSubtab('maintenance');byId('repairSetupPanel').open=true;};card.append(button);
       }

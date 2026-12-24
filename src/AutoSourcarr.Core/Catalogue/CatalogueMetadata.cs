@@ -43,7 +43,7 @@ public sealed partial class CatalogueMetadata(Func<double> minimumColorConfidenc
             UNION ALL
             SELECT il.title source_title,il.thumbnail_url,il.description,il.author,il.artist,il.genre,il.status,'' lang,
                    CASE il.provider WHEN 'mangadex' THEN -990 WHEN 'anilist' THEN -980 WHEN 'mangaupdates' THEN -970
-                   WHEN 'kitsu' THEN -960 WHEN 'myanimelist' THEN -950 WHEN 'comicvine' THEN -940 ELSE -900 END priority,
+                   WHEN 'kitsu' THEN -960 WHEN 'myanimelist' THEN -950 WHEN 'comicvine' THEN -940 WHEN 'mangabaka' THEN -930 WHEN 'bangumi' THEN -920 ELSE -900 END priority,
                    0 is_variant,1 is_identity,il.provider
             FROM identity_links il WHERE il.entry_id=$id AND il.confidence>=0.88
             ORDER BY priority,is_identity DESC,is_variant,source_title

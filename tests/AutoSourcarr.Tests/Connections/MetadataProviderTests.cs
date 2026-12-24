@@ -125,16 +125,73 @@ public static class MetadataProviderTests
             }
             Check.True(agents.Count == 4 && agents.All(agent => agent.Contains("AutoSourcarr", StringComparison.Ordinal) && agent.Contains("github.com", StringComparison.Ordinal)), string.Join("|", agents));
 
-            // Switch on/off: MangaBaka and Bangumi are used only with an enabled connection (or when named in the setting);
-            // disabling the connection drops the client again.
+            // Switch on/off (0.6.1): a provider is used only with an enabled connection; the setting names every provider and enables none.
             var enabled = new Dictionary<string, IReadOnlyList<ConnectionConfig>>(StringComparer.Ordinal);
-            var settings = new AutoSourcarrSettings { MetadataIdentityProviders = "anilist" };
+            var settings = new AutoSourcarrSettings { MetadataIdentityProviders = "mangadex,anilist,mangaupdates,kitsu,myanimelist,comicvine,mangabaka,bangumi" };
             using var set = new MetadataProviderSet(type => enabled.TryGetValue(type, out var list) ? list : [], () => settings, new Handler((_, _) => throw new InvalidOperationException("no request expected")));
-            Check.Equal("anilist", string.Join(',', set.Current().Select(client => client.Provider)));
+            Check.Equal("", string.Join(',', set.Current().Select(client => client.Provider)));
             enabled["mangabaka"] = [Config("mangabaka")]; enabled["bangumi"] = [Config("bangumi")]; enabled["myanimelist"] = [Config("myanimelist")]; enabled["kitsu"] = [Config("kitsu")];
-            Check.Equal("anilist,bangumi,kitsu,mangabaka,myanimelist", string.Join(',', set.Current().Select(client => client.Provider).Order(StringComparer.Ordinal)));
+            Check.Equal("bangumi,kitsu,mangabaka,myanimelist", string.Join(',', set.Current().Select(client => client.Provider).Order(StringComparer.Ordinal)));
             enabled.Clear();
-            Check.Equal("anilist", string.Join(',', set.Current().Select(client => client.Provider)));
+            Check.Equal("", string.Join(',', set.Current().Select(client => client.Provider)));
+        });
+
+        suite.Add("connections metadata providers: a provider the owner took out of METADATA_IDENTITY_PROVIDERS stays off; the setting never enables one", () =>
+        {
+            using var temp = new Sandbox();
+            var listed = "mangadex, AniList, kitsu";
+            var store = new ConnectionStore(temp.Path, new ConnectionTypes(MetadataProviderSet.KnownTypes),
+                settingValues: () => new Dictionary<string, string?> { ["METADATA_IDENTITY_PROVIDERS"] = listed });
+            string Defaults() => string.Join(',', store.List().Connections.Select(item => item.Id).Order(StringComparer.Ordinal));
+            Check.Equal("default-anilist,default-mangadex", Defaults());
+            Check.True(store.Enabled("mangaupdates").Count == 0 && store.Enabled("kitsu").Count == 0, "excluded stays off, listed alone is not on");
+            listed = "";
+            Check.Equal("default-anilist,default-mangadex,default-mangaupdates", Defaults());
+        });
+
+        suite.Add("connections metadata providers: the three original providers are on by default, the switch in Connections is the only switch", () =>
+        {
+            using var temp = new Sandbox();
+            var store = new ConnectionStore(temp.Path, new ConnectionTypes(MetadataProviderSet.KnownTypes));
+            // The default setting names Kitsu and MyAnimeList; removing a provider from it or naming all of them changes nothing.
+            var settings = new AutoSourcarrSettings();
+            using var set = new MetadataProviderSet(store.Enabled, () => settings, new Handler((_, _) => throw new InvalidOperationException("no request expected")));
+            string InUse() => string.Join(',', set.Current().Select(client => client.Provider).Order(StringComparer.Ordinal));
+            Check.Equal("anilist,mangadex,mangaupdates", InUse());
+            settings = new AutoSourcarrSettings { MetadataIdentityProviders = "kitsu,myanimelist,mangabaka,bangumi" };
+            Check.Equal("anilist,mangadex,mangaupdates", InUse());
+            settings = new AutoSourcarrSettings();
+
+            // The list shows the true state: three enabled, editable default connections and nothing for the other four.
+            var listed = store.List().Connections;
+            Check.Equal("default-anilist,default-mangadex,default-mangaupdates", string.Join(',', listed.Select(item => item.Id).Order(StringComparer.Ordinal)));
+            Check.True(listed.All(item => item.Enabled && item.Editable && item.Source == "default"), "default connections are on and can be switched");
+            Check.True(!File.Exists(Path.Combine(temp.Path, ConfigStore.FileName)), "listing saves nothing");
+
+            // Switching MangaDex off saves a disabled connection and stops its use; switching it on again brings it back.
+            var off = store.Update("default-mangadex", store.Revision(), null, false, null);
+            Check.True(off.Connection is { Enabled: false, Type: "mangadex", Source: "config" } && !off.FirstSaved, "saved as switched off");
+            Check.Equal("anilist,mangaupdates", InUse());
+            Check.True(set.SwitchedOn.SetEquals(["anilist", "mangaupdates"]), "switched-on names follow");
+            Check.True(store.List().Connections.Single(item => item.Type == "mangadex") is { Enabled: false } view && view.Id == off.Connection!.Id, "one MangaDex row, off");
+            Check.True(store.Find("default-mangadex") is null, "no default connection beside a saved one");
+            store.Update(off.Connection!.Id, store.Revision(), null, true, null);
+            Check.Equal("anilist,mangadex,mangaupdates", InUse());
+
+            // Adding Kitsu enables it; a saved Kitsu connection that is off is not used although the setting names Kitsu.
+            var kitsu = store.Add(store.Revision(), "kitsu", null, true, null);
+            Check.Equal("anilist,kitsu,mangadex,mangaupdates", InUse());
+            store.Update(kitsu.Connection!.Id, store.Revision(), null, false, null);
+            Check.Equal("anilist,mangadex,mangaupdates", InUse());
+
+            // A default connection cannot be deleted (nothing is saved); deleting a saved one returns the provider to its default.
+            Check.Throws<SettingsConflictException>(() => store.Delete("default-anilist", store.Revision()));
+            store.Delete(off.Connection!.Id, store.Revision());
+            Check.True(store.Find("default-mangadex") is { Enabled: true }, "back to the default");
+            // The edit dialog of a default connection sends the "keep the secret" marker and cleared fields; that saves it as it is.
+            var edited = store.Update("default-anilist", store.Revision(), "My AniList", null, JsonNode.Parse("""{"api_token":{"set":true},"base_url":null}""")!.AsObject());
+            Check.True(edited.Connection is { Enabled: true, Label: "My AniList", Source: "config" }, "edited default is saved and stays on");
+            Check.Equal("anilist,mangadex,mangaupdates", InUse());
         });
 
         suite.Add("connections metadata providers: Jikan maps a MyAnimeList record, gets by id, and an unknown id is null", () =>

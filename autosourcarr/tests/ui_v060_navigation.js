@@ -77,4 +77,9 @@ assert(/\.riSidebarFoot\{[^}]*flex:none/.test(css),'the version line is never sq
 const layer=css.slice(css.indexOf('/* ===== 0.6.0 restyle'),css.indexOf('@media(max-width:1199px)')),sidebar=css.slice(css.indexOf('/* 0.6.0 sidebar'),css.indexOf('@media(prefers-reduced-motion:reduce){html[data-ui=reimagined] .appNav'));
 assert(layer.length>1000&&sidebar.length>1000);
 for(const [name,block] of [['restyle',layer],['sidebar',sidebar]])assert(!/#[0-9a-fA-F]{3,8}\b|rgba?\(/.test(block.replace(/\/\*[\s\S]*?\*\//g,'')),name+': no hard-coded colours');
+// 0.6.1 (sweep 24): pages and words that were missing, and single settings from the settings view the server sends.
+for(const word of ['icon','anilist','mangabaka','bangumi','libretranslate','reader key','gateway'])assert(index.includes(word),'search words: '+word);
+for(const name of ['Reader setup','Run setup again','Needs a match','Monitored','Saved catalog','Evidence & bulk review'])assert(index.includes("label:'"+name+"'"),'search page: '+name);
+assert(script.includes("api('/api/v1/settings',quiet)")&&script.includes('settingIndex=settingEntries(view)')&&script.includes('showSetting(page.setting)'),'single settings come from the settings view and open their field');
+assert(script.includes("api('/api/v1/connections',quiet)")&&script.includes("page.connections?' '+providerWords:''"),'connection type names come from the server');
 console.log('PASS 0.6.0 navigation: groups, routes, Settings tabs, badges, search page list and sidebar layout');

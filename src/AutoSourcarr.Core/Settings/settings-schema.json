@@ -168,6 +168,7 @@
     },
     "METADATA_IDENTITY_PROVIDERS": {
       "group": "Metadata identity",
+      "help": "Kept from older versions; it switches no provider on or off. Providers are switched in Settings → Connections: AniList, MangaUpdates and MangaDex are on until you switch them off; MyAnimeList, Kitsu, MangaBaka and Bangumi are off until you add them. Allowed names: mangadex, anilist, mangaupdates, kitsu, myanimelist, comicvine, mangabaka, bangumi.",
       "compose": "allowed"
     },
     "METADATA_IDENTITY_INCLUDE_ADULT": {

@@ -94,7 +94,7 @@ public sealed partial class CatalogueQueries(SqliteDatabase database, object sou
                            title,description,thumbnail_url,status,author,artist,genre,media_type,country,year,adult,last_checked
                     FROM identity_links WHERE entry_id=$p0 ORDER BY CASE provider
                     WHEN 'mangadex' THEN 10 WHEN 'anilist' THEN 20 WHEN 'mangaupdates' THEN 30
-                    WHEN 'kitsu' THEN 40 WHEN 'myanimelist' THEN 50 WHEN 'comicvine' THEN 60 ELSE 999 END,provider
+                    WHEN 'kitsu' THEN 40 WHEN 'myanimelist' THEN 50 WHEN 'comicvine' THEN 60 WHEN 'mangabaka' THEN 70 WHEN 'bangumi' THEN 80 ELSE 999 END,provider
                     """, ("$p0", id)));
                 return value;
             });

@@ -185,7 +185,7 @@ internal static class ImportsV1Endpoints
         group.MapPost("/imports/suwayomi-plan", (Func<HttpContext, Task<IResult>>)(context => Guard(context, false, (runs, _) =>
                 Task.FromResult(Answer(runs.ImportSuwayomiPlan(ManualDecisionsV1Endpoints.Actor(context)))))))
             .WithName("importSuwayomiPlan")
-            .WithSummary("Create catalogue entries for the stored Suwayomi library plan (Connections → Suwayomi import) through the import pipeline; the plan becomes \"imported\".")
+            .WithSummary("Create catalogue entries for the stored Suwayomi library plan (Settings → Connections, the Suwayomi card's Import library) through the import pipeline; the plan becomes \"imported\".")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status404NotFound)
             .Produces<ProblemResponse>(StatusCodes.Status503ServiceUnavailable);

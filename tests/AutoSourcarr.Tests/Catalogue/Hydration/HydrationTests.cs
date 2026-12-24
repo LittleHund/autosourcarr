@@ -40,7 +40,9 @@ public static class HydrationTests
             Check.Equal(8, items.Count);
             Check.True(items["anilist"]["available"]!.GetValue<bool>());
             Check.Equal("API key required", items["comicvine"]["reason"]!.GetValue<string>());
-            Check.Equal("not in use; check its connection", items["kitsu"]["reason"]!.GetValue<string>());
+            // 0.6.1: the setting enables nothing; Kitsu is "not in use" only when its connection is on and cannot be used.
+            Check.Equal("disabled", items["kitsu"]["reason"]!.GetValue<string>());
+            Check.Equal("not in use; check its connection", MetadataProviderStatus.Status(settings, [anilist], new HashSet<string> { "anilist", "kitsu" }).OfType<JsonObject>().First(item => item["key"]!.GetValue<string>() == "kitsu")["reason"]!.GetValue<string>());
             Check.Equal("not available in this version", MetadataProviderStatus.Status(settings with { ComicvineApiKey = "k" }, [anilist]).OfType<JsonObject>().First(item => item["key"]!.GetValue<string>() == "comicvine")["reason"]!.GetValue<string>());
             Check.Equal("disabled", items["mangabaka"]["reason"]!.GetValue<string>());
             Check.Equal("disabled", items["mangadex"]["reason"]!.GetValue<string>());

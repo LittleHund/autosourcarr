@@ -8,12 +8,16 @@ namespace AutoSourcarr.Core.Catalogue.Metadata;
 
 /// <summary>
 /// The metadata provider clients identity resolution uses: for each provider with a client (AniList, MangaUpdates, MangaDex; 0.6.0: MyAnimeList, Kitsu, MangaBaka, Bangumi) the first enabled
-/// connection of that type (phase 7 ConnectionStore), otherwise the public endpoint when the provider is listed in
-/// METADATA_IDENTITY_PROVIDERS. Clients are rebuilt when the connections change; replaced clients are disposed with the
+/// connection of that type (phase 7 ConnectionStore). 0.6.1: that is the only switch. AniList, MangaUpdates and MangaDex are
+/// on until the owner switches them off (the store's default connections); the others are off until a connection is added.
+/// METADATA_IDENTITY_PROVIDERS switches nothing (it used to add every provider it named, which made Kitsu and MyAnimeList
+/// active without anyone choosing them and kept a provider in use after it was switched off). Clients are rebuilt when the connections change; replaced clients are disposed with the
 /// set (a lookup may still be using one). Each client paces itself with its provider's shared rate limiter.
 /// </summary>
 public sealed class MetadataProviderSet : IDisposable
 {
+    /// <summary>Every provider with a client, in the order they are listed. scripts/check-project.sh reads the provider names from the connection types.</summary>
+    public static IReadOnlyList<MetadataConnectionType> KnownTypes => Types;
     private static readonly MetadataConnectionType[] Types = [new AniListConnectionType(), new MangaUpdatesConnectionType(), new MangaDexConnectionType(),
         new MyAnimeListConnectionType(), new KitsuConnectionType(), new MangaBakaConnectionType(), new BangumiConnectionType()]; // 0.6.0: META-8
     private readonly Func<string, IReadOnlyList<ConnectionConfig>> _enabled;
@@ -23,9 +27,10 @@ public sealed class MetadataProviderSet : IDisposable
     private readonly List<IMetadataProviderClient> _retired = [];
     private string _signature = "";
     private IReadOnlyList<IMetadataProviderClient> _clients = [];
+    private IReadOnlySet<string> _switchedOn = new HashSet<string>(StringComparer.Ordinal);
     private bool _disposed;
 
-    /// <param name="enabled">ConnectionStore.Enabled.</param>
+    /// <param name="enabled">ConnectionStore.Enabled (it includes the default connections).</param>
     public MetadataProviderSet(Func<string, IReadOnlyList<ConnectionConfig>> enabled, Func<AutoSourcarrSettings> settings, HttpMessageHandler? handler = null)
     {
         ArgumentNullException.ThrowIfNull(enabled); ArgumentNullException.ThrowIfNull(settings);
@@ -34,14 +39,10 @@ public sealed class MetadataProviderSet : IDisposable
 
     public IReadOnlyList<IMetadataProviderClient> Current()
     {
-        var listed = (_settings().MetadataIdentityProviders ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(name => name.ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
         var chosen = new List<(MetadataConnectionType Type, ConnectionConfig Connection)>();
         foreach (var type in Types)
         {
             var connection = _enabled(type.Type).FirstOrDefault();
-            if (connection is null && listed.Contains(type.Type))
-                connection = new ConnectionConfig("default-" + type.Type, type.Type, type.Label, true, new Dictionary<string, string>(StringComparer.Ordinal));
             if (connection is not null) chosen.Add((type, connection));
         }
         var signature = string.Join("|", chosen.Select(item => item.Connection.Id + "=" + new JsonObject(item.Connection.Values
@@ -57,10 +58,13 @@ public sealed class MetadataProviderSet : IDisposable
                 catch (ArgumentException) { } // An invalid base URL: that provider is not used until the connection is fixed.
             }
             _retired.AddRange(_clients);
-            _clients = built; _signature = signature;
+            _clients = built; _signature = signature; _switchedOn = chosen.Select(item => item.Type.Type).ToHashSet(StringComparer.Ordinal);
             return _clients;
         }
     }
+
+    /// <summary>0.6.1: the providers switched on at the last Current(), including one whose connection cannot be used (invalid base URL).</summary>
+    public IReadOnlySet<string> SwitchedOn { get { lock (_gate) return _switchedOn; } }
 
     public void Dispose()
     {

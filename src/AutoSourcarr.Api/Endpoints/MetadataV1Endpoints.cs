@@ -17,7 +17,7 @@ public sealed class MetadataV1Services
 
 /// <summary>
 /// Phase 9 per-field metadata under /api/v1: the chosen value of every field with its source and the ranked alternatives
-/// (official sources, then AniList / MangaUpdates / MangaDex, then other sources by health and priority), and per-field
+/// (official sources, then the metadata providers from AniList, MangaUpdates and MangaDex down to MangaBaka and Bangumi, then other sources by health and priority), and per-field
 /// overrides that always win. Reading is a catalogue read (guests included; who set an override is shown to admins only);
 /// overrides are admin writes recorded in the decision log with the caller as actor.
 /// </summary>

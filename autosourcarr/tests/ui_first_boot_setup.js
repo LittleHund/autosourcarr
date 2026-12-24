@@ -9,6 +9,18 @@ const settle=async()=>{for(let i=0;i<8;i++)await tick();};
 
 /* ---------- part 1: the rules ---------- */
 const rules={URL};vm.createContext(rules);vm.runInContext(read('setup-steps.js'),rules);
+// 0.6.1: what GET /api/v1/connections answers for the types: the seven metadata providers (each with an optional
+// address and token), and others that are not providers to switch here (Komf needs an address, the rest are other groups).
+const providerFields=[{key:'base_url',label:'Base URL',kind:'url',required:false},{key:'api_token',label:'API token (optional)',kind:'secret',required:false}];
+const TYPES=[['anilist','AniList'],['mangaupdates','MangaUpdates'],['mangadex','MangaDex'],['myanimelist','MyAnimeList (Jikan)'],['kitsu','Kitsu'],['mangabaka','MangaBaka'],['bangumi','Bangumi']]
+  .map(([type,label])=>({type,label,purpose:`Looks up ${label} titles to identify catalogue entries.`,multiple:false,fields:providerFields}))
+  .concat([{type:'komf',label:'Komf',purpose:'Metadata from your Komf server.',multiple:false,fields:[{key:'url',label:'Address',kind:'url',required:true}]},
+    {type:'flaresolverr',label:'FlareSolverr',purpose:'Solves Cloudflare challenges.',multiple:true,fields:[{key:'url',label:'Address',kind:'url',required:true}]},
+    {type:'suwayomi',label:'Suwayomi',purpose:'Your main Suwayomi.',multiple:false,fields:[{key:'url',label:'Address',kind:'url',required:true}]}]);
+const ON_BY_DEFAULT=['anilist','mangaupdates','mangadex'];
+// As the server lists them: a provider that is on by default has a connection "default-<type>" until one is saved.
+const listed=saved=>[...ON_BY_DEFAULT.filter(type=>!saved.some(item=>item.type===type)).map(type=>({id:'default-'+type,type,label:TYPES.find(item=>item.type===type).label,enabled:true,editable:true,source:'default',values:{}})),...saved];
+const groupOf=require(staticDir+'connections.js').groupOf;
 const S=rules.AutoSourcarrSetupSteps;
 const plain=value=>JSON.parse(JSON.stringify(value));
 function rulesTests(){
@@ -68,8 +80,30 @@ function rulesTests(){
   assert.equal(S.already('reader',{...signed,readerKeys:2}).line,'Already set: 2 reader keys. Create another one for each extra phone.');
   assert.match(S.already('library',{...signed,suwayomi:{url:'http://suwayomi:4567',environment:true}}).line,/main Suwayomi is connected \(http:\/\/suwayomi:4567\)\. It is set by the environment variable MAIN_SUWAYOMI_URL\./);
   assert.equal(S.already('library',{...signed,imports:1}).line,'Already set: 1 backup import on this instance.');
-  assert.equal(S.already('metadata',{...signed,providers:{anilist:true,mangadex:false}}).line,'Already set: AniList is on.');
-  assert.equal(S.already('metadata',{...signed,providers:{anilist:false,mangaupdates:false,mangadex:false}}).line,'Already set: all three are off.');
+  // 0.6.1: the provider list is the server's: every metadata provider type, with its label, purpose and real state.
+  assert.equal(S.PROVIDERS,undefined,'no fixed provider list');
+  const offered=S.providers({types:TYPES,connections:listed([{id:'kitsu-1',type:'kitsu',enabled:true,editable:true,source:'saved',values:{}},{id:'bangumi-1',type:'bangumi',enabled:false,editable:false,source:'settings',values:{}}])},groupOf);
+  assert.deepEqual(plain(offered.map(item=>[item.type,item.label,item.enabled,item.chosen,item.locked])),[['anilist','AniList',true,false,false],['mangaupdates','MangaUpdates',true,false,false],['mangadex','MangaDex',true,false,false],
+    ['myanimelist','MyAnimeList (Jikan)',false,false,false],['kitsu','Kitsu',true,true,false],['mangabaka','MangaBaka',false,false,false],['bangumi','Bangumi',false,true,true]]);
+  assert.equal(offered[0].connection.id,'default-anilist');assert.equal(offered[3].connection,null);assert.match(offered[5].purpose,/MangaBaka/);
+  // A provider type the page has never heard of is offered too, placed by what the server says about it.
+  assert.deepEqual(plain(S.providers({types:[{type:'newsite',label:'New Site',purpose:'Looks up New Site titles to identify catalogue entries.',fields:[]}],connections:[]},groupOf).map(item=>item.label)),['New Site']);
+  assert.deepEqual(plain(S.providers(null,groupOf)),[]);assert.deepEqual(plain(S.providers({types:TYPES},null)),[]);
+  // "Already set": the providers that are only on by default are nobody's choice; a saved switch is.
+  assert.equal(S.already('metadata',{...signed,providers:S.providers({types:TYPES,connections:listed([])},groupOf)}).done,false);
+  assert.equal(S.already('metadata',{...signed,providers:offered}).line,'Already set: AniList, MangaUpdates, MangaDex, Kitsu are on.');
+  const allOff=S.providers({types:TYPES,connections:ON_BY_DEFAULT.map(type=>({id:type+'-1',type,enabled:false,editable:true,source:'saved',values:{}}))},groupOf);
+  assert.equal(S.already('metadata',{...signed,providers:allOff}).line,'Already set: every provider is off.');
+  assert.equal(S.already('metadata',{...signed,providers:allOff.map(item=>item.type==='anilist'?{...item,enabled:true}:item)}).line,'Already set: AniList is on.');
+  // The icon sets follow the server's allowed values; a set without a name here shows under its own.
+  assert.deepEqual(plain(S.iconSets(['gold','classic','neon'])),[['gold','Gold gear'],['classic','Classic'],['neon','neon']]);assert.equal(S.iconSets([]),S.ICON_SETS);assert.equal(S.iconSets(undefined),S.ICON_SETS);
+  assert.equal(S.already('icon',{...signed,settings:{APP_ICON:{value:'neon',saved:true,choices:['classic','neon']}}}).line,'Already set: neon.');
+  // The proxy secret: 32 letters and digits from the browser's random source; bytes that would favour a character are skipped.
+  let asked=0;const source={getRandomValues(bytes){asked++;for(let i=0;i<bytes.length;i++)bytes[i]=i%2?255:(i*7+asked)%248;return bytes;}};
+  const secret=S.randomSecret(source);
+  assert.match(secret,/^[A-Za-z0-9]{32}$/);assert(asked>=1);assert(new Set(secret).size>8,'not one repeated character');
+  assert.equal(S.randomSecret(null),'');assert.equal(S.randomSecret({}),'');
+  assert.equal(S.proxySecretLine('abc'),'proxy_set_header X-AutoSourcarr-Proxy-Secret "abc";');
 
   // The main button: named after the action; "Continue" when the step is already done or was just done; the action again after an edit.
   assert.equal(S.mainLabel('reach',signed,{}),'Save address');
@@ -156,13 +190,13 @@ function page(routes,options={}){
     Event:class{constructor(type,init){this.type=type;Object.assign(this,init);}},
     document:{title:'',getElementById:id=>body.find(node=>node.id===id),createElement:tag=>new FakeNode(tag),createTextNode:text=>Object.assign(new FakeNode('#text'),{text:String(text)}),
       querySelector:selector=>{const name=/input\[name=(\w+)\]:checked/.exec(selector)?.[1];return name?body.find(node=>node.name===name&&node.checked):null;},querySelectorAll:()=>[]},
-    scrollTo(){},location,navigator:{clipboard:{writeText:async()=>{}}},crypto:{randomUUID:()=>'11111111-2222-4333-8444-555555555555'},
+    scrollTo(){},location,navigator:{clipboard:{writeText:async()=>{}}},crypto:options.noRandom?{randomUUID:()=>'11111111-2222-4333-8444-555555555555'}:{randomUUID:()=>'11111111-2222-4333-8444-555555555555',getRandomValues:bytes=>{const made=require('crypto').randomBytes(bytes.length);for(let i=0;i<bytes.length;i++)bytes[i]=made[i];return bytes;}},
     sessionStorage:{getItem:key=>session.has(key)?session.get(key):null,setItem:(key,value)=>session.set(key,String(value)),removeItem:key=>session.delete(key)},
     localStorage:{getItem:()=>null,setItem(){throw new Error('setup must not write to localStorage');}},
     qrcode:Object.assign(()=>({addData(){},make(){},createSvgTag:()=>'<svg></svg>'}),{stringToBytesFuncs:{'UTF-8':()=>[]}}),
     fetch:async(path,init)=>{
       const method=init.method||'GET',request={method,path,body:init.body?JSON.parse(init.body):undefined,headers:init.headers};requests.push(request);
-      const route=routes[`${method} ${path}`];
+      const route=routes[`${method} ${path}`]??(path.startsWith('/api/v1/connections/')?routes[`${method} /api/v1/connections/*`]:undefined);
       const answer=typeof route==='function'?route(request):route;
       if(answer===undefined)return {ok:false,status:404,text:async()=>JSON.stringify({detail:`No route in the test for ${method} ${path}`})};
       if(answer instanceof Error)throw answer;
@@ -170,7 +204,7 @@ function page(routes,options={}){
       return {ok:status<400,status,text:async()=>JSON.stringify(answer)};
     }};
   context.globalThis=context;context.window=context;vm.createContext(context);
-  for(const file of ['generated/api-client.js','reader-connect.js','setup-steps.js','setup-page.js'])vm.runInContext(read(file),context,{filename:file});
+  for(const file of ['generated/api-client.js','reader-connect.js','connections.js','setup-steps.js','setup-page.js'])vm.runInContext(read(file),context,{filename:file});
   const $=id=>body.find(node=>node.id===id);
   const api={body,requests,session,location,$,
     text:id=>$(id)?.textContent||'',card:()=>$('setupCard').textContent,
@@ -199,7 +233,9 @@ function instance(overrides={}){
       // As the server: a save must name the current revision, and anything that writes config.json moves it on.
       if(world.conflicts>0){world.conflicts--;world.revision++;return {__status:409,detail:'Settings changed elsewhere. Reload before saving; your changes were not applied.'};}
       if(request.body.revision!=='config-'+world.revision)return {__status:409,detail:'Settings changed elsewhere. Reload before saving; your changes were not applied.'};
-      for(const [key,value] of Object.entries(request.body.values)){world.settings[key]={...world.settings[key],value,is_set:!!value,saved_in_app:true,overridden_by_environment:false};}
+      if(world.settingsRole&&world.settingsRole!=='owner'&&Object.keys(request.body.values).some(key=>key.startsWith('AUTH_')))return {__status:403,detail:'Only the owner can change it. Nothing was saved.'};
+      // A secret is never sent back: only that one is set.
+      for(const [key,value] of Object.entries(request.body.values)){world.settings[key]={...world.settings[key],value:world.settings[key]?.secret?null:value,is_set:!!value,saved_in_app:true,overridden_by_environment:false};}
       world.revision_before_last=world.revision;world.revision++;return {revision:'config-'+world.revision,restart_required:true,changed_keys:Object.keys(request.body.values)};
     },
     'GET /api/v1/source-repositories':()=>({revision:'repo-1',repositories:world.repositories.map(url=>({url,name:'Repository'}))}),
@@ -213,9 +249,18 @@ function instance(overrides={}){
     'GET /api/v1/keys':()=>({keys:world.keys}),
     'POST /api/v1/keys':request=>{const key={id:'k1',name:request.body.name,kind:request.body.kind,revoked:false};world.keys.push(key);return {...key,secret:'reader-secret-123'};},
     'GET /api/v1/reader-extension/setup':()=>({repository_url:'https://manga.example.org/api/reader/repo/index.min.json',mihon_link:'mihon://extension-store?url=x',tachiyomi_link:'tachiyomi://add-repo?url=x',address:'https://manga.example.org',add_page_url:'https://manga.example.org/api/reader/repo/add',connect_page_url:'https://manga.example.org/api/reader/repo/connect',slots:[{slot:1,source_name:'AutoSourcarr (1)',address:'https://manga.example.org',settings_text:'Address: https://manga.example.org\nKey: '}],warnings:[]}),
-    'GET /api/v1/connections':()=>({revision:'conn-'+world.connections.length,types:[{type:'anilist',purpose:'Looks up AniList titles.'}],connections:world.connections}),
-    'POST /api/v1/connections':request=>{const connection={id:request.body.type+'-1',type:request.body.type,enabled:request.body.enabled!==false,editable:true,source:'saved',values:request.body.values||{}};world.connections.push(connection);world.revision++;return {revision:'conn-'+world.connections.length,connection,notice:''};},
-    'PUT /api/v1/connections/anilist-1':request=>{world.connections.find(item=>item.id==='anilist-1').enabled=request.body.enabled;return {revision:'conn-x'};},
+    'GET /api/v1/connections':()=>({revision:'conn-'+world.connections.length,types:TYPES,connections:listed(world.connections)}),
+    'POST /api/v1/connections':request=>{
+      if(request.body.revision!=='conn-'+world.connections.length)return {__status:409,detail:'The connections changed elsewhere.'};
+      const connection={id:request.body.type+'-1',type:request.body.type,enabled:request.body.enabled!==false,editable:true,source:'saved',values:request.body.values||{}};world.connections.push(connection);world.revision++;return {revision:'conn-'+world.connections.length,connection,notice:''};},
+    // As the server: a change of "default-<type>" saves that provider as a connection of its own.
+    'PUT /api/v1/connections/*':request=>{
+      if(request.body.revision!=='conn-'+world.connections.length)return {__status:409,detail:'The connections changed elsewhere.'};
+      const id=decodeURIComponent(request.path.split('/').pop()),saved=world.connections.find(item=>item.id===id);
+      if(saved)saved.enabled=request.body.enabled;
+      else if(id.startsWith('default-')&&ON_BY_DEFAULT.includes(id.slice(8)))world.connections.push({id:id.slice(8)+'-1',type:id.slice(8),enabled:request.body.enabled,editable:true,source:'saved',values:{}});
+      else return {__status:404,detail:'No such connection.'};
+      return {revision:'conn-'+world.connections.length,notice:''};},
     'GET /api/v1/imports':()=>({runs:[]}),
     'POST /api/v1/setup/finish':request=>{if(world.failFinish){world.failFinish=false;return {__status:409,detail:'Settings changed elsewhere.'};}if(world.finishDown){world.finishDown=false;return {__status:500,detail:'The disk is full.'};}world.completed=true;world.completedRevision=1;return {completed:true,changed:[],restart_required:false,transaction:request.body.transaction};}
   };
@@ -253,8 +298,10 @@ async function firstRun(){
   assert.equal(p.button('Use this address'),null);assert(!p.card().includes('172.18.0.3'));
   assert(p.card().includes('the app believes the user name this address sends')&&p.card().includes('never a whole network'));
   // 0.6.0: the gateway keyword is offered with its warning, and only typed in when asked.
-  assert(p.card().includes('the word gateway stands for')&&p.card().includes('they could send the identity header themselves'));
-  assert.equal(p.$('setupProxies').value,'');
+  assert(p.card().includes('The word gateway stands for')&&p.card().includes('they could send the identity header themselves'));
+  assert.equal(p.$('setupProxies').value,'');assert.equal(p.$('setupProxies').disabled,false,'the owner may set the trusted proxy');
+  // 0.6.1: the options for external sign-in are not offered on an instance that signs in with its own login page.
+  assert(!p.card().includes('More for external sign-in'));for(const id of ['setupFallback','setupLocalNetworks','setupSecretGenerate'])assert.equal(p.$(id),null,id);
   await p.next();assert.equal(p.text('setupError'),'Enter the public address, or skip this step.');
   await p.type('setupPublicUrl','manga.example.org');await p.next();assert.match(p.text('setupError'),/starts with http/);
   await p.type('setupPublicUrl','https://manga.example.org');await p.type('setupProxies','172.18.0.3');
@@ -304,15 +351,30 @@ async function firstRun(){
   assert(p.card().includes('Both ways are optional'));
   await p.next();assert.match(p.text('setupError'),/Enter your Suwayomi address, tick the backup import, or skip this step\./);
   await p.click('setupSkip');
-  // Metadata providers: all three offered on a new instance, switched through the connections routes.
+  // Metadata providers (0.6.1): every provider of the server's answer, each with its real state: on a new instance
+  // the ones that are on by default are ticked and the others are not. Nothing here counts as "already set" yet.
   assert.deepEqual(p.state(),{title:'Metadata providers',next:'Save providers',skip:true,back:true,progress:'Step 7 of 9'});
+  {
+    const rows=testid(p,'setup-providers').children;
+    assert.deepEqual(rows.map(row=>[row.getAttribute('data-provider'),row.children[1].children[0].textContent,row.children[0].checked]),[['anilist','AniList',true],['mangaupdates','MangaUpdates',true],['mangadex','MangaDex',true],
+      ['myanimelist','MyAnimeList (Jikan)',false],['kitsu','Kitsu',false],['mangabaka','MangaBaka',false],['bangumi','Bangumi',false]]);
+    assert(!p.card().includes('Komf')&&!p.card().includes('FlareSolverr')&&!p.card().includes('Suwayomi'),'only the providers that are switched without typing');
+    assert(p.card().includes('Looks up Kitsu titles to identify catalogue entries.'),'the purpose is the server\'s text');
+    assert(!/\b(three|seven|four)\b/i.test(p.card()),'no count words');assert(!testid(p,'setup-already'));
+    // MangaBaka's credit link, as on Settings → Connections, and on no other provider.
+    const credits=testid(p,'setup-providers').all(node=>node.tagName==='A').map(node=>[node.textContent,node.getAttribute('href'),node.getAttribute('rel'),node.parent.parent.getAttribute('for')]);
+    assert.deepEqual(credits,[['Data from MangaBaka','https://mangabaka.org','noopener noreferrer','setupProvider_mangabaka']]);
+  }
   // The step list: a skipped step has its own mark (a dash, drawn dashed), not its number, and its button says so.
   const marks=p.$('setupSteps').all(node=>node.getAttribute('class')==='setupStepMark').map(node=>[node.getAttribute('data-state'),node.textContent,node.getAttribute('aria-hidden')]);
   assert.deepEqual(marks,[['done','✓','true'],['done','✓','true'],['done','✓','true'],['done','✓','true'],['done','✓','true'],['skipped','–','true'],['current','7','true'],['open','8','true'],['open','9','true']]);
   assert.deepEqual(p.$('setupSteps').all(node=>node.tagName==='BUTTON').map(node=>node.getAttribute('aria-label')).slice(4),['Go back to Reader app (done)','Go back to Your library (skipped)']);
-  await p.tick('setupProvider_mangaupdates',false);await p.next();
-  assert.deepEqual(p.sent('POST','/api/v1/connections').map(request=>request.body.type),['anilist','mangadex']);
-  assert.deepEqual(p.sent('POST','/api/v1/connections')[0].body,{revision:'conn-0',type:'anilist',enabled:true,values:{}});
+  // Switched as on Settings → Connections: a listed provider (also one that is only on by default) is changed, one
+  // without a connection is added; what was not touched sends nothing. Each save names the newest revision.
+  await p.tick('setupProvider_mangaupdates',false);await p.tick('setupProvider_mangabaka',true);await p.next();
+  assert.deepEqual(p.requests.filter(request=>request.method!=='GET'&&request.path.startsWith('/api/v1/connections')).map(request=>[request.method,request.path,request.body]),[
+    ['PUT','/api/v1/connections/default-mangaupdates',{revision:'conn-0',enabled:false}],
+    ['POST','/api/v1/connections',{revision:'conn-1',type:'mangabaka',enabled:true,values:{}}]]);
   // App icon: a small preview of each set.
   assert.deepEqual(p.state(),{title:'App icon',next:'Use this icon',skip:true,back:true,progress:'Step 8 of 9'});
   const previews=p.body.all(node=>node.tagName==='IMG'&&node.parent?.getAttribute('class')==='setupIconChoice').map(node=>node.getAttribute('src'));
@@ -334,7 +396,7 @@ async function firstRun(){
   const lines=p.body.all(node=>node.tagName==='LI'&&node.getAttribute('data-step')).map(node=>[node.getAttribute('data-step'),node.getAttribute('data-status')]);
   assert.deepEqual(lines,[['owner','done'],['reach','done'],['sources','done'],['reader','done'],['library','skipped'],['metadata','done'],['icon','done']]);
   const card=p.card();
-  for(const expected of ['Owner account ada created.','Public address: https://manga.example.org. Trusted proxy: 172.18.0.3. Restart AutoSourcarr to apply it.','1 repository added, 1 extension installed.','Reader key "Pixel" created.','Your library · Skipped','On: AniList, MangaDex. Off: MangaUpdates.','App icon: Gold gear.','Some changes take effect after AutoSourcarr restarts.','Setup is finished.'])
+  for(const expected of ['Owner account ada created.','Public address: https://manga.example.org. Trusted proxy: 172.18.0.3. Restart AutoSourcarr to apply it.','1 repository added, 1 extension installed.','Reader key "Pixel" created.','Your library · Skipped','On: AniList, MangaDex, MangaBaka. Off: MangaUpdates, MyAnimeList (Jikan), Kitsu, Bangumi.','App icon: Gold gear.','Some changes take effect after AutoSourcarr restarts.','Setup is finished.'])
     assert(card.includes(expected),expected+'\n'+card);
   await p.next();
   assert.equal(p.location.assigned,'/');assert.equal(p.sent('POST','/api/v1/setup/finish').length,1);
@@ -378,7 +440,8 @@ async function secondRun(){
   assert(p.card().includes('It is set by the environment variable MAIN_SUWAYOMI_URL.'));assert.equal(p.$('setupSuwayomiUrl'),null);
   // The backup import can still be chosen: it opens after setup.
   await p.tick('setupImportAfter',true);await p.next();
-  assert.equal(p.state().title,'Metadata providers');assert.equal(p.$('setupProvider_anilist').checked,true);assert.equal(p.$('setupProvider_mangadex').checked,false);
+  assert.equal(p.state().title,'Metadata providers');assert.equal(p.$('setupProvider_anilist').checked,true);assert.equal(p.$('setupProvider_mangadex').checked,true);assert.equal(p.$('setupProvider_kitsu').checked,false);
+  assert.equal(testid(p,'setup-already').textContent,'Already set: AniList, MangaUpdates, MangaDex are on.');
   await p.tick('setupProvider_anilist',false);await p.next();
   assert.deepEqual(p.sent('PUT','/api/v1/connections/anilist-1')[0].body,{revision:'conn-2',enabled:false});assert.equal(p.sent('POST','/api/v1/connections').length,0);
   assert(p.card().includes('Already set: Blue gear. It is set by the environment variable APP_ICON.'));
@@ -541,11 +604,105 @@ function revisionText(){
   const file=JSON.parse(fs.readFileSync(__dirname+'/../../src/AutoSourcarr.Core/Settings/setup-revisions.json','utf8'));
   assert.deepEqual(file.revisions.map(item=>item.revision),file.revisions.map((_,index)=>index+1));
   const notes=S.changeNotes(file.revisions);
-  assert(notes.length>=4&&notes.length<=8,'a short list');
+  for(const item of file.revisions)assert(item.notes.length>=4&&item.notes.length<=8,'a short list per version');
   for(const note of notes){assert.match(note,/^[A-Z].*\.$/,note);assert(note.length<=180,note);assert(!/[<>{}`_]|\/api\/|\brevision\b/i.test(note),'no code words: '+note);}
   const all=notes.join(' ');
   for(const subject of ['full page','How you reach the app','App icon','Metadata providers','Sources and Reader app steps no longer need a main Suwayomi','stays as it is'])assert(all.includes(subject),subject);
+  // 0.6.1: revision 2 says what the setup gained since 0.6.0, so an owner who finished it then gets the notice with these lines.
+  assert.deepEqual(file.revisions.map(item=>[item.revision,item.version]),[[1,'0.6.0'],[2,'0.6.1']]);
+  const second=file.revisions[1].notes.join(' ');
+  for(const subject of ['MyAnimeList, Kitsu, MangaBaka and Bangumi','stay off until you switch them on','proxy secret','login page at the direct address','scanning a code or tapping a link','after you confirm','Settings → Customization'])assert(second.includes(subject),subject);
+  assert(!/\ball (three|seven)\b/i.test(all));
   return file.revisions;
+}
+
+async function signInOptions(){
+  // 0.6.1: external sign-in, the owner: the options added after the step was built, all off until chosen.
+  const external={method:'external',setup_required:false,setup_code_required:false,signed_in:true,user:'ada',role:'owner',owner:'ada',owner_bound:true};
+  const settings=world=>{
+    world.settings.AUTOSOURCARR_PUBLIC_URL=settingItem('AUTOSOURCARR_PUBLIC_URL','https://manga.example.org',{saved_in_app:true});
+    world.settings.AUTH_TRUSTED_PROXIES=settingItem('AUTH_TRUSTED_PROXIES','gateway',{saved_in_app:true});
+    world.settings.AUTH_METHOD=settingItem('AUTH_METHOD','external',{overridden_by_environment:true,choices:[{value:'forms',label:'forms'},{value:'basic',label:'basic'},{value:'external',label:'external'}]});
+    world.settings.AUTH_PROXY_SECRET={...settingItem('AUTH_PROXY_SECRET',null),secret:true};
+    world.settings.AUTH_FALLBACK_METHOD=settingItem('AUTH_FALLBACK_METHOD','none',{choices:[{value:'none',label:'Off'},{value:'forms',label:'Login page'}]});
+    world.settings.AUTH_LOCAL_NETWORKS=settingItem('AUTH_LOCAL_NETWORKS','');
+  };
+  const everywhere=(p,secret)=>p.body.all(node=>String(node.text).includes(secret)||String(node.value).includes(secret)||Object.values(node.attributes).some(value=>value.includes(secret)));
+  let {world,routes}=instance({owner:true,signedIn:true,completed:true,auth:external});settings(world);
+  let p=page(routes,{hash:'#reach'});await settle();
+  assert.deepEqual(p.state(),{title:'How you reach the app',next:'Continue',skip:true,back:true,progress:'Step 3 of 9'});
+  assert(p.card().includes('More for external sign-in (optional)'));
+  assert.equal(p.$('setupFallback').checked,false);assert.equal(p.$('setupLocalNetworks').value,'');assert.equal(p.$('setupSecretBox').hidden,true);assert.equal(testid(p,'setup-secret-saved'),null);
+  // Each option says in a sentence what it does and when you want it, and names its environment variable.
+  for(const text of ['you sign in there with a local account and password','while the sign-in portal is down','reachable from more than your home network','A secret header that only your reverse proxy sends','when you trust the word gateway or a whole network','AUTH_FALLBACK_METHOD','AUTH_LOCAL_NETWORKS','AUTH_PROXY_SECRET'])assert(p.card().includes(text),text);
+  assert(!p.card().includes('proxy_set_header'),'no line before a secret is generated');
+  // Generate: 32 random letters and digits, shown once with the exact line and the order to do things in.
+  await p.click('setupSecretGenerate');
+  const line=p.text('setupSecretLine'),secret=/^proxy_set_header X-AutoSourcarr-Proxy-Secret "([A-Za-z0-9]{32})";$/.exec(line)?.[1];
+  assert(secret,line);assert.equal(p.$('setupSecretBox').hidden,false);assert.equal(p.state().next,'Save address');
+  for(const text of ['Paste the line below into your proxy first','Advanced tab','nobody can sign in through it','This is the only time the secret is shown'])assert(p.card().includes(text),text);
+  assert.equal(p.$('setupSecretSent').checked,false);
+  // Not saved while the box that says the proxy sends the line is not ticked.
+  await p.next();
+  assert.match(p.text('setupError'),/The new proxy secret is not saved yet\. Paste the line into your proxy first/);assert.equal(p.sent('PUT','/api/v1/settings').length,0);assert.equal(p.state().title,'How you reach the app');
+  // A second press makes another secret; the first one is gone.
+  await p.click('setupSecretGenerate');
+  const second=/"([A-Za-z0-9]{32})"/.exec(p.text('setupSecretLine'))[1];
+  assert.notEqual(second,secret);assert.equal(everywhere(p,secret).length,0);
+  await p.tick('setupFallback',true);await p.type('setupLocalNetworks','192.168.1.0/24');await p.tick('setupSecretSent',true);await p.next();
+  assert.deepEqual(p.sent('PUT','/api/v1/settings').at(-1).body.values,{AUTH_FALLBACK_METHOD:'forms',AUTH_LOCAL_NETWORKS:'192.168.1.0/24',AUTH_PROXY_SECRET:second});
+  assert.equal(p.state().title,'Sources');
+  // Saved: the secret is on no page any more, in no storage and in no request address; going back shows only that one is saved.
+  assert.equal(everywhere(p,second).length,0);assert(![...p.session.values()].some(value=>value.includes(second)));assert(p.requests.every(request=>!request.path.includes(second)));
+  await p.click('setupBack');
+  assert.equal(p.state().title,'How you reach the app');assert.equal(everywhere(p,second).length,0);assert(!p.card().includes('proxy_set_header'));
+  assert.match(testid(p,'setup-secret-saved').textContent,/^A proxy secret is saved\. It is never shown again\./);assert.equal(p.$('setupSecretBox').hidden,true);
+  assert.equal(p.text('setupSecretGenerate'),'Generate a new secret');assert.equal(p.$('setupFallback').checked,true);assert.equal(p.$('setupLocalNetworks').value,'192.168.1.0/24');
+  // Nothing touched: continuing saves nothing. A discarded secret is not saved either.
+  const before=p.sent('PUT','/api/v1/settings').length;
+  await p.click('setupSecretGenerate');const third=/"([A-Za-z0-9]{32})"/.exec(p.text('setupSecretLine'))[1];
+  await p.button('Discard this secret').emit('click');await settle();
+  assert.equal(p.$('setupSecretBox').hidden,true);assert.equal(everywhere(p,third).length,0);
+  await p.next();assert.equal(p.sent('PUT','/api/v1/settings').length,before);assert.equal(p.state().title,'Sources');
+  for(let i=0;i<5;i++)await p.click('setupSkip');
+  assert.equal(p.state().title,'Finish');
+  assert(p.card().includes('Login page at the direct address: on. Networks that get the login page: 192.168.1.0/24. Proxy secret saved.'),p.card());assert.equal(everywhere(p,second).length,0);
+  // Switching the login page off again is saved as "none".
+  ({world,routes}=instance({owner:true,signedIn:true,completed:true,auth:external}));settings(world);world.settings.AUTH_FALLBACK_METHOD.value='forms';world.settings.AUTH_PROXY_SECRET.is_set=true;world.settings.AUTH_PROXY_SECRET.overridden_by_environment=true;
+  p=page(routes,{hash:'#reach'});await settle();
+  assert.equal(p.$('setupFallback').checked,true);assert.match(testid(p,'setup-secret-saved').textContent,/set by the environment variable AUTH_PROXY_SECRET/);
+  await p.tick('setupFallback',false);await p.next();
+  assert.deepEqual(p.sent('PUT','/api/v1/settings').at(-1).body.values,{AUTH_FALLBACK_METHOD:'none'});
+  // An admin who is not the owner cannot save sign-in settings: the step says so and where they are set, and offers
+  // no field that would be refused. The public address can still be saved.
+  ({world,routes}=instance({owner:true,signedIn:true,completed:true,settingsRole:'admin',auth:{...external,user:'bob',role:'admin'}}));settings(world);
+  p=page(routes,{hash:'#reach'});await settle();
+  assert.equal(p.$('setupProxies').disabled,true);assert.equal(p.button('Use gateway'),null);
+  assert.match(testid(p,'setup-owner-only').textContent,/Only the owner can change who is trusted to sign people in; you are signed in as bob \(admin\)\..*Settings → Application settings \(group Security\).*AUTH_TRUSTED_PROXIES/);
+  assert.match(testid(p,'setup-signin-elsewhere').textContent,/by the owner only: under Settings → Application settings \(group Security\), or with the environment variables AUTH_PROXY_SECRET, AUTH_FALLBACK_METHOD and AUTH_LOCAL_NETWORKS\./);
+  for(const id of ['setupFallback','setupLocalNetworks','setupSecretGenerate','setupSecretBox'])assert.equal(p.$(id),null,id);
+  await p.type('setupPublicUrl','https://read.example.org');await p.next();
+  assert.deepEqual(p.sent('PUT','/api/v1/settings').at(-1).body.values,{AUTOSOURCARR_PUBLIC_URL:'https://read.example.org'});assert.equal(p.text('setupError'),'');
+  // A browser without a random source gets no weak secret: it is told where to set one by hand.
+  ({world,routes}=instance({owner:true,signedIn:true,completed:true,auth:external}));settings(world);
+  p=page(routes,{hash:'#reach',noRandom:true});await settle();
+  await p.click('setupSecretGenerate');
+  assert.match(p.text('setupError'),/This browser cannot make a random value/);assert.equal(p.$('setupSecretBox').hidden,true);
+}
+
+async function iconsFromServer(){
+  // 0.6.1: the icon step offers the sets the server allows for APP_ICON, with the names Settings → Customization uses.
+  const {world,routes}=instance({owner:true,signedIn:true,completed:true});
+  world.settings.APP_ICON=settingItem('APP_ICON','gold',{saved_in_app:true,choices:['classic','gold','gear10','neon'].map(value=>({value,label:value}))});
+  const p=page(routes,{hash:'#icon'});await settle();
+  const radios=p.body.all(node=>node.tagName==='INPUT'&&node.type==='radio');
+  assert.deepEqual(radios.map(node=>[node.value,node.checked,node.parent.textContent]),[['classic',false,'Classic'],['gold',true,'Gold gear'],['gear10',false,'Blue gear'],['neon',false,'neon']]);
+  assert.equal(p.body.find(node=>node.tagName==='LEGEND').textContent,'App icon');
+  assert(p.body.find(node=>node.tagName==='IMG'&&node.getAttribute('src')==='/static/icons/neon/app-icon-64.png'));
+  assert(p.card().includes('Applies to everyone who uses this AutoSourcarr.')&&p.card().includes('Settings → Customization'));
+  // The same names as the picker under Settings → Customization, which reads them from setup-steps.js.
+  const appIcon=read('app-icon.js');assert(appIcon.includes("global.AutoSourcarrSetupSteps?.ICON_SETS||FALLBACK"));
+  for(const [set,name] of S.ICON_SETS)assert(appIcon.includes(`['${set}','${name}']`),name);
 }
 
 async function afterUpdate(){
@@ -577,6 +734,11 @@ function files(){
   for(const id of STATIC_IDS)assert(html.includes(`id="${id}"`),'setup.html lacks #'+id);
   assert(/<h1 id="setupTitle" tabindex="-1"/.test(html),'the step title can take focus');
   assert(/<button id="setupNext"[^>]*type="submit"/.test(html)&&/<button id="setupBack"[^>]*type="button"/.test(html)&&/<button id="setupSkip"[^>]*type="button"/.test(html));
+  // 0.6.1: connections.js (the Connections page's grouping of connection types) is loaded for the provider step.
+  assert(html.indexOf('/static/connections.js')>0&&html.indexOf('/static/connections.js')<html.indexOf('setup-page.js'));
+  for(const text of [script,read('setup-steps.js')])assert(!/'anilist'|'mangaupdates'|'myanimelist'|'kitsu'|'bangumi'|all three|all seven/i.test(text),'no fixed provider list in the setup scripts');
+  // The reader step says what happens in Mihon: it asks before it saves.
+  assert(script.includes('Mihon shows the server and saves after you confirm.')&&!/fills in the address/.test(script));
   assert(html.indexOf('setup-steps.js')<html.indexOf('setup-page.js')&&html.includes('/static/generated/api-client.js')&&html.includes('qrcode-generator')&&html.indexOf('reader-connect.js')>0&&html.indexOf('reader-connect.js')<html.indexOf('setup-page.js'));
   // No inline handlers, no page-built HTML from data, nothing kept in localStorage.
   for(const [name,text] of [['setup.html',html],['index.html',read('index.html').slice(read('index.html').indexOf('id="setupNotice"'),read('index.html').indexOf('id="riSearchDialog"'))]])assert(!/\son[a-z]+\s*=/.test(text),name+' has an inline handler');
@@ -607,5 +769,7 @@ function files(){
   await sourcesList();
   await externalAndBasic();
   await afterUpdate();
+  await signInOptions();
+  await iconsFromServer();
   console.log('PASS first-boot setup: step order, skipping, already-set state, summary, a first run, a second run and the signed-out case');
 })().catch(error=>{console.error(error);process.exitCode=1;});

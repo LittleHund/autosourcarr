@@ -178,6 +178,7 @@ if (typeof document !== 'undefined') (() => {
       `<p class="connectionCardType">${text(type?.label || item.type)} · ${text(logic.groupLabel(logic.groupOf(type || item)))}` +
       `${item.type_known ? '' : ' <small class="muted">(not available in this version)</small>'}</p>` +
       (settings ? '<p class="muted connectionCardNote">From Settings; change it on the Application settings tab.</p>' : '') +
+      (item.source === 'default' ? '<p class="muted connectionCardNote">On by default. Switch it off here if you do not want it asked.</p>' : '') +
       `<p class="connectionCardTest">Last test: ${lastTestHtml(item.last_test)}</p>` +
       `<div class="connectionCardActions">${actions}</div>${keptResult(item.id)}</article>`;
   }
@@ -304,7 +305,7 @@ if (typeof document !== 'undefined') (() => {
     $('connectionAddSave').textContent = editing ? 'Save' : 'Add connection';
     $('connectionAddPurpose').textContent = kind ? kind.purpose : 'This connection type is not available in this version. It can only be deleted.';
     $('connectionAddSave').disabled = $('connectionAddTest').disabled = !kind;
-    $('connectionDelete').hidden = !editing;
+    $('connectionDelete').hidden = !editing || editing.source === 'default'; /* 0.6.1: an on-by-default provider has nothing saved to delete */
     $('connectionDeleteText').textContent = editing ? `Delete the connection "${editing.label}"? Features that use it stop working until you add it again.` : '';
     $('connectionAddResult').hidden = true; confirmDelete(false);
     $('connectionAddForm').innerHTML = kind ? `<label for="connectionLabel">Name<input id="connectionLabel" maxlength="100" placeholder="${text(kind.label)}" value="${text(editing?.label ?? '')}"/></label>` +

@@ -1092,7 +1092,7 @@
        */
       getPolicySimulatorOptions(options) { return call('GET', '/api/v1/policy-simulator/options', undefined, options); },
       /**
-       * Reader setup for the System page: the reader extension repository URL, the Mihon and Tachiyomi add-repository links, the addresses of the 'Add to Mihon' and 'Connect Mihon' pages, the reader address and the source of each server slot, and the served build (version, slots, signing). Keys are never included.
+       * Reader setup, as shown under Status → Reader setup, in the first-boot setup and after a reader key is created: the reader extension repository URL, the Mihon and Tachiyomi add-repository links, the addresses of the 'Add to Mihon' and 'Connect Mihon' pages, the reader address and the source of each server slot, and the served build (version, slots, signing). Keys are never included.
        * GET /api/v1/reader-extension/setup
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1376,7 +1376,7 @@
        */
       importSuwayomiLibrary(connectionId, body, options) { return call('POST', `/api/v1/connections/${encodeURIComponent(connectionId)}/import`, body, options); },
       /**
-       * Create catalogue entries for the stored Suwayomi library plan (Connections → Suwayomi import) through the import pipeline; the plan becomes "imported".
+       * Create catalogue entries for the stored Suwayomi library plan (Settings → Connections, the Suwayomi card's Import library) through the import pipeline; the plan becomes "imported".
        * POST /api/v1/imports/suwayomi-plan
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}

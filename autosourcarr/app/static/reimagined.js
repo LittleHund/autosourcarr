@@ -255,16 +255,25 @@
 
   // 0.6.0: the search box also offers pages and settings tabs by name. A small fixed list is enough: route = an address
   // the app already has, settings = a Settings tab without an address of its own, tool = a window opened from a menu.
+  // 0.6.1: open = a folded panel on that page to open and scroll to, press = a button to press there. Lists the server
+  // knows are not repeated here: the Connections entry gets its words from the connection types (providerWords) and
+  // every single setting comes from the settings view (settingEntries), so a new provider or setting is found at once.
   const pageIndex=[
     {label:'Manga',group:'Library',icon:'book',route:'/series',words:'series subscribed'},
     {label:'Add new',group:'Library',icon:'plus',route:'/add',words:'discover browse find manga'},
+    {label:'Monitored',group:'Library',icon:'book',route:'/series/monitored',words:'followed watching'},
+    {label:'Saved catalog',group:'Library',icon:'book',route:'/catalog',words:'catalogue all entries saved'},
+    {label:'Needs a match',group:'Library',icon:'wanted',route:'/unmatched',words:'unmatched no source waiting'},
     {label:'Wanted',group:'Library',icon:'wanted',route:'/wanted',words:'missing chapters downloads gaps'},
+    {label:'Source gaps',group:'Library · Wanted',icon:'wanted',route:'/wanted/sources',words:'wanted missing sources'},
+    {label:'Verification needed',group:'Library · Wanted',icon:'wanted',route:'/wanted/verification',words:'wanted observations check'},
     {label:'Import',group:'Library',icon:'import',route:'/imports',words:'backup mihon tachiyomi library import'},
     {label:'Match matrix',group:'Catalogue',icon:'grid',route:'/matching',words:'matches sources coverage'},
     {label:'Duplicates',group:'Catalogue',icon:'copy',route:'/duplicates',words:'merge same work'},
     {label:'Mixed entries',group:'Catalogue',icon:'split',route:'/mixed',words:'split wrong records'},
     {label:'Saved decisions',group:'Catalogue',icon:'check',route:'/decisions',words:'manual matches titles tags rejected'},
     {label:'Identity review',group:'Catalogue',icon:'copy',tool:'identities',words:'provider links ids'},
+    {label:'Evidence & bulk review',group:'Catalogue · Duplicates',icon:'copy',tool:'review',words:'duplicates evidence bulk decide'},
     {label:'Tasks',group:'Activity',icon:'activity',route:'/activity',words:'jobs running failed background'},
     {label:'History',group:'Activity',icon:'list',tool:'history',words:'log events'},
     {label:'Download queue',group:'Activity',icon:'import',tool:'queue',words:'downloads chapters'},
@@ -275,31 +284,58 @@
     {label:'Discover sources',group:'Sources',icon:'source',route:'/sources/manage',words:'install extensions updates'},
     {label:'Repositories',group:'Sources',icon:'source',route:'/sources/repositories',words:'extension repository repo'},
     {label:'Repair AI',group:'Sources',icon:'tool',route:'/sources/ai',words:'provider account login'},
-    {label:'Customization',group:'Settings',icon:'settings',route:'/settings/appearance',words:'theme colours colors dark light appearance density accent'},
+    {label:'Customization',group:'Settings',icon:'settings',route:'/settings/appearance',words:'theme colours colors dark light appearance density accent icon app icon logo'},
     {label:'Application settings',group:'Settings',icon:'settings',route:'/settings/configuration',words:'configuration environment variables options'},
-    {label:'Services',group:'Settings',icon:'settings',settings:'services',words:'internal translator'},
+    {label:'Services',group:'Settings',icon:'settings',settings:'services',words:'internal services source engine webview repair runner translation provider titles'},
     {label:'Source browser',group:'Settings',icon:'settings',settings:'browser',words:'captcha cloudflare user agent cookies webview'},
-    {label:'Connections',group:'Settings',icon:'source',route:'/settings/connections',words:'suwayomi kavita solver metadata providers'},
-    {label:'Security',group:'Settings',icon:'settings',settings:'security',words:'keys admin token accounts users sign-in log'},
+    {label:'Connections',group:'Settings',icon:'source',route:'/settings/connections',connections:true,words:'suwayomi kavita solver metadata provider providers anilist mangadex mangaupdates myanimelist kitsu mangabaka bangumi flaresolverr byparr komf libretranslate translation malwarebazaar'},
+    {label:'Security',group:'Settings',icon:'settings',settings:'security',words:'keys admin token accounts users sign-in log password reader key device proxy'},
+    {label:'Run setup again',group:'Settings',icon:'settings',route:'/settings',press:'runSetup',words:'setup wizard first start owner address reader icon'},
     {label:'Backup & restore',group:'Settings',icon:'import',tool:'backups',words:'backups export restore'},
     {label:'Database sharing',group:'Settings',icon:'copy',tool:'sharing',words:'share catalogue export'},
     {label:'Freshness & performance',group:'Settings',icon:'list',tool:'research',words:'refresh speed engine compatibility'},
-    {label:'Status',group:'System',icon:'system',route:'/system',words:'system health version about'},
+    {label:'Status',group:'System',icon:'system',route:'/system',words:'system health version about logs diagnostic sign-in gateway proxy'},
+    {label:'Reader setup',group:'System · Status',icon:'system',route:'/system',open:'readerSetupPanel',words:'reader qr code link mihon tachiyomi extension phone repository slot'},
     {label:'Statistics',group:'System',icon:'stats',route:'/statistics',words:'numbers counts charts'},
   ];
-  let pageMatches=[];
+  let pageMatches=[],providerWords='',settingIndex=[],searchListsAsked=false;
+  // Every setting of Settings > Application settings, by label and key, from the same view that page loads (/api/v1/settings).
+  const settingEntries=view=>(view?.groups||[]).flatMap(group=>(group.items||[]).filter(item=>item&&item.key).map(item=>({label:item.label||item.key,group:'Setting · '+group.name,icon:'settings',setting:item.key,words:item.key+' '+String(item.key).replace(/_/g,' ')})));
+  // Asked when the search box first opens; a guest (no access) or a failed read leaves the fixed list and is asked again next time.
+  function loadSearchLists() {
+    if(searchListsAsked)return;searchListsAsked=true;
+    const quiet={timeoutMs:8000,suppressClientError:true,noMutationRefresh:true};
+    Promise.all([
+      api('/api/v1/settings',quiet).then(view=>{settingIndex=settingEntries(view);}),
+      api('/api/v1/connections',quiet).then(data=>{providerWords=(data?.types||[]).map(type=>String(type.type||'')+' '+String(type.label||'')).join(' ');}),
+    ]).then(()=>{if(byId('riSearchDialog')?.open)showPageResults(byId('riCommandQuery')?.value||'');}).catch(()=>{searchListsAsked=false;});
+  }
   function showPageResults(query) {
     const words=String(query||'').toLowerCase().split(/\s+/).filter(Boolean),host=byId('riCommandPages');
-    pageMatches=!words.length||String(query).trim().startsWith('asc1:')?[]:pageIndex.filter(page=>{const text=(page.label+' '+page.group+' '+page.words).toLowerCase();return words.every(word=>text.includes(word));}).slice(0,6);
+    pageMatches=!words.length||String(query).trim().startsWith('asc1:')?[]:[...pageIndex,...settingIndex].filter(page=>{const text=(page.label+' '+page.group+' '+page.words+(page.connections?' '+providerWords:'')).toLowerCase();return words.every(word=>text.includes(word));}).slice(0,8);
     host.innerHTML=pageMatches.map((page,index)=>`<div role="listitem"><button type="button" data-search-page="${index}">${icon(page.icon)}<span><strong>${esc(page.label)}</strong><small>${esc(page.group===page.label?'Page':page.group)}</small></span>${icon('arrow')}</button></div>`).join('');
     host.hidden=!pageMatches.length;
   }
   function openSearchPage(button,event) {
     const page=pageMatches[Number(button.dataset.searchPage)];closeSearch();
     if(!page)return;
-    if(page.route)navigate(page.route,{event}).catch(error=>toast(error.message));
+    if(page.setting)navigate('/settings/configuration',{event}).then(()=>showSetting(page.setting)).catch(error=>toast(error.message));
+    else if(page.route)navigate(page.route,{event}).then(()=>{
+      const panel=page.open&&byId(page.open);
+      if(panel){panel.open=true;panel.scrollIntoView?.({block:'start'});panel.querySelector('summary')?.focus?.({preventScroll:true});}
+      if(page.press)byId(page.press)?.click();
+    }).catch(error=>toast(error.message));
     else if(page.settings)navigate('/settings',{event}).then(()=>{setSettingsSubtab(page.settings);syncNavigation();}).catch(error=>toast(error.message));
-    else if(page.tool)document.querySelector(`.appNav [data-instance-tool="${page.tool}"],.settingsToolTab[data-instance-tool="${page.tool}"]`)?.click();
+    else if(page.tool)document.querySelector(`.appNav [data-instance-tool="${page.tool}"],.settingsToolTab[data-instance-tool="${page.tool}"],[data-instance-tool="${page.tool}"]`)?.click();
+  }
+  // Opens Application settings at one setting: the filter is cleared, its group unfolded, the field scrolled to and focused.
+  async function showSetting(key) {
+    if(typeof loadEnvSettings==='function')await loadEnvSettings().catch(()=>{});
+    const filter=byId('settingsSearch');if(filter&&filter.value){filter.value='';if(typeof filterSettings==='function')filterSettings();}
+    const field=[...document.querySelectorAll('#settingsGroups [data-env-key]')].find(input=>input.dataset.envKey===key);
+    if(!field){toast('This setting is not shown on the Application settings tab.');return;}
+    const group=field.closest('details');if(group)group.open=true;
+    field.closest('.settingsField')?.scrollIntoView?.({block:'center'});field.focus?.({preventScroll:true});
   }
   const searchButtons=()=>[...byId('riSearchDialog').querySelectorAll('.riCommandResults button')];
   const openSearchResult=(button,event)=>button.dataset.searchPage!==undefined?openSearchPage(button,event):openSearchEntry(button,event);
@@ -308,7 +344,7 @@
   function openSearch() {
     closeSidebar({restoreFocus:false});returnFocus=document.activeElement;
     const dialog=byId('riSearchDialog');if(dialog.open)return;
-    dialog.showModal();byId('riCommandQuery').value='';byId('riCommandQuery').focus();showPageResults('');
+    dialog.showModal();byId('riCommandQuery').value='';byId('riCommandQuery').focus();showPageResults('');loadSearchLists();
     showSearchResults((subbedData?.entries||browseState.items||[]).slice(0,8),'Your loaded titles');
   }
   function showSearchResults(items,status) {

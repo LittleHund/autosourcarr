@@ -108,17 +108,42 @@ public static class ReaderExtensionSourceHostTests
             await Configure(client, slot2, alpha.Address, alpha.Key);
             Check.Equal("Alpha Chronicle|Alpha Saga", string.Join('|', (await Titles(client, slot2)).Order(StringComparer.Ordinal)));
 
-            // 0.6.1: a "Connect Mihon" link reaches the extension as a search in every one of its slots. Only the slot the
-            // link names saves the address and key, and answers one line that says so; the others answer nothing.
+            // 0.6.1: a "Connect Mihon" link reaches the extension as a search in every one of its slots. Any page or app can
+            // open such a link, so the search saves nothing: the slot the link names answers one setup entry that shows the
+            // server, the other slots answer nothing. Its details save nothing either (a reader may open a single result by
+            // itself); only opening its "Confirm" chapter saves the address and key.
             await using var gamma = await TestServer.StartAsync("asr_" + new string('c', 64), ["Gamma Tale"]);
             var slot4 = Slot("AutoSourcarr (4)"); var slot5 = Slot("AutoSourcarr (5)");
             var link = "autosourcarr://connect?s=4&a=" + Uri.EscapeDataString(gamma.Address + "/") + "&k=" + Uri.EscapeDataString(gamma.Key);
             Check.Equal("", string.Join('|', await Titles(client, slot5, link)));
-            Check.Equal("Connected to AutoSourcarr (" + gamma.Address + ")", string.Join('|', await Titles(client, slot4, link)));
+            var offer = await Entry(client, slot4, link);
+            Check.Equal("Connect AutoSourcarr (4) to " + gamma.Address + "? Open to confirm", SourceResponseContract.Text(offer["title"]));
+            Check.True(SourceResponseContract.Text(offer["url"]).StartsWith("autosourcarr-setup/", StringComparison.Ordinal) && !offer.ToJsonString().Contains(gamma.Key, StringComparison.Ordinal), "setup entry: " + offer["url"]);
+            Check.True((await Failure(client, slot4)).Contains("address", StringComparison.OrdinalIgnoreCase), "the search saved nothing");
+            Check.Equal(offer["id"]!.ToString(), (await Entry(client, slot4, link))["id"]!.ToString());   // the same link again: the same entry
+            var asked = await Fetch(client, offer, chapters: true);
+            var plan = SourceResponseContract.Text(asked["manga"]?["description"]);
+            Check.True(plan.StartsWith("Nothing is saved yet.", StringComparison.Ordinal) && plan.Contains(gamma.Address, StringComparison.Ordinal)
+                && plan.Contains("Reader key: " + gamma.Key[..8] + "\u2026", StringComparison.Ordinal) && !asked.ToJsonString().Contains(gamma.Key, StringComparison.Ordinal), "details: " + plan);
+            var confirm = (asked["chapters"] as JsonArray ?? []).OfType<JsonObject>().Single();
+            Check.Equal("Confirm: save this server", SourceResponseContract.Text(confirm["name"]));
+            Check.True((await Failure(client, slot4)).Contains("address", StringComparison.OrdinalIgnoreCase), "the details saved nothing");
+            Check.Equal(0, gamma.KeyedReads(gamma.Key));
+            var connected = await Confirm(client, slot4, confirm);
+            Check.True(connected.Contains("Connected to " + gamma.Address + ".", StringComparison.Ordinal) && !connected.Contains(gamma.Key, StringComparison.Ordinal), "confirmation: " + connected);
             Check.Equal("Gamma Tale", string.Join('|', await Titles(client, slot4)));
             Check.True(gamma.KeyedReads(gamma.Key) > 0, "the connected slot reads its server with the key from the link");
             Check.Equal(0, alpha.KeyedReads(gamma.Key));
             Check.True((await Failure(client, slot5)).Contains("address", StringComparison.OrdinalIgnoreCase), "the other slot stayed unconfigured");
+            var after = SourceResponseContract.Text((await Fetch(client, offer, chapters: false))["manga"]?["description"]);
+            Check.True(after.StartsWith("Connected to " + gamma.Address + ".", StringComparison.Ordinal) && after.Contains("setup entry", StringComparison.Ordinal), "details afterwards: " + after);
+            // A second link for another address says which server it would replace, and changes nothing until it is confirmed.
+            var other = await Entry(client, slot4, "autosourcarr://connect?s=4&a=" + Uri.EscapeDataString("https://other.example.org") + "&k=" + new string('d', 40));
+            Check.Equal("Connect AutoSourcarr (4) to https://other.example.org? This replaces the current server " + gamma.Address + ". Open to confirm", SourceResponseContract.Text(other["title"]));
+            Check.True(SourceResponseContract.Text(other["url"]) != SourceResponseContract.Text(offer["url"]), "another link is another entry");
+            var replacing = SourceResponseContract.Text((await Fetch(client, other, chapters: false))["manga"]?["description"]);
+            Check.True(replacing.Contains("This replaces the current server " + gamma.Address, StringComparison.Ordinal) && replacing.Contains("https://other.example.org", StringComparison.Ordinal), "replacement: " + replacing);
+            Check.Equal("Gamma Tale", string.Join('|', await Titles(client, slot4)));
             // A link without a usable key or address is refused in words and saves nothing; the key is not in the message.
             var shortKey = await Failure(client, slot5, "autosourcarr://connect?s=5&a=" + Uri.EscapeDataString(gamma.Address) + "&k=too-short-key");
             Check.True(shortKey.Contains("reader key", StringComparison.Ordinal) && !shortKey.Contains("too-short-key", StringComparison.Ordinal), "unusable key: " + shortKey);
@@ -155,6 +180,30 @@ public static class ReaderExtensionSourceHostTests
         var page = await client.HostAsync(HttpMethod.Get, "/v1/sources/" + Uri.EscapeDataString(sourceId) + "/mangas?"
             + (query is null ? "type=POPULAR" : "type=SEARCH&query=" + Uri.EscapeDataString(query)) + "&page=1") as JsonObject;
         return ((page?["mangas"] as JsonArray) ?? []).OfType<JsonObject>().Select(row => SourceResponseContract.Text(row["title"])).ToList();
+    }
+
+    /// <summary>The single entry a "Connect Mihon" link is answered with (0.6.1).</summary>
+    private static async Task<JsonObject> Entry(SuwayomiClient client, string sourceId, string link)
+    {
+        var page = await client.HostAsync(HttpMethod.Get, "/v1/sources/" + Uri.EscapeDataString(sourceId) + "/mangas?type=SEARCH&query=" + Uri.EscapeDataString(link) + "&page=1") as JsonObject;
+        return ((page?["mangas"] as JsonArray) ?? []).OfType<JsonObject>().Single();
+    }
+
+    /// <summary>What opening an entry asks of the source: its details, and its chapter list when asked for.</summary>
+    private static async Task<JsonObject> Fetch(SuwayomiClient client, JsonObject entry, bool chapters)
+        => (JsonObject)(await client.HostAsync(HttpMethod.Post, "/v1/mangas/" + entry["id"]!.ToString() + "/fetch",
+            new JsonObject { ["fetchManga"] = true, ["fetchChapters"] = chapters }))!;
+
+    /// <summary>Opens the "Confirm" chapter of a setup entry: it has no pages, its outcome is the source's message.</summary>
+    private static async Task<string> Confirm(SuwayomiClient client, string sourceId, JsonObject chapter)
+    {
+        try
+        {
+            await client.HostAsync(HttpMethod.Post, "/v1/chapters/" + chapter["id"]!.ToString() + "/pages");
+            throw new InvalidOperationException("Expected the source's message, got pages");
+        }
+        catch (SuwayomiException error) { return error.Message; }
+        finally { await client.HostAsync(HttpMethod.Delete, "/v1/sources/" + Uri.EscapeDataString(sourceId) + "/backoff"); }
     }
 
     private static async Task<string> Failure(SuwayomiClient client, string sourceId, string? query = null)

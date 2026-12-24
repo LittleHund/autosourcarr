@@ -3,7 +3,10 @@
   0.6.1: merged into the manifest Keiyoushi's build generates for the extension. It gives the autosourcarr://connect link
   of AutoSourcarr's "Connect Mihon" page to keiyoushi.source.UrlActivity, the activity Keiyoushi's own deeplink
   extensions use: it starts the reader's search inside this extension with the link as the query and finishes
-  (AutoSourcarr.kt, connect). Keiyoushi's deeplink { } block cannot declare this itself: it only writes http/https filters.
+  (AutoSourcarr.kt, offerConnect). Keiyoushi's deeplink { } block cannot declare this itself: it only writes http/https filters.
+  The page opens the link as an intent addressed to this extension's package, so no other app receives it. An activity
+  that answers a link from a browser has to be exported, so any page or app can still send one: the search therefore
+  saves nothing, and the address and key are saved only after a confirmation inside the reader (confirmConnect).
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>

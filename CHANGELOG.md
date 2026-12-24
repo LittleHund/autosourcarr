@@ -2,6 +2,33 @@
 
 0.6.1 is in development.
 
+- **Current extensions open titles and chapters again.** Extensions rebuilt upstream on 22 December use new parts
+  of the extension API; with 0.6.0 they listed titles but failed on details with "needs a newer AutoSourcarr". The
+  source host now has those parts. It also records whether a source marks a chapter as locked or scheduled; the
+  app does not show that yet.
+- **The app icon you choose now stays.** Browsers that still held the old icon were told "unchanged" and kept
+  showing the default. The icon is picked from the actual pictures under Settings > Customization and changes at
+  once, without a reload.
+- **Connecting Mihon without typing.** Each QR code now opens a small page with a button, and has a link to tap when
+  you are on the phone itself. One page adds AutoSourcarr to Mihon (also for older versions and forks). The other
+  hands the server address and reader key to the extension: Mihon shows which server it would connect to and saves
+  only after you open that entry and tap "Confirm". Creating a reader key under Settings > Security shows both codes
+  right away. With Authelia or Nginx Proxy Manager, add `add` and `connect` to the `/api/reader/repo/` rule (see the
+  reverse proxy guides). The reader extension is updated to 1.4.6001.
+- **Metadata providers are switched in one place.** A provider is asked only when it is on under Settings >
+  Connections: AniList, MangaUpdates and MangaDex are on until you switch them off; MyAnimeList, Kitsu, MangaBaka and
+  Bangumi stay off until you add them. Kitsu and MyAnimeList were on by themselves in 0.6.0 and are now off unless
+  you added them.
+- **Setup shows everything:** the Metadata providers step lists every provider with its real on/off state. With
+  external sign-in, "How you reach the app" can make a proxy secret (with the line for your proxy) and switch on a
+  login page for your home network. Updating from 0.6.0 shows a "Setup changed" notice with these points.
+- **Things 0.6.0 added but did not show:** the search box finds every page, provider and single setting; an
+  extension that needs a newer AutoSourcarr says so on its card; a refused repair shows why, whether the source
+  host was sandboxed, and offers the address it found; texts no longer say translation is disabled; menu names in
+  messages and guides match the 0.6.0 navigation.
+- **Status for guests and reader keys** shows counts only: no sign-in setup, error list, addresses or folder paths
+  (already in the 0.6.0 image, not mentioned in its notes).
+
 ## 0.6.0 - 2026-12-21
 
 0.6.0 brings a new first-boot setup, a new navigation and look, more metadata providers, sign-in on the LAN next

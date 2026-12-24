@@ -558,7 +558,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                 owner._healthStop.Token));
             // 0.5.4: the update notice (newer image on ghcr.io and its CHANGELOG), checked every UPDATE_CHECK_MINUTES.
             owner._updates = new AutoSourcarr.Core.Updates.ReleaseUpdates(Version, Path.Combine(owner._dataDirectory!, "update-check.json"));
-            owner._updates.NewVersion = latest => owner.Logs.Record("Update", "AutoSourcarr " + latest + " is available (this is " + Version + "); see Settings → System.");
+            owner._updates.NewVersion = latest => owner.Logs.Record("Update", "AutoSourcarr " + latest + " is available (this is " + Version + "); the banner at the top of the app (What's new) shows the changes.");
             if (!offline)
             {
                 var updates = owner._updates;

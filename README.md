@@ -39,14 +39,15 @@ runner, reader extension repository and Web UI inside. A main Suwayomi is option
 3. Start it (`docker compose -f docker-compose.0.5.0.yml up -d`; on TrueNAS: **Apps → Install via YAML**) and open
    `http://YOUR-SERVER:8282`. The first-boot setup opens by itself and saves to `config.json`; an old `/config/autosourcarr.env` is converted
    on first start and kept as a backup.
-4. Install your sources under **Sources**. Connect your own Suwayomi under **Connections → Suwayomi** if you use one.
+4. Install your sources under **Sources**. Connect your own Suwayomi under **Settings → Connections** if you use one.
 5. Readers: create a reader key per phone (**Settings → Security**, or the reader step of the first-boot setup).
    Two cards appear, each with a QR code to scan and a link to tap when you are on the phone itself:
    "Add AutoSourcarr to Mihon" opens a page that adds the extension repository
    `https://<your address>/api/reader/repo/index.min.json` (with a button for older Mihon and forks); install
-   AutoSourcarr from Browse → Extensions; then "Address and key" opens the "Connect Mihon" page, whose button fills
-   the server address and the key into the extension, so nothing has to be typed. For a key you already have, paste
-   it under **Status → Reader setup** to get the same cards.
+   AutoSourcarr from Browse → Extensions; then "Address and key" opens the "Connect Mihon" page. Its button hands the
+   server address and the key to the extension: Mihon shows which server it would connect to and saves only after
+   you open that entry and tap "Confirm", so nothing has to be typed. For a key you already have, paste it under
+   **System → Status → Reader setup** to get the same cards.
    Readers that used the 0.4.x extension install it again from this repository.
 
 Behind a reverse proxy ([Authelia](docs/reverse-proxy/authelia.md), [Nginx Proxy Manager](docs/reverse-proxy/nginx-proxy-manager.md)):
@@ -55,7 +56,14 @@ Behind a reverse proxy ([Authelia](docs/reverse-proxy/authelia.md), [Nginx Proxy
 - add a GET/HEAD-only bypass for the public repository files under `/api/reader/repo/`; since 0.6.1 it also
   serves the two pages for phones (`add`, `connect`): add them to a rule written before 0.6.1;
 - with external sign-in (Authelia `Remote-User`), set `AUTH_TRUSTED_PROXIES` to the proxy's address or Docker
-  network, otherwise sign-in through the proxy is refused.
+  network, otherwise sign-in through the proxy is refused. The word `gateway` stands for this container's default
+  gateway (Status shows the address found); it fits a proxy on the Docker host and is wrong when people you do not
+  trust can reach the published port;
+- optional `AUTH_PROXY_SECRET`: the proxy must also send the header `X-AutoSourcarr-Proxy-Secret` with this value,
+  so another container or an installed extension on a trusted address is not believed;
+- optional `AUTH_FALLBACK_METHOD=forms`: requests that do not come from the proxy (the LAN address and port) get the
+  login page and a local account instead of being refused; `AUTH_LOCAL_NETWORKS` limits which addresses get it.
+  All four are explained in [Authelia](docs/reverse-proxy/authelia.md) and the [settings reference](docs/settings.md).
 
 ### Previous version (rollback): 0.4.5
 
@@ -103,11 +111,11 @@ checks that remain unverified.
 ## Support and security
 
 For a problem report, include your version, reproduction steps and the redacted file
-from **Status → Download diagnostic logs**. Review the file before sharing it in
+from **System → Status → Download diagnostic logs**. Review the file before sharing it in
 [GitHub Issues](https://github.com/LittleHund/autosourcarr/issues).
 
 Keep remote access behind an authenticated reverse proxy or VPN. Readers use a device key
-(since 0.5.0: **Settings → Security**; 0.4.5: `AUTOSOURCARR_READER_API_TOKEN`); with Authelia, use `policy: bypass` only for
+(0.5.0 and later: **Settings → Security**; 0.4.5: `AUTOSOURCARR_READER_API_TOKEN`); with Authelia, use `policy: bypass` only for
 `^/api/reader/v1([/?].*)?$` and, in 0.5.0, the GET/HEAD repository files under `/api/reader/repo/`.
 Do not bypass `/api/v1/` or the whole application. See [Authelia](docs/reverse-proxy/authelia.md) for the full example.
 

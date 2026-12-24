@@ -556,7 +556,7 @@ public sealed class MetadataIdentityResolver : IDuplicateHydration, IImportIdent
     public JsonArray Links(long entryId) => Read(session => new JsonArray(session.Query("""
         SELECT provider,provider_name,external_id,external_url,identity_scope,confidence,match_type,locked,title,last_checked FROM identity_links WHERE entry_id=$id
         ORDER BY CASE provider WHEN 'mangadex' THEN 10 WHEN 'anilist' THEN 20 WHEN 'mangaupdates' THEN 30 WHEN 'kitsu' THEN 40
-                 WHEN 'myanimelist' THEN 50 WHEN 'comicvine' THEN 60 ELSE 999 END, provider
+                 WHEN 'myanimelist' THEN 50 WHEN 'comicvine' THEN 60 WHEN 'mangabaka' THEN 70 WHEN 'bangumi' THEN 80 ELSE 999 END, provider
         """, ("$id", entryId)).Select(row => (JsonNode)new JsonObject
     {
         ["provider"] = row.Text("provider"), ["provider_name"] = row.Text("provider_name"), ["external_id"] = row.Text("external_id"),

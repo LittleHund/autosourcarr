@@ -11,8 +11,11 @@ namespace AutoSourcarr.Core.Reader.Extension;
 /// <list type="bullet">
 /// <item>"Add to Mihon" (<see cref="AddPath"/>): the add-repository links for Mihon and for older forks.</item>
 /// <item>"Connect Mihon" (<see cref="ConnectPath"/>): reads slot, address and key from the URL fragment only (a fragment
-/// is never sent to a server or written to a proxy log) and offers the autosourcarr://connect link the reader
-/// extension handles. The page is the same for everybody: the server never sees or renders a key (hard rule 9).</item>
+/// is never sent to a server or written to a proxy log) and hands them to the reader extension. The page is the same
+/// for everybody: the server never sees or renders a key (hard rule 9). On Android the button is an intent link
+/// addressed to the extension's own package, so no other installed app can register for it and receive the key; a plain
+/// autosourcarr:// link is not offered. An address on another host than the page itself is shown as a warning that has
+/// to be passed first: a code made by this server always carries this server's own address.</item>
 /// </list>
 /// Both are self-contained (no external resource) and served with a policy that allows only their own inline style and
 /// script by hash and no connection to any server.
@@ -21,8 +24,9 @@ public static class ReaderConnectPages
 {
     public const string AddPath = ReaderExtensionRepository.RoutePrefix + "/add";
     public const string ConnectPath = ReaderExtensionRepository.RoutePrefix + "/connect";
-    /// <summary>The link the reader extension's activity answers (extension/module/AndroidManifest.xml).</summary>
-    public const string ConnectLink = "autosourcarr://connect";
+    /// <summary>The scheme of the link the reader extension's activity answers (extension/module/AndroidManifest.xml).
+    /// The page only ever opens it addressed to <see cref="ReaderExtensionRepository.Package"/> (ConnectScript).</summary>
+    public const string ConnectScheme = "autosourcarr";
 
     private const string Style = """
         :root{color-scheme:dark light}*{box-sizing:border-box}
@@ -56,6 +60,9 @@ public static class ReaderConnectPages
     // of the address bar again. The same checks as the reader extension makes on the link. Another code opened in the
     // same tab only changes the fragment, which does not load the page again by itself: it is loaded again then, so the
     // page never shows the previous code's values.
+    // The button exists on Android only, as an intent link with the extension's package (ReaderExtensionRepository.Package,
+    // the applicationId of the release build): Android gives it to that app and to no other. When the address is not on
+    // this page's own host the button and the values stay hidden until "Continue" is tapped under a warning naming both.
     private const string ConnectScript = """
         (function(){
         var $=function(id){return document.getElementById(id);};
@@ -69,9 +76,17 @@ public static class ReaderConnectPages
         $('slot').textContent='Server '+slot+' ('+(slot==='1'?'AutoSourcarr':'AutoSourcarr ('+slot+')')+')';
         $('address').textContent=address;$('key').textContent=short;
         $('plain').hidden=!/^http:/i.test(address);
-        $('go').href='autosourcarr://connect?s='+slot+'&a='+encodeURIComponent(address)+'&k='+encodeURIComponent(key);
+        var target='';try{target=new URL(address).origin;}catch(e){}
+        if(!/^https?:\/\//.test(target)){$('bad').hidden=false;return;}
+        $('host').textContent=target;
+        var android=/Android/i.test(navigator.userAgent);
+        if(android)$('go').href='intent://connect?s='+slot+'&a='+encodeURIComponent(address)+'&k='+encodeURIComponent(key)+'#Intent;scheme=autosourcarr;package=eu.kanade.tachiyomi.extension.all.autosourcarr;end';
+        $('go').hidden=!android;$('steps').hidden=!android;$('desktop').hidden=android;
         $('show').addEventListener('click',function(){shown=!shown;$('key').textContent=shown?key:short;$('show').textContent=shown?'Hide key':'Show key';});
-        $('ready').hidden=false;
+        if(target===location.origin){$('ready').hidden=false;return;}
+        $('ours').textContent=location.origin;$('theirs').textContent=target;$('theirs2').textContent=target;
+        $('anyway').addEventListener('click',function(){$('other').hidden=true;$('ready').hidden=false;});
+        $('other').hidden=false;
         })();
         """;
 
@@ -110,14 +125,21 @@ public static class ReaderConnectPages
 
     private const string ConnectBody = """
         <h1>Connect Mihon</h1>
+        <div id="other" hidden>
+        <p class="warn"><strong>Check the address first.</strong> This page is on <strong id="ours"></strong>, but this code would connect Mihon to <strong id="theirs"></strong>. A code made by this server carries this server's own address.</p>
+        <p class="muted">Go on only when <span id="theirs2"></span> is your own AutoSourcarr too (for example its address in your home network). Otherwise close this page.</p>
+        <button type="button" id="anyway">Continue with this address</button>
+        </div>
         <div id="ready" hidden>
-        <ol>
+        <ol id="steps" hidden>
         <li>Install AutoSourcarr under Browse → Extensions in Mihon first.</li>
-        <li>Tap the button. Mihon opens a search with one result, “Connected to AutoSourcarr”: the address and the key are saved then.</li>
+        <li>Tap the button. Mihon opens a search with one result, “Connect AutoSourcarr to <span id="host"></span>?”. Nothing is saved yet.</li>
+        <li>Open that result, check the address, then open its chapter “Confirm: save this server”. Mihon answers “Connected to …”: only then are the address and the key saved.</li>
         </ol>
-        <a class="button primary" id="go" href="#">Connect Mihon</a>
+        <a class="button primary" id="go" href="#" hidden>Connect Mihon</a>
+        <p class="warn" id="desktop" hidden>This is not an Android device, so there is no Mihon to connect here. Open the code on the phone or tablet that has Mihon, or type the values below there.</p>
         <p class="warn" id="plain" hidden>This address is http://. The extension sends the key only over https:// or to an address in your own network.</p>
-        <p class="muted">The button does nothing? Type these in Mihon under Browse → Extensions → AutoSourcarr → settings of the server below.</p>
+        <p class="muted">The button does nothing, or you would rather type? Enter these in Mihon under Browse → Extensions → AutoSourcarr → settings of the server below.</p>
         <dl>
         <dt>Server</dt><dd id="slot"></dd>
         <dt>Address</dt><dd id="address"></dd>

@@ -108,8 +108,8 @@ can reach AutoSourcarr from a trusted address, but does not know the secret.
 
    `proxy_set_header` replaces whatever a browser sent under that name. Do not add it to the Authelia
    verification location: Authelia does not need it.
-3. Set `AUTH_PROXY_SECRET` to the same value in AutoSourcarr (Compose environment, or Settings > Security as the
-   owner). Do step 2 first: once the secret is set, the proxy is not believed without the header.
+3. Set `AUTH_PROXY_SECRET` to the same value in AutoSourcarr (Compose environment, or Settings > Application settings, group
+   Security, as the owner). Do step 2 first: once the secret is set, the proxy is not believed without the header.
 
 Only the owner can change it, and no page or API shows it again. `/api/v1/auth/status` tells an administrator
 whether it is working: `request.proxy_secret_configured` and `request.proxy_secret_matched` (never the value);
@@ -161,5 +161,6 @@ two_factor rule.
 
 Each server has its own hostname, its own two bypass rules and its own device keys.
 In the reader, server 1 goes into "AutoSourcarr" settings, server 2 into
-"AutoSourcarr (2)" and so on (Status -> Reader setup shows a QR code and a link per slot;
-the "Connect Mihon" page fills the chosen slot in for you).
+"AutoSourcarr (2)" and so on (System -> Status -> Reader setup shows a QR code and a link per slot;
+the "Connect Mihon" page hands the chosen slot's address and key to the extension, which saves
+them after you confirm in Mihon).

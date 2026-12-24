@@ -112,7 +112,7 @@ internal sealed partial class ApplicationRuntime
         // 0.6.0 (audit 06 #2): the last runner self-check, not only the cheap probe.
         var isolation = _repairIsolation?.Status();
         var message = isolation?["message"]?.GetValue<string>();
-        return Service("Source repair", "ready", "Domain-move repairs are available (Tasks → Repairs). "
+        return Service("Source repair", "ready", "Domain-move repairs are available (Activity → Source repairs). "
             + (isolation?["available"]?.GetValue<bool>() == true ? message : "Isolation unavailable: " + (message ?? "repairs that run code are unavailable.")));
     }
 
@@ -145,13 +145,13 @@ internal sealed partial class ApplicationRuntime
         catch (Exception error) when (error is Core.Settings.ConfigurationException or IOException or UnauthorizedAccessException or ArgumentException)
         { return Service("Metadata providers", "degraded", "The metadata provider connections could not be read."); }
         // An enabled connection whose secrets cannot be read is "degraded", not "off" or "ready" (the matcher runs without it).
-        var unusable = new[] { "anilist", "mangaupdates", "mangadex", "myanimelist", "kitsu", "mangabaka", "bangumi" }.SelectMany(type =>
+        var unusable = Core.Catalogue.Metadata.MetadataProviderSet.KnownTypes.Select(type => type.Type).SelectMany(type =>
         {
             try { return _connections?.Unusable(type) ?? []; }
             catch (Exception error) when (error is Core.Settings.ConfigurationException or IOException or UnauthorizedAccessException) { return (IReadOnlyList<string>)[error.Message]; }
         }).ToArray();
         if (unusable.Length != 0) return Service("Metadata providers", "degraded", "A metadata provider connection cannot be used: " + Privacy.Text(unusable[0]) + ". Enter its secrets again in Connections.");
-        if (current.Count == 0) return Service("Metadata providers", "off", "No metadata provider is enabled (Settings: METADATA_IDENTITY_PROVIDERS, or Connections).");
+        if (current.Count == 0) return Service("Metadata providers", "off", "No metadata provider is switched on (Settings → Connections).");
         return Service("Metadata providers", "ready", string.Join(", ", current.Select(client => client.Provider).Distinct(StringComparer.Ordinal)) + ".");
     }
 
@@ -159,7 +159,7 @@ internal sealed partial class ApplicationRuntime
     {
         var health = MainSuwayomiHealth(settings);
         var configured = health["configured"] is JsonValue value && value.TryGetValue<bool>(out var set) && set;
-        if (!configured) return Service("Main Suwayomi", "off", "Optional: no main Suwayomi is connected (Connections → Suwayomi).");
+        if (!configured) return Service("Main Suwayomi", "off", "Optional: no main Suwayomi is connected (Settings → Connections).");
         var ok = health["ok"] is JsonValue okValue && okValue.TryGetValue<bool>(out var fine) ? fine : (bool?)null;
         var feed = " Change feed: " + (health["feed"]?.ToString() ?? "off") + ".";
         return ok switch
