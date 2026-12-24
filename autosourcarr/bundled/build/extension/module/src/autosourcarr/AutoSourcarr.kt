@@ -24,15 +24,18 @@ import okhttp3.Response
 import rx.Observable
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.security.SecureRandom
 
 /**
  * One prebuilt extension, several servers (READ-1). build.gradle.kts declares one source per server slot
  * ("AutoSourcarr", "AutoSourcarr (2)", ...) with stable ids, like the Komga extension. Each slot keeps its own
  * address and device key in its source settings; nothing is baked into the release APK/JAR.
  *
- * 0.6.1: AutoSourcarr's "Connect Mihon" page opens autosourcarr://connect?s=<slot>&a=<address>&k=<key>. The extension's
- * AndroidManifest.xml gives that link to Keiyoushi's own UrlActivity, which starts the reader's search inside this
- * extension with the link as the query; the slot it names saves the address and key (see [connect]).
+ * 0.6.1: AutoSourcarr's "Connect Mihon" page opens autosourcarr://connect?s=<slot>&a=<address>&k=<key> (addressed to this
+ * extension's package). The extension's AndroidManifest.xml gives that link to Keiyoushi's own UrlActivity, which starts
+ * the reader's search inside this extension with the link as the query. Any page or app can open such a link, so the
+ * search saves nothing: the slot it names answers one setup entry that shows the server, and only opening that entry's
+ * "Confirm" chapter saves the address and key (see [offerConnect] and [confirmConnect]).
  *
  * The legacy per-instance builder (build-in-container.sh) may still bake slot 1's defaults into BuildAuth.kt.
  */
@@ -211,17 +214,40 @@ abstract class AutoSourcarr : HttpSource(), ConfigurableSource, UnmeteredSource 
     // 0.6.1: a "Connect Mihon" link arrives as a search (see the class comment); it is never sent to a server.
     override fun fetchSearchManga(page: Int, query: String, filters: FilterList): Observable<MangasPage> =
         if (query.startsWith(CONNECT_LINK)) {
-            Observable.fromCallable { connect(query) }
+            Observable.fromCallable { offerConnect(query) }
         } else {
             super.fetchSearchManga(page, query, filters)
         }
 
+    // 0.6.1: the setup entry of a link is answered here; nothing about it is ever sent to a server.
+    override fun fetchMangaDetails(manga: SManga): Observable<SManga> =
+        if (manga.url.startsWith(SETUP_PREFIX)) {
+            Observable.fromCallable { setupDetails(manga.url) }
+        } else {
+            super.fetchMangaDetails(manga)
+        }
+
+    override fun fetchChapterList(manga: SManga): Observable<List<SChapter>> =
+        if (manga.url.startsWith(SETUP_PREFIX)) {
+            Observable.fromCallable { setupChapters(manga.url) }
+        } else {
+            super.fetchChapterList(manga)
+        }
+
+    override fun fetchPageList(chapter: SChapter): Observable<List<Page>> =
+        if (chapter.url.startsWith(SETUP_PREFIX)) {
+            Observable.fromCallable { confirmConnect(chapter.url) }
+        } else {
+            super.fetchPageList(chapter)
+        }
+
     /**
-     * Saves the address and key of a "Connect Mihon" link into this slot's settings, the same two values the settings
-     * screen edits. The reader asks every slot of the extension, so a link for another slot answers nothing here.
-     * The key is never logged and never part of a message.
+     * Answers a "Connect Mihon" link with one setup entry and saves nothing: any web page or app can open such a link,
+     * so the address and key wait in memory (never in the preferences) until a person confirms them in the reader
+     * ([confirmConnect]). The reader asks every slot of the extension, so a link for another slot answers nothing here.
+     * The key is never logged and never part of a message; the entry shows its first 8 characters at most.
      */
-    private fun connect(link: String): MangasPage {
+    private fun offerConnect(link: String): MangasPage {
         // OkHttp reads http(s) addresses only: the link's values are read through a placeholder address.
         val values = "http://connect/?${link.substringAfter('?', "")}".toHttpUrlOrNull()
         if (values == null || values.queryParameter("s")?.toIntOrNull() != slot) {
@@ -239,24 +265,105 @@ abstract class AutoSourcarr : HttpSource(), ConfigurableSource, UnmeteredSource 
         if (!READER_KEY_FORMAT.matches(key)) {
             throw IOException("$name: this link has no usable reader key. Create the code again in AutoSourcarr.")
         }
-        preferences.edit()
-            .putString(PREF_ADDRESS, address)
-            .putString(PREF_READER_KEY, key)
-            .remove(LEGACY_PREF_READER_KEY)
-            .apply()
-        val connected = SManga.create().apply {
-            this.url = CONNECTED_ENTRY
-            title = "Connected to AutoSourcarr ($address)"
-            description = "Server $slot is set up. Go back and open $name under Browse."
-            initialized = true
+        val pending = PendingConnect(slot, address, key)
+        val entry = SETUP_PREFIX + rememberConnect(pending)
+        val offerTitle = setupTitle(pending)
+        val offerText = setupText(pending)
+        val offer = SManga.create().apply {
+            this.url = entry
+            title = offerTitle
+            description = offerText
+            // Not initialized: the reader asks for the details when the entry is opened.
+            initialized = false
         }
-        return MangasPage(listOf(connected), false)
+        return MangasPage(listOf(offer), false)
     }
 
-    /** The entry id of a catalogue entry; the "Connected to AutoSourcarr" line of [connect] is not one. */
+    /** The saved address when the link would put another one in its place, as scheme://host[:port]; null otherwise. */
+    private fun replacedServer(pending: PendingConnect): String? {
+        val current = baseUrl
+        if (current.isEmpty() || current == pending.address) return null
+        return current.toHttpUrlOrNull()?.let { originText(it) } ?: current
+    }
+
+    private fun setupTitle(pending: PendingConnect): String {
+        val target = pending.address.toHttpUrlOrNull()?.let { originText(it) } ?: pending.address
+        val replaced = replacedServer(pending)?.let { " This replaces the current server $it." } ?: ""
+        return "Connect $name to $target?$replaced Open to confirm"
+    }
+
+    private fun setupText(pending: PendingConnect): String {
+        val replaced = replacedServer(pending)?.let { "This replaces the current server $it (now: $baseUrl).\n" } ?: ""
+        return "Nothing is saved yet.\n" +
+            "Server $slot ($name) would use the address ${pending.address}\n" +
+            "Reader key: ${pending.key.take(8)}\u2026 (only the beginning is shown)\n" +
+            replaced +
+            "\nOnly confirm when you opened the \"Connect Mihon\" code of your own AutoSourcarr yourself and this is its address. " +
+            "To confirm, open the chapter \"$CONFIRM_CHAPTER\" below within ${SETUP_TTL_MS / 60_000L} minutes. " +
+            "To cancel, go back: nothing changes."
+    }
+
+    /** The details of a setup entry: what would be saved, that it was saved, or that the entry is no longer in use. */
+    private fun setupDetails(entry: String): SManga {
+        val pending = pendingConnect(entry, slot)
+        val detailTitle = when {
+            pending == null -> "AutoSourcarr setup entry (not in use)"
+            pending.saved -> "Connected $name to ${pending.address}"
+            else -> setupTitle(pending)
+        }
+        val detailText = when {
+            pending == null -> SETUP_OVER
+            pending.saved -> "Connected to ${pending.address}. You can go back and open $name under Browse.\n\n" +
+                "This was a setup entry, not a title: there is nothing to read here and you can remove it."
+            else -> setupText(pending)
+        }
+        return SManga.create().apply {
+            this.url = entry
+            title = detailTitle
+            description = detailText
+            initialized = true
+        }
+    }
+
+    /** One chapter while the entry waits for its confirmation; none before or after (a setup entry has nothing to read). */
+    private fun setupChapters(entry: String): List<SChapter> {
+        val pending = pendingConnect(entry, slot)
+        if (pending == null || pending.saved) return emptyList()
+        val confirm = SChapter.create().apply {
+            this.url = entry
+            this.name = CONFIRM_CHAPTER
+            chapter_number = 1f
+            date_upload = 0L
+        }
+        return listOf(confirm)
+    }
+
+    /**
+     * The confirmation: a person opened the "Confirm" chapter of a setup entry. A reader may open a search result's
+     * details by itself (Mihon does when one source answers one result), but never a chapter, so this is the only place
+     * that saves the address and key of a link: the same two values the settings screen edits. There are no pages; the
+     * outcome is told as the reader's message. The key is never logged and never part of a message.
+     */
+    private fun confirmConnect(entry: String): List<Page> {
+        val pending = pendingConnect(entry, slot) ?: throw IOException(SETUP_OVER)
+        synchronized(pending) {
+            if (!pending.saved) {
+                preferences.edit()
+                    .putString(PREF_ADDRESS, pending.address)
+                    .putString(PREF_READER_KEY, pending.key)
+                    .remove(LEGACY_PREF_READER_KEY)
+                    .apply()
+                pending.saved = true
+                pending.key = ""
+            }
+        }
+        throw IOException("Connected to ${pending.address}. You can go back and open $name under Browse.")
+    }
+
+    /** The entry id of a catalogue entry (a number); a setup entry of a "Connect Mihon" link is not one. */
     private fun entryId(manga: SManga): String {
-        if (manga.url == CONNECTED_ENTRY) {
-            throw IOException("This line only confirms that server $slot is connected. Go back and open $name under Browse.")
+        if (manga.url.startsWith(SETUP_PREFIX)) {
+            throw IOException(SETUP_OVER)
         }
         return manga.url
     }
@@ -413,7 +520,59 @@ abstract class AutoSourcarr : HttpSource(), ConfigurableSource, UnmeteredSource 
 
         // 0.6.1: the link of AutoSourcarr's "Connect Mihon" page (the intent filter in AndroidManifest.xml).
         private const val CONNECT_LINK = "autosourcarr://connect"
-        private const val CONNECTED_ENTRY = "autosourcarr-connected"
+
+        // The address of a setup entry and of its "Confirm" chapter: this prefix and a random token. Catalogue entries and
+        // chapters are addressed by their numeric id, so the two can never be mistaken for each other.
+        private const val SETUP_PREFIX = "autosourcarr-setup/"
+        private const val SETUP_TTL_MS = 5L * 60_000L
+        private const val SETUP_LIMIT = 40
+        private const val CONFIRM_CHAPTER = "Confirm: save this server"
+        private const val SETUP_OVER = "This was a setup entry of AutoSourcarr's \"Connect Mihon\" code. It was used already or " +
+            "has expired, and it saves nothing. To connect, open the code in AutoSourcarr again. You can remove this entry."
+
+        // Links waiting for their confirmation, by token: in memory only, gone when the reader closes.
+        private val pendingConnects = LinkedHashMap<String, PendingConnect>()
+
+        /** Keeps a link's values for [SETUP_TTL_MS] and answers their token; the same values asked again keep their token. */
+        private fun rememberConnect(pending: PendingConnect): String =
+            synchronized(pendingConnects) {
+                val now = System.currentTimeMillis()
+                val each = pendingConnects.entries.iterator()
+                while (each.hasNext()) {
+                    if (each.next().value.expires <= now) each.remove()
+                }
+                val known = pendingConnects.entries.firstOrNull {
+                    !it.value.saved && it.value.slot == pending.slot && it.value.address == pending.address && it.value.key == pending.key
+                }
+                if (known != null) {
+                    known.value.expires = now + SETUP_TTL_MS
+                    known.key
+                } else {
+                    while (pendingConnects.size >= SETUP_LIMIT) {
+                        pendingConnects.remove(pendingConnects.keys.first())
+                    }
+                    val bytes = ByteArray(12)
+                    SecureRandom().nextBytes(bytes)
+                    val token = bytes.joinToString("") { "%02x".format(it) }
+                    pending.expires = now + SETUP_TTL_MS
+                    pendingConnects[token] = pending
+                    token
+                }
+            }
+
+        /** The waiting (not expired) or saved values of a setup entry of this slot; null for any other address. */
+        private fun pendingConnect(entry: String, slot: Int): PendingConnect? =
+            synchronized(pendingConnects) {
+                pendingConnects[entry.removePrefix(SETUP_PREFIX)]
+                    ?.takeIf { it.slot == slot && (it.saved || it.expires > System.currentTimeMillis()) }
+            }
+
+        /** scheme://host[:port] of an address: the part a person checks before confirming. */
+        private fun originText(url: HttpUrl): String {
+            val host = if (url.host.contains(':')) "[${url.host}]" else url.host
+            val port = if (url.port != HttpUrl.defaultPort(url.scheme)) ":${url.port}" else ""
+            return "${url.scheme}://$host$port"
+        }
 
         // What AutoSourcarr accepts as a reader key: its own device keys (asr_ and 64 hex digits) and a 0.5.x key.
         private val READER_KEY_FORMAT = Regex("""^[A-Za-z0-9._~-]{32,256}$""")
@@ -442,6 +601,19 @@ abstract class AutoSourcarr : HttpSource(), ConfigurableSource, UnmeteredSource 
         }
         private val SLOT_SUFFIX = Regex("""\((\d+)\)$""")
     }
+}
+
+/** 0.6.1: the address and key of a "Connect Mihon" link while they wait for the confirmation in the reader. */
+private class PendingConnect(val slot: Int, val address: String, key: String) {
+    // Emptied once it is saved: from then on only the settings hold it.
+    @Volatile
+    var key: String = key
+
+    @Volatile
+    var expires: Long = 0L
+
+    @Volatile
+    var saved: Boolean = false
 }
 
 /**

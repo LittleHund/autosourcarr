@@ -68,7 +68,23 @@ public static class ReaderConnectPagesTests
         foreach (var forbidden in new[] { "localStorage", "sessionStorage", "document.cookie", "indexedDB", "fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket", "<form", "<img", "<iframe" })
             Check.True(!connect.Contains(forbidden, StringComparison.Ordinal), "the connect page does not use " + forbidden);
         Check.True(connect.Contains("key.slice(0,8)", StringComparison.Ordinal) && connect.Contains("Show key", StringComparison.Ordinal), "the key is shortened until asked for");
-        Check.True(connect.Contains("'" + ReaderConnectPages.ConnectLink + "?s='", StringComparison.Ordinal), "the extension's link");
+        // 0.6.1 (CWE-927): the button is an intent link addressed to the extension's own package, on Android only; the plain
+        // autosourcarr:// link, which any installed app could register for, is not in the page at all.
+        Check.True(connect.Contains("$('go').href='intent://connect?s='+slot+'&a='+encodeURIComponent(address)+'&k='+encodeURIComponent(key)+'#Intent;scheme="
+            + ReaderConnectPages.ConnectScheme + ";package=" + ReaderExtensionRepository.Package + ";end'", StringComparison.Ordinal), "intent link with the extension's package");
+        Check.True(!connect.Contains(ReaderConnectPages.ConnectScheme + "://", StringComparison.Ordinal), "no plain scheme link");
+        Check.Equal(1, Regex.Matches(connect, "\\.href=").Count);
+        Check.True(connect.Contains("var android=/Android/i.test(navigator.userAgent);", StringComparison.Ordinal) && connect.Contains("if(android)$('go').href=", StringComparison.Ordinal)
+            && connect.Contains("$('go').hidden=!android;$('steps').hidden=!android;$('desktop').hidden=android;", StringComparison.Ordinal)
+            && connect.Contains("<a class=\"button primary\" id=\"go\" href=\"#\" hidden>", StringComparison.Ordinal)
+            && connect.Contains("id=\"desktop\" hidden>This is not an Android device", StringComparison.Ordinal), "the button exists on Android only; other devices get the manual values");
+        // An address on another host than the page: a warning naming both, and nothing else until it is passed.
+        Check.True(connect.Contains("if(target===location.origin){$('ready').hidden=false;return;}", StringComparison.Ordinal)
+            && connect.Contains("$('ours').textContent=location.origin;$('theirs').textContent=target;", StringComparison.Ordinal)
+            && connect.Contains("$('anyway').addEventListener('click',function(){$('other').hidden=true;$('ready').hidden=false;});", StringComparison.Ordinal)
+            && connect.Contains("<div id=\"other\" hidden>", StringComparison.Ordinal) && connect.Contains("<div id=\"ready\" hidden>", StringComparison.Ordinal), "other-host warning");
+        Check.Equal(2, Regex.Matches(connect, Regex.Escape("$('ready').hidden=false")).Count);
+        Check.True(connect.Contains("Nothing is saved yet", StringComparison.Ordinal) && connect.Contains("Confirm: save this server", StringComparison.Ordinal), "the page says that Mihon asks before saving");
         // The fragment leaves the address bar, and another code opened in the same tab loads the page again.
         Check.True(connect.Contains("history.replaceState(null,'',location.pathname)", StringComparison.Ordinal) && connect.Contains("'hashchange'", StringComparison.Ordinal), "fragment handling");
 

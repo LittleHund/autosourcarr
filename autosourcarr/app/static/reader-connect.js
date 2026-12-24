@@ -36,7 +36,7 @@
     const manual=secret?(slot&&typeof slot.settings_text==='string'?slot.settings_text+secret:secret):'';
     if(link){
       cards.push({key:'connect',title:'2. Address and key',qr:link,links:[{href:link,text:'Connect on this phone'}],copy:link,copyLabel:'Copy link',manual,
-        note:`Install the extension first. Then scan with the phone camera, or tap “Connect on this phone” on the phone itself, and tap “Connect Mihon” there: it fills in ${name}. To type them instead: Browse → Extensions → AutoSourcarr → ${name} settings.`});
+        note:`Install the extension first. Then scan with the phone camera, or tap “Connect on this phone” on the phone itself, and tap “Connect Mihon” there (Android only). Mihon shows the server and saves ${name}’s address and key after you confirm there. To type them instead: Browse → Extensions → AutoSourcarr → ${name} settings.`});
     }else if(secret){
       cards.push({key:'connect',title:'Your reader key',qr:'',links:[],copy:manual,copyLabel:'Copy text',manual,
         note:`Enter this in Mihon under Browse → Extensions → AutoSourcarr → ${name} settings.`});
