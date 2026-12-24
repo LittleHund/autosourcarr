@@ -755,7 +755,7 @@
     },
     "AUTH_METHOD": {
       "group": "Security",
-      "description": "How people sign in: forms (login page, the default), basic (the browser's sign-in pop-up) or external (a sign-in proxy such as Authelia sends the user name and groups in headers). API keys and the admin token work with every method.",
+      "description": "How people sign in: forms (login page, the default), basic (the browser's sign-in pop-up) or external (a sign-in proxy such as Authelia sends the user name and groups in headers). API keys and the admin token work with every method. Two-factor sign-in (Settings > Security, 0.6.1) belongs to the login page: basic cannot ask for a code and refuses an account that has it on, and external keeps the two-factor of the sign-in proxy.",
       "compose": "allowed"
     },
     "AUTH_ADMIN_GROUPS": {
@@ -775,7 +775,7 @@
     },
     "AUTH_RESET_OWNER": {
       "group": "Security",
-      "description": "Last-resort owner reset: set to true in Compose and restart once when the owner has lost the password and every recovery code. That start clears the owner's password (data is kept) and writes a one-time setup code to the server log; the login page asks for it and a new password. It applies once per use of the variable; remove it afterwards.",
+      "description": "Last-resort owner reset: set to true in Compose and restart once when the owner has lost the password, or the phone for two-factor sign-in together with its recovery codes. That start clears the owner's password, two-factor sign-in and recovery codes (the account and all data are kept) and writes a one-time setup code to the server log; the login page asks for it and a new password. It applies once per use of the variable; remove it afterwards.",
       "compose": "only"
     },
     "AUTH_TRUSTED_PROXIES": {

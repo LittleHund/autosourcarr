@@ -39,6 +39,10 @@
    `AUTH_PROXY_SECRET` = the proxy must also send the header `X-AutoSourcarr-Proxy-Secret` with this value;
    `AUTH_FALLBACK_METHOD=forms` = `http://NAS:8282` gets the login page with a local account instead of being refused,
    and `AUTH_LOCAL_NETWORKS` (for example `192.168.1.0/24`) limits which addresses get it. Details: the Authelia guide.
+   Two-factor sign-in (0.6.1, optional): each account with a password switches it on under **Settings → Security**
+   (authenticator app, 8 recovery codes); it is asked on the login page only, so behind Authelia the portal's own
+   two-factor stays what counts. Lost the owner's phone and recovery codes: add `AUTH_RESET_OWNER: "true"` to the
+   Compose `environment:`, start once, enter the setup code from the container log with a new password, remove the line.
 6. Readers: a new reader key (**Settings → Security**) comes with two cards, each a QR code plus a link to tap on
    the phone itself: one adds the repository (`https://<your address>/api/reader/repo/index.min.json`) to Mihon, the
    other opens "Connect Mihon", which hands the slot's address and key to the extension; Mihon saves them only after

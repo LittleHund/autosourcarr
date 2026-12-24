@@ -137,6 +137,11 @@ With external sign-in a request that does not come from a trusted proxy has no u
   as the proxy (for example `gateway` with Docker Desktop or rootless Docker, where every published-port request
   comes from the gateway), it is treated as the proxy: no login page, and the warning above applies. With the
   secret set, only the proxy's own requests carry the header, so the LAN gets the login page there too.
+- Two-factor sign-in (0.6.1): an account that signs in on this login page can switch it on under Settings >
+  Security while signed in there (not through the portal). The login page then asks for the password and a code from
+  an authenticator app. Through the sign-in portal nothing is asked by AutoSourcarr: the portal's own two-factor
+  applies. Handing ownership to another account is not offered with external sign-in: the owner is the account
+  named in `AUTH_OWNER_EXTERNAL_USER`; change that setting to the new owner's portal name and restart.
 - The default is `none`: nothing changes until you set it.
 
 ## Checking it

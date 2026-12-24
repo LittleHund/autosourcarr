@@ -333,6 +333,14 @@
        */
       attachOriginalSourceApk(pkgName, options) { return call('POST', `/api/v1/source-maintenance/original-apk/${encodeURIComponent(pkgName)}`, undefined, options); },
       /**
+       * 0.6.1: start switching two-factor sign-in on for your own account (send your password). Answers the new secret and its otpauth address for the authenticator app, once. Sign-in does not ask for a code until the set-up is confirmed with a code.
+       * POST /api/v1/auth/two-factor/setup
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      beginTwoFactor(body, options) { return call('POST', '/api/v1/auth/two-factor/setup', body, options); },
+      /**
        * The companion browser over the federated discovery pipeline the extension uses. Optional query: mode (POPULAR, LATEST, SEARCH), q, page, min_matches, match_count, sources (repeatable), sort (relevance, sources, title), page_size, force_live, source_id (one connected source).
        * GET /api/v1/catalogue/browse
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -346,6 +354,13 @@
        * @returns {Promise<JsonObject>}
        */
       cancelBackupRestore(options) { return call('DELETE', '/api/v1/backups/restore/pending', undefined, options); },
+      /**
+       * 0.6.1: the owner withdraws a handover that is not confirmed yet, or the chosen admin declines it.
+       * DELETE /api/v1/auth/owner-transfer
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      cancelOwnerTransfer(options) { return call('DELETE', '/api/v1/auth/owner-transfer', undefined, options); },
       /**
        * Cancel a queued or running repair job; a repair that already changed the source rolls back itself.
        * POST /api/v1/source-maintenance/jobs/{jobId}/cancel
@@ -509,6 +524,14 @@
        */
       clearTaskHistory(options) { return call('POST', '/api/v1/tasks/clear-history', undefined, options); },
       /**
+       * 0.6.1: the admin the owner chose confirms the handover with their own password (and code, with two-factor sign-in). They become owner, the old owner becomes an admin, and both are signed out everywhere.
+       * POST /api/v1/auth/owner-transfer/confirm
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      confirmOwnerTransfer(body, options) { return call('POST', '/api/v1/auth/owner-transfer/confirm', body, options); },
+      /**
        * Install a source APK checked by POST /source-extensions/upload (body: sha256) within 10 minutes of its check.
        * POST /api/v1/source-extensions/upload/confirm
        * @param {JsonObject} body
@@ -516,6 +539,14 @@
        * @returns {Promise<JsonObject>}
        */
       confirmSourceExtensionUpload(body, options) { return call('POST', '/api/v1/source-extensions/upload/confirm', body, options); },
+      /**
+       * 0.6.1: finish the set-up with the code the authenticator app shows. Two-factor sign-in is on from here; the answer holds the 8 recovery codes, shown only this once. Other sessions of the account end.
+       * POST /api/v1/auth/two-factor/confirm
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      confirmTwoFactor(body, options) { return call('POST', '/api/v1/auth/two-factor/confirm', body, options); },
       /**
        * Auto-merge duplicates across the catalogue as a job: recovers pending chapter work, then merges only pairs proven across every original member.
        * POST /api/v1/maintenance/consolidate
@@ -629,6 +660,14 @@
        * @returns {Promise<JsonObject>}
        */
       deleteSourceGroup(groupId, options) { return call('DELETE', `/api/v1/source-groups/${encodeURIComponent(groupId)}`, undefined, options); },
+      /**
+       * 0.6.1: switch your own two-factor sign-in off. Needs your password and a code from the app, or a recovery code. The recovery codes stop working.
+       * POST /api/v1/auth/two-factor/disable
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      disableTwoFactor(body, options) { return call('POST', '/api/v1/auth/two-factor/disable', body, options); },
       /**
        * Discard a repair: when it installed a repaired jar, the jar kept before it is installed again (a rollback job); otherwise nothing changes.
        * POST /api/v1/source-maintenance/jobs/{jobId}/discard
@@ -772,7 +811,7 @@
        */
       fullResetDatabase(body, options) { return call('POST', '/api/v1/maintenance/full-reset', body, options); },
       /**
-       * Owner only: accounts with role and sign-in source (no password data).
+       * Owner only: accounts with role and sign-in source (no password data). 0.6.1: two_factor says whether the account uses two-factor sign-in.
        * GET /api/v1/accounts
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1085,6 +1124,13 @@
        */
       getMixedEntry(entryId, options) { return call('GET', `/api/v1/mixed-entries/${encodeURIComponent(entryId)}`, undefined, options); },
       /**
+       * 0.6.1: an ownership handover that waits for its confirmation, for the owner who started it and the admin who is to confirm it; pending is null for everyone else. available is false with external sign-in (the owner follows AUTH_OWNER_EXTERNAL_USER there).
+       * GET /api/v1/auth/owner-transfer
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getOwnerTransfer(options) { return call('GET', '/api/v1/auth/owner-transfer', undefined, options); },
+      /**
        * Sources, custom groups, saved matching rules (with revision) and presets for the policy simulator.
        * GET /api/v1/policy-simulator/options
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1353,6 +1399,13 @@
        */
       getTasks(options) { return call('GET', '/api/v1/tasks', undefined, options); },
       /**
+       * 0.6.1: your own two-factor sign-in: whether it can be used with the way you signed in (available, reason), whether it is on, and how many recovery codes are unused. Never the secret or the codes.
+       * GET /api/v1/auth/two-factor
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getTwoFactor(options) { return call('GET', '/api/v1/auth/two-factor', undefined, options); },
+      /**
        * Your UI preferences (layout, sorting, columns, theme) and whose profile they are: the signed-in account, else the proxy identity.
        * GET /api/v1/ui-preferences
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1514,13 +1567,21 @@
        */
       listUnmatchDuplicates(options) { return call('GET', '/api/v1/maintenance/unmatch-duplicates', undefined, options); },
       /**
-       * Sign in with name and password (login page). Failed attempts slow down and are logged.
+       * Sign in with name and password (login page). Failed attempts slow down and are logged. 0.6.1: for an account with two-factor sign-in the answer is two_factor=true with a challenge and no session; send the challenge with the code to POST /api/v1/auth/login/two-factor.
        * POST /api/v1/auth/login
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
        */
       login(body, options) { return call('POST', '/api/v1/auth/login', body, options); },
+      /**
+       * 0.6.1: the second sign-in step of an account with two-factor sign-in. Send the challenge the login answer gave and the code from the authenticator app (or a recovery code); the session starts only here. 401: wrong code. 410: the challenge is over (5 minutes, or 5 wrong codes); sign in with the password again.
+       * POST /api/v1/auth/login/two-factor
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      loginTwoFactor(body, options) { return call('POST', '/api/v1/auth/login/two-factor', body, options); },
       /**
        * Sign out. Ends every session of the account, on all devices.
        * POST /api/v1/auth/logout
@@ -1752,6 +1813,14 @@
        */
       reconstructSourceRaw(package_, body, options) { return call('POST', `/api/v1/source-maintenance/raws/${encodeURIComponent(package_)}/unavailable`, body, options); },
       /**
+       * 0.6.1: a backup recovery code of this instance (recovery_code) sets a new owner password and switches the owner's two-factor sign-in off; the owner then signs in on the login page. Answers 409 while the instance has no backup recovery codes (use AUTH_RESET_OWNER then) and with external sign-in.
+       * POST /api/v1/auth/owner-recovery
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      recoverOwner(body, options) { return call('POST', '/api/v1/auth/owner-recovery', body, options); },
+      /**
        * Redo an entry's automation as a job: keep the best-supported native record and manual/locked records, split every other automatic attachment back out, drop generated identities and titles, then search and refresh again.
        * POST /api/v1/entries/{entryId}/redo-automation
        * @param {string} entryId
@@ -1812,6 +1881,14 @@
        * @returns {Promise<JsonObject>}
        */
       regenerateAdminToken(options) { return call('POST', '/api/v1/keys/admin-token/regenerate', undefined, options); },
+      /**
+       * 0.6.1: replace your 8 two-factor recovery codes; the old ones stop working. Needs your password and a code from the app (not a recovery code). The new codes are shown only in this answer.
+       * POST /api/v1/auth/two-factor/recovery-codes
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      regenerateRecoveryCodes(body, options) { return call('POST', '/api/v1/auth/two-factor/recovery-codes', body, options); },
       /**
        * Index the tags of every active source record again from its saved metadata (no website requests), as one job; a second request joins the running one.
        * POST /api/v1/tags/reindex
@@ -1888,6 +1965,14 @@
        * @returns {Promise<JsonObject>}
        */
       requestSourceRawInput(package_, body, options) { return call('POST', `/api/v1/source-maintenance/raws/${encodeURIComponent(package_)}/request-input`, body, options); },
+      /**
+       * 0.6.1, owner only: switch another account's two-factor sign-in off (lost phone, no recovery codes). The account signs in with its password alone again and its sessions end. Not for the owner's own account.
+       * POST /api/v1/accounts/{accountId}/two-factor/reset
+       * @param {string} accountId
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      resetAccountTwoFactor(accountId, options) { return call('POST', `/api/v1/accounts/${encodeURIComponent(accountId)}/two-factor/reset`, undefined, options); },
       /**
        * Forget every saved manual decision (matches, groups, titles, separate rules, reviews, rejected chapters and imports, deleted-record suppression) after the preview was confirmed: body {confirm: true, preview_token}. Refused (409) when the decisions changed since the preview.
        * POST /api/v1/maintenance/reset-all-manual-actions
@@ -2304,6 +2389,14 @@
        * @returns {Promise<JsonObject>}
        */
       skipImportItem(importId, itemId, options) { return call('POST', `/api/v1/imports/${encodeURIComponent(importId)}/items/${encodeURIComponent(itemId)}/skip`, undefined, options); },
+      /**
+       * 0.6.1, owner only: start handing ownership to an admin (account_id), with your password and, when you use two-factor sign-in, a code. Nothing changes until that admin confirms within 15 minutes. Refused with external sign-in.
+       * POST /api/v1/auth/owner-transfer
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      startOwnerTransfer(body, options) { return call('POST', '/api/v1/auth/owner-transfer', body, options); },
       /**
        * Search every enabled source for the subscribed entries that have no source record yet (stops per entry at the first verified record), as one cancellable job; a retry visits the sources not reached first.
        * POST /api/v1/subbed/repair-unmatched

@@ -21,10 +21,11 @@ namespace AutoSourcarr.Tests.Api;
 /// Runs the whole app (external mode), lists every route the app maps, and checks each against anonymous, guest,
 /// reader and script callers (refused before any handler runs, so nothing is changed) and against the policy for admins.
 /// </summary>
-public static class AccessControlTests
+public static partial class AccessControlTests
 {
     public static void Register(TestSuite suite)
     {
+        RegisterTwoFactor(suite);
         suite.Add("app icon: a changed APP_ICON reaches a browser that holds the old icon; pages name the icon in their links", () => AppIconFollowsSetting().GetAwaiter().GetResult());
         suite.Add("accounts: password hashes, owner first boot, sessions end on password change, keys shown once and revocable", Accounts);
         suite.Add("accounts: failed sign-ins slow down, then refuse; a burst is reported once", Throttle);

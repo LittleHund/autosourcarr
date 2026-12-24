@@ -2,6 +2,12 @@
 
 0.6.1 is in development.
 
+- **Two-factor sign-in.** Each account with a password can add an authenticator app under Settings > Security and
+  gets 8 recovery codes for a lost phone; the login page then asks for a code after the password. The owner can
+  switch it off for another account, and the owner reset (`AUTH_RESET_OWNER`) also clears the owner's two-factor.
+  Accounts from your sign-in portal keep the portal's own two-factor.
+- **Handing over ownership.** The owner can hand ownership to an admin (Settings > Security); the admin confirms
+  within 15 minutes, both are signed out, and the security log records both steps.
 - **Current extensions open titles and chapters again.** Extensions rebuilt upstream on 22 December use new parts
   of the extension API; with 0.6.0 they listed titles but failed on details with "needs a newer AutoSourcarr". The
   source host now has those parts. It also records whether a source marks a chapter as locked or scheduled; the

@@ -65,6 +65,17 @@ Behind a reverse proxy ([Authelia](docs/reverse-proxy/authelia.md), [Nginx Proxy
   login page and a local account instead of being refused; `AUTH_LOCAL_NETWORKS` limits which addresses get it.
   All four are explained in [Authelia](docs/reverse-proxy/authelia.md) and the [settings reference](docs/settings.md).
 
+Two-factor sign-in (0.6.1, optional, per account): **Settings → Security → Two-factor sign-in**. Scan the code with an
+authenticator app, enter the first 6-digit code, and keep the 8 recovery codes that are shown once. From then on the
+login page asks for the password and then for a code (or a recovery code, each once). It belongs to the login page
+(`AUTH_METHOD=forms`, and the login page of `AUTH_FALLBACK_METHOD=forms`); with `basic` an account that has it on is
+refused, and with external sign-in the sign-in portal's own two-factor applies. Keys for scripts and reader devices are
+not affected. Lost phone and codes: the owner switches it off for another account under **Accounts**; for the owner's
+own account start once with `AUTH_RESET_OWNER=true` (clears the owner's password and two-factor, keeps all data).
+The owner can also hand ownership to an admin on the same page (**Hand over ownership**): that admin confirms with
+their own password within 15 minutes, then they are the owner and the old owner is an admin. With external sign-in
+the owner is the account named in `AUTH_OWNER_EXTERNAL_USER` instead.
+
 ### Previous version (rollback): 0.4.5
 
 The Python 0.4.5 app (`autosourcarr/`, its own `autosourcarr/VERSION`) stays in the project unchanged until the

@@ -7,13 +7,18 @@ using AutoSourcarr.Core.Persistence;
 
 namespace AutoSourcarr.Core.Accounts;
 
-public sealed record Account(string Id, string Name, Role Role, string Source, long Created, bool HasPassword, bool Disabled);
+/// <param name="TwoFactor">0.6.1 (AUTH-7): sign-in with the password also asks for a code from an authenticator app.</param>
+public sealed record Account(string Id, string Name, Role Role, string Source, long Created, bool HasPassword, bool Disabled, bool TwoFactor = false);
 
 /// <param name="Kind">admin (the permanent admin key), reader (one per device), script.</param>
 /// <param name="Role">The rights the key carries: admin or guest for scripts, reader for devices, admin for the admin key.</param>
 public sealed record ApiKey(string Id, string Name, string Kind, Role Role, string Prefix, long Created, long? LastUsed, bool Revoked);
 
-public sealed class AccountException(string message) : Exception(message);
+public sealed class AccountException(string message) : Exception(message)
+{
+    /// <summary>0.6.1: a wrong password or code (counted by the sign-in slow-down), not another refusal.</summary>
+    public bool Credentials { get; init; }
+}
 
 /// <summary>
 /// Accounts, API keys and the automatic admin token (AUTH-2, AUTH-4), kept in <c>config/accounts/accounts.json</c>
@@ -21,7 +26,7 @@ public sealed class AccountException(string message) : Exception(message);
 /// shown once when it is created. The automatic admin token is generated on first use and can be regenerated.
 /// One process owns the file; reads use the in-memory copy, every change is written at once.
 /// </summary>
-public sealed class AccountStore
+public sealed partial class AccountStore
 {
     private const string FileName = "accounts.json";
     private readonly PrivateDocumentStore _documents;
@@ -29,9 +34,12 @@ public sealed class AccountStore
     private readonly object _gate = new();
     private JsonObject _data;
     private long _lastUseFlush;
+    // 0.6.1: the folder of config.json and config.key; two-factor secrets are encrypted with that key.
+    private readonly string _root;
 
     public AccountStore(string configurationRoot, Func<long>? clock = null)
     {
+        _root = configurationRoot;
         _documents = new PrivateDocumentStore(Path.Combine(configurationRoot, "accounts"));
         _clock = clock ?? (() => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         _data = Load();
@@ -207,7 +215,8 @@ public sealed class AccountStore
             // Sessions made under the old sign-in end here. A password stays only when the account came from forms sign-in
             // (the same person, who may go back to it); one set under another external name belonged to that name and
             // must not open the login page (AUTH_FALLBACK_METHOD) for the new owner's account.
-            if (before.Source == "external") owner["password_hash"] = "";
+            // 0.6.1: two-factor belongs to the password sign-in of that person and goes with it.
+            if (before.Source == "external") { owner["password_hash"] = ""; Clear(owner); }
             owner["session_epoch"] = Epoch(owner) + 1;
             owner["name"] = name; owner["source"] = "external";
             Save();
@@ -215,7 +224,8 @@ public sealed class AccountStore
         }
     }
 
-    /// <summary>AUTH-10: the owner keeps their account and all data; only the password goes, so setup asks for a new one.</summary>
+    /// <summary>AUTH-10: the owner keeps their account and all data; only the password goes, so setup asks for a new one.
+    /// 0.6.1 (AUTH-7): the owner's two-factor sign-in and its recovery codes go too (a lost phone is one reason for the reset).</summary>
     /// <returns>The one-time setup code (for the server log), or null when there is no owner.</returns>
     public string? ResetOwnerLogin()
     {
@@ -225,6 +235,8 @@ public sealed class AccountStore
             if (owner is null) return null;
             owner["password_hash"] = ""; owner["source"] = "local";
             owner["session_epoch"] = Epoch(owner) + 1;
+            Clear(owner);
+            _transfer = null;
             var code = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
             _data["setup_code"] = code;
             _data["reset_applied"] = true;
@@ -396,7 +408,8 @@ public sealed class AccountStore
     private IEnumerable<JsonObject> KeyRows() => ((JsonArray)_data["keys"]!).OfType<JsonObject>();
 
     private static Account ToAccount(JsonObject row) => new(Text(row, "id"), Text(row, "name"), Roles.Parse(Text(row, "role")),
-        Text(row, "source"), row["created"]?.GetValue<long>() ?? 0, Text(row, "password_hash").Length > 0, row["disabled"]?.GetValue<bool>() == true);
+        Text(row, "source"), row["created"]?.GetValue<long>() ?? 0, Text(row, "password_hash").Length > 0, row["disabled"]?.GetValue<bool>() == true,
+        Active(row) is not null && Text(row, "password_hash").Length > 0);
 
     private static ApiKey ToKey(JsonObject row) => new(Text(row, "id"), Text(row, "name"), Text(row, "kind"), Roles.Parse(Text(row, "role")),
         Text(row, "prefix"), row["created"]?.GetValue<long>() ?? 0, (row["last_used"] is JsonValue used && used.TryGetValue<long>(out var at) ? (long?)at : null), row["revoked"]?.GetValue<bool>() == true);

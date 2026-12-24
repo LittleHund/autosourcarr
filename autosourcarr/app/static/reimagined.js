@@ -289,7 +289,7 @@
     {label:'Services',group:'Settings',icon:'settings',settings:'services',words:'internal services source engine webview repair runner translation provider titles'},
     {label:'Source browser',group:'Settings',icon:'settings',settings:'browser',words:'captcha cloudflare user agent cookies webview'},
     {label:'Connections',group:'Settings',icon:'source',route:'/settings/connections',connections:true,words:'suwayomi kavita solver metadata provider providers anilist mangadex mangaupdates myanimelist kitsu mangabaka bangumi flaresolverr byparr komf libretranslate translation malwarebazaar'},
-    {label:'Security',group:'Settings',icon:'settings',settings:'security',words:'keys admin token accounts users sign-in log password reader key device proxy'},
+    {label:'Security',group:'Settings',icon:'settings',settings:'security',words:'keys admin token accounts users sign-in log password reader key device proxy two-factor 2fa authenticator app code recovery codes lost phone owner transfer hand over ownership'},
     {label:'Run setup again',group:'Settings',icon:'settings',route:'/settings',press:'runSetup',words:'setup wizard first start owner address reader icon'},
     {label:'Backup & restore',group:'Settings',icon:'import',tool:'backups',words:'backups export restore'},
     {label:'Database sharing',group:'Settings',icon:'copy',tool:'sharing',words:'share catalogue export'},

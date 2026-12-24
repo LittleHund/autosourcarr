@@ -1,0 +1,354 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using AutoSourcarr.Api.Security;
+using AutoSourcarr.Core.Accounts;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace AutoSourcarr.Api.Endpoints;
+
+/// <summary>
+/// 0.6.1 (AUTH-7, AUTH-9): two-factor sign-in (the second login step, an account's own set-up, the owner's reset of
+/// another account), owner transfer and owner recovery by backup code. No answer and no log line of these routes
+/// carries a secret, except the two that show one once to its owner: the new authenticator secret and the new recovery codes.
+/// </summary>
+internal static partial class AccountsV1Endpoints
+{
+    private const string ExternalOwnerRule = "With external sign-in the owner is the account named in AUTH_OWNER_EXTERNAL_USER. To hand ownership over, the owner "
+        + "changes that setting to the new owner's name in the sign-in portal and restarts AutoSourcarr.";
+    private const string NoRecoveryCodes = "Recovery with a backup recovery code is not available on this instance. Reset the owner sign-in on the server instead: "
+        + "start AutoSourcarr once with AUTH_RESET_OWNER=true, then enter the setup code from the server log on the login page.";
+
+    private static void MapTwoFactor(RouteGroupBuilder auth, RouteGroupBuilder admin, ApiV1Services services, ApiJsonContext json)
+    {
+        auth.MapPost("/login/two-factor", (Func<HttpContext, Task<IResult>>)(async context =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                if (services.Access is not { } access) return Unavailable();
+                if (!AccessControlMiddleware.UsesLoginPage(context)) return Problem(409, "This instance does not use the login page.");
+                var body = await Body(context).ConfigureAwait(false);
+                var token = Text(body["challenge"]);
+                const string restart = "This sign-in step is over (it lasts 5 minutes). Enter your name and password again.";
+                if (access.Challenges.Find(token) is not { } challenge) return Problem(410, restart);
+                var address = AccessControlMiddleware.Address(context);
+                // The same slow-down as for passwords, under the same name: wrong codes and wrong passwords add up.
+                var wait = access.Throttle.Before(address, challenge.Name);
+                if (wait is null)
+                {
+                    access.Log.Record("login-slowed", challenge.Name, address, "refused: too many failed sign-ins in 15 minutes (two-factor step)");
+                    return Problem(429, "Too many attempts; wait 15 minutes and sign in again.");
+                }
+                if (wait > TimeSpan.Zero)
+                {
+                    access.Log.Record("login-slowed", challenge.Name, address, "waited " + wait.Value.TotalSeconds.ToString(CultureInfo.InvariantCulture) + " s (two-factor step)");
+                    await Task.Delay(wait.Value, context.RequestAborted).ConfigureAwait(false);
+                }
+                var account = access.Accounts.Accounts().FirstOrDefault(item => item.Id == challenge.AccountId);
+                // Removed, or its two-factor was switched off in between: the password step decides again.
+                if (account is not { Disabled: false, TwoFactor: true, HasPassword: true }) { access.Challenges.Spend(token); return Problem(410, restart); }
+                SecondFactor used;
+                try { used = access.Accounts.VerifySecondFactor(account.Id, Text(body["code"])); }
+                catch (AccountException error) { return Problem(409, error.Message); }
+                if (used == SecondFactor.None)
+                {
+                    access.Log.Record("login-failed", account.Name, address, "wrong two-factor code");
+                    if (access.Throttle.Failed()) access.Burst?.Invoke("Many failed sign-ins in the last minutes (latest from " + address + ").");
+                    return access.Challenges.Wrong(token)
+                        ? Problem(401, "That code is not right. Enter the 6 digits your authenticator app shows now, or one of your recovery codes.")
+                        : Problem(410, "Too many wrong codes. Enter your name and password again.");
+                }
+                access.Challenges.Spend(token);
+                access.Throttle.Succeeded(address, challenge.Name);
+                var left = access.Accounts.TwoFactor(account.Id).RecoveryCodesLeft;
+                access.Log.Record("login", account.Name, address, (services.Settings().AuthMethod == "forms" ? "forms" : "forms (fallback, not through the sign-in proxy)")
+                    + (used == SecondFactor.RecoveryCode ? ", recovery code (" + left.ToString(CultureInfo.InvariantCulture) + " left)" : ", two-factor code"));
+                AccessControlMiddleware.IssueCookie(context, access.Accounts.IssueSession(account.Id));
+                return Results.Json(new JsonObject
+                {
+                    ["user"] = account.Name, ["role"] = Roles.Name(account.Role),
+                    ["recovery_code_used"] = used == SecondFactor.RecoveryCode, ["recovery_codes_left"] = left,
+                }, json.JsonObject);
+            }))
+            .Accepts<JsonObject>("application/json")
+            .WithName("loginTwoFactor")
+            .WithSummary("0.6.1: the second sign-in step of an account with two-factor sign-in. Send the challenge the login answer gave and the code from the authenticator app (or a recovery code); the session starts only here. 401: wrong code. 410: the challenge is over (5 minutes, or 5 wrong codes); sign in with the password again.")
+            .Produces<JsonObject>(StatusCodes.Status200OK)
+            .Produces<ProblemResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemResponse>(StatusCodes.Status410Gone)
+            .Produces<ProblemResponse>(StatusCodes.Status429TooManyRequests);
+
+        auth.MapGet("/two-factor", (Func<HttpContext, IResult>)(context =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                if (services.Access is not { } access) return Unavailable();
+                var caller = AccessControlMiddleware.CallerOf(context);
+                var reason = TwoFactorRefusal(caller);
+                var status = reason is null ? access.Accounts.TwoFactor(caller.KeyId!) : null;
+                return Results.Json(new JsonObject
+                {
+                    ["available"] = reason is null, ["reason"] = reason,
+                    ["enabled"] = status?.Enabled ?? false, ["pending"] = status?.Pending ?? false,
+                    ["recovery_codes_left"] = status?.RecoveryCodesLeft ?? 0, ["recovery_codes_total"] = AccountStore.RecoveryCodeCount,
+                    ["since"] = status is { Enabled: true } ? status.Since : null,
+                }, json.JsonObject);
+            }))
+            .WithName("getTwoFactor")
+            .WithSummary("0.6.1: your own two-factor sign-in: whether it can be used with the way you signed in (available, reason), whether it is on, and how many recovery codes are unused. Never the secret or the codes.")
+            .Produces<JsonObject>(StatusCodes.Status200OK);
+
+        auth.MapPost("/two-factor/setup", (Func<HttpContext, Task<IResult>>)(async context =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                if (services.Access is not { } access) return Unavailable();
+                var caller = AccessControlMiddleware.CallerOf(context);
+                if (TwoFactorRefusal(caller) is { } reason) return Problem(409, reason);
+                var body = await Body(context).ConfigureAwait(false);
+                (string Secret, string Uri) made = default;
+                if (await Guarded(access, context, caller.Name, "two-factor set-up", () => made = access.Accounts.BeginTwoFactor(caller.KeyId!, Text(body["password"]))).ConfigureAwait(false) is { } refused) return refused;
+                return Results.Json(new JsonObject { ["secret"] = made.Secret, ["uri"] = made.Uri, ["account"] = caller.Name, ["valid_minutes"] = (int)AccountStore.PendingSecretLifetime.TotalMinutes }, json.JsonObject);
+            }))
+            .Accepts<JsonObject>("application/json")
+            .WithName("beginTwoFactor")
+            .WithSummary("0.6.1: start switching two-factor sign-in on for your own account (send your password). Answers the new secret and its otpauth address for the authenticator app, once. Sign-in does not ask for a code until the set-up is confirmed with a code.")
+            .Produces<JsonObject>(StatusCodes.Status200OK)
+            .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemResponse>(StatusCodes.Status409Conflict);
+
+        auth.MapPost("/two-factor/confirm", (Func<HttpContext, Task<IResult>>)(async context =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                if (services.Access is not { } access) return Unavailable();
+                var caller = AccessControlMiddleware.CallerOf(context);
+                if (TwoFactorRefusal(caller) is { } reason) return Problem(409, reason);
+                var body = await Body(context).ConfigureAwait(false);
+                IReadOnlyList<string> codes = [];
+                if (await Guarded(access, context, caller.Name, "two-factor set-up: wrong code", () => codes = access.Accounts.ConfirmTwoFactor(caller.KeyId!, Text(body["code"]))).ConfigureAwait(false) is { } refused) return refused;
+                access.Log.Record("two-factor-enabled", caller.Name, AccessControlMiddleware.Address(context));
+                // Sessions made before two-factor was on have ended; this one goes on.
+                AccessControlMiddleware.IssueCookie(context, access.Accounts.IssueSession(caller.KeyId!));
+                return Results.Json(new JsonObject { ["enabled"] = true, ["recovery_codes"] = new JsonArray(codes.Select(code => (JsonNode)JsonValue.Create(code)!).ToArray()) }, json.JsonObject);
+            }))
+            .Accepts<JsonObject>("application/json")
+            .WithName("confirmTwoFactor")
+            .WithSummary("0.6.1: finish the set-up with the code the authenticator app shows. Two-factor sign-in is on from here; the answer holds the 8 recovery codes, shown only this once. Other sessions of the account end.")
+            .Produces<JsonObject>(StatusCodes.Status200OK)
+            .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemResponse>(StatusCodes.Status409Conflict);
+
+        auth.MapPost("/two-factor/disable", (Func<HttpContext, Task<IResult>>)(async context =>
+            {
+                if (services.Access is not { } access) return Unavailable();
+                var caller = AccessControlMiddleware.CallerOf(context);
+                if (TwoFactorRefusal(caller) is { } reason) return Problem(409, reason);
+                var body = await Body(context).ConfigureAwait(false);
+                if (await Guarded(access, context, caller.Name, "switching two-factor off", () => access.Accounts.DisableTwoFactor(caller.KeyId!, Text(body["password"]), Text(body["code"]))).ConfigureAwait(false) is { } refused) return refused;
+                access.Log.Record("two-factor-disabled", caller.Name, AccessControlMiddleware.Address(context));
+                return Results.Json(new JsonObject { ["enabled"] = false }, json.JsonObject);
+            }))
+            .Accepts<JsonObject>("application/json")
+            .WithName("disableTwoFactor")
+            .WithSummary("0.6.1: switch your own two-factor sign-in off. Needs your password and a code from the app, or a recovery code. The recovery codes stop working.")
+            .Produces<JsonObject>(StatusCodes.Status200OK)
+            .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemResponse>(StatusCodes.Status409Conflict);
+
+        auth.MapPost("/two-factor/recovery-codes", (Func<HttpContext, Task<IResult>>)(async context =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                if (services.Access is not { } access) return Unavailable();
+                var caller = AccessControlMiddleware.CallerOf(context);
+                if (TwoFactorRefusal(caller) is { } reason) return Problem(409, reason);
+                var body = await Body(context).ConfigureAwait(false);
+                IReadOnlyList<string> codes = [];
+                if (await Guarded(access, context, caller.Name, "new recovery codes", () => codes = access.Accounts.RegenerateRecoveryCodes(caller.KeyId!, Text(body["password"]), Text(body["code"]))).ConfigureAwait(false) is { } refused) return refused;
+                access.Log.Record("recovery-codes-regenerated", caller.Name, AccessControlMiddleware.Address(context));
+                return Results.Json(new JsonObject { ["recovery_codes"] = new JsonArray(codes.Select(code => (JsonNode)JsonValue.Create(code)!).ToArray()) }, json.JsonObject);
+            }))
+            .Accepts<JsonObject>("application/json")
+            .WithName("regenerateRecoveryCodes")
+            .WithSummary("0.6.1: replace your 8 two-factor recovery codes; the old ones stop working. Needs your password and a code from the app (not a recovery code). The new codes are shown only in this answer.")
+            .Produces<JsonObject>(StatusCodes.Status200OK)
+            .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemResponse>(StatusCodes.Status409Conflict);
+
+        admin.MapPost("/accounts/{accountId}/two-factor/reset", (Func<HttpContext, IResult>)(context =>
+            {
+                if (services.Access is not { } access) return Unavailable();
+                var caller = AccessControlMiddleware.CallerOf(context);
+                if (caller.Role != Role.Owner) return Problem(403, "Only the owner manages accounts.");
+                var id = context.Request.RouteValues["accountId"]?.ToString() ?? "";
+                var target = access.Accounts.Accounts().FirstOrDefault(account => account.Id == id);
+                if (target is null) return Problem(404, "No such account.");
+                bool had;
+                try { had = access.Accounts.ResetTwoFactor(id); }
+                catch (AccountException error) { return Problem(409, error.Message); }
+                if (!had) return Problem(409, target.Name + " has no two-factor sign-in.");
+                access.Log.Record("two-factor-reset", caller.Name, AccessControlMiddleware.Address(context), "for " + target.Name + " (" + Roles.Name(target.Role) + "); its sessions ended");
+                return Results.Json(new JsonObject { ["reset"] = id }, json.JsonObject);
+            }))
+            .WithName("resetAccountTwoFactor")
+            .WithSummary("0.6.1, owner only: switch another account's two-factor sign-in off (lost phone, no recovery codes). The account signs in with its password alone again and its sessions end. Not for the owner's own account.")
+            .Produces<JsonObject>(StatusCodes.Status200OK)
+            .Produces<ProblemResponse>(StatusCodes.Status404NotFound)
+            .Produces<ProblemResponse>(StatusCodes.Status409Conflict);
+
+        auth.MapGet("/owner-transfer", (Func<HttpContext, IResult>)(context =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                if (services.Access is not { } access) return Unavailable();
+                var caller = AccessControlMiddleware.CallerOf(context);
+                var reason = TransferRefusal(caller, services.Settings());
+                var pending = reason is null ? access.Accounts.PendingOwnerTransfer() : null;
+                // Only the two people it concerns read it.
+                if (pending is not null && pending.FromId != caller.KeyId && pending.ToId != caller.KeyId) pending = null;
+                return Results.Json(new JsonObject
+                {
+                    ["available"] = reason is null, ["reason"] = reason,
+                    ["pending"] = pending is null ? null : new JsonObject
+                    {
+                        ["from"] = pending.FromName, ["to"] = pending.ToName, ["yours_to_confirm"] = pending.ToId == caller.KeyId,
+                        ["expires_in_seconds"] = Math.Max(0, pending.Expires - DateTimeOffset.UtcNow.ToUnixTimeSeconds()),
+                    },
+                }, json.JsonObject);
+            }))
+            .WithName("getOwnerTransfer")
+            .WithSummary("0.6.1: an ownership handover that waits for its confirmation, for the owner who started it and the admin who is to confirm it; pending is null for everyone else. available is false with external sign-in (the owner follows AUTH_OWNER_EXTERNAL_USER there).")
+            .Produces<JsonObject>(StatusCodes.Status200OK);
+
+        auth.MapPost("/owner-transfer", (Func<HttpContext, Task<IResult>>)(async context =>
+            {
+                if (services.Access is not { } access) return Unavailable();
+                var caller = AccessControlMiddleware.CallerOf(context);
+                if (TransferRefusal(caller, services.Settings()) is { } reason) return Problem(409, reason);
+                if (caller.Role != Role.Owner) return Problem(403, "Only the owner hands ownership over.");
+                var body = await Body(context).ConfigureAwait(false);
+                OwnerTransfer? started = null;
+                if (await Guarded(access, context, caller.Name, "owner handover",
+                    () => started = access.Accounts.StartOwnerTransfer(caller.KeyId!, Text(body["account_id"]), Text(body["password"]), Text(body["code"]))).ConfigureAwait(false) is { } refused) return refused;
+                access.Log.Record("owner-transfer-started", caller.Name, AccessControlMiddleware.Address(context), "to " + started!.ToName + "; waits 15 minutes for their confirmation");
+                return Results.Json(new JsonObject { ["started"] = true, ["to"] = started.ToName, ["expires_in_seconds"] = (long)AccountStore.OwnerTransferLifetime.TotalSeconds }, json.JsonObject);
+            }))
+            .Accepts<JsonObject>("application/json")
+            .WithName("startOwnerTransfer")
+            .WithSummary("0.6.1, owner only: start handing ownership to an admin (account_id), with your password and, when you use two-factor sign-in, a code. Nothing changes until that admin confirms within 15 minutes. Refused with external sign-in.")
+            .Produces<JsonObject>(StatusCodes.Status200OK)
+            .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemResponse>(StatusCodes.Status403Forbidden)
+            .Produces<ProblemResponse>(StatusCodes.Status409Conflict);
+
+        auth.MapPost("/owner-transfer/confirm", (Func<HttpContext, Task<IResult>>)(async context =>
+            {
+                if (services.Access is not { } access) return Unavailable();
+                var caller = AccessControlMiddleware.CallerOf(context);
+                if (TransferRefusal(caller, services.Settings()) is { } reason) return Problem(409, reason);
+                var body = await Body(context).ConfigureAwait(false);
+                OwnerTransfer? done = null;
+                if (await Guarded(access, context, caller.Name, "owner handover: confirmation",
+                    () => done = access.Accounts.CompleteOwnerTransfer(caller.KeyId!, Text(body["password"]), Text(body["code"]))).ConfigureAwait(false) is { } refused) return refused;
+                access.Log.Record("owner-transfer-completed", caller.Name, AccessControlMiddleware.Address(context),
+                    done!.ToName + " is the owner now; " + done.FromName + " is an admin. Both were signed out everywhere.");
+                // AUTH-9: the instance's backup recovery codes belonged to the old owner. SET-12 replaces them here; until it
+                // exists there are none and nothing happens.
+                var regenerated = false;
+                if (access.RecoveryCodes is { Available: true } recovery) { recovery.Regenerate("owner transfer"); regenerated = true; }
+                AccessControlMiddleware.ClearCookie(context);
+                return Results.Json(new JsonObject { ["transferred"] = true, ["owner"] = done.ToName, ["admin"] = done.FromName, ["backup_recovery_codes_regenerated"] = regenerated }, json.JsonObject);
+            }))
+            .Accepts<JsonObject>("application/json")
+            .WithName("confirmOwnerTransfer")
+            .WithSummary("0.6.1: the admin the owner chose confirms the handover with their own password (and code, with two-factor sign-in). They become owner, the old owner becomes an admin, and both are signed out everywhere.")
+            .Produces<JsonObject>(StatusCodes.Status200OK)
+            .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemResponse>(StatusCodes.Status409Conflict);
+
+        auth.MapDelete("/owner-transfer", (Func<HttpContext, IResult>)(context =>
+            {
+                if (services.Access is not { } access) return Unavailable();
+                var caller = AccessControlMiddleware.CallerOf(context);
+                if (caller.KeyId is null || caller.Via is not ("session" or "basic") || access.Accounts.CancelOwnerTransfer(caller.KeyId) is not { } cancelled)
+                    return Problem(404, "There is no handover of yours to cancel.");
+                access.Log.Record("owner-transfer-cancelled", caller.Name, AccessControlMiddleware.Address(context), "handover from " + cancelled.FromName + " to " + cancelled.ToName);
+                return Results.Json(new JsonObject { ["cancelled"] = true }, json.JsonObject);
+            }))
+            .WithName("cancelOwnerTransfer")
+            .WithSummary("0.6.1: the owner withdraws a handover that is not confirmed yet, or the chosen admin declines it.")
+            .Produces<JsonObject>(StatusCodes.Status200OK)
+            .Produces<ProblemResponse>(StatusCodes.Status404NotFound);
+
+        auth.MapPost("/owner-recovery", (Func<HttpContext, Task<IResult>>)(async context =>
+            {
+                if (services.Access is not { } access) return Unavailable();
+                if (services.Settings().AuthMethod == "external") return Problem(409, "With external sign-in the owner is the account named in AUTH_OWNER_EXTERNAL_USER; its password and two-factor sign-in are the sign-in portal's.");
+                if (access.RecoveryCodes is not { Available: true } recovery) return Problem(409, NoRecoveryCodes);
+                var body = await Body(context).ConfigureAwait(false);
+                // Checked first, so a code is not spent on a password that is refused anyway.
+                if (PasswordHashing.Problem(Text(body["password"])) is { } problem) return Problem(400, problem);
+                var address = AccessControlMiddleware.Address(context);
+                const string name = "(owner recovery)";
+                var wait = access.Throttle.Before(address, name);
+                if (wait is null)
+                {
+                    access.Log.Record("login-slowed", name, address, "refused: too many failed attempts in 15 minutes");
+                    return Problem(429, "Too many attempts; wait 15 minutes.");
+                }
+                if (wait > TimeSpan.Zero) await Task.Delay(wait.Value, context.RequestAborted).ConfigureAwait(false);
+                if (!recovery.Verify(Text(body["recovery_code"]).Trim()))
+                {
+                    access.Log.Record("login-failed", name, address, "wrong backup recovery code");
+                    if (access.Throttle.Failed()) access.Burst?.Invoke("Many failed sign-ins in the last minutes (latest from " + address + ").");
+                    return Problem(401, "That is not one of this instance's backup recovery codes.");
+                }
+                Account owner;
+                try { owner = access.Accounts.RecoverOwner(Text(body["password"])); }
+                catch (AccountException error) { return Problem(409, error.Message); }
+                access.Throttle.Succeeded(address, name);
+                access.Log.Record("owner-recovered", owner.Name, address, "a backup recovery code set a new owner password and switched the owner's two-factor sign-in off");
+                return Results.Json(new JsonObject { ["recovered"] = true, ["user"] = owner.Name }, json.JsonObject);
+            }))
+            .Accepts<JsonObject>("application/json")
+            .WithName("recoverOwner")
+            .WithSummary("0.6.1: a backup recovery code of this instance (recovery_code) sets a new owner password and switches the owner's two-factor sign-in off; the owner then signs in on the login page. Answers 409 while the instance has no backup recovery codes (use AUTH_RESET_OWNER then) and with external sign-in.")
+            .Produces<JsonObject>(StatusCodes.Status200OK)
+            .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemResponse>(StatusCodes.Status409Conflict)
+            .Produces<ProblemResponse>(StatusCodes.Status429TooManyRequests);
+    }
+
+    /// <summary>Why this caller cannot use two-factor sign-in, or null: it belongs to an account signed in on the login page.</summary>
+    private static string? TwoFactorRefusal(Caller caller) => caller switch
+    {
+        { Via: "session", KeyId: not null } => null,
+        { Via: "basic" } => "The browser sign-in window (AUTH_METHOD=basic) cannot ask for a code. Two-factor sign-in needs the login page (AUTH_METHOD=forms).",
+        { Via: "external" } => "You signed in through your sign-in portal. Two-factor sign-in is set up there; AutoSourcarr does not add a second one.",
+        _ => "Two-factor sign-in belongs to an account that signs in with a password. Keys and tokens do not use it.",
+    };
+
+    private static string? TransferRefusal(Caller caller, AutoSourcarr.Core.Settings.AutoSourcarrSettings settings) =>
+        settings.AuthMethod == "external" ? ExternalOwnerRule
+        : caller is { Via: "session" or "basic", KeyId: not null } ? null
+        : "An ownership handover is made by people signed in with their account's password, not with a key or a token.";
+
+    /// <summary>
+    /// Runs something that checks a password or a code under the sign-in slow-down (the same counts as the login page).
+    /// Null when it went through; otherwise the refusal to answer.
+    /// </summary>
+    private static async Task<IResult?> Guarded(AccessControlServices access, HttpContext context, string name, string what, Action action)
+    {
+        var address = AccessControlMiddleware.Address(context);
+        var wait = access.Throttle.Before(address, name);
+        if (wait is null) return Problem(429, "Too many attempts; wait 15 minutes.");
+        if (wait > TimeSpan.Zero) await Task.Delay(wait.Value, context.RequestAborted).ConfigureAwait(false);
+        try { action(); }
+        catch (AccountException error) when (error.Credentials)
+        {
+            access.Log.Record("login-failed", name, address, what);
+            if (access.Throttle.Failed()) access.Burst?.Invoke("Many failed sign-ins in the last minutes (latest from " + address + ").");
+            return Problem(400, error.Message);
+        }
+        catch (AccountException error) { return Problem(409, error.Message); }
+        access.Throttle.Succeeded(address, name);
+        return null;
+    }
+}

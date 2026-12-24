@@ -14,6 +14,11 @@ public sealed class AccessControlServices
     public required SecurityLog Log { get; init; }
     public required Func<AutoSourcarrSettings> Settings { get; init; }
     public LoginThrottle Throttle { get; init; } = new();
+    /// <summary>0.6.1 (AUTH-7): the step between a right password and the session of an account with two-factor sign-in.</summary>
+    public LoginChallenges Challenges { get; init; } = new();
+    /// <summary>0.6.1 (AUTH-9): the instance's backup recovery codes. Null until SET-12 brings them: owner recovery by
+    /// code then answers "not available" and nothing is regenerated after an owner transfer.</summary>
+    public IInstanceRecoveryCodes? RecoveryCodes { get; set; }
     /// <summary>Adds a new secret (a regenerated admin token) to the redaction list.</summary>
     public Action<string>? RegisterSecret { get; init; }
     /// <summary>Called once per burst of failed sign-ins (admins are told: error registry now, notifications in SET-11).</summary>
@@ -27,6 +32,8 @@ public static class AccessPolicy
 {
     private static readonly string[] PublicPaths =
         ["/login", "/setup", "/api/v1/live", "/api/v1/auth/status", "/api/v1/auth/login", "/api/v1/auth/setup", "/api/v1/auth/logout", "/favicon.ico",
+            // 0.6.1 (AUTH-7, AUTH-9): the second sign-in step (its challenge is checked by the route) and owner recovery by backup code.
+            "/api/v1/auth/login/two-factor", "/api/v1/auth/owner-recovery",
             // The WebView WebSocket: a browser cannot send the admin token there; its one-time ticket from the
             // admin-only POST /api/v1/source-webview/session is checked by the route (SourceWebViewEndpoints).
             "/api/v1/source-webview/socket"];
@@ -58,6 +65,9 @@ public static class AccessPolicy
         // It is not the reader API: /api/reader/v1 keeps its key check (ReaderAuthorizationMiddleware).
         if (method is "GET" or "HEAD" && path.StartsWith("/api/reader/repo/", StringComparison.Ordinal)) return AccessLevel.Public;
         if (path == "/api/v1/auth/me" || path == "/api/v1/auth/password") return AccessLevel.Guest;
+        // 0.6.1 (AUTH-7, AUTH-9): an account's own two-factor sign-in, and the owner handover its admin confirms. The routes
+        // take only a caller signed in with an account's password (never a key, a token or a reader device).
+        if (path.StartsWith("/api/v1/auth/two-factor", StringComparison.Ordinal) || path.StartsWith("/api/v1/auth/owner-transfer", StringComparison.Ordinal)) return AccessLevel.Guest;
         // Phase 11: every account keeps its own UI preferences, guests too (the route refuses reader and script keys).
         if (path == "/api/v1/ui-preferences" && method is "GET" or "HEAD" or "PUT") return AccessLevel.Guest;
         if (path.StartsWith("/api/v1/accounts", StringComparison.Ordinal) || path == "/api/v1/keys/admin-token/regenerate") return AccessLevel.Owner;
@@ -115,11 +125,16 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
         }
         context.Response.StatusCode = 401;
         context.Response.ContentType = "application/json";
-        var detail = method == "external" ? "Sign in through your sign-in portal." : "Sign in to AutoSourcarr.";
+        var detail = context.Items.TryGetValue(RefusalItem, out var refusal) && refusal is string reason ? reason
+            : method == "external" ? "Sign in through your sign-in portal." : "Sign in to AutoSourcarr.";
         await context.Response.WriteAsync("{\"detail\":\"" + detail + "\",\"login\":\"" + (method == "forms" ? "/login" : "") + "\"}").ConfigureAwait(false);
     }
 
     public const string LoginPageItem = "AutoSourcarr.LoginPage";
+    private const string RefusalItem = "AutoSourcarr.SignInRefusal";
+    /// <summary>0.6.1 (AUTH-7): Basic sends name and password with every request and has no place for a code.</summary>
+    public const string BasicTwoFactorRefusal = "This account has two-factor sign-in, and the browser sign-in window (AUTH_METHOD=basic) cannot ask for its code. "
+        + "Set AUTH_METHOD=forms to sign in on the login page, or switch two-factor off for the account first.";
 
     /// <summary>This request signs in on the login page: forms sign-in, or 0.6.0 external sign-in with the forms fallback
     /// for a request that did not come from a trusted proxy.</summary>
@@ -271,6 +286,13 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
         catch (FormatException) { return Caller.Anonymous; }
         var account = await SignInAsync(context, name, password).ConfigureAwait(false);
         if (account is null) return Caller.Anonymous;
+        // 0.6.1 (AUTH-7): the password alone must not open an account that asks for a code; refused in plain words.
+        if (account.TwoFactor)
+        {
+            services.Log.Record("login-failed", account.Name, Address(context), "two-factor sign-in is on; the browser sign-in window (basic) cannot ask for the code");
+            context.Items[RefusalItem] = BasicTwoFactorRefusal;
+            return Caller.Anonymous;
+        }
         var caller = new Caller(account.Role, account.Name, "basic", account.Id);
         _basic[fingerprint] = (caller, DateTimeOffset.UtcNow.AddMinutes(1), services.Accounts.Version);
         return caller;
@@ -305,7 +327,9 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
             if (services.Throttle.Failed()) services.Burst?.Invoke("Many failed sign-ins in the last minutes (latest from " + address + ").");
             return null;
         }
-        services.Throttle.Succeeded(address, name);
+        // 0.6.1 (AUTH-7): with two-factor the password is half a sign-in. The count is cleared only after the right code,
+        // so wrong codes add to the same slow-down and a right password between them does not reset it.
+        if (!account.TwoFactor) services.Throttle.Succeeded(address, name);
         return account;
     }
 

@@ -1025,7 +1025,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         if (!settings.AuthResetOwner) accounts.ClearResetMarker();
         else if (!accounts.ResetApplied && accounts.ResetOwnerLogin() is { } code)
         {
-            log.Record("owner-reset", "server", "", "AUTH_RESET_OWNER: the owner's password was cleared.");
+            log.Record("owner-reset", "server", "", "AUTH_RESET_OWNER: the owner's password, two-factor sign-in and recovery codes were cleared.");
             Console.WriteLine("AutoSourcarr: owner sign-in reset by AUTH_RESET_OWNER. Open the login page and enter setup code " + code
                 + " with a new password, then remove AUTH_RESET_OWNER.");
         }

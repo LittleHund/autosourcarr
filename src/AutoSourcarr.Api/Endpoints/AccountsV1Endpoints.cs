@@ -12,7 +12,7 @@ namespace AutoSourcarr.Api.Endpoints;
 /// token, permanent admin key, reader and script keys), accounts (owner only) and the security log.
 /// Who may call what is decided by AccessPolicy; handlers check owner-only actions again.
 /// </summary>
-internal static class AccountsV1Endpoints
+internal static partial class AccountsV1Endpoints
 {
     internal static void Map(IEndpointRouteBuilder endpoints, RouteGroupBuilder admin, ApiV1Services services, ApiJsonContext json)
     {
@@ -51,6 +51,8 @@ internal static class AccountsV1Endpoints
                     ["notice"] = problem,
                     ["owner"] = Roles.IsAdmin(caller.Role) ? owner?.Name : null,
                     ["owner_bound"] = configured == "external" && caller.Role != Role.None ? JsonValue.Create(owner is not null) : null,
+                    // 0.6.1 (AUTH-9): whether the login page offers owner recovery by backup recovery code (SET-12 brings the codes).
+                    ["owner_recovery"] = configured != "external" && access.RecoveryCodes is { Available: true },
                 };
                 // 0.6.0, admins only (never a visitor): where this request came from as the app sees it, whether that address
                 // is a trusted proxy and whether it sent the identity header (never what the header says), so the owner
@@ -105,13 +107,24 @@ internal static class AccountsV1Endpoints
                 var name = Text(body["username"]);
                 var account = await AccessControlMiddleware.SignInAsync(access, context, name, Text(body["password"])).ConfigureAwait(false);
                 if (account is null) return Problem(401, "Wrong name or password, or too many attempts; wait and try again.");
+                // 0.6.1 (AUTH-7): the password was right, but the account also asks for a code. No session yet: the answer
+                // carries a challenge for the second step (5 minutes, good for nothing else). "login" is logged after it.
+                if (account.TwoFactor)
+                {
+                    context.Response.Headers.CacheControl = "no-store";
+                    return Results.Json(new JsonObject
+                    {
+                        ["two_factor"] = true, ["challenge"] = access.Challenges.Issue(account.Id, name),
+                        ["expires_in_seconds"] = (int)LoginChallenges.Lifetime.TotalSeconds,
+                    }, json.JsonObject);
+                }
                 access.Log.Record("login", account.Name, AccessControlMiddleware.Address(context), services.Settings().AuthMethod == "forms" ? "forms" : "forms (fallback, not through the sign-in proxy)");
                 AccessControlMiddleware.IssueCookie(context, access.Accounts.IssueSession(account.Id));
                 return Results.Json(new JsonObject { ["user"] = account.Name, ["role"] = Roles.Name(account.Role) }, json.JsonObject);
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("login")
-            .WithSummary("Sign in with name and password (login page). Failed attempts slow down and are logged.")
+            .WithSummary("Sign in with name and password (login page). Failed attempts slow down and are logged. 0.6.1: for an account with two-factor sign-in the answer is two_factor=true with a challenge and no session; send the challenge with the code to POST /api/v1/auth/login/two-factor.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status401Unauthorized)
             .Produces<ProblemResponse>(StatusCodes.Status409Conflict);
@@ -259,7 +272,7 @@ internal static class AccountsV1Endpoints
                 return Results.Json(new JsonObject { ["items"] = new JsonArray(access.Accounts.Accounts().Select(AccountJson).ToArray()) }, json.JsonObject);
             }))
             .WithName("getAccounts")
-            .WithSummary("Owner only: accounts with role and sign-in source (no password data).")
+            .WithSummary("Owner only: accounts with role and sign-in source (no password data). 0.6.1: two_factor says whether the account uses two-factor sign-in.")
             .Produces<JsonObject>(StatusCodes.Status200OK);
 
         admin.MapPost("/accounts", (Func<HttpContext, Task<IResult>>)(async context =>
@@ -302,6 +315,8 @@ internal static class AccountsV1Endpoints
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status404NotFound);
 
+        MapTwoFactor(auth, admin, services, json);
+
         admin.MapGet("/security/events", (Func<HttpContext, IResult>)(context =>
             {
                 context.Response.Headers.CacheControl = "no-store";
@@ -327,7 +342,7 @@ internal static class AccountsV1Endpoints
     private static JsonNode AccountJson(Account account) => new JsonObject
     {
         ["id"] = account.Id, ["name"] = account.Name, ["role"] = Roles.Name(account.Role), ["source"] = account.Source,
-        ["created"] = account.Created, ["has_password"] = account.HasPassword
+        ["created"] = account.Created, ["has_password"] = account.HasPassword, ["two_factor"] = account.TwoFactor
     };
 
     private static async Task<JsonObject> Body(HttpContext context)

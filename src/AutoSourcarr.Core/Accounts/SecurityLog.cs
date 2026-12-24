@@ -14,7 +14,10 @@ public sealed class SecurityLog
     public static readonly IReadOnlyList<string> Kinds =
     [
         "login", "login-failed", "login-slowed", "logout", "owner-created", "owner-reset", "owner-rebound", "user-created", "user-deleted",
-        "password-changed", "key-created", "key-revoked", "admin-token-regenerated", "access-denied"
+        "password-changed", "key-created", "key-revoked", "admin-token-regenerated", "access-denied",
+        // 0.6.1 (AUTH-7, AUTH-9)
+        "two-factor-enabled", "two-factor-disabled", "two-factor-reset", "recovery-codes-regenerated",
+        "owner-transfer-started", "owner-transfer-cancelled", "owner-transfer-completed", "owner-recovered"
     ];
 
     private readonly string _path;
