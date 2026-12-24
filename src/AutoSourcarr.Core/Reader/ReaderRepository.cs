@@ -35,7 +35,7 @@ public sealed class ReaderRepository
                 """, ("$id", entryId)));
             var candidates = _database.Read(DatabaseFile.Origins, session => session.Query("""
                 SELECT cc.id,cc.virtual_chapter_id,cc.source_id,cc.source_name,cc.name,cc.upload_date,cc.scanlator,
-                       cc.page_count,cc.quality_score,cc.source_manga_id,cc.source_chapter_id
+                       cc.page_count,cc.quality_score,cc.source_manga_id,cc.source_chapter_id,cc.content_access,cc.unlock_at
                 FROM chapter_candidates cc JOIN virtual_chapters vc ON vc.id=cc.virtual_chapter_id
                 WHERE vc.entry_id=$id AND cc.active=1
                 """, ("$id", entryId))).Select(Json).Where(row => Admitted(row, context)).ToArray();
@@ -50,7 +50,12 @@ public sealed class ReaderRepository
                 row["display_name"] = ChapterNumbering.DisplayName(stored.Number("chapter_number", -1), ReaderValue.Text(chosen, "name"));
                 row["serving_candidate_id"] = ReaderValue.Integer(chosen, "id"); row["serving_source_id"] = ReaderValue.Text(chosen, "source_id");
                 row["serving_source_name"] = ReaderValue.Text(chosen, "source_name"); row["serving_source_entry_id"] = ReaderValue.Integer(chosen, "source_entry_id", entryId);
-                row["serving_source_entry_title"] = ReaderValue.Text(chosen, "source_entry_title"); row["serving_official"] = ReaderValue.Flag(chosen, "official"); result.Add(row);
+                row["serving_source_entry_title"] = ReaderValue.Text(chosen, "source_entry_title"); row["serving_official"] = ReaderValue.Flag(chosen, "official");
+                // 0.6.1: the access state of the copy that serves the chapter. A readable copy is ranked first, so "locked" or
+                // "scheduled" here means no enabled source has a readable copy; the chapter is still listed.
+                row["content_access"] = ChapterAccess.Normalize(ReaderValue.Text(chosen, "content_access"));
+                row["unlock_at"] = ChapterAccess.Normalize(ReaderValue.Text(chosen, "content_access")) == ChapterAccess.Scheduled ? ReaderValue.Integer(chosen, "unlock_at") : 0;
+                result.Add(row);
             }
             return result;
         }
@@ -104,7 +109,8 @@ public sealed class ReaderRepository
         {
             RequireMembership(candidateId);
             var row = _database.Read(DatabaseFile.Origins, session => session.Query("""
-                SELECT cp.private_url,cc.source_manga_id,cc.source_chapter_id,cc.source_chapter_index,cc.source_chapter_url
+                SELECT cp.private_url,cc.source_manga_id,cc.source_chapter_id,cc.source_chapter_index,cc.source_chapter_url,
+                       cc.source_name,cc.content_access,cc.unlock_at
                 FROM candidate_pages cp JOIN chapter_candidates cc ON cc.id=cp.candidate_id
                 WHERE cp.candidate_id=$id AND cp.page_index=$index
                 """, ("$id", candidateId), ("$index", pageIndex)).FirstOrDefault());
@@ -277,7 +283,12 @@ public sealed class ReaderRepository
         long? preferred = context.Choices.Value is { } choices && choices.TryGetValue(chapterId, out var choice) ? choice : null;
         var index = preferred.HasValue ? rows.FindIndex(row => ReaderValue.Integer(row, "id") == preferred.Value) : -1;
         if (index > 0) { var row = rows[index]; rows.RemoveAt(index); rows.Insert(0, row); }
+        // 0.6.1: a copy that can be read now (open or unlocked) goes before one its source keeps locked or releases later,
+        // whatever priority, profile, group or serving choice say: the locked copy cannot be served. The order inside
+        // each half stays (stable sort); nothing stored changes.
+        if (rows.Any(Unreadable) && !rows.All(Unreadable)) { var ordered = rows.OrderBy(row => Unreadable(row) ? 1 : 0).ToArray(); rows.Clear(); rows.AddRange(ordered); }
     }
+    private static bool Unreadable(JsonObject row) => !ChapterAccess.Readable(ReaderValue.Text(row, "content_access"));
 
     private static int RecordServed(DatabaseSession session, long chapterId, DatabaseRow candidate, string timestamp)
     {

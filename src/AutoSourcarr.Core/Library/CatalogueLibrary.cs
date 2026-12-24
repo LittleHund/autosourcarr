@@ -46,7 +46,7 @@ public sealed class CatalogueLibrary(SqliteDatabase database, ReaderRepository r
             return new LibraryChapterInfo(ReaderValue.Integer(row, "id"), ReaderValue.Integer(row, "entry_id", entryId),
                 ReaderValue.Number(row, "chapter_number", -1), ReaderValue.Number(row, "volume_number", -1), ReaderValue.Text(row, "display_name"),
                 source, ReaderValue.Text(row, "serving_source_name"), "", ReaderValue.Integer(row, "upload_date"),
-                language is "all" or "other" ? "" : language);
+                language is "all" or "other" ? "" : language, ReaderValue.Text(row, "content_access", "open"), ReaderValue.Integer(row, "unlock_at"));
         }).OrderBy(chapter => LibraryNames.Known(chapter.Number) ? 0 : 1).ThenBy(chapter => chapter.Number).ThenBy(chapter => chapter.ChapterId).ToArray();
     }
 

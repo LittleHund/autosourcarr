@@ -32,6 +32,14 @@ origin history remains recorded when a later read uses a different candidate.
 AutoSourcarr does not automatically replace chapters already downloaded in your
 main Suwayomi library. Quality analysis is on demand.
 
+Some sources keep chapters locked (payment, waiting or sign-in needed) or release
+them at a set time, and their extensions report that. Such a chapter is listed with
+a lock mark and the text **Locked at the source** or **Unlocks <date>**; in Mihon
+its name starts with a lock. When another source has the same chapter readable,
+that copy is served whatever the priority. A locked chapter is not queued for
+download, is not a missing download and is not a source failure; after a refresh
+finds it open or unlocked, monitoring downloads it like a new chapter.
+
 ## Import a reading-library backup
 
 Open **Imports** and upload a Mihon/Tachiyomi backup. The import adds to the main
@@ -72,7 +80,7 @@ and reserve interactive capacity. Progress and cancellation appear in Tasks.
 
 Results show the last check, last successful sample, checked package version and
 last installed repair. Samples cover catalogue/search, one title's metadata and
-chapters, a cover and a chapter page. They do not prove every title works.
+chapters, a cover and a page of a chapter that is not locked. They do not prove every title works.
 Timeouts, local capacity waits, verification, empty results and rate limits remain
 separate outcomes. Installation, a passing sample and your **Fixed** confirmation
 have different dates. Recheck after source updates or repairs.

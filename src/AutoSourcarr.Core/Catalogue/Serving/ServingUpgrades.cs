@@ -91,6 +91,8 @@ public sealed class ServingUpgrades(SqliteDatabase database, object sourceWriteG
         if (manual) blockers.Add("A manually locked source record controls this work");
         if (current is null) blockers.Add("Previous serving candidate is no longer an admitted baseline");
         if (currentId == candidateId) blockers.Add("Candidate is already selected");
+        // 0.6.1: a copy its source keeps locked (or releases later) cannot be served, so it is never an upgrade.
+        if (!Chapters.ChapterAccess.Readable(ReaderValue.Text(target, "content_access"))) blockers.Add("Candidate is locked at its source");
         if (sample is null || Age(sample.Text("analyzed_at")) > maximumAge || attempt is not null && attempt.Text("outcome") != "complete") blockers.Add("Target needs a recent complete quality sample");
         if (baseline is null || Age(baseline.Text("analyzed_at")) > maximumAge) blockers.Add("Current candidate needs a recent complete quality sample");
         var before = current is null ? 0 : ReaderValue.Number(current, "quality_score");

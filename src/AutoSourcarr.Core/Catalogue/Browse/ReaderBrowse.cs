@@ -73,6 +73,12 @@ public sealed class ReaderBrowse(SqliteDatabase database, object sourceWriteGate
         if (fetchChapters) await refresh.RefreshEntryAsync(entryId, null, cancellationToken, limited: true).ConfigureAwait(false);
         var entry = await read.EntryAsync(entryId, cancellationToken).ConfigureAwait(false);
         var list = await io.RunAsync(() => chapters.ListChapters(entryId), cancellationToken).ConfigureAwait(false);
+        // 0.6.1: this answer is the reader extension's chapter list (Mihon). Its chapter model has no access state, so a
+        // chapter no source can serve yet carries the lock in its name, as extensions did themselves before; only in this
+        // answer, never stored. The fields content_access and unlock_at are there for a later extension.
+        foreach (var row in list)
+            if (!ChapterAccess.Readable(ReaderValue.Text(row, "content_access")))
+                row["display_name"] = ChapterAccess.NamePrefix + ReaderValue.Text(row, "display_name");
         return new JsonObject { ["entry"] = entry, ["chapters"] = new JsonArray(list.Select(row => (JsonNode)row).ToArray()) };
     }
 

@@ -32,6 +32,21 @@
     const downloaded=count(stats?.downloaded_chapter_count), total=count(stats?.chapter_count);
     return {downloaded,total,percent:total>0 && downloaded!==null ? Math.min(100,Math.round(downloaded/total*100)) : null,complete:total>0 && downloaded!==null && downloaded>=total};
   }
+  // 0.6.1: the access state extensions report per chapter (content_access: open | unlocked | locked | scheduled;
+  // unlock_at: epoch milliseconds of a scheduled chapter). A chapter no source can serve yet is listed with a lock
+  // mark and its plain text; it is neither a missing download nor a source failure. An unknown value counts as locked.
+  function chapterAccess(row, now=Date.now(), format=value=>new Date(value).toLocaleString()) {
+    const state=String(row?.content_access||'open'), locked=state!=='open' && state!=='unlocked', at=Number(row?.unlock_at||0);
+    const text=!locked ? '' : state==='scheduled' && at>now ? 'Unlocks '+format(at) : 'Locked at the source';
+    const safe=text.replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    return {locked, state:locked ? (state==='scheduled' ? 'scheduled' : 'locked') : state, text,
+      html:locked ? `<span class="tag lockedTag"><span aria-hidden="true">\u{1F512}</span> ${safe}</span>` : ''};
+  }
+  // "3 of 5 chapters as CBZ · 1 locked at the source": locked chapters count as chapters, never as missing downloads.
+  function downloadSummary(observation, separator=' of ', suffix=' chapters as CBZ') {
+    const o=observation||{}, locked=count(o.locked_chapters)||0;
+    return {locked, missing:count(o.missing_downloads), text:`${o.downloaded}${separator}${o.chapter_count}${suffix}`+(locked ? ` · ${locked} locked at the source` : '')};
+  }
   function summarizeHealth(health) {
     const catalog=health?.stats?.catalog||{}, library=health?.library||{};
     const entries=count(catalog.entries),matched=count(catalog.matched_entries);
@@ -58,5 +73,5 @@
       }
     };
   }
-  return {parseRoute, chapterProgress, summarizeHealth,previewController};
+  return {parseRoute, chapterProgress, chapterAccess, downloadSummary, summarizeHealth,previewController};
 });

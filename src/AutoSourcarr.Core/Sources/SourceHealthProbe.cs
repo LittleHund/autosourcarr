@@ -69,7 +69,10 @@ public sealed class SourceHealthProbe(SuwayomiClient client, BoundedWorkSchedule
         if (SourceResponseContract.Identity(manga["sourceId"]) != sid || SourceResponseContract.Text(manga["title"]).Length == 0
             || SourceResponseContract.Text(manga["url"]).Length == 0 || chapters.Count == 0)
             throw new InvalidDataException("Sample metadata, source identity or chapter list is incomplete");
-        var chapter = chapters[0]!.AsObject();
+        // 0.6.1 (hard rule 3): the page sample comes from a chapter that can be read. A locked or scheduled chapter (often the
+        // newest one) gives no pages, and that is no evidence against the source: with none readable the check is inconclusive.
+        var chapter = chapters.OfType<JsonObject>().FirstOrDefault(row => Catalogue.Chapters.ChapterAccess.Readable(Catalogue.Chapters.ChapterAccess.Read(row["contentAccess"])))
+            ?? throw new InconclusiveSourceCheckException("Every chapter of the sampled title is locked at the source; pages could not be sampled");
         if (SourceResponseContract.Text(chapter["name"]).Length == 0 || SourceResponseContract.Text(chapter["url"]).Length == 0 || !SourceResponseContract.PositiveId(chapter["id"], out var cid))
             throw new InvalidDataException("Sample chapter identity or metadata is incomplete");
         if (!new[] { "description", "author", "artist", "genre" }.Any(key => manga[key] is JsonArray array ? array.Count > 0 : SourceResponseContract.Text(manga[key]).Length > 0))

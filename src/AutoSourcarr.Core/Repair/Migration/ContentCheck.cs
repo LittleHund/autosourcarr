@@ -107,6 +107,10 @@ public static class ContentCheck
                 var chapters = (detail["chapters"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
                 if (chapters.Count == 0) continue;
                 seenChapters = true; chapterCount = chapters.Count;
+                // 0.6.1: a chapter its source keeps locked (or releases later) has no pages to give and proves nothing about the
+                // repair; the sample is taken from the readable chapters when there are any.
+                var readable = chapters.Where(row => Catalogue.Chapters.ChapterAccess.Readable(Catalogue.Chapters.ChapterAccess.Read(row["contentAccess"]))).ToList();
+                if (readable.Count > 0) chapters = readable;
                 title = SourceResponseContract.Text((detail["manga"] as JsonObject)?["title"]);
                 step = "pages";
                 var picks = new[] { chapters[^1], chapters[0], chapters[chapters.Count / 2] }.Distinct().Take(Math.Min(3, chapters.Count));

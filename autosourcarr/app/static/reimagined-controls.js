@@ -5,6 +5,8 @@
   // Phase 8E: the policy simulator lives under /api/v1 (not yet in the generated client).
   const requestV1=(path,method,body)=>api('/api/v1/'+path,body===undefined?{method,suppressClientError:true}:{method,body:JSON.stringify(body),suppressClientError:true});
   const date=value=>value?new Date(value).toLocaleString():'Not recorded';
+  // 0.6.1: " · Locked at the source" / " · Unlocks <date>" after a chapter or source copy in a select (plain text, no icon).
+  const lockText=row=>{const text=window.AutoSourcarrReimaginedCore?.chapterAccess(row)?.text;return text?' · '+text:'';};
   const panel=(parent,title)=>{const box=document.createElement('details');box.className='riImprovementPanel';const summary=document.createElement('summary');summary.textContent=title;box.append(summary);parent.append(box);return box;};
   const message=(parent,text)=>{const p=document.createElement('p');p.className='muted';p.textContent=text;parent.append(p);};
   const get=(host,name)=>host.querySelector('[data-field="'+name+'"]');
@@ -81,11 +83,11 @@
       const previewOwner=window.AutoSourcarrReimaginedCore.previewController();
       const clear=()=>{previewOwner.invalidate();preview.replaceChildren();};form.addEventListener('input',clear);
       chooser.append(action('Load known chapters',()=>api('/api/v1/entries/'+id+'/chapters'),{after:result=>{
-        if(!owner.isConnected)return;clear();chooser.replaceChildren();chooser.innerHTML=select('Chapter',result.items.map(r=>[r.id,r.display_name||r.chapter_key]),'chapter')+'<div data-candidates></div>';
+        if(!owner.isConnected)return;clear();chooser.replaceChildren();chooser.innerHTML=select('Chapter',result.items.map(r=>[r.id,(r.display_name||r.chapter_key)+lockText(r)]),'chapter')+'<div data-candidates></div>';
         const load=async()=>{
           clear();const chapter=Number(get(chooser,'chapter').value),target=chooser.querySelector('[data-candidates]');target.replaceChildren();if(!chapter)return;
           const detail=await api('/api/v1/chapters/'+chapter,{signal,suppressClientError:true});if(!owner.isConnected||Number(get(chooser,'chapter').value)!==chapter)return;
-          target.innerHTML=select('Candidate',detail.candidates.map(r=>[r.id,(r.source_name||r.source_id)+' · quality '+(r.quality_score??'not sampled')]),'candidate');get(target,'candidate').onchange=clear;
+          target.innerHTML=select('Candidate',detail.candidates.map(r=>[r.id,(r.source_name||r.source_id)+' · quality '+(r.quality_score??'not sampled')+lockText(r)]),'candidate');get(target,'candidate').onchange=clear;
           target.append(action('Sample selected candidate quality',()=>request('candidates/'+Number(get(target,'candidate').value)+'/quality','POST',{sample_count:5}),{after:result=>{
             status(result.complete?'Complete quality sample: '+result.quality_score:'Quality attempt incomplete; previous score retained. '+(result.reason||''));clear();
           }}));

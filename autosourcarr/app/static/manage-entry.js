@@ -39,7 +39,7 @@
     }
     const reload=async()=>{const result=await api('/api/v1/library/'+id+'/controls',{signal,suppressClientError:true});if(isCurrent()){controls=result;paintOverview();loadSubbed().catch(()=>{});}};
     function paintOverview(){
-      const o=controls.observation||{};byId('riManageOverview').querySelector('[data-overview]').innerHTML=line('Library',controls.in_library===true?'Added'+(controls.series_folder?' · '+controls.series_folder:''):controls.in_library===false?'Not added':'Snapshot unavailable')+line('Monitoring',controls.monitored?'Enabled':'Off')+line('Downloads',o.download_state==='checked'?`${o.downloaded} of ${o.chapter_count} chapters as CBZ`+(controls.queued?` · ${controls.queued} queued`:''):'Not checked')+line('Source coverage',o.coverage_state==='checked'?`${o.source_gaps||0} confirmed gaps`:'Verification needed');
+      const o=controls.observation||{};byId('riManageOverview').querySelector('[data-overview]').innerHTML=line('Library',controls.in_library===true?'Added'+(controls.series_folder?' · '+controls.series_folder:''):controls.in_library===false?'Not added':'Snapshot unavailable')+line('Monitoring',controls.monitored?'Enabled':'Off')+line('Downloads',o.download_state==='checked'?window.AutoSourcarrReimaginedCore.downloadSummary(o).text+(controls.queued?` · ${controls.queued} queued`:''):'Not checked')+line('Source coverage',o.coverage_state==='checked'?`${o.source_gaps||0} confirmed gaps`:'Verification needed');
       byId('riManageOverview').querySelector('[data-freshness]').innerHTML=line('Last complete observation',controls.last_complete_observation?.observed_at?new Date(controls.last_complete_observation.observed_at).toLocaleString():'No complete observation')+line('Latest attempt',controls.due?.last_attempt?new Date(controls.due.last_attempt).toLocaleString():'Not attempted')+line('Next automatic check',controls.monitored?(controls.due?.next_due?new Date(controls.due.next_due).toLocaleString():'Due while idle'):'Monitoring off')+line('Wait / incomplete reason',controls.due?.reason||o.incomplete_reason||'None');
       const actions=byId('riMembershipActions');actions.replaceChildren();
       if(controls.in_library!==true)actions.append(action('Add to library',()=>api('/api/v1/library/'+id+'/membership',{method:'PUT',body:JSON.stringify({revision:controls.revision,in_library:true,monitored:false})}),{after:reload}));
@@ -47,7 +47,7 @@
       if(controls.in_library===true){
         actions.append(action(controls.monitored?'Stop monitoring':'Monitor downloads',()=>api('/api/v1/library/'+id+'/monitoring',{method:'PUT',body:JSON.stringify({revision:controls.revision,monitored:!controls.monitored})}),{after:reload}));
         actions.append(action('Refresh & check chapters',()=>api('/api/v1/library/'+id+'/observe',{method:'POST',body:JSON.stringify({refresh:true}),timeoutMs:120000}),{after:reload}));
-        actions.append(action('Queue missing downloads',()=>api('/api/v1/library/'+id+'/download',{method:'POST',body:'{}',timeoutMs:60000}),{after:async r=>{status(`${r.queued} chapter downloads queued. ${r.remaining||0} remain for a later batch.`);await reload();}}));
+        actions.append(action('Queue missing downloads',()=>api('/api/v1/library/'+id+'/download',{method:'POST',body:'{}',timeoutMs:60000}),{after:async r=>{status(`${r.queued} chapter downloads queued. ${r.remaining||0} remain for a later batch.`+(r.locked?` ${r.locked} locked at the source ${r.locked===1?'is':'are'} not queued.`:''));await reload();}}));
       }
     }
     byId('riProfileForm').onsubmit=event=>{

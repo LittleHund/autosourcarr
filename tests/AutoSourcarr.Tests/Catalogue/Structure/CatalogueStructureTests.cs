@@ -261,7 +261,9 @@ public static class CatalogueStructureTests
     private static JsonObject Snapshot(DatabaseSession c)
     {
         var result = new JsonObject(); foreach (var row in c.Query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'VersionInfo' ORDER BY name"))
-        { var table = row.Text("name"); result[table] = new JsonArray(c.Query("SELECT * FROM " + table + " ORDER BY rowid").Select(value => System.Text.Json.JsonSerializer.SerializeToNode(value.ToDictionary(pair => pair.Key, pair => pair.Value))).ToArray()); }
+        { var table = row.Text("name"); result[table] = new JsonArray(c.Query("SELECT * FROM " + table + " ORDER BY rowid").Select(value => System.Text.Json.JsonSerializer.SerializeToNode(value
+            // 0.6.1: the released corpus predates content_access / unlock_at; a row at their defaults is compared without them.
+            .Where(pair => !(pair.Key == "content_access" && pair.Value is "open") && !(pair.Key == "unlock_at" && pair.Value is 0L)).ToDictionary(pair => pair.Key, pair => pair.Value))).ToArray()); }
         return result;
     }
     private sealed class Setup : IDisposable

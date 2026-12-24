@@ -55,6 +55,9 @@ public static class ReaderEndpoints
             // 0.6.0: the real reason is answered and recorded. No serving candidate is a state of the catalogue (409); only
             // a local cause (engine not reachable, local time limit) is 503; anything else is the source's answer (502).
             catch (NoChapterCandidateException error) { throw new ApiProblem(409, error.Message + ": no enabled source record serves it"); }
+            // 0.6.1 (hard rule 3): locked or not yet released at its source is the chapter's own state: 409 with that text (the
+            // reader extension shows a 409's text), never 502/503, and nothing goes to the error list.
+            catch (ChapterLockedException error) { throw new ApiProblem(409, error.Message); }
             catch (Exception error)
             {
                 try { pagesFailed?.Invoke(Identity(context, "chapter_id"), error); } catch (Exception) { /* recording never changes the answer */ }
@@ -83,6 +86,7 @@ public static class ReaderEndpoints
             catch (SourceWorkDeferredException) { throw; }
             catch (WorkDeferredException) { throw; }
             catch (ApiProblem) { throw; }
+            catch (ChapterLockedException error) { throw new ApiProblem(409, error.Message); } // 0.6.1: as for the pages list
             // 0.6.0: the same mapping as the pages list above (hard rule 3): only the kind of failure is answered, never a raw
             // exception text; an app-side or engine-link failure is 503, only the source's own answer is 502.
             catch (Exception error)

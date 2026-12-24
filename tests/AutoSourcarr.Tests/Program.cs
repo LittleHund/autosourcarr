@@ -154,6 +154,7 @@ AutoSourcarr.Tests.Matching.Phase9WiringTests.Register(suite);
 AutoSourcarr.Tests.Catalogue.Chapters.ChapterNumberingTests.Register(suite);
 AutoSourcarr.Tests.Catalogue.Serving.ServingTests.Register(suite);
 AutoSourcarr.Tests.Catalogue.Browse.ReaderBrowseTests.Register(suite);
+AutoSourcarr.Tests.Catalogue.Chapters.ChapterAccessTests.Register(suite);
 AutoSourcarr.Tests.Library.LibraryDownloadsTests.Register(suite);
 AutoSourcarr.Tests.Imaging.ThumbnailFingerprintTests.Register(suite);
 AutoSourcarr.Tests.Translation.TranslationTests.Register(suite);

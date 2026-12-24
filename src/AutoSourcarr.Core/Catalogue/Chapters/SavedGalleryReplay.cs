@@ -76,7 +76,7 @@ public sealed class SavedGalleryReplay : ICatalogueGalleryReplay
                             cancellationToken.ThrowIfCancellationRequested(); cursor = row.Integer("id"); if (!ids.Contains(cursor)) continue;
                             if (o.Scalar("SELECT 1 FROM chapter_candidate_rejections WHERE source_id=$p0 AND source_chapter_id=$p1", P(context.SourceId, row.Integer("source_chapter_id"))) is not null) continue;
                             MoveExclusive(o, row, context.EntryId, selected, owners, cancellationToken);
-                            var chapter = new NativeChapter(row.Integer("source_chapter_id"), row.Text("chapter_key").StartsWith("g:", StringComparison.Ordinal) ? -1 : row.Number("chapter_number"), row.Text("name"), row.Text("source_chapter_url"), row.Integer("source_order"), row.Number("volume_number"), row.Integer("upload_date"), row.Text("scanlator"), row.Integer("page_count"));
+                            var chapter = new NativeChapter(row.Integer("source_chapter_id"), row.Text("chapter_key").StartsWith("g:", StringComparison.Ordinal) ? -1 : row.Number("chapter_number"), row.Text("name"), row.Text("source_chapter_url"), row.Integer("source_order"), row.Number("volume_number"), row.Integer("upload_date"), row.Text("scanlator"), row.Integer("page_count"), ChapterAccess.Normalize(row.Text("content_access")), row.Integer("unlock_at"));
                             NativeChapterWriter.Validate(chapter); frozen.Append(new(chapter, NativeChapterWriter.Old(row)));
                         }
                     }

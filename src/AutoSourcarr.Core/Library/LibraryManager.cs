@@ -224,11 +224,14 @@ public sealed class LibraryManager : IAsyncDisposable
         // match no chapter are dropped and counted (reset_downloads_unmatched).
         var downloaded = PresentDownloads(entryId, out var unmatched, rebuilt: refresh && coverageChecked);
         var queued = _store.Queue().Where(item => item.EntryId == entryId).Select(item => item.ChapterId).ToHashSet();
-        var missing = chapters.Count(chapter => !downloaded.Contains(chapter.ChapterId));
+        // 0.6.1: a chapter no source can serve yet (locked, or released at a set time) is listed and counted as a chapter,
+        // but it is not a missing download: nothing can fetch it. It becomes one when a refresh finds it open or unlocked.
+        var missing = chapters.Count(chapter => !downloaded.Contains(chapter.ChapterId) && !chapter.Locked);
+        var locked = chapters.Count(chapter => !downloaded.Contains(chapter.ChapterId) && chapter.Locked);
         var observation = new JsonObject
         {
-            ["download_state"] = "checked", ["chapter_count"] = chapters.Count, ["downloaded"] = chapters.Count - missing,
-            ["missing_downloads"] = missing, ["queued"] = chapters.Count(chapter => queued.Contains(chapter.ChapterId)),
+            ["download_state"] = "checked", ["chapter_count"] = chapters.Count, ["downloaded"] = chapters.Count - missing - locked,
+            ["missing_downloads"] = missing, ["locked_chapters"] = locked, ["queued"] = chapters.Count(chapter => queued.Contains(chapter.ChapterId)),
             ["coverage_state"] = coverageChecked ? "checked" : "verification", ["source_gaps"] = coverage.SourceGaps,
             ["coverage_checked_at"] = coverage.CheckedAt, ["series_folder"] = place.Folder,
         };
@@ -275,7 +278,11 @@ public sealed class LibraryManager : IAsyncDisposable
         if (place is not { InLibrary: true }) throw new LibraryConflictException("Work is not in the library");
         var downloaded = PresentDownloads(entryId);
         var held = automatic ? _store.HeldChapters(entryId) : new HashSet<long>();
-        var missing = _catalogue.Chapters(entryId).Where(chapter => !downloaded.Contains(chapter.ChapterId) && !held.Contains(chapter.ChapterId))
+        // 0.6.1: locked and scheduled chapters are not queued, by monitoring or by the owner; once a refresh finds one open
+        // or unlocked it is missing like a new chapter and is queued here.
+        var listed = _catalogue.Chapters(entryId);
+        var locked = listed.Count(chapter => chapter.Locked && !downloaded.Contains(chapter.ChapterId));
+        var missing = listed.Where(chapter => !chapter.Locked && !downloaded.Contains(chapter.ChapterId) && !held.Contains(chapter.ChapterId))
             .OrderBy(chapter => LibraryNames.Known(chapter.Number) ? 0 : 1).ThenBy(chapter => chapter.Volume).ThenBy(chapter => chapter.Number).ThenBy(chapter => chapter.ChapterId).ToArray();
         var batch = missing.Take(EnqueueBatch).ToArray();
         await _admin.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -286,7 +293,7 @@ public sealed class LibraryManager : IAsyncDisposable
             _decisions.Record(new DecisionEvent("library.download", actor, [entryId], [],
                 FormattableString.Invariant($"Queued {queued} chapter downloads into {place.Folder}")));
         _downloads.Kick();
-        return new JsonObject { ["queued"] = queued, ["remaining"] = Math.Max(0, missing.Length - batch.Length), ["missing"] = missing.Length };
+        return new JsonObject { ["queued"] = queued, ["remaining"] = Math.Max(0, missing.Length - batch.Length), ["missing"] = missing.Length, ["locked"] = locked };
     }
 
     /// <summary>GET /downloads.</summary>

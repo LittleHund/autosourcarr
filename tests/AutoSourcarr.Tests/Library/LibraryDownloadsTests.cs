@@ -355,6 +355,56 @@ public static class LibraryDownloadsTests
             Check.Throws<LibraryConflictException>(() => setup.Manager.SafeReplayAsync(new TaskRecord { Context = "x" }, CancellationToken.None).GetAwaiter().GetResult());
         });
 
+        suite.Add("library: locked and scheduled chapters are not queued and not missing downloads; once unlocked, monitoring downloads them like new chapters (0.6.1)", () =>
+        {
+            using var setup = new Setup();
+            var series = new LibrarySeriesInfo(0, "Tide Ledger", "Mirela Tov", "", "", [], 1);
+            LibraryChapterInfo[] chapters = [Chapter(501, 0, 1, "1"), Chapter(502, 0, 2, "1") with { Access = "locked" }, Chapter(503, 0, 3, "1") with { Access = "scheduled", UnlockAt = 4102444800000 }];
+            var entry = setup.Work("Tide Ledger", chapters);
+            AddToLibrary(setup, entry);
+            setup.Manager.SetMonitoringAsync(entry, true, setup.Manager.Controls(entry)["revision"]!.GetValue<long>(), Person).GetAwaiter().GetResult();
+            var queued = setup.Manager.EnqueueMissingAsync(entry, Person).GetAwaiter().GetResult(); // the owner's own request does not queue them either
+            Check.Equal(1, queued["queued"]!.GetValue<int>()); Check.Equal(1, queued["missing"]!.GetValue<int>()); Check.Equal(2, queued["locked"]!.GetValue<int>());
+            setup.WaitIdle();
+            Check.Equal("501", string.Join(',', setup.Store.Downloaded(entry).Keys.Order()));
+            var observation = setup.Manager.ObserveAsync(entry).GetAwaiter().GetResult()["observation"]!;
+            Check.Equal(3, observation["chapter_count"]!.GetValue<int>()); Check.Equal(1, observation["downloaded"]!.GetValue<int>());
+            Check.Equal(0, observation["missing_downloads"]!.GetValue<int>()); Check.Equal(2, observation["locked_chapters"]!.GetValue<int>());
+            Check.Equal(0, setup.Store.Queue().Count); Check.True(setup.Pages.Fetched.All(page => page.Chapter == 501), "no page of a locked chapter was requested");
+            Check.True(setup.Store.DownloadHistory(0, 10)["items"]!.AsArray().All(item => item!["event"]!.GetValue<string>() == "downloaded"), "no failure for a locked chapter");
+
+            // The next monitoring refresh finds chapter 2 unlocked: it is downloaded like a new chapter; chapter 3 stays out.
+            setup.Catalogue.Add(series with { EntryId = entry }, chapters.Select(chapter => (chapter.ChapterId == 502 ? chapter with { Access = "unlocked" } : chapter) with { EntryId = entry }).ToArray());
+            setup.Manager.MonitorOneAsync(entry, null).GetAwaiter().GetResult();
+            setup.WaitIdle();
+            Check.True(setup.Log.Entries.Any(item => item.Kind == "library.download" && item.Actor == DecisionActor.Automatic), "queued by monitoring");
+            Check.Equal("501,502", string.Join(',', setup.Store.Downloaded(entry).Keys.Order()));
+            observation = setup.Manager.ObserveAsync(entry).GetAwaiter().GetResult()["observation"]!;
+            Check.Equal(2, observation["downloaded"]!.GetValue<int>()); Check.Equal(0, observation["missing_downloads"]!.GetValue<int>()); Check.Equal(1, observation["locked_chapters"]!.GetValue<int>());
+        });
+
+        suite.Add("library: a queued download whose chapter became locked leaves the queue without a failure and is not held back later (0.6.1)", () =>
+        {
+            using var setup = new Setup();
+            var series = new LibrarySeriesInfo(0, "Salt Almanac", "Mirela Tov", "", "", [], 1);
+            var entry = setup.Work("Salt Almanac", [Chapter(601, 0, 1, "1")]);
+            AddToLibrary(setup, entry);
+            setup.Downloads.Pause();
+            setup.Manager.EnqueueMissingAsync(entry, Person).GetAwaiter().GetResult();
+            Check.Equal(1, setup.Store.Queue().Count);
+            setup.Catalogue.Add(series with { EntryId = entry }, [Chapter(601, entry, 1, "1") with { Access = "locked" }]);
+            setup.Downloads.Resume();
+            setup.WaitIdle();
+            Check.Equal(0, setup.Store.Queue().Count); Check.Equal(0, setup.Store.Downloaded(entry).Count); Check.Equal(0, setup.Pages.Fetched.Count);
+            Check.Equal("locked", string.Join(',', setup.Store.DownloadHistory(0, 10)["items"]!.AsArray().Select(item => item!["event"]!.GetValue<string>())));
+            Check.Equal(0, setup.Store.HeldChapters(entry).Count);
+            // Unlocked later: an automatic request queues and downloads it.
+            setup.Catalogue.Add(series with { EntryId = entry }, [Chapter(601, entry, 1, "1")]);
+            setup.Manager.EnqueueMissingAsync(entry, DecisionActor.Automatic, automatic: true).GetAwaiter().GetResult();
+            setup.WaitIdle();
+            Check.True(setup.Store.Downloaded(entry).ContainsKey(601), "downloaded after the unlock");
+        });
+
         suite.Add("library: the catalogue view reads series metadata from entries", () =>
         {
             using var temp = new Sandbox();

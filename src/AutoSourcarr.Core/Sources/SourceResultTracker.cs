@@ -43,7 +43,8 @@ public sealed class SourceResultTracker(Func<AutoSourcarrSettings> settings, Tim
         IOException { InnerException: System.Net.Sockets.SocketException } => true,
         // 0.6.0: "extension_incompatible" (the extension needs a newer AutoSourcarr) is a fault of the installed code, not of
         // the website: no failure count and no pause.
-        _ => SourceFailures.Kind(error) is "deferred" or "timeout" or "extension_incompatible"
+        // 0.6.1: "locked" (the chapter is locked or scheduled at its source) is the chapter's state, not a source failure.
+        _ => SourceFailures.Kind(error) is "deferred" or "timeout" or "extension_incompatible" or "locked"
             || EngineLinkMarkers.Any(marker => error.Message.Contains(marker, StringComparison.OrdinalIgnoreCase))
             || error.InnerException is { } inner && IsLocal(inner),
     };

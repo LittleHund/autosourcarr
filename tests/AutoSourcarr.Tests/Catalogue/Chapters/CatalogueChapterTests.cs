@@ -162,7 +162,9 @@ public static class CatalogueChapterTests
     private static long L(JsonNode value, string name) => value[name]!.GetValue<long>();
     private static void Equal(JsonNode expected, JsonNode actual)
     { using var left = JsonDocument.Parse(expected.ToJsonString()); using var right = JsonDocument.Parse(actual.ToJsonString()); Check.JsonEqual(left.RootElement, right.RootElement); }
-    private static JsonArray Rows(DatabaseSession c, string table) => new(c.Query("SELECT * FROM " + table + " ORDER BY rowid").Select(row => JsonSerializer.SerializeToNode(row.ToDictionary(pair => pair.Key, pair => pair.Value))).ToArray());
+    // 0.6.1: the released cases predate content_access / unlock_at; a row at their defaults ("open", 0) is compared without them.
+    private static JsonArray Rows(DatabaseSession c, string table) => new(c.Query("SELECT * FROM " + table + " ORDER BY rowid").Select(row => JsonSerializer.SerializeToNode(row
+        .Where(pair => !(pair.Key == "content_access" && pair.Value is "open") && !(pair.Key == "unlock_at" && pair.Value is 0L)).ToDictionary(pair => pair.Key, pair => pair.Value))).ToArray());
     private sealed class Setup : IDisposable
     {
         private readonly Sandbox _sandbox = new(); public string Path => _sandbox.Path; public string Work { get; } public object Gate { get; } = new(); public SqliteDatabase Database { get; } public GalleryEvidenceService Gallery { get; } public NativeChapterWriter Writer { get; } public SavedGalleryReplay Replay { get; } public ReaderRepository Reader { get; } public List<long> Invalidated { get; } = []; private readonly JsonObject _fixture;
