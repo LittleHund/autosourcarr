@@ -254,7 +254,7 @@ public static class SourceRanking
 /// advanced settings live in the settings table (<see cref="SettingsKey"/>) so the preset rows stay readable by 0.4.5.
 /// Every change records a "profile.write" / "profile.delete" decision.
 /// </summary>
-public sealed class MatchingPresetStore(SqliteDatabase database, object sourceWriteGate, IDecisionLog decisions, TimeProvider? clock = null)
+public sealed partial class MatchingPresetStore(SqliteDatabase database, object sourceWriteGate, IDecisionLog decisions, TimeProvider? clock = null)
 {
     public const string SettingsKey = "matching_profile_settings_v1";
     private const int MaximumPresets = 205;
@@ -447,8 +447,15 @@ public sealed class MatchingPolicyStore : IPolicyStore
     {
         ArgumentNullException.ThrowIfNull(database); ArgumentNullException.ThrowIfNull(sourceWriteGate); ArgumentNullException.ThrowIfNull(decisions);
         _database = database; _gate = sourceWriteGate; _decisions = decisions;
-        _rules = new(database, sourceWriteGate, committed ?? (_ => { }), clock);
+        _committed = committed ?? (_ => { });
+        _rules = new(database, sourceWriteGate, _committed, clock);
     }
+
+    private readonly Action<SourceConfigurationEffect> _committed;
+
+    /// <summary>0.6.1 (MAT-7): rules were written outside <see cref="Write"/> (a profile file import, in one transaction with its
+    /// profiles); the automatic gate and the duplicate snapshot re-read them exactly as after a manual rule change.</summary>
+    internal void NotifyRulesChanged() => _committed(new(SourceConfigurationEffectKind.DuplicateSnapshotInvalidation));
 
     /// <summary>{revision, rules, sources, groups} as in 0.4.5, plus the presets and the default source ranking.</summary>
     public JsonObject Configuration(MatchingPresetStore? presets = null)

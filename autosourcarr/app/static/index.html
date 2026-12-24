@@ -311,6 +311,19 @@
 <div class="toolbar wrap"><button id="matchingPresetSave" type="submit">Create preset</button><button id="matchingPresetClone" type="button" hidden>Save as new</button><button id="matchingPresetDelete" type="button" hidden>Delete preset</button></div>
 <p id="matchingPresetStatus" role="status"></p>
 </form></details>
+<details id="matchingProfileFilePanel"><summary>Share matching rules as a file</summary>
+<p class="muted">A profile file holds your saved presets and the rules per source and group, so another AutoSourcarr can use the same matching rules. It names sources by the extension's own id and groups by their name, plus the preset and group names you typed. It holds no titles, matches, accounts, keys or addresses.</p>
+<form id="matchingProfileExportForm" class="matchingPolicyCard"><h3>Export</h3>
+<label>Name of the file's contents <input id="matchingProfileExportName" type="text" maxlength="80" placeholder="e.g. Careful rules for scanlation sources"></label>
+<label>Description <textarea id="matchingProfileExportDescription" maxlength="500" rows="2"></textarea></label>
+<div class="toolbar wrap"><button id="matchingProfileExport" type="submit">Download profile file</button></div>
+<p id="matchingProfileExportStatus" role="status"></p></form>
+<div class="matchingPolicyCard"><h3>Import</h3>
+<p class="muted">Choose a file to see what it would change. Nothing changes until you confirm. Importing only changes the rules used for matching from now on: existing matches, manual decisions, rejected matches and separate entries stay as they are. A file that goes below the 94% title minimum, or names a check this app does not know, is refused as a whole.</p>
+<label>Profile file (.json, up to 256 KiB) <input id="matchingProfileFile" type="file" accept=".json,application/json"></label>
+<p id="matchingProfileImportStatus" role="status"></p><div id="matchingProfilePreview"></div>
+<div class="toolbar wrap"><button id="matchingProfileApply" type="button" hidden>Import these changes</button><button id="matchingProfileBefore" type="button" hidden>Download “Profile before import”</button></div></div>
+</details>
 </details>
 <div class="sourceGroupPanel"><div class="toolbar wrap"><strong>Source groups</strong><input aria-label="e.g. Scans" id="newSourceGroupName" placeholder="e.g. Scans"/><button onclick="createSourceGroup()" type="button">Create group</button><span class="muted">Every source in a group shares one priority and one Matrix/Subbed group column, while keeping its own search and chapter records.</span></div><div class="sourceGroupManager" id="sourceGroupManager"></div></div>
 <div class="tablewrap"><table id="sourcesTable"></table></div>

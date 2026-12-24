@@ -280,6 +280,7 @@
     {label:'Source repairs',group:'Activity',icon:'tool',route:'/activity/repairs',words:'repair broken source fix'},
     {label:'Needs attention',group:'Activity',icon:'alert',route:'/attention',words:'captcha cloudflare paused verification'},
     {label:'Sources',group:'Sources',icon:'source',route:'/sources',words:'installed extensions'},
+    {label:'Matching rules',group:'Sources',icon:'source',route:'/sources',open:'matchingPoliciesPanel',words:'automatic matching presets profile file export import share thresholds title check'},
     {label:'Source health',group:'Sources',icon:'source',route:'/sources/health',words:'status errors'},
     {label:'Discover sources',group:'Sources',icon:'source',route:'/sources/manage',words:'install extensions updates'},
     {label:'Repositories',group:'Sources',icon:'source',route:'/sources/repositories',words:'extension repository repo'},

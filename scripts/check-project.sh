@@ -121,6 +121,7 @@ if command -v node >/dev/null 2>&1; then
   node autosourcarr/tests/ui_v061_chapter_access.js
   node --check autosourcarr/app/static/matching-review.js
   node autosourcarr/tests/ui_matching_review.js
+  node autosourcarr/tests/ui_matching_profile_file.js
   node autosourcarr/tests/ui_v0325_matching_state.js
   node autosourcarr/tests/ui_v0325_duplicate_poll.js
   node autosourcarr/tests/ui_v0326_response_ownership.js

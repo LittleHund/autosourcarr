@@ -196,6 +196,36 @@ rebuild retains dormant IDs/choices; explicit full data reset clears catalogue
 data. Encrypted instance backups include exchange history and local reviews, but
 are replacement restores rather than additive sharing.
 
+## Sharing matching rules
+
+Matching rules can travel as a small **profile file**, the way TRaSH Guides profiles
+travel for Sonarr. Open **Sources → Installed → Automatic matching rules → Share
+matching rules as a file**.
+
+- **Export** downloads your saved presets and the rules per source and group as
+  readable JSON (`"format": "autosourcarr-match-profile"`). Sources are named by
+  the extension's own id and groups by name, together with the preset and group
+  names you typed. The file holds no titles, matches, accounts, keys or addresses.
+  A rule for a local source without a shareable id stays out and is listed.
+- **Import** first shows a preview: every value now and in the file, which values
+  would change, and which rules name a source or group this instance does not have
+  (skipped and listed). Nothing changes until you choose **Import these changes**.
+  If the file or your rules change after the preview, preview again.
+- A file can only say what the rule editor lets you set. A title check below the
+  **0.94 minimum**, a check this version does not know, or a value outside the
+  allowed range refuses the whole file; nothing is applied. Edition and identity
+  checks are not part of a file and always apply.
+- Importing changes only the rules used from now on. Existing matches, manual
+  decisions, rejected matches and separate entries stay as they are. The import is
+  recorded in the decision log with who did it, the file name and its sha256.
+- After an import, **Download “Profile before import”** gives the rules as they
+  were. Import that file to undo the import.
+
+Files are limited to 256 KiB. A file from a newer AutoSourcarr answers
+`Version mismatch: version X required`; a file in an older profile format is read
+and upgraded while importing. The current profile format is in the compatibility
+list of each release (`profile_format`).
+
 ## Diagnostics and recovery
 
 Open **Status → Download diagnostic logs** for one redacted file with bounded app,

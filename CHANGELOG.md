@@ -13,6 +13,10 @@
   optionally monthly ones too. Only scheduled backups are ever removed by this. A missed backup is made once after
   the start, it waits for a restore, reset or other backup, and is skipped with a message when the disk is nearly
   full. The list shows each backup's kind.
+- **Matching rules as a file.** Matching rules can be shared as a small profile file (Sources > Automatic matching
+  rules > Share matching rules as a file). An import shows every change first, refuses any file that goes below the
+  94% title minimum or names an unknown check, and offers "Profile before import" to undo it. It only changes the
+  rules used from now on; existing matches and manual decisions stay as they are.
 - **Current extensions open titles and chapters again.** Extensions rebuilt upstream on 22 December use new parts
   of the extension API; with 0.6.0 they listed titles but failed on details with "needs a newer AutoSourcarr". The
   source host now has those parts. It also records whether a source marks a chapter as locked or scheduled; the

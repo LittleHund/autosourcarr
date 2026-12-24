@@ -22,6 +22,7 @@ for your own Komga/Suwayomi servers.
 - Keep galleries separate or combine them as chapters, with rules for each source.
 - Check source health and manage AI-assisted repairs with retained code and rollback.
 - Share catalogue entries and saved decisions between instances without a central server.
+- Export and import matching rules as a small versioned profile file, with a preview before anything changes.
 - Back up your instance and download redacted diagnostic logs from the Web UI.
 
 ## Install 0.5.0

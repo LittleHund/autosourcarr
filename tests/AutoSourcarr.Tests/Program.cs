@@ -143,6 +143,7 @@ AutoSourcarr.Tests.Matching.MixedEntriesTests.Register(suite);
 TagSynonymsTests.Register(suite);
 AutoSourcarr.Tests.Matching.ReviewWorkbenchTests.Register(suite);
 AutoSourcarr.Tests.Matching.MatchingWiringTests.Register(suite);
+AutoSourcarr.Tests.Matching.MatchProfileFileTests.Register(suite); // 0.6.1 (MAT-7)
 // Phase 9 "Imports, metadata, sharing" (sharing registers through CatalogueSharingTests).
 AutoSourcarr.Tests.Imports.ImportsTests.Register(suite);
 AutoSourcarr.Tests.Catalogue.Metadata.MetadataChooserTests.Register(suite);

@@ -292,6 +292,14 @@
        */
       applyGalleryPolicy(sourceId, options) { return call('POST', `/api/v1/gallery-policies/${encodeURIComponent(sourceId)}/apply`, undefined, options); },
       /**
+       * Import a previewed matching profile file in one transaction (the body is the same file; query preview_token from the preview, file_name for the log). 409 when the file or the matching rules changed since the preview. Only the rules used from now on change: existing matches, manual decisions, rejected matches and separate entries are untouched. Recorded in the decision log with the file name and sha256; the answer carries before_file, the profile before the import, which can be imported to undo it.
+       * POST /api/v1/matching-profile-file/apply
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      applyMatchingProfileFile(body, options) { return call('POST', '/api/v1/matching-profile-file/apply', body, options); },
+      /**
        * Move the previewed old files to trash/<date> under the data folder and delete expired trash (body {confirm: true, preview_token}).
        * POST /api/v1/maintenance/old-files
        * @param {JsonObject} body
@@ -794,6 +802,14 @@
        * @returns {Promise<JsonObject>}
        */
       exportCatalogue(body, options) { return call('POST', '/api/v1/catalog-sharing/export', body, options); },
+      /**
+       * Write the saved matching profiles and the per-source / per-group matching rules as a versioned profile file: {name?, description?}. Returns {file_name, file, profiles, rules, not_exported}. The file names sources by their portable id and groups by name; it holds no other instance data.
+       * POST /api/v1/matching-profile-file/export
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      exportMatchingProfileFile(body, options) { return call('POST', '/api/v1/matching-profile-file/export', body, options); },
       /**
        * Save the wizard's changes to config.json in one step; a repeated request id returns the first result.
        * POST /api/v1/setup/finish
@@ -1724,6 +1740,14 @@
        * @returns {Promise<JsonObject>}
        */
       previewManualMatchesReset(options) { return call('GET', '/api/v1/maintenance/reset-manual-matches', undefined, options); },
+      /**
+       * Show what importing a matching profile file would change (the body is the file, up to 256 KiB); nothing is written. Per profile and rule: every value now and in the file, the ones that change, rules for sources or groups this instance does not have (skipped) and every refusal. One refusal refuses the whole file: a title check below 94%, an unknown check or name, a value outside the app's limits. A newer profile_format answers 409 "Version mismatch: version X required"; an older one is upgraded in memory.
+       * POST /api/v1/matching-profile-file/preview
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      previewMatchingProfileFile(body, options) { return call('POST', '/api/v1/matching-profile-file/preview', body, options); },
       /**
        * SET-3: old files the app itself left (old reports, orphaned bytecode, abandoned temporary files and previews, expired trash) and the preview_token to clean them.
        * GET /api/v1/maintenance/old-files
