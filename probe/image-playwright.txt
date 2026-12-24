@@ -1,4 +1,4 @@
-playwright 1.64.1: expected=168 unexpected=24 flaky=0 skipped=24 duration_s=947
+playwright 1.64.1: expected=180 unexpected=12 flaky=0 skipped=24 duration_s=670
 
 per project (passed/failed/flaky/skipped):
   desktop-amber-dark: 5/0/0/1
@@ -13,18 +13,18 @@ per project (passed/failed/flaky/skipped):
   desktop-rose-light: 5/0/0/1
   desktop-violet-dark: 5/0/0/1
   desktop-violet-light: 5/0/0/1
-  phone-amber-dark: 5/1/0/0
-  phone-amber-light: 5/1/0/0
-  phone-blue-dark: 5/1/0/0
-  phone-blue-light: 5/1/0/0
-  phone-cyan-dark: 5/1/0/0
-  phone-cyan-light: 5/1/0/0
-  phone-emerald-dark: 5/1/0/0
-  phone-emerald-light: 5/1/0/0
-  phone-rose-dark: 5/1/0/0
-  phone-rose-light: 5/1/0/0
-  phone-violet-dark: 5/1/0/0
-  phone-violet-light: 5/1/0/0
+  phone-amber-dark: 6/0/0/0
+  phone-amber-light: 6/0/0/0
+  phone-blue-dark: 6/0/0/0
+  phone-blue-light: 6/0/0/0
+  phone-cyan-dark: 6/0/0/0
+  phone-cyan-light: 6/0/0/0
+  phone-emerald-dark: 6/0/0/0
+  phone-emerald-light: 6/0/0/0
+  phone-rose-dark: 6/0/0/0
+  phone-rose-light: 6/0/0/0
+  phone-violet-dark: 6/0/0/0
+  phone-violet-light: 6/0/0/0
   tablet-amber-dark: 4/1/0/1
   tablet-amber-light: 4/1/0/1
   tablet-blue-dark: 4/1/0/1
@@ -38,42 +38,99 @@ per project (passed/failed/flaky/skipped):
   tablet-violet-dark: 4/1/0/1
   tablet-violet-light: 4/1/0/1
 
-failures (24):
-  FAIL [phone-blue-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-blue-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-amber-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-amber-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-emerald-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-emerald-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-violet-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-violet-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-rose-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-rose-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-cyan-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [phone-cyan-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-blue-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-blue-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-amber-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-amber-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-emerald-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-emerald-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-violet-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-violet-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-rose-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-rose-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-cyan-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
-  FAIL [tablet-cyan-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+failures (12):
+  FAIL [tablet-blue-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077 | expect(received).toBeLessThanOrEqual(expected) | Expected: <= 769
+  FAIL [tablet-blue-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077 | expect(received).toBeLessThanOrEqual(expected) | Expected: <= 769
+  FAIL [tablet-amber-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077 | expect(received).toBeLessThanOrEqual(expected) | Expected: <= 769
+  FAIL [tablet-amber-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077 | expect(received).toBeLessThanOrEqual(expected) | Expected: <= 769
+  FAIL [tablet-emerald-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077 | expect(received).toBeLessThanOrEqual(expected) | Expected: <= 769
+  FAIL [tablet-emerald-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077 | expect(received).toBeLessThanOrEqual(expected) | Expected: <= 769
+  FAIL [tablet-violet-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077 | expect(received).toBeLessThanOrEqual(expected) | Expected: <= 769
+  FAIL [tablet-violet-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077 | expect(received).toBeLessThanOrEqual(expected) | Expected: <= 769
+  FAIL [tablet-rose-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077 | expect(received).toBeLessThanOrEqual(expected) | Expected: <= 769
+  FAIL [tablet-rose-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077 | expect(received).toBeLessThanOrEqual(expected) | Expected: <= 769
+  FAIL [tablet-cyan-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077 | expect(received).toBeLessThanOrEqual(expected) | Expected: <= 769
+  FAIL [tablet-cyan-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077 | expect(received).toBeLessThanOrEqual(expected) | Expected: <= 769
 screenshots=1188
 screenshot-diff: no previous screenshots; 1188 page screenshot(s) form the first baseline.
 --- log tail
- |   base.expect.soft(result.small, `${where}: ${result.small.length} of ${result.checked} sampled controls are smaller than 44x44 px`).toEqual([]);
-          |                                                                                                                                      ^
-      108 | }
-      109 |
-      110 | /**
-        at expectTouchTargets (/work/tests/e2e/fixtures.js:107:134)
-        at checkLayout (/work/tests/e2e/pages.spec.js:20:3)
-        at /work/tests/e2e/pages.spec.js:89:7
+-dark/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077
+
+    expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 769
+    Received:    1077
+
+       at fixtures.js:82
+
+      80 |   }, page.viewportSize().width);
+      81 |   base.expect.soft(result.scrollWidth, `${where}: document is ${result.scrollWidth}px wide in a ${result.width}px viewport; widest: ${result.offenders.join(', ')}`)
+    > 82 |     .toBeLessThanOrEqual(result.width + 1);
+         |      ^
+      83 | }
+      84 |
+      85 | /** On a coarse pointer the visible controls are at least 44x44 px (their label counts for checkboxes). */
+        at expectNoHorizontalScroll (/work/tests/e2e/fixtures.js:82:6)
+        at checkLayout (/work/tests/e2e/pages.spec.js:19:3)
+        at /work/tests/e2e/pages.spec.js:80:5
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-rose-dark-retry1/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-rose-dark-retry1/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-rose-dark-retry1/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-rose-dark-retry1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  10) [tablet-rose-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ─
+
+    Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077
+
+    expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 769
+    Received:    1077
+
+       at fixtures.js:82
+
+      80 |   }, page.viewportSize().width);
+      81 |   base.expect.soft(result.scrollWidth, `${where}: document is ${result.scrollWidth}px wide in a ${result.width}px viewport; widest: ${result.offenders.join(', ')}`)
+    > 82 |     .toBeLessThanOrEqual(result.width + 1);
+         |      ^
+      83 | }
+      84 |
+      85 | /** On a coarse pointer the visible controls are at least 44x44 px (their label counts for checkboxes). */
+        at expectNoHorizontalScroll (/work/tests/e2e/fixtures.js:82:6)
+        at checkLayout (/work/tests/e2e/pages.spec.js:19:3)
+        at /work/tests/e2e/pages.spec.js:80:5
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-rose-light/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-rose-light/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-rose-light/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-rose-light/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
 
     Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077
 
@@ -109,33 +166,7 @@ screenshot-diff: no previous screenshots; 1188 page screenshot(s) form the first
 
     ────────────────────────────────────────────────────────────────────────────────────────────────
 
-  23) [tablet-cyan-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ──
-
-    Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px
-
-    expect(received).toEqual(expected) // deep equality
-
-    - Expected  - 1
-    + Received  + 4
-
-    - Array []
-    + Array [
-    +   "input[type=checkbox] in .connectionSwitch \"Use MangaDex\" 42x44",
-    +   "input[type=checkbox] in .connectionSwitch \"Use AniList\" 42x44",
-    + ]
-
-       at fixtures.js:107
-
-      105 |   });
-      106 |   if (!result.coarse) return;
-    > 107 |   base.expect.soft(result.small, `${where}: ${result.small.length} of ${result.checked} sampled controls are smaller than 44x44 px`).toEqual([]);
-          |                                                                                                                                      ^
-      108 | }
-      109 |
-      110 | /**
-        at expectTouchTargets (/work/tests/e2e/fixtures.js:107:134)
-        at checkLayout (/work/tests/e2e/pages.spec.js:20:3)
-        at /work/tests/e2e/pages.spec.js:89:7
+  11) [tablet-cyan-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ──
 
     Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077
 
@@ -173,32 +204,6 @@ screenshot-diff: no previous screenshots; 1188 page screenshot(s) form the first
 
     Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
 
-    Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px
-
-    expect(received).toEqual(expected) // deep equality
-
-    - Expected  - 1
-    + Received  + 4
-
-    - Array []
-    + Array [
-    +   "input[type=checkbox] in .connectionSwitch \"Use MangaDex\" 42x44",
-    +   "input[type=checkbox] in .connectionSwitch \"Use AniList\" 42x44",
-    + ]
-
-       at fixtures.js:107
-
-      105 |   });
-      106 |   if (!result.coarse) return;
-    > 107 |   base.expect.soft(result.small, `${where}: ${result.small.length} of ${result.checked} sampled controls are smaller than 44x44 px`).toEqual([]);
-          |                                                                                                                                      ^
-      108 | }
-      109 |
-      110 | /**
-        at expectTouchTargets (/work/tests/e2e/fixtures.js:107:134)
-        at checkLayout (/work/tests/e2e/pages.spec.js:20:3)
-        at /work/tests/e2e/pages.spec.js:89:7
-
     Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077
 
     expect(received).toBeLessThanOrEqual(expected)
@@ -233,33 +238,7 @@ screenshot-diff: no previous screenshots; 1188 page screenshot(s) form the first
 
     ────────────────────────────────────────────────────────────────────────────────────────────────
 
-  24) [tablet-cyan-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ─
-
-    Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px
-
-    expect(received).toEqual(expected) // deep equality
-
-    - Expected  - 1
-    + Received  + 4
-
-    - Array []
-    + Array [
-    +   "input[type=checkbox] in .connectionSwitch \"Use MangaDex\" 42x44",
-    +   "input[type=checkbox] in .connectionSwitch \"Use AniList\" 42x44",
-    + ]
-
-       at fixtures.js:107
-
-      105 |   });
-      106 |   if (!result.coarse) return;
-    > 107 |   base.expect.soft(result.small, `${where}: ${result.small.length} of ${result.checked} sampled controls are smaller than 44x44 px`).toEqual([]);
-          |                                                                                                                                      ^
-      108 | }
-      109 |
-      110 | /**
-        at expectTouchTargets (/work/tests/e2e/fixtures.js:107:134)
-        at checkLayout (/work/tests/e2e/pages.spec.js:20:3)
-        at /work/tests/e2e/pages.spec.js:89:7
+  12) [tablet-cyan-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ─
 
     Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077
 
@@ -297,32 +276,6 @@ screenshot-diff: no previous screenshots; 1188 page screenshot(s) form the first
 
     Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
 
-    Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px
-
-    expect(received).toEqual(expected) // deep equality
-
-    - Expected  - 1
-    + Received  + 4
-
-    - Array []
-    + Array [
-    +   "input[type=checkbox] in .connectionSwitch \"Use MangaDex\" 42x44",
-    +   "input[type=checkbox] in .connectionSwitch \"Use AniList\" 42x44",
-    + ]
-
-       at fixtures.js:107
-
-      105 |   });
-      106 |   if (!result.coarse) return;
-    > 107 |   base.expect.soft(result.small, `${where}: ${result.small.length} of ${result.checked} sampled controls are smaller than 44x44 px`).toEqual([]);
-          |                                                                                                                                      ^
-      108 | }
-      109 |
-      110 | /**
-        at expectTouchTargets (/work/tests/e2e/fixtures.js:107:134)
-        at checkLayout (/work/tests/e2e/pages.spec.js:20:3)
-        at /work/tests/e2e/pages.spec.js:89:7
-
     Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077
 
     expect(received).toBeLessThanOrEqual(expected)
@@ -357,19 +310,7 @@ screenshot-diff: no previous screenshots; 1188 page screenshot(s) form the first
 
     ────────────────────────────────────────────────────────────────────────────────────────────────
 
-  24 failed
-    [phone-blue-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ─────
-    [phone-blue-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ────
-    [phone-amber-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ────
-    [phone-amber-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ───
-    [phone-emerald-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ──
-    [phone-emerald-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ─
-    [phone-violet-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ───
-    [phone-violet-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ──
-    [phone-rose-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ─────
-    [phone-rose-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ────
-    [phone-cyan-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ─────
-    [phone-cyan-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ────
+  12 failed
     [tablet-blue-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ────
     [tablet-blue-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ───
     [tablet-amber-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ───
@@ -383,4 +324,4 @@ screenshot-diff: no previous screenshots; 1188 page screenshot(s) form the first
     [tablet-cyan-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ────
     [tablet-cyan-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ───
   24 skipped
-  168 passed (15.8m)
+  180 passed (11.2m)

@@ -1,4 +1,4 @@
-sha=69083d6195e81615ba2bca497225bf3602366121
+sha=51232570be5744f29d70536a5746e223013a380d
 restore=0
 build=0
 test=0
@@ -6,7 +6,7 @@ openapi=0
 client=0
 source_host_build=0
 source_host_check=0
-source_host_csharp=1
+source_host_csharp=0
 repair_runner=exit=0
 kavita=0
 reader_extension_build=0
@@ -17,5 +17,5 @@ sandbox_check=0
 linux_runtime=0
 benchmark=0
 image_build=0
-boot_seconds=5.2
+boot_seconds=5.0
 image_playwright=1
