@@ -71,6 +71,8 @@ public static class AccessPolicy
         // Phase 11: every account keeps its own UI preferences, guests too (the route refuses reader and script keys).
         if (path == "/api/v1/ui-preferences" && method is "GET" or "HEAD" or "PUT") return AccessLevel.Guest;
         if (path.StartsWith("/api/v1/accounts", StringComparison.Ordinal) || path == "/api/v1/keys/admin-token/regenerate") return AccessLevel.Owner;
+        // 0.6.1 (SET-12, AUTH-2): the backup recovery codes are the owner's alone.
+        if (path == "/api/v1/recovery-codes" || path.StartsWith("/api/v1/recovery-codes/", StringComparison.Ordinal)) return AccessLevel.Owner;
         if (!path.StartsWith("/api/", StringComparison.Ordinal)) return AccessLevel.Guest;
         if (method is "GET" or "HEAD" && GuestReadPrefixes.Any(prefix => prefix.EndsWith('/') ? path.StartsWith(prefix, StringComparison.Ordinal) : path == prefix)
             && !AdminEntryReads.Any(suffix => path.StartsWith("/api/v1/entries/", StringComparison.Ordinal) && path.EndsWith(suffix, StringComparison.Ordinal)))

@@ -936,7 +936,7 @@
     "/api/v1/backups": {
       "get": {
         "operationId": "listBackups",
-        "summary": "Saved backups (kind manual, scheduled, automatic before an update, or pre-restore), newest first; the update notice, the safe-mode notice after a failed update, the result of the last restore at start, an armed restore, and schedule: the scheduled backups\u0027 settings in use, next_run_at, next_run_state (off, scheduled, due, waiting, running) and the last result. Only scheduled backups are pruned by the schedule.",
+        "summary": "Saved backups (kind manual, scheduled, automatic before an update, or pre-restore), newest first; the update notice, the safe-mode notice after a failed update, the result of the last restore at start, an armed restore, and schedule: the scheduled backups\u0027 settings in use, next_run_at, next_run_state (off, scheduled, due, waiting, running) and the last result. Only scheduled backups are pruned by the schedule. 0.6.1: secrets.included says whether new backups carry accounts, keys and secret settings as an encrypted part (the instance has recovery codes); each item has secrets and secrets_set (the set of codes that opens it).",
         "responses": {
           "200": {
             "description": "Success",
@@ -955,7 +955,7 @@
       },
       "post": {
         "operationId": "createBackup",
-        "summary": "Create a backup as a job (body {passphrase?, share_export?}: a passphrase of 12 to 1024 characters protects it with chunked AES-GCM and is never stored; share_export also adds the portable catalogue, which is slow on large catalogues). Starts at once and can be cancelled. Answers 202 with the task id.",
+        "summary": "Create a backup as a job (body {passphrase?, share_export?}: a passphrase of 12 to 1024 characters protects it with chunked AES-GCM and is never stored; share_export also adds the portable catalogue, which is slow on large catalogues). Starts at once and can be cancelled. Answers 202 with the task id. 0.6.1: when the instance has recovery codes the backup also carries accounts, keys and secret settings, encrypted for those codes; without codes they are left out as before.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1006,7 +1006,7 @@
     "/api/v1/backups/restore/apply": {
       "post": {
         "operationId": "applyBackupRestore",
-        "summary": "Arm a previewed restore for the next start (body {stage_id, preview_token, confirm: true}). It is applied before any database opens: a pre-restore backup, then both databases and the settings are swapped with a journal (this instance\u0027s secrets kept); a crash or failed check undoes it. Until the restart changes are refused; the integrated image restarts itself.",
+        "summary": "Arm a previewed restore for the next start (body {stage_id, preview_token, confirm: true}). It is applied before any database opens: a pre-restore backup, then both databases and the settings are swapped with a journal (this instance\u0027s secrets kept, unless the owner opened the backup\u0027s secrets with a recovery code first); a crash or failed check undoes it. Until the restart changes are refused; the integrated image restarts itself.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1078,7 +1078,7 @@
     "/api/v1/backups/restore/preview": {
       "post": {
         "operationId": "previewBackupRestore",
-        "summary": "Check a backup and show what a restore would change: multipart/form-data with fields passphrase (optional, first) and file, a raw unprotected file, or {backup_id, passphrase?} for a saved one. Streamed to disk. Refuses damaged, tampered, wrong-passphrase and newer-format files (\u0022Version mismatch: version X required\u0022). Answers stage_id and preview_token.",
+        "summary": "Check a backup and show what a restore would change: multipart/form-data with fields passphrase (optional, first) and file, a raw unprotected file, or {backup_id, passphrase?} for a saved one. Streamed to disk. Refuses damaged, tampered, wrong-passphrase and newer-format files (\u0022Version mismatch: version X required\u0022). Answers stage_id and preview_token. 0.6.1: secrets says whether the backup carries an encrypted secrets part (present, codes, this_instance); the owner opens it with POST /recovery-codes/restore-unlock, otherwise the restore leaves the secrets out.",
         "requestBody": {
           "required": true,
           "content": {
@@ -8497,6 +8497,463 @@
             }
           },
           "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/recovery-codes": {
+      "get": {
+        "operationId": "getRecoveryCodes",
+        "summary": "0.6.1, owner only: whether this instance has backup recovery codes (exists, created_at, locked, viewable, rewrap_pending), how many kept backups carry secrets for these codes, for older codes or none, and what a fresh check asks for (password_required, two_factor). Never a code.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/recovery-codes/generate": {
+      "post": {
+        "operationId": "generateRecoveryCodes",
+        "summary": "0.6.1, owner only: make this instance\u0027s 8 backup recovery codes (body {password, code?}: the owner\u0027s password and, with two-factor sign-in, a code from the app). Answers the codes and a text file to keep outside the server. From then on every backup carries accounts, keys and secret settings, encrypted for these codes. 409 when codes exist.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonObject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/recovery-codes/lock": {
+      "post": {
+        "operationId": "lockRecoveryCodes",
+        "summary": "0.6.1, owner only: lock the backup recovery codes (body {password, code?}). They cannot be viewed, downloaded or regenerated until unlocked; backups still carry the secrets. With a password the stored codes are also encrypted under it.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonObject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/recovery-codes/regenerate": {
+      "post": {
+        "operationId": "regenerateBackupRecoveryCodes",
+        "summary": "0.6.1, owner only: replace the 8 backup recovery codes (body {password, code?, confirm: true}). The backups kept by AutoSourcarr are wrapped for the new codes (only their key slots are rewritten; an interrupted pass is finished later); copies downloaded earlier still need the old codes. 409 while locked.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonObject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/recovery-codes/restore-unlock": {
+      "post": {
+        "operationId": "unlockBackupRestoreSecrets",
+        "summary": "0.6.1, owner only: open the secrets part of a previewed backup with one recovery code (body {stage_id, preview_token, recovery_code, take_accounts?, password?, code?}). The restore then also brings back the secret settings; with take_accounts (needs the owner\u0027s password again) the backup\u0027s accounts and keys replace this instance\u0027s. A wrong code changes nothing (400); after 5 the preview must be opened again (429). Without this call a restore leaves the secrets out, as before.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonObject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/recovery-codes/unlock": {
+      "post": {
+        "operationId": "unlockRecoveryCodes",
+        "summary": "0.6.1, owner only: unlock the backup recovery codes (body {password, code?}).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonObject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/recovery-codes/view": {
+      "post": {
+        "operationId": "viewRecoveryCodes",
+        "summary": "0.6.1, owner only: show the 8 backup recovery codes again (body {password, code?, download?}; download: true is logged as a download). Answers codes, file_name and text. 409 while the codes are locked.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonObject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "429": {
             "description": "Error",
             "content": {
               "application/json": {

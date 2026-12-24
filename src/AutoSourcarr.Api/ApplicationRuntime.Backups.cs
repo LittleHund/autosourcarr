@@ -36,6 +36,8 @@ internal sealed partial class ApplicationRuntime
         StartNotice = _upgrade is { } outcome ? UpgradeGuard.OutcomeNotice(outcome) : null,
         RestoreArmed = armed => _restoreArmed = armed,
         Schedule = SafeMode ? null : Schedule(),
+        // 0.6.1 (SET-12, MAT-10): recovery-code actions are logged with their user; the log is the one the routes use.
+        Decisions = () => _apiV1?.TagSynonyms?.Decisions,
     };
 
     private BackupSchedule? _schedule;
@@ -145,7 +147,9 @@ internal sealed partial class ApplicationRuntime
     }
 
     internal static bool WriteAllowed(string path) => path.StartsWith("/api/v1/auth/", StringComparison.Ordinal) || path == "/login"
-        || path == "/api/v1/backups" || path.StartsWith("/api/v1/backups/", StringComparison.Ordinal);
+        || path == "/api/v1/backups" || path.StartsWith("/api/v1/backups/", StringComparison.Ordinal)
+        // 0.6.1 (SET-12): opening a backup's secrets with a recovery code belongs to the restore, in safe mode too.
+        || path.StartsWith("/api/v1/recovery-codes/", StringComparison.Ordinal);
 
     /// <summary>SET-9: each automatic backup, rollback, safe-mode start and restore at start appears in Tasks and the event stream.</summary>
     private void RecordUpgrade()

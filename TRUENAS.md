@@ -1398,7 +1398,11 @@ each). Only scheduled backups are removed by the schedule. Switch it on in Setti
 `BACKUP_SCHEDULE_ENABLED=true` (time, weekday and counts: `BACKUP_SCHEDULE_TIME`, `BACKUP_SCHEDULE_KEEP_DAILY`,
 `BACKUP_SCHEDULE_KEEP_WEEKLY`, `BACKUP_SCHEDULE_WEEKDAY`, `BACKUP_SCHEDULE_KEEP_MONTHLY`; see `docs/settings.md`). These
 files are on the same dataset as the data, so they protect against a bad change, not against losing the pool: keep the
-dataset snapshots or copies above as well. A backup holds no secrets, accounts or downloaded chapters.
+dataset snapshots or copies above as well. A backup never holds downloaded chapters, cookies or `config.key`. Accounts,
+keys and secret settings are left out too, unless the owner made recovery codes (0.6.1, Settings → Backup & restore →
+Recovery codes): then every backup carries them in encrypted form and any one of the 8 codes opens them at a restore.
+To move to another machine or pool: install AutoSourcarr there, create the first owner, restore a backup and enter one
+recovery code (tick "replace the accounts" to bring the accounts and keys along). Keep the codes outside the NAS.
 
 ## Troubleshooting
 

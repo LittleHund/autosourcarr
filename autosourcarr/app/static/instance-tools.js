@@ -218,7 +218,7 @@
   }
   async function openBackups(){
     if(!show('Backup & restore'))return;
-    body.innerHTML='<div id="riBackupNotice"></div><p>A backup is one file with both databases (catalogue, manual decisions, chapter provenance), the settings without secrets, matching/serving/source profiles; optionally also the portable catalogue export (slow on a large catalogue). It can also be shared: secrets, accounts, keys, cookies and downloads are never included.</p><p class="muted">The passphrase is optional (12 to 1024 characters) and never saved; without it the file is not encrypted. An automatic backup is taken before every update or database migration; scheduled backups can be switched on below. A restore restarts AutoSourcarr and is applied before the databases open. A running backup can be cancelled in Tasks.</p><label>Backup passphrase (optional)<input id="riBackupPassword" type="password" autocomplete="new-password" minlength="12"/></label><label class="checkLabel"><input id="riBackupShare" type="checkbox"/> Also include the portable catalogue export (slow on a large catalogue)</label><div id="riBackupCreate" class="riToolActions"></div><h3>Scheduled backups</h3><div id="riBackupSchedule"><div id="riScheduleFacts" class="riFacts"></div><div id="riScheduleForm"></div></div><h3>Saved backups</h3><div id="riBackupKinds" class="scopeChips" role="group" aria-label="Show backups of one kind"></div><p class="muted">Only scheduled backups are removed automatically, by the rules above. Manual backups, automatic backups before an update and backups before a restore are never removed by the schedule: manual ones stay until you delete them, and the newest of each other kind are kept.</p><div id="riBackupList"></div><h3>Restore from a file</h3><label>Backup file<input id="riRestoreFile" type="file" accept=".ascbackup"/></label><label>Its passphrase (if protected)<input id="riRestorePassword" type="password" autocomplete="off"/></label><div id="riRestoreActions" class="riToolActions"></div><div id="riRestorePreview"></div>';
+    body.innerHTML='<div id="riBackupNotice"></div><p>A backup is one file with both databases (catalogue, manual decisions, chapter provenance), the settings without secrets, matching/serving/source profiles; optionally also the portable catalogue export (slow on a large catalogue). Accounts, keys and secret settings are left out, unless this instance has recovery codes (below): then they are in the file in encrypted form and only a recovery code opens them. Cookies, config.key and downloads are never included.</p><p class="muted">The passphrase is optional (12 to 1024 characters) and never saved; without it the file is not encrypted. An automatic backup is taken before every update or database migration; scheduled backups can be switched on below. A restore restarts AutoSourcarr and is applied before the databases open. A running backup can be cancelled in Tasks.</p><label>Backup passphrase (optional)<input id="riBackupPassword" type="password" autocomplete="new-password" minlength="12"/></label><label class="checkLabel"><input id="riBackupShare" type="checkbox"/> Also include the portable catalogue export (slow on a large catalogue)</label><div id="riBackupCreate" class="riToolActions"></div><h3>Recovery codes</h3><div id="riRecovery"><div id="riRecoveryFacts" class="riFacts"></div><div id="riRecoveryForm"></div><div id="riRecoveryCodes" aria-live="polite"></div></div><h3>Scheduled backups</h3><div id="riBackupSchedule"><div id="riScheduleFacts" class="riFacts"></div><div id="riScheduleForm"></div></div><h3>Saved backups</h3><div id="riBackupKinds" class="scopeChips" role="group" aria-label="Show backups of one kind"></div><p class="muted">Only scheduled backups are removed automatically, by the rules above. Manual backups, automatic backups before an update and backups before a restore are never removed by the schedule: manual ones stay until you delete them, and the newest of each other kind are kept.</p><div id="riBackupList"></div><h3>Restore from a file</h3><label>Backup file<input id="riRestoreFile" type="file" accept=".ascbackup"/></label><label>Its passphrase (if protected)<input id="riRestorePassword" type="password" autocomplete="off"/></label><div id="riRestoreActions" class="riToolActions"></div><div id="riRestorePreview"></div>';
     byId('riBackupCreate').append(action('Create backup',()=>{
       const passphrase=byId('riBackupPassword').value;byId('riBackupPassword').value='';
       const request=byId('riBackupShare').checked?{share_export:true}:{};if(passphrase)request.passphrase=passphrase;
@@ -234,6 +234,74 @@
     },{after:renderRestorePreview}));
     kindFilter='';scheduleFormShown=false;
     await refreshBackups();
+  }
+  // 0.6.1 (SET-12): the backup recovery codes. Only the owner gets their state and the actions; everyone who can open
+  // this tool sees whether backups carry the secrets. The codes are shown only after generate, view and regenerate.
+  const secretsLabel=(item,current)=>!item.secrets?'no secrets':current&&item.secrets_set&&item.secrets_set!==current?'with secrets (older recovery codes)':'with secrets';
+  function saveText(name,text){
+    const href=URL.createObjectURL(new Blob([text],{type:'text/plain'})),a=document.createElement('a');
+    a.href=href;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(href),1000);
+  }
+  function showRecoveryCodes(result,title){
+    const root=byId('riRecoveryCodes');root.replaceChildren();
+    if(!result||!Array.isArray(result.codes))return;
+    const box=document.createElement('div');box.className='notice';
+    box.innerHTML='<strong>'+esc(title)+'</strong><p>Any one of these codes opens the accounts, keys and secret settings in a backup made from now on, and can set a new owner password on the login page. Keep them outside this server (a password manager, or on paper): they are no help when they are only stored here.</p><ol>'
+      +result.codes.map(code=>'<li><code>'+esc(code)+'</code></li>').join('')+'</ol>'+(result.message?'<p>'+esc(result.message)+'</p>':'');
+    const actions=document.createElement('div');actions.className='riToolActions';
+    const hide=document.createElement('button');hide.type='button';hide.textContent='Hide the codes';hide.onclick=()=>showRecoveryCodes(null);
+    actions.append(hide);box.append(actions);root.append(box);
+  }
+  async function renderRecovery(listing){
+    const facts=byId('riRecoveryFacts'),form=byId('riRecoveryForm');if(!facts||!form)return;
+    const own=generation,included=!!listing.secrets?.included;
+    let state=null,reason='Only the owner, signed in with their own account, can make, view, regenerate or lock the recovery codes.';
+    // Asked only for the owner: for anyone else the server would refuse it (and note the refusal in the security log).
+    if(listing.secrets?.can_manage){
+      try{state=await v1().getRecoveryCodes({signal:read.signal,suppressClientError:true});}
+      catch(error){reason='The recovery codes could not be read: '+error.message;}
+    }
+    if(own!==generation)return;
+    facts.innerHTML=line('Secrets in new backups',included?'Included, encrypted. One recovery code opens them.':'Left out (this instance has no recovery codes)')
+      +(state?line('Recovery codes',state.exists?'8 codes, made '+when(state.created_at)+(state.locked?' · locked':'')+(state.rewrap_pending?' · saved backups are still being updated for these codes':''):'None yet')
+        +(state.exists?line('Saved backups',Number(state.backups?.with_these_codes||0)+' open with these codes · '+Number(state.backups?.with_older_codes||0)+' need older codes · '+Number(state.backups?.without_secrets||0)+' without secrets'):''):'');
+    if(!state){form.innerHTML='<p class="muted">'+esc(reason)+'</p>';return;}
+    const secondField=state.two_factor?'<label>Code from your authenticator app<input id="riRecoveryCode" inputmode="numeric" autocomplete="one-time-code" maxlength="16"/></label>':'';
+    form.innerHTML='<p class="muted">'+(state.exists
+        ?'With recovery codes every backup (manual, scheduled, before an update, before a restore) also carries the accounts, keys and secret settings, encrypted. To move to a new machine: install AutoSourcarr there, create the first owner, restore a backup here and enter one code. A code also sets a new owner password on the login page. Keep the codes outside this server; whoever has a backup file and one code can read its secrets.'
+        :'Without recovery codes a backup leaves out the accounts, keys and secret settings, and a restore on a new machine means entering them again. Generate 8 codes to have them carried in every backup, encrypted; any one code opens them. Keep the codes outside this server.')+'</p>'
+      +(state.password_required?'<label>Your password (asked again for each of these actions)<input id="riRecoveryPassword" type="password" autocomplete="current-password" maxlength="1024"/></label>'+secondField
+        :'<p class="muted">You signed in through your sign-in portal; no password is asked here.</p>')
+      +(state.exists&&!state.locked&&!state.viewable?'<div class="notice"><strong>These codes can no longer be shown</strong><p>Your password changed while they were locked. They still open the backups made with them. Regenerate to get codes you can see.</p></div>':'')
+      +'<div id="riRecoveryActions" class="riToolActions"></div>';
+    const fresh=extra=>{
+      const request={...extra};
+      if(state.password_required){
+        request.password=byId('riRecoveryPassword').value;byId('riRecoveryPassword').value='';
+        if(!request.password)throw Error('Enter your password first.');
+        if(state.two_factor){request.code=String(byId('riRecoveryCode').value).trim();byId('riRecoveryCode').value='';if(!request.code)throw Error('Enter the code from your authenticator app.');}
+      }
+      return request;
+    };
+    const actions=byId('riRecoveryActions'),again=message=>async result=>{await refreshBackups();if(message)status(typeof message==='function'?message(result):message);};
+    if(!state.exists){
+      actions.append(action('Generate recovery codes',()=>v1().generateRecoveryCodes(fresh()),{after:async result=>{await refreshBackups();showRecoveryCodes(result,'Your 8 recovery codes');status('Recovery codes made. Save them outside this server now; backups carry the secrets from the next one on.');}}));
+      return;
+    }
+    if(state.locked){
+      actions.append(action('Unlock the codes',()=>v1().unlockRecoveryCodes(fresh()),{after:again(result=>result.message||'The recovery codes are unlocked.')}));
+      form.insertAdjacentHTML?.('beforeend','<p class="muted">Locked: the codes cannot be viewed, downloaded or regenerated until you unlock them. Backups still carry the secrets.</p>');
+      return;
+    }
+    if(state.viewable){
+      actions.append(action('View the codes',()=>v1().viewRecoveryCodes(fresh()),{after:result=>{showRecoveryCodes(result,'Your 8 recovery codes');status('Shown. Hide them when you are done.');}}));
+      actions.append(action('Download as a text file',()=>v1().viewRecoveryCodes(fresh({download:true})),{after:result=>{saveText(result.file_name||'autosourcarr-recovery-codes.txt',result.text);status('Downloaded. Move the file off this computer if it is the server.');}}));
+    }
+    actions.append(action('Regenerate the codes',()=>{
+      if(!confirm('Make 8 new recovery codes? The old codes stop working for new backups and for the backups kept here. Copies you downloaded earlier still need the old codes.'))return null;
+      return v1().regenerateBackupRecoveryCodes(fresh({confirm:true}));
+    },{danger:true,after:async result=>{if(!result){status('Nothing was changed.');return;}await refreshBackups();showRecoveryCodes(result,'Your 8 new recovery codes');status(result.message||'New recovery codes made.');}}));
+    actions.append(action('Lock the codes',()=>v1().lockRecoveryCodes(fresh()),{after:async()=>{showRecoveryCodes(null);await refreshBackups();status('Locked. The codes cannot be viewed, downloaded or regenerated until you unlock them; backups still carry the secrets.');}}));
   }
   const weekdays=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
   const scheduleStatus={completed:'Completed',failed:'Failed',skipped:'Skipped',cancelled:'Cancelled'};
@@ -284,11 +352,39 @@
     const rows=(result.databases||[]).flatMap(db=>db.tables.map(t=>`<tr><td>${esc(db.name)}</td><td>${esc(t.table)}</td><td>${t.current??'—'}</td><td>${t.backup??'—'}</td></tr>`)).join('');
     const list=(title,items)=>items&&items.length?`<p><strong>${esc(title)}</strong>: ${items.map(esc).join(', ')}</p>`:'';
     const settings=result.settings||{};
-    byId('riRestorePreview').innerHTML=`<div class="notice"><strong>Backup checked</strong><p>From ${esc(when(result.backup?.created_at))} · AutoSourcarr ${esc(result.backup?.app_version)} · format ${Number(result.backup?.format_version)}</p><p>${esc(result.version_check?.message)}</p>${result.decisions_warning?'<p><strong>'+esc(result.decisions_warning)+'</strong></p>':''}${result.chapter_provenance_warning?'<p><strong>'+esc(result.chapter_provenance_warning)+'</strong></p>':''}<div class="riTableScroll"><table><thead><tr><th>Database</th><th>Table</th><th>Now</th><th>Backup</th></tr></thead><tbody>${rows}</tbody></table></div>${settings.included?`<p>${Number(settings.changed.length)} setting values change.</p>`:'<p>The backup has no settings; current settings stay.</p>'}${list('Secrets kept from this instance',settings.secrets_kept_from_this_instance)}${list('Secrets to enter again after the restore',settings.secrets_to_enter_again)}<p class="muted">${esc(result.effect)}</p><label>Type RESTORE THIS INSTANCE<input id="riRestoreConfirmation" autocomplete="off"/></label><div id="riRestoreApply"></div></div>`;
+    byId('riRestorePreview').innerHTML=`<div class="notice"><strong>Backup checked</strong><p>From ${esc(when(result.backup?.created_at))} · AutoSourcarr ${esc(result.backup?.app_version)} · format ${Number(result.backup?.format_version)}</p><p>${esc(result.version_check?.message)}</p>${result.decisions_warning?'<p><strong>'+esc(result.decisions_warning)+'</strong></p>':''}${result.chapter_provenance_warning?'<p><strong>'+esc(result.chapter_provenance_warning)+'</strong></p>':''}<div class="riTableScroll"><table><thead><tr><th>Database</th><th>Table</th><th>Now</th><th>Backup</th></tr></thead><tbody>${rows}</tbody></table></div>${settings.included?`<p>${Number(settings.changed.length)} setting values change.</p>`:'<p>The backup has no settings; current settings stay.</p>'}${list('Secrets kept from this instance',settings.secrets_kept_from_this_instance)}${list('Secrets to enter again after the restore',settings.secrets_to_enter_again)}<div id="riRestoreSecrets"></div><p class="muted">${esc(result.effect)}</p><label>Type RESTORE THIS INSTANCE<input id="riRestoreConfirmation" autocomplete="off"/></label><div id="riRestoreApply"></div></div>`;
+    renderRestoreSecrets(result);
     byId('riRestoreApply').append(action('Restore at the next start',()=>{
       if(byId('riRestoreConfirmation').value!=='RESTORE THIS INSTANCE')throw Error('Type RESTORE THIS INSTANCE to confirm.');
       return instanceId().then(before=>v1().applyBackupRestore({stage_id:staged.stage_id,preview_token:staged.preview_token,confirm:true}).then(result=>({...result,before})));
     },{danger:true,after:async result=>{status(result.message);if(result.restarting)await followRestart(result.message,result.before);return refreshBackups().catch(error=>status('The backup list could not be refreshed: '+error.message));}}));
+  }
+  /** 0.6.1 (SET-12): the code prompt of a restore. Without a code the restore leaves the secrets out, as before. */
+  function renderRestoreSecrets(result){
+    const root=byId('riRestoreSecrets'),secrets=result.secrets;if(!root)return;
+    if(!secrets){root.innerHTML='';return;}
+    if(!secrets.present){root.innerHTML='<p><strong>Secrets</strong>: '+esc(secrets.message||'This backup carries no secrets.')+'</p>';return;}
+    if(secrets.opened){
+      const names=secrets.opened.secret_settings||[];
+      root.innerHTML='<div class="notice"><strong>Secrets opened with a recovery code</strong><p>'+esc(secrets.opened.message)+'</p><p>'+Number(secrets.opened.accounts||0)+' accounts and '+Number(secrets.opened.keys||0)+' keys are in the backup'
+        +(secrets.opened.take_accounts?' and replace this instance\'s':'; this instance keeps its own')+'. '+names.length+' secret settings are restored'+(names.length?': '+names.map(esc).join(', '):'')+'.'
+        +(secrets.opened.recovery_codes_taken?' This instance has no recovery codes yet, so it takes over the codes of the backup.':'')+'</p></div>';
+      return;
+    }
+    root.innerHTML='<div class="notice"><strong>This backup carries secrets</strong><p>'+esc(secrets.message)+'</p>'
+      +'<label>Recovery code (leave empty to restore without the secrets)<input id="riRestoreCode" autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="128" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"/></label>'
+      +'<label class="checkLabel"><input id="riRestoreAccounts" type="checkbox"/> Also replace the accounts and keys of this instance by those in the backup (for a move to a new machine). After the restart you sign in with an account of the backup.</label>'
+      +'<label>Your password here (only when replacing the accounts)<input id="riRestoreOwnerPassword" type="password" autocomplete="current-password" maxlength="1024"/></label>'
+      +'<label>Code from your authenticator app (only if you use two-factor sign-in here)<input id="riRestoreOwnerCode" inputmode="numeric" autocomplete="one-time-code" maxlength="16"/></label>'
+      +'<p class="muted">Only the owner can open the secrets. A wrong code changes nothing; after 5 wrong codes the backup must be checked again. Sign-in settings (how people sign in) always stay as they are on this instance.</p><div id="riRestoreUnlock" class="riToolActions"></div></div>';
+    byId('riRestoreUnlock').append(action('Open the secrets with this code',()=>{
+      const code=String(byId('riRestoreCode').value).trim(),take=!!byId('riRestoreAccounts').checked;
+      if(!code)throw Error('Enter a recovery code, or restore without the secrets.');
+      const request={stage_id:result.stage_id,preview_token:result.preview_token,recovery_code:code,take_accounts:take};
+      if(take){request.password=byId('riRestoreOwnerPassword').value;request.code=String(byId('riRestoreOwnerCode').value).trim();}
+      byId('riRestoreOwnerPassword').value='';byId('riRestoreOwnerCode').value='';
+      return v1().unlockBackupRestoreSecrets(request);
+    },{after:opened=>{byId('riRestoreCode').value='';result.secrets={...secrets,opened};renderRestoreSecrets(result);status('The recovery code opened the secrets. Confirm the restore below.');}}));
   }
   function previewSaved(item,label){
     return action(label||(item.protected?'Restore (needs passphrase)':'Restore'),()=>{
@@ -321,7 +417,8 @@
       root.append(box);
     }
     if(result.restore_pending){
-      const {box,actions}=noticeBox('Restore armed',['The backup from '+when(result.restore_pending.backup_created_at)+' is restored at the next start. Until then changes are refused.']);
+      const {box,actions}=noticeBox('Restore armed',['The backup from '+when(result.restore_pending.backup_created_at)+' is restored at the next start. Until then changes are refused.',
+        result.restore_pending.secrets?'Its secrets were opened with a recovery code: the secret settings are restored'+(result.restore_pending.secrets.take_accounts?', and the accounts and keys of the backup replace this instance\'s.':'; the accounts and keys of this instance stay.'):null]);
       actions.append(action('Cancel the restore',()=>v1().cancelBackupRestore(),{after:()=>refreshBackups()}));root.append(box);
     }
     if(result.restore){
@@ -344,6 +441,7 @@
     const own=generation,result=await v1().listBackups({signal:read.signal,suppressClientError:true});if(own!==generation)return;
     renderNotices(result);
     renderSchedule(result.schedule);
+    renderRecovery(result).catch(error=>{if(own===generation)status(error.message);});
     // The kind of each backup, with a filter (0.6.1): a chip per kind that exists or can exist, with its count.
     const kinds=[...new Set([...(Array.isArray(result.kinds)&&result.kinds.length?result.kinds:backupKinds),...result.items.map(item=>item.kind)])];
     if(kindFilter&&!kinds.includes(kindFilter))kindFilter='';
@@ -359,7 +457,7 @@
     if(!result.items.length)root.textContent='No backups saved yet.';
     else if(!shown.length)root.textContent='No '+kindLabel(kindFilter).toLowerCase()+' backups saved.';
     for(const item of shown){
-      const row=document.createElement('div');row.className='riBackupRow';row.innerHTML=`<span>${esc(when(item.created_at))} · ${esc(kindLabel(item.kind))} · ${(item.bytes/1048576).toFixed(1)} MiB · ${Number(item.entries)} entries${item.protected?' · password protected':''}</span>`;
+      const row=document.createElement('div');row.className='riBackupRow';row.innerHTML=`<span>${esc(when(item.created_at))} · ${esc(kindLabel(item.kind))} · ${(item.bytes/1048576).toFixed(1)} MiB · ${Number(item.entries)} entries${item.protected?' · password protected':''} · ${esc(secretsLabel(item,result.secrets?.codes))}</span>`;
       row.append(downloadLink(item));
       row.append(previewSaved(item));
       row.append(action('Delete backup',async()=>{

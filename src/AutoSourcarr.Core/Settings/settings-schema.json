@@ -714,7 +714,7 @@
     },
     "BACKUP_SCHEDULE_ENABLED": {
       "group": "Backup & restore",
-      "description": "Take one backup every day at the set time and remove older scheduled backups by the rules below. Scheduled backups are not password protected (a passphrase is never saved) and hold no secrets. Manual backups, backups before an update and backups before a restore are never removed by the schedule. Also in Settings, Backup & restore. The schedule settings apply without a restart.",
+      "description": "Take one backup every day at the set time and remove older scheduled backups by the rules below. Scheduled backups are not password protected (a passphrase is never saved). Like every backup they leave accounts, keys and secret settings out, unless the owner made recovery codes (Settings, Backup & restore): then they carry them encrypted. Manual backups, backups before an update and backups before a restore are never removed by the schedule. Also in Settings, Backup & restore. The schedule settings apply without a restart.",
       "compose": "allowed"
     },
     "BACKUP_SCHEDULE_TIME": {
@@ -820,7 +820,7 @@
     },
     "AUTH_RESET_OWNER": {
       "group": "Security",
-      "description": "Last-resort owner reset: set to true in Compose and restart once when the owner has lost the password, or the phone for two-factor sign-in together with its recovery codes. That start clears the owner's password, two-factor sign-in and recovery codes (the account and all data are kept) and writes a one-time setup code to the server log; the login page asks for it and a new password. It applies once per use of the variable; remove it afterwards.",
+      "description": "Last-resort owner reset: set to true in Compose and restart once when the owner has lost the password, or the phone for two-factor sign-in together with its recovery codes (with a backup recovery code of this instance, use Owner recovery on the login page instead). That start clears the owner's password, two-factor sign-in and recovery codes (the account and all data are kept) and writes a one-time setup code to the server log; the login page asks for it and a new password. It applies once per use of the variable; remove it afterwards.",
       "compose": "only"
     },
     "AUTH_TRUSTED_PROXIES": {

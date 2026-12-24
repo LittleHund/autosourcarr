@@ -1072,6 +1072,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         return new AutoSourcarr.Api.Security.AccessControlServices
         {
             Accounts = accounts, Log = log, Settings = () => owner.Settings,
+            RecoveryCodes = owner._backups?.Codes, // 0.6.1 (SET-12): owner recovery by code, new codes after an owner transfer
             RegisterSecret = secret => owner.Privacy.Register(new Dictionary<string, string?> { ["automatic_admin_token"] = secret }),
             Burst = message => owner.Errors.Record("Security", message, "failed-login-burst", severity: "warning")
         };

@@ -268,7 +268,7 @@
        */
       allowSourceRecordMatch(entryId, sourceId, sourceMangaId, options) { return call('DELETE', `/api/v1/entries/${encodeURIComponent(entryId)}/separate-source/${encodeURIComponent(sourceId)}/${encodeURIComponent(sourceMangaId)}`, undefined, options); },
       /**
-       * Arm a previewed restore for the next start (body {stage_id, preview_token, confirm: true}). It is applied before any database opens: a pre-restore backup, then both databases and the settings are swapped with a journal (this instance's secrets kept); a crash or failed check undoes it. Until the restart changes are refused; the integrated image restarts itself.
+       * Arm a previewed restore for the next start (body {stage_id, preview_token, confirm: true}). It is applied before any database opens: a pre-restore backup, then both databases and the settings are swapped with a journal (this instance's secrets kept, unless the owner opened the backup's secrets with a recovery code first); a crash or failed check undoes it. Until the restart changes are refused; the integrated image restarts itself.
        * POST /api/v1/backups/restore/apply
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -571,7 +571,7 @@
        */
       createAccount(body, options) { return call('POST', '/api/v1/accounts', body, options); },
       /**
-       * Create a backup as a job (body {passphrase?, share_export?}: a passphrase of 12 to 1024 characters protects it with chunked AES-GCM and is never stored; share_export also adds the portable catalogue, which is slow on large catalogues). Starts at once and can be cancelled. Answers 202 with the task id.
+       * Create a backup as a job (body {passphrase?, share_export?}: a passphrase of 12 to 1024 characters protects it with chunked AES-GCM and is never stored; share_export also adds the portable catalogue, which is slow on large catalogues). Starts at once and can be cancelled. Answers 202 with the task id. 0.6.1: when the instance has recovery codes the backup also carries accounts, keys and secret settings, encrypted for those codes; without codes they are left out as before.
        * POST /api/v1/backups
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -826,6 +826,14 @@
        * @returns {Promise<JsonObject>}
        */
       fullResetDatabase(body, options) { return call('POST', '/api/v1/maintenance/full-reset', body, options); },
+      /**
+       * 0.6.1, owner only: make this instance's 8 backup recovery codes (body {password, code?}: the owner's password and, with two-factor sign-in, a code from the app). Answers the codes and a text file to keep outside the server. From then on every backup carries accounts, keys and secret settings, encrypted for these codes. 409 when codes exist.
+       * POST /api/v1/recovery-codes/generate
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      generateRecoveryCodes(body, options) { return call('POST', '/api/v1/recovery-codes/generate', body, options); },
       /**
        * Owner only: accounts with role and sign-in source (no password data). 0.6.1: two_factor says whether the account uses two-factor sign-in.
        * GET /api/v1/accounts
@@ -1175,6 +1183,13 @@
        */
       getReaderExtensionSetup(options) { return call('GET', '/api/v1/reader-extension/setup', undefined, options); },
       /**
+       * 0.6.1, owner only: whether this instance has backup recovery codes (exists, created_at, locked, viewable, rewrap_pending), how many kept backups carry secrets for these codes, for older codes or none, and what a fresh check asks for (password_required, two_factor). Never a code.
+       * GET /api/v1/recovery-codes
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getRecoveryCodes(options) { return call('GET', '/api/v1/recovery-codes', undefined, options); },
+      /**
        * 0.5.4: whether a newer AutoSourcarr version is published, what changed since this version and how to update.
        * GET /api/v1/system/update
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1490,7 +1505,7 @@
        */
       linkCatalogueRecord(body, options) { return call('POST', '/api/v1/catalog-sharing/records/link', body, options); },
       /**
-       * Saved backups (kind manual, scheduled, automatic before an update, or pre-restore), newest first; the update notice, the safe-mode notice after a failed update, the result of the last restore at start, an armed restore, and schedule: the scheduled backups' settings in use, next_run_at, next_run_state (off, scheduled, due, waiting, running) and the last result. Only scheduled backups are pruned by the schedule.
+       * Saved backups (kind manual, scheduled, automatic before an update, or pre-restore), newest first; the update notice, the safe-mode notice after a failed update, the result of the last restore at start, an armed restore, and schedule: the scheduled backups' settings in use, next_run_at, next_run_state (off, scheduled, due, waiting, running) and the last result. Only scheduled backups are pruned by the schedule. 0.6.1: secrets.included says whether new backups carry accounts, keys and secret settings as an encrypted part (the instance has recovery codes); each item has secrets and secrets_set (the set of codes that opens it).
        * GET /api/v1/backups
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1597,6 +1612,14 @@
        */
       listUnmatchDuplicates(options) { return call('GET', '/api/v1/maintenance/unmatch-duplicates', undefined, options); },
       /**
+       * 0.6.1, owner only: lock the backup recovery codes (body {password, code?}). They cannot be viewed, downloaded or regenerated until unlocked; backups still carry the secrets. With a password the stored codes are also encrypted under it.
+       * POST /api/v1/recovery-codes/lock
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      lockRecoveryCodes(body, options) { return call('POST', '/api/v1/recovery-codes/lock', body, options); },
+      /**
        * Sign in with name and password (login page). Failed attempts slow down and are logged. 0.6.1: for an account with two-factor sign-in the answer is two_factor=true with a challenge and no session; send the challenge with the code to POST /api/v1/auth/login/two-factor.
        * POST /api/v1/auth/login
        * @param {JsonObject} body
@@ -1697,7 +1720,7 @@
        */
       previewAllManualActionsReset(options) { return call('GET', '/api/v1/maintenance/reset-all-manual-actions', undefined, options); },
       /**
-       * Check a backup and show what a restore would change: multipart/form-data with fields passphrase (optional, first) and file, a raw unprotected file, or {backup_id, passphrase?} for a saved one. Streamed to disk. Refuses damaged, tampered, wrong-passphrase and newer-format files ("Version mismatch: version X required"). Answers stage_id and preview_token.
+       * Check a backup and show what a restore would change: multipart/form-data with fields passphrase (optional, first) and file, a raw unprotected file, or {backup_id, passphrase?} for a saved one. Streamed to disk. Refuses damaged, tampered, wrong-passphrase and newer-format files ("Version mismatch: version X required"). Answers stage_id and preview_token. 0.6.1: secrets says whether the backup carries an encrypted secrets part (present, codes, this_instance); the owner opens it with POST /recovery-codes/restore-unlock, otherwise the restore leaves the secrets out.
        * POST /api/v1/backups/restore/preview
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1919,6 +1942,14 @@
        * @returns {Promise<JsonObject>}
        */
       regenerateAdminToken(options) { return call('POST', '/api/v1/keys/admin-token/regenerate', undefined, options); },
+      /**
+       * 0.6.1, owner only: replace the 8 backup recovery codes (body {password, code?, confirm: true}). The backups kept by AutoSourcarr are wrapped for the new codes (only their key slots are rewritten; an interrupted pass is finished later); copies downloaded earlier still need the old codes. 409 while locked.
+       * POST /api/v1/recovery-codes/regenerate
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      regenerateBackupRecoveryCodes(body, options) { return call('POST', '/api/v1/recovery-codes/regenerate', body, options); },
       /**
        * 0.6.1: replace your 8 two-factor recovery codes; the old ones stop working. Needs your password and a code from the app (not a recovery code). The new codes are shown only in this answer. Other sessions of the account end.
        * POST /api/v1/auth/two-factor/recovery-codes
@@ -2512,6 +2543,22 @@
        */
       undoReviewWorkbench(identifier, options) { return call('POST', `/api/v1/review-workbench/${encodeURIComponent(identifier)}/undo`, undefined, options); },
       /**
+       * 0.6.1, owner only: open the secrets part of a previewed backup with one recovery code (body {stage_id, preview_token, recovery_code, take_accounts?, password?, code?}). The restore then also brings back the secret settings; with take_accounts (needs the owner's password again) the backup's accounts and keys replace this instance's. A wrong code changes nothing (400); after 5 the preview must be opened again (429). Without this call a restore leaves the secrets out, as before.
+       * POST /api/v1/recovery-codes/restore-unlock
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      unlockBackupRestoreSecrets(body, options) { return call('POST', '/api/v1/recovery-codes/restore-unlock', body, options); },
+      /**
+       * 0.6.1, owner only: unlock the backup recovery codes (body {password, code?}).
+       * POST /api/v1/recovery-codes/unlock
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      unlockRecoveryCodes(body, options) { return call('POST', '/api/v1/recovery-codes/unlock', body, options); },
+      /**
        * Return an installed orphan to the Installed list.
        * POST /api/v1/source-orphans/{pkgName}/unmark
        * @param {string} pkgName
@@ -2593,6 +2640,14 @@
        * @returns {Promise<JsonObject>}
        */
       uploadSourceRawProject(package_, options) { return call('POST', `/api/v1/source-maintenance/raws/${encodeURIComponent(package_)}/project`, undefined, options); },
+      /**
+       * 0.6.1, owner only: show the 8 backup recovery codes again (body {password, code?, download?}; download: true is logged as a download). Answers codes, file_name and text. 409 while the codes are locked.
+       * POST /api/v1/recovery-codes/view
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      viewRecoveryCodes(body, options) { return call('POST', '/api/v1/recovery-codes/view', body, options); },
     };
   }
 

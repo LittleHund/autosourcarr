@@ -17,7 +17,10 @@ public sealed class SecurityLog
         "password-changed", "key-created", "key-revoked", "admin-token-regenerated", "access-denied",
         // 0.6.1 (AUTH-7, AUTH-9)
         "two-factor-enabled", "two-factor-disabled", "two-factor-reset", "recovery-codes-regenerated",
-        "owner-transfer-started", "owner-transfer-cancelled", "owner-transfer-completed", "owner-recovered"
+        "owner-transfer-started", "owner-transfer-cancelled", "owner-transfer-completed", "owner-recovered",
+        // 0.6.1 (SET-12): the backup recovery codes
+        "backup-codes-generated", "backup-codes-viewed", "backup-codes-downloaded", "backup-codes-regenerated",
+        "backup-codes-locked", "backup-codes-unlocked", "backup-codes-used"
     ];
 
     private readonly string _path;

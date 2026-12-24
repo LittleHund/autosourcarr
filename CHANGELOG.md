@@ -24,6 +24,13 @@
   on the new Settings > Notifications tab. Equal events within five minutes arrive as one message with a count,
   non-urgent messages wait for the end of your quiet hours, and a failing channel is retried without holding up
   anything else.
+- **Backups can carry your accounts and keys.** The owner generates 8 recovery codes under Settings > Backup &
+  restore; any one of them opens the accounts, keys and secret settings of a backup at a restore, so a move to a new
+  machine keeps them. Without codes, or without entering one, backups and restores leave the secrets out as before.
+  Accounts are only replaced when the owner asks for it and gives their password again. The owner can view,
+  download, regenerate or lock the codes; backups kept by AutoSourcarr follow new codes, copies downloaded earlier
+  still need the old ones. A code also sets a new owner password from the login page. A backup that carries secrets
+  cannot be restored by 0.6.0 or older.
 - **Current extensions open titles and chapters again.** Extensions rebuilt upstream on 22 December use new parts
   of the extension API; with 0.6.0 they listed titles but failed on details with "needs a newer AutoSourcarr". The
   source host now has those parts. It also records whether a source marks a chapter as locked or scheduled; the

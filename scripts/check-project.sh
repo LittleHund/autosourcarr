@@ -138,6 +138,7 @@ if command -v node >/dev/null 2>&1; then
   node autosourcarr/tests/ui_reimagined_tools.js
   node autosourcarr/tests/ui_v050_backups.js
   node autosourcarr/tests/ui_v061_scheduled_backups.js
+  node autosourcarr/tests/ui_v061_recovery_codes.js
   node --check autosourcarr/app/static/theme.js
   node autosourcarr/tests/ui_v050_theme_contrast.js
   node --check autosourcarr/app/static/app.js

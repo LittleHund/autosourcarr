@@ -172,6 +172,7 @@ Phase11WiringTests.Register(suite);
 AutoSourcarr.Tests.Backup.BackupTests.Register(suite);
 // 0.6.1 scheduled backups and retention (SET-10).
 AutoSourcarr.Tests.Backup.BackupScheduleTests.Register(suite);
+AutoSourcarr.Tests.Backup.RecoveryCodeTests.Register(suite); // 0.6.1 (SET-12)
 SourceResultTrackerTests.Register(suite);
 PageFirstTests.Register(suite);
 LiveTopicTests.Register(suite);

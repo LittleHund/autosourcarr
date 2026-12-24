@@ -306,7 +306,11 @@ source inputs** deliberately exports selected original JAR/APK files and hashes;
 these are unredacted source packages and should be shared privately.
 
 **Settings → Backup & restore** creates, downloads and restores backups of both
-databases and the settings (without secrets). The list names each backup's kind
+databases and the settings. Secrets (accounts, keys, passwords of connections)
+are left out unless the owner made **recovery codes** in the same place: then
+each backup carries them encrypted, the list shows "with secrets", and a restore
+asks for one of the 8 codes (leave it empty to restore without the secrets).
+Keep the codes outside the server. The list names each backup's kind
 (manual, scheduled, automatic before an update, before a restore) and can be
 filtered by it. Scheduled backups are off by default: switch them on there, choose
 the time of day and how many daily, weekly and monthly ones to keep. Only

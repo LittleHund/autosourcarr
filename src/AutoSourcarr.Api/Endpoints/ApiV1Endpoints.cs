@@ -679,6 +679,7 @@ public static class ApiV1Endpoints
         BackupV1Endpoints.Map(group, services, json, services.Backups);
         // 0.6.1 "Notifications" (SET-11).
         NotificationsV1Endpoints.Map(group, services, json);
+        RecoveryCodesV1Endpoints.Map(group, services, json, services.Backups); // 0.6.1 (SET-12)
 
         group.MapGet("/openapi.json", (Func<HttpContext, IResult>)(context =>
                 Results.Text(OpenApiDocumentBuilder.Build(context.RequestServices.GetRequiredService<EndpointDataSource>()).ToJsonString(),

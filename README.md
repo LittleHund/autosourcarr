@@ -73,10 +73,19 @@ login page asks for the password and then for a code (or a recovery code, each o
 (`AUTH_METHOD=forms`, and the login page of `AUTH_FALLBACK_METHOD=forms`); with `basic` an account that has it on is
 refused, and with external sign-in the sign-in portal's own two-factor applies. Keys for scripts and reader devices are
 not affected. Lost phone and codes: the owner switches it off for another account under **Accounts**; for the owner's
-own account start once with `AUTH_RESET_OWNER=true` (clears the owner's password and two-factor, keeps all data).
+own account use one of the instance's backup recovery codes on the login page ("Owner recovery", see below), or start
+once with `AUTH_RESET_OWNER=true` (clears the owner's password and two-factor, keeps all data).
 The owner can also hand ownership to an admin on the same page (**Hand over ownership**): that admin confirms with
 their own password within 15 minutes, then they are the owner and the old owner is an admin. With external sign-in
 the owner is the account named in `AUTH_OWNER_EXTERNAL_USER` instead.
+
+Backup recovery codes (0.6.1, optional, owner only): **Settings → Backup & restore → Recovery codes**. The owner
+generates 8 codes; from then on every backup also carries the accounts, keys and secret settings in encrypted form, and
+any one code opens them at a restore, so a move to a new machine keeps them (install, create the first owner, restore
+the backup, enter a code). Without codes, and without entering one, a backup and a restore leave the secrets out as
+before. The owner can view and download the codes again, regenerate them (the backups kept by AutoSourcarr follow;
+copies downloaded earlier still need the old codes) or lock them. One code also sets a new owner password on the
+login page (**Owner recovery**) and switches the owner's two-factor sign-in off. Keep the codes outside the server.
 
 ### Previous version (rollback): 0.4.5
 
