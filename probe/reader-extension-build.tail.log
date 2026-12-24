@@ -3,10 +3,10 @@ ProGuard, version 7.10.0
 Validated Tachiyomi/Mihon extension APK: /home/runner/work/autosourcarr/autosourcarr/.build/keiyoushi/src/all/autosourcarr/build/outputs/apk/release/tachiyomi-all.autosourcarr-v1.4.6001.apk
 OK: JVM extension JAR structure checks passed
 File: tachiyomi-all.autosourcarr-v1.4.6001.jar
-Size: 111533 bytes
+Size: 111528 bytes
 JVM classes: 36
-SHA-256: 61371be8b03a17ceb31779a6b7e01c6b764a0eedf0c1c7dccf0ee5062f3e49f7
+SHA-256: 245bc9b0b3a447129444e321a59e1f8bbd6b4db9aa6ce8814d4c32a24cb992ad
 index: eu.kanade.tachiyomi.extension.all.autosourcarr 1.4.6001 (code 110001), 5 server slots
 Reader extension repository: .build/reader-extension
-  APK: apk/tachiyomi-all.autosourcarr-v1.4.6001.apk  JAR: jar/tachiyomi-all.autosourcarr-v1.4.6001.jar  signing SHA-256: da35b26fd00ae8c869b61b58466cb1dbba4a38fd46d5a5975543f0582ae4a3f1
+  APK: apk/tachiyomi-all.autosourcarr-v1.4.6001.apk  JAR: jar/tachiyomi-all.autosourcarr-v1.4.6001.jar  signing SHA-256: f72a1e80aa80e5e43a50d7393f44bda8aac31487d3ad1fc1caaecca5779b2e78
 UNSIGNED-FOR-RELEASE: signed with a throwaway debug key. Add the AUTOSOURCARR_EXT_* secrets before releasing.
