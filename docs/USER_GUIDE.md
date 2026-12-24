@@ -238,6 +238,7 @@ AutoSourcarr can tell you when something needs you, without you opening the app 
    | Webhook | An address that receives a JSON POST (ntfy, Gotify, Home Assistant, your own script; an address on your own network is fine). Optional: one secret header, and a signing secret. | Sends one message marked `"test": true`. |
    | Email | Your mail account: server, port, security (`starttls`, `tls` or `none`), user name, password, From and To. | Connects and signs in. No mail is sent. |
 
+   Push to your own phone, tablet or browser needs no connection: see [Install as an app, and push](#install-as-an-app-and-push-061-new).
 2. Open **Settings → Notifications**. Tick per event which channel gets it. These are your own choices; every admin has
    their own. Urgent events are ticked from the start; the others are off until you tick them.
 3. Press **Send a test notification** to get a real message on every channel. **Last messages** shows what was sent
@@ -270,7 +271,45 @@ How messages are sent:
   wait; beyond that the oldest are dropped and the channel is told how many.
 - **Privacy.** Texts are scrubbed of secrets, keys, addresses with credentials and IP addresses before they are sent.
   Manga titles are kept. Redirects are never followed.
-- `NOTIFICATIONS_ENABLED=false` switches all of it off.
+- `NOTIFICATIONS_ENABLED=false` switches all of it off. `PUSH_ENABLED=false` switches only push off.
+
+### Install as an app, and push (0.6.1, new)
+
+**Install.** AutoSourcarr can be added to the home screen of a phone or tablet and then opens full-screen with its own
+icon (the one chosen with `APP_ICON`). No app store and no extra service. It needs the **https** address of your
+AutoSourcarr; a plain `http://` address (your LAN address and port) cannot be installed. **Settings → Customization →
+Install as an app** shows what applies to the device you hold:
+
+| Device | How |
+| --- | --- |
+| Android (Chrome, Edge, Samsung Internet), and Chrome or Edge on a computer | Press **Install AutoSourcarr**. If the button is not shown, use the browser menu: "Install app" or "Add to Home screen". |
+| iPhone and iPad | There is no button. In Safari tap **Share**, then **Add to Home Screen**. |
+
+The same panel, the setup step "How you reach the app" and **System → Status** ("Install as an app and push") say
+whether the page is open over HTTPS and whether the public address (`AUTOSOURCARR_PUBLIC_URL`) is set and uses https,
+and what is missing. The installed app is the same online app: nothing is stored on the device, and without a
+connection it shows a short "not reachable" notice.
+
+**Push.** Under **Settings → Notifications → This device**:
+
+1. Press **Enable notifications on this device** and allow them when the browser asks. On iPhone and iPad this only
+   works in the installed app (iOS 16.4 or newer): install it first, open it from the home screen, then enable.
+2. The table "What you get, and where" now has a column **Push**: tick the events you want. Urgent events are ticked
+   from the start. Grouping and quiet hours apply as for every channel.
+3. **Send a test to my devices** shows a real notification. The list shows your devices; **Remove** stops one.
+
+- Push is per user and per device: each person enables their own devices and only they see and remove them.
+- **Hide details on the lock screen** (on until you switch it off): a notification then says only what kind of event
+  it is ("A task failed") and "Open AutoSourcarr for details."; switched off, it also shows the message text.
+- The server sends each message, encrypted for your device, to the push service of your browser's maker (Google for
+  Chrome and most Android browsers, Mozilla for Firefox, Apple for iPhone, iPad and Safari, Microsoft for Edge). It
+  therefore needs outbound HTTPS to the internet. The push service sees that a message was sent and when, your
+  server's public address (as the sender's contact, when it is an https address) and nothing of the message. A device
+  whose subscription ended is removed by itself.
+- The keys for this are made on first use and stored in `push-keys.json` next to `config.json`, the private key
+  encrypted with `config.key`. Restoring an instance without them means every device enables notifications again.
+- This part is new and could only be tested against the standards' own examples, not yet on many phones: please
+  report what does not work.
 
 Webhook body (format 1; fields are only ever added):
 

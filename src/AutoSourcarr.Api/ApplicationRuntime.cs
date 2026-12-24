@@ -747,7 +747,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         _configured = true;
         _static = new(Path.GetFullPath(staticRoot));
         _appRoot = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(_static.Root));
-        if (_apiV1 is { } v1) v1.Notifications = NotificationServices(); // 0.6.1 (SET-11)
+        if (_apiV1 is { } v1) { v1.Notifications = NotificationServices(); v1.Push = PushServices(); } // 0.6.1 (SET-11)
         app.Use(next => context => OwnRequestAsync(context, next));
         // Phase 12: in safe mode, and while a restore is armed for the next start, changes are refused.
         app.Use(next => context => WriteGateAsync(context, next));
@@ -773,6 +773,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             endpoints.MapGet("/setup", (HttpContext context) => Page(context, "setup.html"));
             endpoints.MapMethods("/favicon.ico", ["GET", "HEAD"], (HttpContext context) => AutoSourcarr.Api.Http.AppIcons.Result(context, _static.Root, IconSet(), "favicon.ico"));
             endpoints.MapMethods("/app-icon/{file}", ["GET", "HEAD"], (HttpContext context, string file) => AutoSourcarr.Api.Http.AppIcons.Result(context, _static.Root, IconSet(), file));
+            MapInstallRoutes(endpoints, IconSet); // 0.6.1 (UI-15): the web manifest and the service worker
             if (_upgrade?.SafeMode == true)
             {
                 // Minimal safe mode: sign-in, status/health, diagnostics, settings reads and System → Backups only.

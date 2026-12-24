@@ -316,6 +316,16 @@
       card.append(field('setupPublicUrl','Public address',{type:'url',inputmode:'url',autocomplete:'url',maxlength:'2048',placeholder:'https://manga.example.org',value:shown},
         'The address you type to open AutoSourcarr from your phone, for example https://manga.example.org. The reader app needs it. Environment variable: AUTOSOURCARR_PUBLIC_URL.'));
       if(address.environment)card.append(p('This address is set by the environment variable AUTOSOURCARR_PUBLIC_URL. A value you save here is used instead.','setupHint'));
+      /* 0.6.1 (UI-15): installing the app on a phone and push notifications need HTTPS. Says, for the page as it is open
+         and for the address typed above, whether both can work and what is missing (app-install.js). */
+      const install=globalThis.AutoSourcarrInstall;
+      if(install?.httpsCheck){
+        const list=el('ul',{class:'setupHint','data-testid':'setup-https-check','aria-label':'Installing the app and push notifications'});
+        const show=typed=>list.replaceChildren(el('li',{text:'Installing AutoSourcarr on a phone (home screen) and push notifications need HTTPS:'}),
+          ...install.httpsCheck({secure:globalThis.isSecureContext===true,protocol:globalThis.location?.protocol,host:globalThis.location?.host,publicAddress:typed}).lines.map(line=>el('li',{text:(line.ok?'✓ ':'✗ ')+line.text})));
+        show(shown);card.append(list);
+        card.addEventListener('input',event=>{if(event.target?.id==='setupPublicUrl')show(String(event.target.value||''));});
+      }
       card.append(field('setupProxies','Trusted proxy',{maxlength:'1024',placeholder:'172.18.0.3',value:trustedNow,autocomplete:'off',spellcheck:'false',disabled:!owner},
         'Only when a reverse proxy such as Nginx Proxy Manager or Authelia sits in front of AutoSourcarr: the address of that one proxy, or the word gateway. Leave empty otherwise. Environment variable: AUTH_TRUSTED_PROXIES.'));
       if(!owner)card.append(el('p',{class:'setupNote','data-testid':'setup-owner-only',text:`Only the owner can change who is trusted to sign people in${auth.user?`; you are signed in as ${auth.user}${auth.role?` (${auth.role})`:''}`:''}. The owner sets the trusted proxy here in setup, under Settings → Application settings (group Security), or with the environment variable AUTH_TRUSTED_PROXIES.`}));

@@ -19,7 +19,7 @@
      The icon names and pictures are the page's own (the server knows the set names only); iconSets() follows the
      server's list of allowed values, and Settings -> Customization (app-icon.js) reads the same names from here. */
   const ICON_SETS=Object.freeze([['classic','Classic'],['gold','Gold gear'],['gear10','Blue gear']]);
-  const ICON_FILES=Object.freeze(['favicon.ico','app-icon-32.png','app-icon-64.png','app-icon-192.png']);
+  const ICON_FILES=Object.freeze(['favicon.ico','app-icon-32.png','app-icon-64.png','app-icon-192.png','app-icon-512.png','app-icon-maskable-512.png']);
   const KEIYOUSHI='https://github.com/keiyoushi/extensions/raw/repo/index.pb';
   /* 0.6.0: well-known general sources offered first in the Sources step, by package name. A name can have moved to a
      new package (Comick), so each entry lists its candidates; whatever the loaded list does not have is left out. */

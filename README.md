@@ -24,7 +24,8 @@ for your own Komga/Suwayomi servers.
 - Share catalogue entries and saved decisions between instances without a central server.
 - Export and import matching rules as a small versioned profile file, with a preview before anything changes.
 - Back up your instance and download redacted diagnostic logs from the Web UI.
-- Get told by Discord, webhook or email when a task, update, restore or source needs you.
+- Get told by Discord, webhook, email or push to your own phone when a task, update, restore or source needs you.
+- Install it on a phone or tablet as an app (home screen, full-screen, own icon); needs your https address, no app store.
 
 ## Install 0.5.0
 
@@ -66,6 +67,10 @@ Behind a reverse proxy ([Authelia](docs/reverse-proxy/authelia.md), [Nginx Proxy
 - optional `AUTH_FALLBACK_METHOD=forms`: requests that do not come from the proxy (the LAN address and port) get the
   login page and a local account instead of being refused; `AUTH_LOCAL_NETWORKS` limits which addresses get it.
   All four are explained in [Authelia](docs/reverse-proxy/authelia.md) and the [settings reference](docs/settings.md).
+- installing the app on a phone and push notifications (0.6.1) need no new proxy rule: the signed-in browser fetches
+  `/manifest.webmanifest`, `/app-icon/...` and `/service-worker.js` through your normal rule. They need the https
+  address in `AUTOSOURCARR_PUBLIC_URL` and, for push, outbound HTTPS from the container to the browser makers' push
+  services. `PUSH_ENABLED=false` switches push off.
 
 Two-factor sign-in (0.6.1, optional, per account): **Settings → Security → Two-factor sign-in**. Scan the code with an
 authenticator app, enter the first 6-digit code, and keep the 8 recovery codes that are shown once. From then on the
@@ -109,6 +114,7 @@ see the [0.4.x installation guide](docs/INSTALLATION.md). Rollback: 0.5.0 runs o
 | Install 0.4.5 (rollback) | [Installation (0.4.x)](docs/INSTALLATION.md) |
 | Matching, galleries, health, repairs and sharing | [User guide](docs/USER_GUIDE.md) |
 | Notifications (Discord, webhook, email; webhook body) | [User guide: Notifications](docs/USER_GUIDE.md#notifications) |
+| Install as an app on a phone or tablet, push notifications | [User guide: Install as an app, and push](docs/USER_GUIDE.md#install-as-an-app-and-push-061-new) |
 | Persistent settings and storage | [Configuration](config/README.md) |
 | Repair isolation requirements | [Host permissions](security/repair-host-setup.md) |
 | TrueNAS deployment details | [TrueNAS](TRUENAS.md#recommended-dataset-layout) |

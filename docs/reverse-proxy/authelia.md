@@ -44,6 +44,35 @@ access_control:
 Never bypass `/api/v1/`, `/api/admin/`, `/`, `/api/reader/` as a whole or the whole
 hostname. The reader API accepts only GET and HEAD and answers 401 without a valid key.
 
+## Installed app and push (0.6.1): no new rule
+
+Installing AutoSourcarr on a phone and push notifications (see the
+[user guide](../USER_GUIDE.md#install-as-an-app-and-push-061-new)) need **no bypass rule**. The browser fetches three
+things from AutoSourcarr for it, all as the signed-in user, through the normal rule:
+
+| Path | What | Notes |
+|---|---|---|
+| `/manifest.webmanifest` | name, colours and icon list of the installed app | the page asks for it with the sign-in cookie (`crossorigin="use-credentials"`) |
+| `/app-icon/...` | the icons | already used by every page |
+| `/service-worker.js` | the small script that shows a push message | fetched by the browser with the sign-in cookie; it stores nothing |
+
+What to check on your proxy:
+
+- All three must reach AutoSourcarr unchanged (a normal "forward everything" proxy host does that; no caching rule
+  for them: AutoSourcarr sends `Cache-Control: no-cache`).
+- The Authelia session cookie must be valid for the AutoSourcarr host (it is, when the cookie domain covers it, the
+  usual setup). If "Install" is not offered or the installed app has no icon, open
+  `https://autosourcarr.example.com/manifest.webmanifest` in the same browser: it must show JSON, not the sign-in page.
+- If your Android phone installs only a plain shortcut, or an iPhone shows a blank icon, the phone fetched the icons
+  without your sign-in. Then, and only if you want it, add `^/app-icon/.*$` and `^/manifest\.webmanifest$` to the
+  GET/HEAD bypass: they hold the app's name and pictures and nothing of your library. Do not bypass
+  `/service-worker.js` together with anything under `/api/v1/`.
+- An installed app on iPhone or iPad keeps its own sign-in, separate from Safari: you sign in to Authelia once more
+  inside it.
+- Push messages are sent **by the server**, not through the proxy: the AutoSourcarr container needs outbound HTTPS
+  (port 443) to the browser makers' push services (`fcm.googleapis.com`, `updates.push.services.mozilla.com`,
+  `web.push.apple.com`, `*.notify.windows.com`). Nothing new comes in from outside.
+
 ## Sign-in settings in AutoSourcarr 0.5.0
 
 To keep Authelia as the only sign-in, set both in AutoSourcarr (Settings, `config.json` or the Compose
@@ -157,6 +186,9 @@ curl -s https://autosourcarr.example.com/api/reader/repo/index.min.json | head -
 curl -si https://autosourcarr.example.com/api/reader/repo/add | head -n 1
 # Anything else: redirected to Authelia.
 curl -si https://autosourcarr.example.com/api/v1/settings | head -n 1
+# Installed app (0.6.1): without a sign-in these are redirected to Authelia too (no bypass is needed).
+curl -si https://autosourcarr.example.com/manifest.webmanifest | head -n 1
+curl -si https://autosourcarr.example.com/service-worker.js | head -n 1
 ```
 
 If the reader shows "intercepted by Authelia", rule 1 is missing or comes after the

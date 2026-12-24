@@ -31,6 +31,7 @@ internal sealed partial class ApplicationRuntime
             ["metadata"] = MetadataService(),
             ["suwayomi"] = SuwayomiService(settings),
             ["builder"] = ReaderExtensionService(),
+            ["app_install"] = InstallService(), // 0.6.1 (UI-15)
         };
         return new JsonObject
         {

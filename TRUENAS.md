@@ -43,6 +43,11 @@
    (authenticator app, 8 recovery codes); it is asked on the login page only, so behind Authelia the portal's own
    two-factor stays what counts. Lost the owner's phone and recovery codes: add `AUTH_RESET_OWNER: "true"` to the
    Compose `environment:`, start once, enter the setup code from the container log with a new password, remove the line.
+   Installed app and push (0.6.1, new): **Settings → Customization → Install as an app** adds AutoSourcarr to a phone's
+   home screen, **Settings → Notifications → This device** switches push on per device. Both need the https address
+   (`AUTOSOURCARR_PUBLIC_URL: https://...`), no new proxy rule (the signed-in browser fetches `/manifest.webmanifest`,
+   `/app-icon/...` and `/service-worker.js`), and for push outbound HTTPS from the container to the browser makers'
+   push services. The push keys are in `push-keys.json` in the config dataset. `PUSH_ENABLED: "false"` switches push off.
 6. Readers: a new reader key (**Settings → Security**) comes with two cards, each a QR code plus a link to tap on
    the phone itself: one adds the repository (`https://<your address>/api/reader/repo/index.min.json`) to Mihon, the
    other opens "Connect Mihon", which hands the slot's address and key to the extension; Mihon saves them only after

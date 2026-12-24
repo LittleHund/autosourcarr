@@ -250,6 +250,14 @@
        */
       addManualGroupMember(groupId, body, options) { return call('POST', `/api/v1/manual-groups/${encodeURIComponent(groupId)}/members`, body, options); },
       /**
+       * Add or refresh this browser as one of your push devices: {endpoint, keys: {p256dh, auth}} exactly as the browser's PushSubscription gives them. The endpoint must be an https address at a push service; the device is named from the User-Agent (for example "Chrome on Android"). Answers the overview plus device, the id of this one.
+       * POST /api/v1/push/subscriptions
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      addPushSubscription(body, options) { return call('POST', '/api/v1/push/subscriptions', body, options); },
+      /**
        * Add a repository (body: url, revision).
        * POST /api/v1/source-repositories
        * @param {JsonObject} body
@@ -1176,6 +1184,13 @@
        */
       getPolicySimulatorOptions(options) { return call('GET', '/api/v1/policy-simulator/options', undefined, options); },
       /**
+       * Push to this user's devices: whether push is on (PUSH_ENABLED), the public key a browser subscribes with, your devices (id, short name, when added, last send, last problem), your choice to hide details on the lock screen, and whether the public address allows install and push (https). No device address or key is returned.
+       * GET /api/v1/push
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getPush(options) { return call('GET', '/api/v1/push', undefined, options); },
+      /**
        * Reader setup, as shown under Status → Reader setup, in the first-boot setup and after a reader key is created: the reader extension repository URL, the Mihon and Tachiyomi add-repository links, the addresses of the 'Add to Mihon' and 'Connect Mihon' pages, the reader address and the source of each server slot, and the served build (version, slots, signing). Keys are never included.
        * GET /api/v1/reader-extension/setup
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1993,6 +2008,14 @@
        */
       removeManualGroupMember(groupId, sourceId, sourceMangaId, options) { return call('DELETE', `/api/v1/manual-groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(sourceId)}/${encodeURIComponent(sourceMangaId)}`, undefined, options); },
       /**
+       * Remove one of your own push devices by its id. It gets no more notifications; the browser's own permission stays until it is switched off there.
+       * DELETE /api/v1/push/subscriptions/{deviceId}
+       * @param {string} deviceId
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      removePushSubscription(deviceId, options) { return call('DELETE', `/api/v1/push/subscriptions/${encodeURIComponent(deviceId)}`, undefined, options); },
+      /**
        * Remove a repository (body: url, revision).
        * DELETE /api/v1/source-repositories
        * @param {JsonObject} body
@@ -2293,6 +2316,14 @@
        * @returns {Promise<JsonObject>}
        */
       saveNotificationPreferences(body, options) { return call('PUT', '/api/v1/notifications/preferences', body, options); },
+      /**
+       * Your own push choice: {hide_details}. True (the default) shows only the kind of event and "Open AutoSourcarr for details." on the device; false shows the message text.
+       * PUT /api/v1/push/preferences
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      savePushPreferences(body, options) { return call('PUT', '/api/v1/push/preferences', body, options); },
       /**
        * Save a work's serving profile (body {revision, profile: {languages, sources, quality}}). Preferences only rank candidates already admitted by identity and edition checks; a stale revision answers 409.
        * PUT /api/v1/profiles/{entryId}

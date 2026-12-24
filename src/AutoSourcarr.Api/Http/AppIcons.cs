@@ -6,6 +6,8 @@ namespace AutoSourcarr.Api.Http;
 /// 0.6.0: the app icon is a setting (APP_ICON). Every page asks for /app-icon/&lt;file&gt; (and browsers for /favicon.ico)
 /// and gets the file of the chosen set: static/icons for "classic", static/icons/&lt;set&gt; for the others. Only the four
 /// known file names are served, and an unknown or incomplete set falls back to the classic file.
+/// 0.6.1 (UI-15): two more files per set for the installed app (512 px and a maskable 512 px), and the web manifest
+/// that names them.
 /// </summary>
 public static partial class AppIcons
 {
@@ -18,6 +20,8 @@ public static partial class AppIcons
         ["app-icon-32.png"] = "image/png",
         ["app-icon-64.png"] = "image/png",
         ["app-icon-192.png"] = "image/png",
+        ["app-icon-512.png"] = "image/png",
+        ["app-icon-maskable-512.png"] = "image/png",
     };
 
     /// <summary>The icon sets APP_ICON accepts (the setting's allowed values).</summary>
@@ -62,6 +66,39 @@ public static partial class AppIcons
     /// </summary>
     public static string Links(string html, string? set) => IconAddress().Replace(html, "$1?v=" + Known(set) + "\"");
 
-    [System.Text.RegularExpressions.GeneratedRegex("((?:href|src)=\"/app-icon/[a-z0-9.-]+)\"")]
+    // 0.6.1 (UI-15): the manifest link too, since the manifest names the icons of the chosen set.
+    [System.Text.RegularExpressions.GeneratedRegex("((?:href|src)=\"/(?:app-icon/[a-z0-9.-]+|manifest\\.webmanifest))\"")]
     private static partial System.Text.RegularExpressions.Regex IconAddress();
+
+    /// <summary>The colours of the default theme (blue, dark): the splash screen behind the icon and the status bar of the installed app.</summary>
+    public const string BackgroundColor = "#1B1F26", ThemeColor = "#12161D";
+    public const string ManifestPath = "/manifest.webmanifest";
+
+    /// <summary>
+    /// 0.6.1 (UI-15): the web manifest that lets a phone or tablet add AutoSourcarr to its home screen and open it
+    /// full-screen. The icons are those of the chosen set, with the set in their addresses like on the pages, so an
+    /// installed app follows APP_ICON. Only files that exist are named.
+    /// </summary>
+    public static System.Text.Json.Nodes.JsonObject Manifest(string staticRoot, string? set)
+    {
+        var icons = new System.Text.Json.Nodes.JsonArray();
+        foreach (var (file, size, purpose) in new[] { ("app-icon-192.png", "192x192", "any"), ("app-icon-512.png", "512x512", "any"), ("app-icon-maskable-512.png", "512x512", "maskable") })
+            if (Resolve(staticRoot, set, file) is not null)
+                icons.Add(new System.Text.Json.Nodes.JsonObject { ["src"] = "/app-icon/" + file + "?v=" + Known(set), ["sizes"] = size, ["type"] = "image/png", ["purpose"] = purpose });
+        return new System.Text.Json.Nodes.JsonObject
+        {
+            ["id"] = "/", ["name"] = "AutoSourcarr", ["short_name"] = "AutoSourcarr", ["description"] = "Self-hosted manga manager.",
+            ["start_url"] = "/", ["scope"] = "/", ["display"] = "standalone", ["background_color"] = BackgroundColor, ["theme_color"] = ThemeColor,
+            ["icons"] = icons,
+        };
+    }
+
+    /// <summary>The manifest route: the same cache rules as the icon routes (always revalidated, an ETag that names the set).</summary>
+    public static IResult ManifestResult(HttpContext context, string staticRoot, string? set)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(Manifest(staticRoot, set).ToJsonString());
+        context.Response.Headers.CacheControl = "no-cache";
+        var tag = "\"manifest-" + Known(set) + "-" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes))[..12] + "\"";
+        return Results.Bytes(bytes, "application/manifest+json", entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue(tag));
+    }
 }

@@ -489,6 +489,10 @@ public sealed partial record AutoSourcarrSettings
     [System.Text.Json.Serialization.JsonPropertyName("notification_quiet_hours")]
     public string NotificationQuietHours { get; init; } = "";
 
+    /// <summary>0.6.1 (SET-11, UI-15): web push to each user's own browsers and installed apps, and the service worker that receives it.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("push_enabled")]
+    public bool PushEnabled { get; init; } = true;
+
     /// <summary>0.5.4: how the Compose file names the image: auto (unknown), latest or pinned (a fixed version).</summary>
     [System.Text.Json.Serialization.JsonPropertyName("update_image_tag")]
     public string UpdateImageTag { get; init; } = "auto";
@@ -706,6 +710,7 @@ public sealed partial record AutoSourcarrSettings
         new("NOTIFICATIONS_ENABLED", nameof(NotificationsEnabled), SettingKind.Boolean, false, []),
         new("NOTIFICATION_GROUP_SECONDS", nameof(NotificationGroupSeconds), SettingKind.Integer, false, []),
         new("NOTIFICATION_QUIET_HOURS", nameof(NotificationQuietHours), SettingKind.Text, false, []),
+        new("PUSH_ENABLED", nameof(PushEnabled), SettingKind.Boolean, false, []),
         new("UPDATE_IMAGE_TAG", nameof(UpdateImageTag), SettingKind.Text, false, ["auto", "latest", "pinned"]),
         new("BACKUP_SCHEDULE_ENABLED", nameof(BackupScheduleEnabled), SettingKind.Boolean, false, []),
         new("BACKUP_SCHEDULE_TIME", nameof(BackupScheduleTime), SettingKind.Text, false, []),

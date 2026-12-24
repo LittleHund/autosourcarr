@@ -31,6 +31,14 @@
   download, regenerate or lock the codes; backups kept by AutoSourcarr follow new codes, copies downloaded earlier
   still need the old ones. A code also sets a new owner password from the login page. A backup that carries secrets
   cannot be restored by 0.6.0 or older.
+- **Install as an app.** AutoSourcarr can be installed on a phone or tablet: it opens full-screen with your chosen
+  icon, with no app store. Settings > Customization > "Install as an app" shows the button, or the two steps for
+  iPhone and iPad. It needs your https address; setup and the Status page say whether that is in place.
+- **Push notifications (new, please report problems).** Notifications to your own devices without Discord or
+  email: enable them per device under Settings > Notifications > "This device". They are per user, hide details on
+  the lock screen until you switch that off, and can be turned off for the whole instance with
+  `PUSH_ENABLED=false`. The server needs outbound HTTPS to the browser makers' push services; no new reverse-proxy
+  rule is needed.
 - **Current extensions open titles and chapters again.** Extensions rebuilt upstream on 22 December use new parts
   of the extension API; with 0.6.0 they listed titles but failed on details with "needs a newer AutoSourcarr". The
   source host now has those parts. It also records whether a source marks a chapter as locked or scheduled; the

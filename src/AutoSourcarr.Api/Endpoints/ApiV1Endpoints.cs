@@ -218,6 +218,8 @@ public sealed class ApiV1Services
     public BackupV1Services? Backups { get; init; }
     /// <summary>0.6.1 notifications (SET-11); null answers 503. Settable: joined after either start path (normal or safe mode).</summary>
     public NotificationsV1Services? Notifications { get; set; }
+    /// <summary>0.6.1 web push (SET-11 part 2, UI-15); null answers 503. Settable for the same reason.</summary>
+    public PushV1Services? Push { get; set; }
     public JobQueue? Jobs { get; init; }
     public EventStream? Events { get; init; }
     public ErrorRegistry? Errors { get; init; }
@@ -680,6 +682,7 @@ public static class ApiV1Endpoints
         // 0.6.1 "Notifications" (SET-11).
         NotificationsV1Endpoints.Map(group, services, json);
         RecoveryCodesV1Endpoints.Map(group, services, json, services.Backups); // 0.6.1 (SET-12)
+        PushV1Endpoints.Map(group, services, json);
 
         group.MapGet("/openapi.json", (Func<HttpContext, IResult>)(context =>
                 Results.Text(OpenApiDocumentBuilder.Build(context.RequestServices.GetRequiredService<EndpointDataSource>()).ToJsonString(),

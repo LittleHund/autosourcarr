@@ -121,6 +121,8 @@ services:
       # NOTIFICATIONS_ENABLED: "false"         # default true; false sends nothing
       # NOTIFICATION_GROUP_SECONDS: 300        # equal events within this time become one message with a count
       # NOTIFICATION_QUIET_HOURS: 22:00-07:00  # default empty = none; only urgent messages are sent in these hours
+      # PUSH_ENABLED: "false"                  # default true; push to your own devices (needs the https address above
+      #                                        # and outbound HTTPS to the browser makers' push services)
     # NEW datasets filled from the migration tool's output (docs/upgrade-from-0.4.md); the 0.4.x datasets
     # (autosourcarr-data, config) stay untouched as the rollback. Never mount the 0.4.x datasets here.
     volumes:

@@ -43,7 +43,7 @@ internal sealed partial class ApplicationRuntime
         catch (Exception error) when (error is not OutOfMemoryException) { _notifications = null; _logs?.Record("Notifications", "Notifications are off for this run: " + Privacy.Text(error.Message)); }
         void Build()
         {
-        _notifications = new NotificationHub(directory, ConnectionNotificationChannel.All(Enabled, registerSecrets: values => Privacy.Register(values)), new NotificationPreferences(directory), Privacy,
+        _notifications = new NotificationHub(directory, [.. ConnectionNotificationChannel.All(Enabled, registerSecrets: values => Privacy.Register(values)), .. PushChannels(startup.ConfigurationRoot, directory)], new NotificationPreferences(directory), Privacy,
             NotificationSettings, NotificationAdmins, log: line => _logs?.Record("Notifications", line));
         _notificationPump = new NotificationEventPump(Events, line => _logs?.Record("Notifications", line))
             .On("tasks", NotificationSources.Tasks(_notifications, Tasks, _notificationsSince))
