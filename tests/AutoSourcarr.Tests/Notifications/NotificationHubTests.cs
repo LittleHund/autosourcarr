@@ -76,7 +76,7 @@ public static class NotificationHubTests
             Run(hub.ProcessAsync());
             Check.Equal(2, channel.Sent.Count);
             Check.Equal(1, channel.Sent[1].Message.Items.Single().Count);
-            var history = hub.History();
+            var history = hub.History(null);
             Check.Equal(2, history.Count);
             Check.Equal("sent", history[1]!["status"]!.GetValue<string>());
             Check.Equal(30, history[1]!["count"]!.GetValue<int>());
@@ -200,7 +200,7 @@ public static class NotificationHubTests
             var watch = System.Diagnostics.Stopwatch.StartNew();
             for (var index = 0; index < 1000; index++) hub.Raise(NotificationKinds.LoginBurst, "Many failed sign-ins");
             Check.True(watch.ElapsedMilliseconds < 2000, "Raise does not wait for a channel");
-            Until(() => hub.History().Any(row => row!["status"]!.GetValue<string>() == "retry"), "the failure is in the history");
+            Until(() => hub.History(null).Any(row => row!["status"]!.GetValue<string>() == "retry"), "the failure is in the history");
             rig.Now += TimeSpan.FromSeconds(29);
             Run(hub.ProcessAsync());
             Check.Equal(1, bad.Calls); // back-off: not before 30 s
@@ -236,9 +236,9 @@ public static class NotificationHubTests
             Check.Equal(1, refused.Calls);
             Check.Equal(5, hanging.Calls);
             Check.Equal(0, hub.Status()["waiting"]!.GetValue<int>());
-            var failed = hub.History().Where(row => row!["status"]!.GetValue<string>() == "failed").Select(row => row!["channel"]!.GetValue<string>()).Order(StringComparer.Ordinal).ToArray();
+            var failed = hub.History(null).Where(row => row!["status"]!.GetValue<string>() == "failed").Select(row => row!["channel"]!.GetValue<string>()).Order(StringComparer.Ordinal).ToArray();
             Check.Equal("Label b1|Label h1|Label r1", string.Join('|', failed));
-            Check.True(hub.History().Any(row => row!["error"]!.GetValue<string>().StartsWith("No answer within", StringComparison.Ordinal)), "timeout recorded");
+            Check.True(hub.History(null).Any(row => row!["error"]!.GetValue<string>().StartsWith("No answer within", StringComparison.Ordinal)), "timeout recorded");
         });
 
         suite.Add("notification queue: survives a restart (open groups, waiting messages, history)", () =>
@@ -258,7 +258,7 @@ public static class NotificationHubTests
             var second = rig.Hub(up);
             Check.Equal(1, second.Status()["waiting"]!.GetValue<int>());
             Check.Equal(1, second.Status()["grouping"]!.GetValue<int>());
-            Check.Equal("retry", second.History()[0]!["status"]!.GetValue<string>());
+            Check.Equal("retry", second.History(null)[0]!["status"]!.GetValue<string>());
             rig.Now += TimeSpan.FromMinutes(5);
             Run(second.ProcessAsync());
             Check.Equal(1, up.Sent.Count);
@@ -324,7 +324,7 @@ public static class NotificationHubTests
             var results = hub.SendTestAsync(NotificationHub.DefaultUser, "c2", CancellationToken.None).GetAwaiter().GetResult();
             Check.Equal(1, results.Count);
             Check.True(results[0].Result.Ok && channel.Sent.Single().Target == "c2" && channel.Sent[0].Message.Test, "test message to the one channel, during quiet hours");
-            Check.Equal(true, hub.History()[0]!["test"]!.GetValue<bool>());
+            Check.Equal(true, hub.History(null)[0]!["test"]!.GetValue<bool>());
             Choose(hub, NotificationHub.DefaultUser, NotificationKinds.TaskFailed, "c1");
             hub.Raise(NotificationKinds.TaskFailed, "A task: failed");
             rig.Now += TimeSpan.FromMinutes(5);

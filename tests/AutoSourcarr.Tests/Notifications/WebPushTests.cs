@@ -258,7 +258,7 @@ public static class WebPushTests
 
             // Targets: one per device, owned by its user, all under the one choice "push".
             var targets = channel.Targets();
-            Check.Equal("push:" + phone.Id + "=account:a|push:" + laptop.Id + "=account:b", string.Join('|', targets.Select(target => target.Id + "=" + target.User)));
+            Check.Equal(WebPushChannel.TargetId("account:a", phone.Id) + "=account:a|" + WebPushChannel.TargetId("account:b", laptop.Id) + "=account:b", string.Join('|', targets.Select(target => target.Id + "=" + target.User)));
             Check.True(targets.All(target => target.Choice == "push" && target.Type == "push") && targets[0].Label == "Push (Chrome on Android)");
 
             var result = Wait(channel.SendAsync(targets[0], Message(), CancellationToken.None));
@@ -397,7 +397,8 @@ public static class WebPushTests
             rig.Now += TimeSpan.FromSeconds(1);
             NotificationHubTests.Run(hub.ProcessAsync());
             Check.Equal(3, seen.Count);
-            Check.True(hub.History().Any(row => row!["status"]!.GetValue<string>() == "retry" && row["type"]!.GetValue<string>() == "push"), hub.History().ToJsonString());
+            Check.True(hub.History("account:a").Concat(hub.History("account:b")).Any(row => row!["status"]!.GetValue<string>() == "retry" && row["type"]!.GetValue<string>() == "push"), "a retry row for the device's own user");
+            Check.Equal(0, hub.History(null).Count); // push rows are nobody else's to see
 
             // The test button reaches only the caller's own devices.
             seen.Clear();
@@ -420,7 +421,7 @@ public static class WebPushTests
             var services = new ApiV1Services(() => settings, rig.Temp.Path, null)
             {
                 Notifications = new NotificationsV1Services { Hub = hub, Options = () => rig.Options },
-                Push = new PushV1Services { Channel = channel, Hub = hub, PublicAddress = () => "https://manga.example.org" },
+                Push = new PushV1Services { Channel = channel, Hub = hub, PublicAddress = () => "https://manga.example.org", UserName = key => key["account:".Length..].ToUpperInvariant() },
             };
             using var host = new HostBuilder().ConfigureWebHost(builder => builder.UseTestServer().ConfigureServices(collection => collection.AddRouting()).Configure(app =>
             {
@@ -429,7 +430,7 @@ public static class WebPushTests
                 {
                     var who = context.Request.Headers["X-Test-User"].ToString();
                     if (who == "reader") context.Items[AccessControlMiddleware.CallerItem] = new Caller(Role.Reader, "device", "key");
-                    else if (who.Length > 0) context.Items[AccessControlMiddleware.CallerItem] = new Caller(Role.Admin, who, "session", who);
+                    else if (who.Length > 0) context.Items[AccessControlMiddleware.CallerItem] = new Caller(who == "olga" ? Role.Owner : Role.Admin, who, "session", who);
                     return next(context);
                 }));
                 app.UseRouting();
@@ -487,6 +488,32 @@ public static class WebPushTests
             Check.True(tab["effective"]![NotificationKinds.LoginBurst]!.AsArray().Count == 1 && tab["effective"]![NotificationKinds.TaskFailed]!.AsArray().Count == 0, "urgent on, others off until chosen");
             var test = Send(HttpMethod.Post, "/notifications/test", "ada", new JsonObject { ["channel"] = "push" }).Body;
             Check.True(test["sent"]!.GetValue<int>() == 1 && seen.Single().Url.EndsWith("/ada-phone", StringComparison.Ordinal), test.ToJsonString());
+            // 0.6.1 (audit p11b): the button is not a way to flood a channel, and what it sent to Ada's device is in Ada's history only.
+            Check.Equal(HttpStatusCode.TooManyRequests, Send(HttpMethod.Post, "/notifications/test", "ada", new JsonObject { ["channel"] = "push" }).Status);
+            Check.Equal(1, seen.Count);
+            Check.Equal(1, test["history"]!.AsArray().Count);
+            Check.True(Send(HttpMethod.Get, "/notifications", "ada").Body["history"]!.AsArray().Single()!["channel"]!.GetValue<string>() == "Push (Chrome on Android)");
+            Check.True(Send(HttpMethod.Get, "/notifications", "bob").Body["history"]!.AsArray().Count == 0 && Send(HttpMethod.Get, "/notifications/history", "bob").Body["items"]!.AsArray().Count == 0, "another user's device is not in my history");
+            Check.Equal(1, Send(HttpMethod.Get, "/notifications/history", "ada").Body["items"]!.AsArray().Count);
+
+            // The profile tag (for the browser's own note) is opaque and per user; only the owner is offered the list of all devices.
+            var adaView = Send(HttpMethod.Get, "/push", "ada").Body; var olgaView = Send(HttpMethod.Get, "/push", "olga").Body;
+            Check.True(adaView["profile"]!.GetValue<string>().Length == 12 && adaView["profile"]!.GetValue<string>() != olgaView["profile"]!.GetValue<string>() && !adaView["profile"]!.GetValue<string>().Contains("ada", StringComparison.Ordinal));
+            Check.True(!adaView["all_devices"]!.GetValue<bool>() && olgaView["all_devices"]!.GetValue<bool>());
+            Check.Equal(HttpStatusCode.Forbidden, Send(HttpMethod.Get, "/push/devices", "ada").Status);
+            Check.Equal(HttpStatusCode.Forbidden, Send(HttpMethod.Get, "/push/devices", "reader").Status);
+            Check.Equal(HttpStatusCode.Unauthorized, Send(HttpMethod.Get, "/push/devices", null).Status);
+            var all = Send(HttpMethod.Get, "/push/devices", "olga").Body["devices"]!.AsArray();
+            Check.Equal("ADA:Chrome on Android|BOB:Safari on iPhone", string.Join('|', all.Select(row => row!["user"]!.GetValue<string>() + ":" + row["name"]!.GetValue<string>()).Order()));
+            Check.True(!all.ToJsonString().Contains("account:", StringComparison.Ordinal) && all.All(row => row!["receiving"]!.GetValue<bool>()), all.ToJsonString());
+            // The owner revokes one device of another user; an admin cannot, and a made-up ref answers 404.
+            Send(HttpMethod.Post, "/push/subscriptions", "cy", Subscription("https://updates.push.services.mozilla.com/wpush/v2/cy-laptop"), "Mozilla/5.0 (Windows NT 10.0; rv:146.0) Gecko/20100101 Firefox/146.0");
+            var cyRef = Send(HttpMethod.Get, "/push/devices", "olga").Body["devices"]!.AsArray().Single(row => row!["user"]!.GetValue<string>() == "CY")!["ref"]!.GetValue<string>();
+            Check.Equal(HttpStatusCode.Forbidden, Send(HttpMethod.Delete, "/push/devices/" + cyRef, "ada").Status);
+            Check.Equal(HttpStatusCode.NotFound, Send(HttpMethod.Delete, "/push/devices/000000000000-0000000000000000", "olga").Status);
+            Check.Equal(1, store.Devices("account:cy").Count);
+            Check.Equal(2, Send(HttpMethod.Delete, "/push/devices/" + cyRef, "olga").Body["devices"]!.AsArray().Count);
+            Check.Equal(0, store.Devices("account:cy").Count);
 
             // Hide details is the caller's own choice.
             Check.Equal(HttpStatusCode.BadRequest, Send(HttpMethod.Put, "/push/preferences", "ada", new JsonObject { ["hide_details"] = "no" }).Status);
@@ -495,7 +522,7 @@ public static class WebPushTests
 
             // No answer carries a device's address, its keys or anything of the private key.
             foreach (var text in answers)
-                foreach (var secret in new[] { "ada-phone", "QBobPhone", "fcm/send", browser.P256dh, browser.AuthText, "private" })
+                foreach (var secret in new[] { "ada-phone", "QBobPhone", "cy-laptop", "fcm/send", "wpush", browser.P256dh, browser.AuthText, "private", "account:" })
                     Check.True(!text.Contains(secret, StringComparison.Ordinal), secret + " in: " + text);
 
             Check.Equal(0, Send(HttpMethod.Delete, "/push/subscriptions/" + adaPhone, "ada").Body["devices"]!.AsArray().Count);

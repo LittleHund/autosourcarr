@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Nodes;
-using AutoSourcarr.Core.Connections;
 
 namespace AutoSourcarr.Core.Notifications.Push;
 
@@ -14,15 +13,20 @@ namespace AutoSourcarr.Core.Notifications.Push;
 /// no redirect is followed and no cookie or app credential is sent, only the VAPID signature; 404 and 410 remove the
 /// device; 429 waits as long as the service says. The body is encrypted for the device (RFC 8291), so the push
 /// service cannot read it.
+/// 0.6.1 (audit p11b): the address must be at a browser's push service (<see cref="PushServices.Hosts"/>), checked
+/// when saved and again before every send, and the send's own handler only connects to a public address. A device
+/// only counts while its user is a current admin or owner and has not signed out since enabling it
+/// (<see cref="NotificationAccess"/>); a target names its user, so a message queued for one user never reaches a
+/// device that meanwhile belongs to another.
 /// </summary>
 public sealed class WebPushChannel(PushSubscriptions subscriptions, VapidKeys keys, Func<bool> enabled, Func<string?> publicAddress,
-    Func<HttpMessageHandler>? handlers = null, Func<DateTimeOffset>? clock = null) : INotificationChannel
+    Func<HttpMessageHandler>? handlers = null, Func<DateTimeOffset>? clock = null, NotificationAccess? access = null, Action<string>? log = null) : INotificationChannel
 {
     public const string ChannelType = "push", Choice = "push", TargetPrefix = "push:";
     /// <summary>What a message says when the user hides details (the default): the lock screen shows the kind of event and nothing else.</summary>
     public const string HiddenBody = "Open AutoSourcarr for details.";
     public const int MaxBodyLength = 300;
-    private readonly Func<HttpMessageHandler> _handlers = handlers ?? ConnectionStore.DefaultHandler;
+    private readonly Func<HttpMessageHandler> _handlers = handlers ?? (() => PushServices.Handler());
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
 
     public string Type => ChannelType;
@@ -30,9 +34,54 @@ public sealed class WebPushChannel(PushSubscriptions subscriptions, VapidKeys ke
     public PushSubscriptions Subscriptions => subscriptions;
     public VapidKeys Keys => keys;
     public bool Enabled => enabled();
+    /// <summary>Null in tests without the rule: then every stored device counts.</summary>
+    public NotificationAccess? Access => access;
 
-    public IReadOnlyList<NotificationTarget> Targets() => !enabled() ? []
-        : subscriptions.All().Select(found => new NotificationTarget(TargetPrefix + found.Device.Id, Choice, ChannelType, "Push (" + found.Device.Name + ")", found.User)).ToArray();
+    /// <summary>The id of a device's target: it carries a tag of the owner, so what was queued for a previous owner of the same browser is dropped, not delivered to the new one.</summary>
+    public static string TargetId(string user, string deviceId) => TargetPrefix + PushSubscriptions.UserTag(user) + ":" + deviceId;
+
+    public IReadOnlyList<NotificationTarget> Targets()
+    {
+        if (!enabled()) return [];
+        Sweep();
+        return subscriptions.All().Where(found => access is null || access.MayReceive(found.User))
+            .Select(found => new NotificationTarget(TargetId(found.User, found.Device.Id), Choice, ChannelType, "Push (" + found.Device.Name + ")", found.User)).ToArray();
+    }
+
+    /// <summary>
+    /// Removes what may not stay: saved devices with an address outside the push services, all devices of an account
+    /// that is gone, disabled or no longer an admin, and devices enabled under a sign-in that has ended. A profile
+    /// without an account that was not seen for a long time is only left out (it counts again when it returns as an
+    /// admin); its devices go when it is seen without admin reach. Runs with every listing of the targets.
+    /// </summary>
+    public void Sweep()
+    {
+        try
+        {
+            foreach (var (_, name, reason) in subscriptions.TakeRefused())
+                Log("A saved push device (" + name + ") was removed and is not sent to: " + reason);
+            if (access is not { Ready: true }) return;
+            foreach (var user in subscriptions.Users().Where(user => NotificationAccess.IsAccount(user) && !access.MayReceive(user)))
+                if (subscriptions.RemoveUser(user) is > 0 and var count)
+                    Log(count.ToString(CultureInfo.InvariantCulture) + (count == 1 ? " push device was" : " push devices were") + " removed: the account was removed, disabled or is no longer an admin.");
+            foreach (var (_, device) in subscriptions.RemoveStale(access.Session))
+                Log("A push device (" + device.Name + ") was removed: its account signed out or changed its sign-in since the device was enabled. Enable notifications on the device again to keep them.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Log("The push devices could not be saved (" + error.GetType().Name + ")."); }
+    }
+
+    /// <summary>A profile without an account was seen without admin reach: its devices go.</summary>
+    public void Revoke(string user)
+    {
+        try
+        {
+            if (subscriptions.RemoveUser(user) is > 0 and var count)
+                Log(count.ToString(CultureInfo.InvariantCulture) + (count == 1 ? " push device was" : " push devices were") + " removed: their user no longer has admin rights at the sign-in portal.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Log("The push devices could not be saved (" + error.GetType().Name + ")."); }
+    }
+
+    private void Log(string line) { try { log?.Invoke(line); } catch (Exception error) when (error is not OutOfMemoryException) { } }
 
     /// <summary>
     /// What the service worker shows: a title, a short body, the page to open and a tag (equal tags replace each
@@ -65,11 +114,25 @@ public sealed class WebPushChannel(PushSubscriptions subscriptions, VapidKeys ke
     public async Task<ChannelResult> SendAsync(NotificationTarget target, NotificationMessage message, CancellationToken cancellationToken)
     {
         if (!enabled()) return ChannelResult.Fail("Push is switched off (PUSH_ENABLED).", permanent: true);
-        var id = target.Id.StartsWith(TargetPrefix, StringComparison.Ordinal) ? target.Id[TargetPrefix.Length..] : target.Id;
+        var id = target.Id[(target.Id.LastIndexOf(':') + 1)..];
         var owned = subscriptions.All().FirstOrDefault(found => found.Device.Id == id);
         if (owned.Device is not { } device) return ChannelResult.Fail("This device was removed.", permanent: true);
-        // Checked again at send time: the file may have been edited by hand.
-        if (PushSubscriptions.Problem(device.Endpoint, device.P256dh, device.Auth) is { } problem) return ChannelResult.Fail(problem, permanent: true);
+        // 0.6.1 (audit p11b): the message was made for the target's user. A device that now belongs to someone else gets nothing of it.
+        if (target.User != owned.User || target.Id != TargetId(owned.User, id)) return ChannelResult.Fail("This device now belongs to another user.", permanent: true);
+        // Checked again at send time, not only when the targets were listed: nothing is removed here, nothing is sent.
+        if (access is not null && !access.MayReceive(owned.User)) return ChannelResult.Fail("This device's user may no longer receive notifications.", permanent: true);
+        if (access is { Ready: true } && device.Session != access.Session(owned.User))
+        {
+            Sweep();
+            return ChannelResult.Fail("This device was removed: its account signed out since it was enabled.", permanent: true);
+        }
+        // Checked again at send time: the entry may have been changed since it was read.
+        if (PushSubscriptions.Problem(device.Endpoint, device.P256dh, device.Auth) is { } problem)
+        {
+            subscriptions.Expired(device.Id);
+            Log("A push device (" + device.Name + ") was removed and is not sent to: " + problem);
+            return ChannelResult.Fail(problem + " The device was removed.", permanent: true);
+        }
         var endpoint = new Uri(device.Endpoint);
         var now = _clock();
         var body = WebPushCrypto.Encrypt(Encoding.UTF8.GetBytes(Payload(message, subscriptions.HideDetails(owned.User)).ToJsonString()),

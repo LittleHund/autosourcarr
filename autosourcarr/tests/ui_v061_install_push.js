@@ -85,6 +85,37 @@ assert.deepEqual([...L.keyBytes(keyText)],[...key]);
 assert.equal(L.sameKey(key.buffer.slice(key.byteOffset,key.byteOffset+key.length),keyText),true);
 assert.equal(L.sameKey(Buffer.alloc(65).buffer,keyText),false);assert.equal(L.sameKey(null,keyText),false);
 for(const [given,want] of [['/#/activity','/#/activity'],['/','/'],['//evil.example.org','/'],['https://evil.example.org/','/'],['/\\evil','/'],[null,'/'],['javascript:alert(1)','/']])assert.equal(L.appPath(given),want);
+// 0.6.1 (audit p11b): a browser drops tabs and line breaks from an address, so "/<tab>/host" would open another site.
+for(const given of ['/\t/evil.example.org','/\n/evil.example.org','/\r\n/evil.example.org/x','/ /evil.example.org','/\u0000','/#/activity\t','/x\u007f'])assert.equal(L.appPath(given),'/',JSON.stringify(given));
+for(const given of ['/#/sources/health','/?a=1#/system','/app/page'])assert.equal(L.appPath(given),given);
+{ // the service worker has the same rule (it is a separate file: it cannot load this one)
+  const listeners={},opened=[];
+  const self={addEventListener(type,handler){listeners[type]=handler;},skipWaiting(){},location:{origin:'https://manga.example.org'},clients:{claim:async()=>{},matchAll:async()=>[],openWindow:async url=>{opened.push(url);}},registration:{showNotification:async()=>{}}};
+  vm.runInNewContext(worker,{self,URL,Response:class{},fetch:async()=>{}});
+  const taps=['/\t/evil.example.org','/\n/evil.example.org','//evil.example.org','https://evil.example.org/','/\\evil.example.org','/#/activity'];
+  (async()=>{for(const url of taps){let waited;listeners.notificationclick({notification:{close(){},data:{url}},waitUntil(promise){waited=promise;}});await waited;}
+    assert.deepEqual(opened,['/','/','/','/','/','/#/activity'],'a tap only opens a page of this app');})();
+}
+// Whose subscription is it? The note is "<profile>:<device>:<day>"; only the same profile's device that the server still has is kept in step.
+assert.equal(L.syncDecision('p1:aaaa:2026-12-25','p1','aaaa','2026-12-25',['aaaa']),'fresh');
+assert.equal(L.syncDecision('p1:aaaa:2026-12-24','p1','aaaa','2026-12-25',['aaaa']),'send','once a day');
+assert.equal(L.syncDecision('p1:aaaa:2026-12-25','p1','bbbb','2026-12-25',['aaaa']),'send','the browser replaced its address');
+assert.equal(L.syncDecision('p1:aaaa:2026-12-25','p2','aaaa','2026-12-25',['aaaa']),'foreign','another user signed in on this browser does not inherit it');
+assert.equal(L.syncDecision('','p1','aaaa','2026-12-25',['aaaa']),'foreign','nobody knows who enabled it');
+assert.equal(L.syncDecision('aaaa:2026-12-25','p1','aaaa','2026-12-25',['aaaa']),'foreign','a note without a profile');
+assert.equal(L.syncDecision('p1:aaaa:2026-12-25','','aaaa','2026-12-25',['aaaa']),'foreign');
+assert.equal(L.syncDecision('p1:aaaa:2026-12-25','p1','aaaa','2026-12-25',[]),'removed','signed out, revoked or a new password: not enabled again on its own');
+assert.equal(L.syncDecision('p1:aaaa:2026-12-25','p1','aaaa','2026-12-25',null),'removed');
+// Sign-out ends push on this device first; the browser side keeps who enabled it.
+assert.match(read('accounts.js'),/securitySignOut'\)\.onclick = async \(\) => \{ try \{ await globalThis\.AutoSourcarrInstall\?\.signOutDevice\?\.\(\); await client\(\)\.logout\(\); \} finally/);
+assert.match(installSource,/async function signOutDevice\(\)\{[\s\S]*?unsubscribe\(\)[\s\S]*?method:'DELETE'/);
+assert.match(installSource,/if\(decision!=='send'\)\{try\{await subscription\.unsubscribe\(\);\}/);
+assert.match(notifications,/install\(\)\.markSynced\?\.\(state\.push\.profile, state\.pushDevice\)/);
+// The owner's list of every user's devices: user and device name, a ref to revoke, nothing else.
+assert.deepEqual(N.allPushDevices({devices:[{ref:'abc-1',user:'ada',name:'Chrome on Android',created:'2026-12-24T12:00:00Z',last_sent:'2026-12-24T13:00:00Z',receiving:true},{ref:'def-2',user:'eve',name:'Safari on iPhone',created:'',last_sent:'2026-12-01T00:00:00Z',receiving:false},{ref:'ghi-3'}]}).map(row=>[row.ref,row.user,row.name,row.status,row.sent]),
+  [['abc-1','ada','Chrome on Android','Last sent ','2026-12-24T13:00:00Z'],['def-2','eve','Safari on iPhone','Not receiving: this user is not an admin now',''],['ghi-3','Unknown user','Device','Nothing sent yet','']]);
+assert.deepEqual(N.allPushDevices(null),[]);
+assert.match(notifications,/if \(!state\.pushOwner\) \{ box\.hidden = true; return; \}/);assert(html.includes('id="pushAllDevices" data-testid="notification-push-all-devices" hidden'));
 (async()=>{
   assert.equal(await L.deviceId('https://fcm.googleapis.com/fcm/send/phone-a'),require('crypto').createHash('sha256').update('https://fcm.googleapis.com/fcm/send/phone-a').digest('hex').slice(0,16),'the same id the server gives');
 

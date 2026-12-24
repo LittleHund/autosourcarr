@@ -250,7 +250,7 @@
        */
       addManualGroupMember(groupId, body, options) { return call('POST', `/api/v1/manual-groups/${encodeURIComponent(groupId)}/members`, body, options); },
       /**
-       * Add or refresh this browser as one of your push devices: {endpoint, keys: {p256dh, auth}} exactly as the browser's PushSubscription gives them. The endpoint must be an https address at a push service; the device is named from the User-Agent (for example "Chrome on Android"). Answers the overview plus device, the id of this one.
+       * Add or refresh this browser as one of your push devices: {endpoint, keys: {p256dh, auth}} exactly as the browser's PushSubscription gives them. The endpoint must be an https address at a browser's push service (Chrome, Firefox, Edge, Safari), anything else answers 400; the device is named from the User-Agent (for example "Chrome on Android"). Answers the overview plus device, the id of this one.
        * POST /api/v1/push/subscriptions
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -857,6 +857,13 @@
        */
       getActivityHistory(options) { return call('GET', '/api/v1/activity/history', undefined, options); },
       /**
+       * Owner only: the push devices of every user, as {devices: [{ref, user, name, created, last_sent, receiving}]}. user is the account or sign-in name, name the short device name; receiving is false while the user is not a current admin. No device address, key or profile key is returned.
+       * GET /api/v1/push/devices
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getAllPushDevices(options) { return call('GET', '/api/v1/push/devices', undefined, options); },
+      /**
        * Sources that need a person (verification, sign-in): open items with the next automatic retry.
        * GET /api/v1/attention
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1156,7 +1163,7 @@
        */
       getMixedEntry(entryId, options) { return call('GET', `/api/v1/mixed-entries/${encodeURIComponent(entryId)}`, undefined, options); },
       /**
-       * The last 100 notification sends, newest first: at, status (sent, retry, failed), kind, title, channel label and type, attempts and a scrubbed error; plus the queue counts.
+       * The last notification sends, newest first: at, status (sent, retry, failed), kind, title, channel label and type, attempts and a scrubbed error; plus the queue counts. Sends to push devices are listed for the caller's own devices only.
        * GET /api/v1/notifications/history
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1184,7 +1191,7 @@
        */
       getPolicySimulatorOptions(options) { return call('GET', '/api/v1/policy-simulator/options', undefined, options); },
       /**
-       * Push to this user's devices: whether push is on (PUSH_ENABLED), the public key a browser subscribes with, your devices (id, short name, when added, last send, last problem), your choice to hide details on the lock screen, and whether the public address allows install and push (https). No device address or key is returned.
+       * Push to this user's devices: whether push is on (PUSH_ENABLED), the public key a browser subscribes with, profile (an opaque tag of the signed-in user), your devices (id, short name, when added, last send, last problem), your choice to hide details on the lock screen, and whether the public address allows install and push (https). No device address or key is returned.
        * GET /api/v1/push
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -2233,6 +2240,14 @@
        */
       revokeKey(keyId, options) { return call('DELETE', `/api/v1/keys/${encodeURIComponent(keyId)}`, undefined, options); },
       /**
+       * Owner only: revoke one push device of any user by its ref from the list. It gets no more notifications until its user enables it again.
+       * DELETE /api/v1/push/devices/{deviceRef}
+       * @param {string} deviceRef
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      revokePushDevice(deviceRef, options) { return call('DELETE', `/api/v1/push/devices/${encodeURIComponent(deviceRef)}`, undefined, options); },
+      /**
        * Install the last kept working jar of a package again (as a job).
        * POST /api/v1/source-repairs/{pkgName}/rollback
        * @param {string} pkgName
@@ -2404,7 +2419,7 @@
        */
       sendSourceRepairFeedback(jobId, body, options) { return call('POST', `/api/v1/source-maintenance/jobs/${encodeURIComponent(jobId)}/feedback`, body, options); },
       /**
-       * Send a test notification now: {channel?}. Without channel it goes to every enabled channel. It skips grouping, quiet hours and the queue, and the answer says per channel whether it was accepted.
+       * Send a test notification now: {channel?}. Without channel it goes to every enabled channel. It skips grouping, quiet hours and the queue, and the answer says per channel whether it was accepted. At most one test every few seconds per user (429).
        * POST /api/v1/notifications/test
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`

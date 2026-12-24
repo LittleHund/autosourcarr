@@ -18,6 +18,7 @@ internal sealed partial class ApplicationRuntime
 {
     private readonly DateTimeOffset _notificationsSince = DateTimeOffset.UtcNow;
     private NotificationHub? _notifications;
+    private NotificationAccess? _notificationAccess;
     private NotificationEventPump? _notificationPump;
     private ConnectionStore? _safeModeConnections;
     private (long At, NotificationOptions Options)? _notificationOptions;
@@ -43,8 +44,10 @@ internal sealed partial class ApplicationRuntime
         catch (Exception error) when (error is not OutOfMemoryException) { _notifications = null; _logs?.Record("Notifications", "Notifications are off for this run: " + Privacy.Text(error.Message)); }
         void Build()
         {
-        _notifications = new NotificationHub(directory, [.. ConnectionNotificationChannel.All(Enabled, registerSecrets: values => Privacy.Register(values)), .. PushChannels(startup.ConfigurationRoot, directory)], new NotificationPreferences(directory), Privacy,
-            NotificationSettings, NotificationAdmins, log: line => _logs?.Record("Notifications", line));
+        var preferences = new NotificationPreferences(directory);
+        var push = PushChannels(startup.ConfigurationRoot, directory, preferences);
+        _notifications = new NotificationHub(directory, [.. ConnectionNotificationChannel.All(Enabled, registerSecrets: values => Privacy.Register(values)), .. push], preferences, Privacy,
+            NotificationSettings, NotificationAdmins, log: line => _logs?.Record("Notifications", line)) { MayReceive = _notificationAccess is { } access ? access.MayReceive : null, AccessReady = _notificationAccess is { } known ? () => known.Ready : null };
         _notificationPump = new NotificationEventPump(Events, line => _logs?.Record("Notifications", line))
             .On("tasks", NotificationSources.Tasks(_notifications, Tasks, _notificationsSince))
             .On("errors", NotificationSources.Errors(_notifications, Errors))
@@ -100,6 +103,43 @@ internal sealed partial class ApplicationRuntime
     /// <summary>The admin and owner accounts, by the profile key the UI preferences use.</summary>
     private IReadOnlyList<string> NotificationAdmins() =>
         _access?.Accounts.Accounts().Where(account => Roles.IsAdmin(account.Role) && !account.Disabled).Select(account => "account:" + account.Id).ToArray() ?? [];
+
+    /// <summary>
+    /// 0.6.1 (audit p11b): the accounts for <see cref="NotificationAccess"/>: every enabled admin and owner account by
+    /// profile key with its session epoch, and the profile of an owner who signs in through the sign-in portal (their
+    /// choices are saved under the portal name). Null until the accounts are open: then nobody receives and nothing is removed.
+    /// </summary>
+    private NotificationAccounts? NotificationAccountsNow()
+    {
+        if (_access is not { } access) return null;
+        var accounts = access.Accounts.Accounts();
+        return new(accounts.Where(account => Roles.IsAdmin(account.Role) && !account.Disabled).ToDictionary(account => "account:" + account.Id, account => account.SessionEpoch, StringComparer.Ordinal),
+            accounts.FirstOrDefault(account => account is { Role: Role.Owner, Source: "external", Disabled: false }) is { } owner ? "authelia:" + Core.Unicode.UnicodeCaseFold.Fold(owner.Name) : null);
+    }
+
+    /// <summary>
+    /// 0.6.1 (audit p11b): notes, after each request, whether a profile without an account had admin reach: a user of
+    /// the sign-in portal (name and role come from the trusted proxy's headers), or the profile the admin token or an
+    /// admin key works under. Runs around the access check, so a request that was refused is seen too: the first one
+    /// that arrives under a name without admin reach ends that name's notifications. Never fails a request.
+    /// </summary>
+    private async Task NotificationSeenAsync(Microsoft.AspNetCore.Http.HttpContext context, Microsoft.AspNetCore.Http.RequestDelegate next)
+    {
+        try { await next(context).ConfigureAwait(false); }
+        finally
+        {
+            try
+            {
+                if (_notificationAccess is { } access)
+                {
+                    var caller = Security.AccessControlMiddleware.CallerOf(context);
+                    if (caller.Via == "external" && caller.Name.Length > 0) access.Seen("authelia:" + Core.Unicode.UnicodeCaseFold.Fold(caller.Name), Roles.IsAdmin(caller.Role));
+                    else if (caller.Via is "admin-token" or "key" && Roles.IsAdmin(caller.Role)) access.Seen(Security.UiIdentity.Resolve(context.Request, Settings).Key, true);
+                }
+            }
+            catch (Exception error) when (error is not OutOfMemoryException) { }
+        }
+    }
 
     private string? SourceName(string sourceId)
     {

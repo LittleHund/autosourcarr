@@ -80,6 +80,28 @@ public sealed class NotificationHub : IAsyncDisposable
     /// <summary>The most items one message carries; the rest follow in the next message.</summary>
     public int MaxBatch { get; init; } = 20;
     public TimeSpan SendTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>0.6.1 (audit p11b): whether a profile may still receive (a current admin or owner, see
+    /// <see cref="NotificationAccess"/>). Saved choices of anyone else do not count for any channel. Null: no rule (tests).</summary>
+    public Func<string, bool>? MayReceive { get; init; }
+    /// <summary>False while <see cref="MayReceive"/> cannot be answered yet (the accounts are not open at the very start):
+    /// nothing is routed then, so what the start itself raised still reaches the right users a moment later.</summary>
+    public Func<bool>? AccessReady { get; init; }
+    /// <summary>The shortest time between two presses of the test button by one user (it sends at once, past grouping and the queue).</summary>
+    public TimeSpan TestInterval { get; init; } = TimeSpan.FromSeconds(5);
+    private readonly Dictionary<string, DateTimeOffset> _tests = new(StringComparer.Ordinal);
+
+    /// <summary>False when this user pressed the test button less than <see cref="TestInterval"/> ago; else notes the press.</summary>
+    public bool TryStartTest(string user)
+    {
+        var now = _clock();
+        lock (_gate)
+        {
+            if (_tests.TryGetValue(user, out var last) && now >= last && now - last < TestInterval) return false;
+            if (_tests.Count >= 1000) _tests.Clear();
+            _tests[user] = now;
+            return true;
+        }
+    }
     /// <summary>Wait before attempt n+1 after n failures: 30 s, 2 min, 10 min, 30 min.</summary>
     public Func<int, TimeSpan> Backoff { get; init; } = attempts => attempts switch
     { <= 1 => TimeSpan.FromSeconds(30), 2 => TimeSpan.FromMinutes(2), 3 => TimeSpan.FromMinutes(10), _ => TimeSpan.FromMinutes(30) };
@@ -157,6 +179,7 @@ public sealed class NotificationHub : IAsyncDisposable
     /// </summary>
     public Task ProcessAsync()
     {
+        if (AccessReady is { } ready && !ready()) return Task.CompletedTask;
         var now = _clock();
         var (targets, listed) = Targets();
         var users = Recipients();
@@ -334,15 +357,29 @@ public sealed class NotificationHub : IAsyncDisposable
         try { admins = _admins?.Invoke() ?? []; }
         catch (Exception error) when (error is not OutOfMemoryException) { Log("The accounts could not be read for notifications: " + _privacy.Text(error.Message)); }
         var users = admins.Concat(Preferences.SavedUsers().Where(user => _admins is null || !user.StartsWith("account:", StringComparison.Ordinal) || admins.Contains(user)))
-            .Distinct(StringComparer.Ordinal).ToArray();
+            .Distinct(StringComparer.Ordinal).Where(user => MayReceive is null || MayReceive(user)).ToArray();
         return users.Length > 0 ? users : [DefaultUser];
     }
 
-    /// <summary>The last sent, retried and failed messages, newest first. Texts were scrubbed when they were recorded.</summary>
-    public JsonArray History()
+    /// <summary>
+    /// The last sent, retried and failed messages, newest first. Texts were scrubbed when they were recorded.
+    /// 0.6.1 (audit p11b): only the rows of instance-wide channels and of <paramref name="user"/>'s own devices; a
+    /// row of another user's device (its name, that it exists) is not shown, and the stored user is never returned.
+    /// </summary>
+    public JsonArray History(string? user)
     {
-        lock (_gate) return new JsonArray(_history.Reverse().Select(row => (JsonNode?)row.DeepClone()).ToArray());
+        lock (_gate)
+            return new JsonArray(_history.Reverse().Where(row => RowUser(row) is { } owner && (owner.Length == 0 || owner == user)).Select(row =>
+            {
+                var copy = (JsonObject)row.DeepClone(); copy.Remove("user");
+                return (JsonNode?)copy;
+            }).ToArray());
     }
+
+    /// <summary>The user a history row belongs to, "" for an instance-wide channel; null for a per-user row that names nobody (never shown).</summary>
+    private static string? RowUser(JsonObject row) => row["user"] is JsonValue value && value.TryGetValue<string>(out var user) ? user
+        : _perUserTypes.Contains(Text(row, "type")) ? null : "";
+    private static readonly string[] _perUserTypes = [Push.WebPushChannel.ChannelType];
 
     /// <summary>Counts for the Notifications tab: waiting messages, open groups and dropped ones not yet reported.</summary>
     public JsonObject Status()
@@ -357,6 +394,7 @@ public sealed class NotificationHub : IAsyncDisposable
         {
             ["at"] = Stamp(at), ["status"] = status, ["kind"] = message.Kind, ["title"] = message.Title, ["channel"] = target.Label, ["type"] = target.Type,
             ["items"] = message.Items.Count, ["count"] = message.Items.Sum(item => item.Count), ["attempts"] = attempts, ["error"] = error, ["test"] = message.Test,
+            ["user"] = target.User ?? "",
         });
         while (_history.Count > HistoryLimit) _history.RemoveFirst();
         _historyDirty = true;

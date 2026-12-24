@@ -8017,7 +8017,7 @@
     "/api/v1/notifications/history": {
       "get": {
         "operationId": "getNotificationHistory",
-        "summary": "The last 100 notification sends, newest first: at, status (sent, retry, failed), kind, title, channel label and type, attempts and a scrubbed error; plus the queue counts.",
+        "summary": "The last notification sends, newest first: at, status (sent, retry, failed), kind, title, channel label and type, attempts and a scrubbed error; plus the queue counts. Sends to push devices are listed for the caller\u0027s own devices only.",
         "responses": {
           "200": {
             "description": "Success",
@@ -8109,7 +8109,7 @@
     "/api/v1/notifications/test": {
       "post": {
         "operationId": "sendTestNotification",
-        "summary": "Send a test notification now: {channel?}. Without channel it goes to every enabled channel. It skips grouping, quiet hours and the queue, and the answer says per channel whether it was accepted.",
+        "summary": "Send a test notification now: {channel?}. Without channel it goes to every enabled channel. It skips grouping, quiet hours and the queue, and the answer says per channel whether it was accepted. At most one test every few seconds per user (429).",
         "requestBody": {
           "required": true,
           "content": {
@@ -8162,6 +8162,16 @@
             }
           },
           "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "429": {
             "description": "Error",
             "content": {
               "application/json": {
@@ -8484,7 +8494,7 @@
     "/api/v1/push": {
       "get": {
         "operationId": "getPush",
-        "summary": "Push to this user\u0027s devices: whether push is on (PUSH_ENABLED), the public key a browser subscribes with, your devices (id, short name, when added, last send, last problem), your choice to hide details on the lock screen, and whether the public address allows install and push (https). No device address or key is returned.",
+        "summary": "Push to this user\u0027s devices: whether push is on (PUSH_ENABLED), the public key a browser subscribes with, profile (an opaque tag of the signed-in user), your devices (id, short name, when added, last send, last problem), your choice to hide details on the lock screen, and whether the public address allows install and push (https). No device address or key is returned.",
         "responses": {
           "200": {
             "description": "Success",
@@ -8497,6 +8507,108 @@
             }
           },
           "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/push/devices": {
+      "get": {
+        "operationId": "getAllPushDevices",
+        "summary": "Owner only: the push devices of every user, as {devices: [{ref, user, name, created, last_sent, receiving}]}. user is the account or sign-in name, name the short device name; receiving is false while the user is not a current admin. No device address, key or profile key is returned.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/push/devices/{deviceRef}": {
+      "delete": {
+        "operationId": "revokePushDevice",
+        "summary": "Owner only: revoke one push device of any user by its ref from the list. It gets no more notifications until its user enables it again.",
+        "parameters": [
+          {
+            "name": "deviceRef",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "404": {
             "description": "Error",
             "content": {
               "application/json": {
@@ -8586,7 +8698,7 @@
     "/api/v1/push/subscriptions": {
       "post": {
         "operationId": "addPushSubscription",
-        "summary": "Add or refresh this browser as one of your push devices: {endpoint, keys: {p256dh, auth}} exactly as the browser\u0027s PushSubscription gives them. The endpoint must be an https address at a push service; the device is named from the User-Agent (for example \u0022Chrome on Android\u0022). Answers the overview plus device, the id of this one.",
+        "summary": "Add or refresh this browser as one of your push devices: {endpoint, keys: {p256dh, auth}} exactly as the browser\u0027s PushSubscription gives them. The endpoint must be an https address at a browser\u0027s push service (Chrome, Firefox, Edge, Safari), anything else answers 400; the device is named from the User-Agent (for example \u0022Chrome on Android\u0022). Answers the overview plus device, the id of this one.",
         "requestBody": {
           "required": true,
           "content": {

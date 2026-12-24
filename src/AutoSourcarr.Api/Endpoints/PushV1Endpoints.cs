@@ -17,6 +17,8 @@ public sealed class PushV1Services
     public required NotificationHub Hub { get; init; }
     /// <summary>AUTOSOURCARR_PUBLIC_URL as it is in force.</summary>
     public required Func<string> PublicAddress { get; init; }
+    /// <summary>0.6.1 (audit p11b): the name to show for a profile in the owner's list of all devices (an account's name; the sign-in portal's user name).</summary>
+    public Func<string, string>? UserName { get; init; }
 }
 
 /// <summary>
@@ -25,6 +27,8 @@ public sealed class PushV1Services
 /// (the default of the access policy for /api/). A caller lists, adds and removes only their own devices: the
 /// profile is the one of the request, never a name from the body. No answer carries a subscription's address or
 /// keys, and the VAPID private key never leaves the server.
+/// 0.6.1 (audit p11b): a device is tied to the sign-in that enabled it, and the owner alone can list every user's
+/// devices (user name and device name, nothing else) and revoke one.
 /// </summary>
 internal static class PushV1Endpoints
 {
@@ -51,10 +55,13 @@ internal static class PushV1Endpoints
                 context.Response.Headers.CacheControl = "no-store";
                 if (api.Push is not { } services) return Unavailable();
                 if (UiPreferencesV1Endpoints.Resolve(context, api.Settings()) is not { } profile) return Problem(403, NoProfile);
-                return Answer(Overview(services, profile.Key));
+                var answer = Overview(services, profile.Key);
+                // The owner's page also offers the list of every user's devices (GET /push/devices).
+                answer["all_devices"] = Security.AccessControlMiddleware.CallerOf(context).Role == Core.Accounts.Role.Owner;
+                return Answer(answer);
             }))
             .WithName("getPush")
-            .WithSummary("Push to this user's devices: whether push is on (PUSH_ENABLED), the public key a browser subscribes with, your devices (id, short name, when added, last send, last problem), your choice to hide details on the lock screen, and whether the public address allows install and push (https). No device address or key is returned.")
+            .WithSummary("Push to this user's devices: whether push is on (PUSH_ENABLED), the public key a browser subscribes with, profile (an opaque tag of the signed-in user), your devices (id, short name, when added, last send, last problem), your choice to hide details on the lock screen, and whether the public address allows install and push (https). No device address or key is returned.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status403Forbidden)
             .Produces<ProblemResponse>(StatusCodes.Status503ServiceUnavailable);
@@ -72,7 +79,7 @@ internal static class PushV1Endpoints
                 try
                 {
                     device = services.Channel.Subscriptions.Add(profile.Key, Text(body, "endpoint"), Text(keys, "p256dh"), Text(keys, "auth"),
-                        PushSubscriptions.DeviceName(context.Request.Headers.UserAgent.ToString()), DateTimeOffset.UtcNow);
+                        PushSubscriptions.DeviceName(context.Request.Headers.UserAgent.ToString()), DateTimeOffset.UtcNow, services.Channel.Access?.Session(profile.Key) ?? 0);
                     // Whose choices count is the admin accounts plus everyone who saved choices. A user without an account
                     // (external sign-in) who never saved any would get nothing, not even the urgent kinds that are on by
                     // default: saving their (unchanged, default) choices makes them a recipient.
@@ -88,7 +95,7 @@ internal static class PushV1Endpoints
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("addPushSubscription")
-            .WithSummary("Add or refresh this browser as one of your push devices: {endpoint, keys: {p256dh, auth}} exactly as the browser's PushSubscription gives them. The endpoint must be an https address at a push service; the device is named from the User-Agent (for example \"Chrome on Android\"). Answers the overview plus device, the id of this one.")
+            .WithSummary("Add or refresh this browser as one of your push devices: {endpoint, keys: {p256dh, auth}} exactly as the browser's PushSubscription gives them. The endpoint must be an https address at a browser's push service (Chrome, Firefox, Edge, Safari), anything else answers 400; the device is named from the User-Agent (for example \"Chrome on Android\"). Answers the overview plus device, the id of this one.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status403Forbidden)
@@ -135,11 +142,66 @@ internal static class PushV1Endpoints
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status403Forbidden)
             .Produces<ProblemResponse>(StatusCodes.Status503ServiceUnavailable);
+
+        group.MapGet("/push/devices", (Func<HttpContext, IResult>)(context =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                if (api.Push is not { } services) return Unavailable();
+                if (Security.AccessControlMiddleware.CallerOf(context).Role != Core.Accounts.Role.Owner) return Problem(403, OwnerOnly);
+                return Answer(AllDevices(services));
+            }))
+            .WithName("getAllPushDevices")
+            .WithSummary("Owner only: the push devices of every user, as {devices: [{ref, user, name, created, last_sent, receiving}]}. user is the account or sign-in name, name the short device name; receiving is false while the user is not a current admin. No device address, key or profile key is returned.")
+            .Produces<JsonObject>(StatusCodes.Status200OK)
+            .Produces<ProblemResponse>(StatusCodes.Status403Forbidden)
+            .Produces<ProblemResponse>(StatusCodes.Status503ServiceUnavailable);
+
+        group.MapDelete("/push/devices/{deviceRef}", (Func<HttpContext, IResult>)(context =>
+            {
+                if (api.Push is not { } services) return Unavailable();
+                if (Security.AccessControlMiddleware.CallerOf(context).Role != Core.Accounts.Role.Owner) return Problem(403, OwnerOnly);
+                var wanted = context.Request.RouteValues["deviceRef"]?.ToString() ?? "";
+                try
+                {
+                    var found = services.Channel.Subscriptions.All().FirstOrDefault(item => DeviceRef(item.User, item.Device) == wanted);
+                    if (found.Device is null || !services.Channel.Subscriptions.Remove(found.User, found.Device.Id)) return Problem(404, "No such device.");
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return Problem(500, "The device could not be removed (" + error.GetType().Name + ")."); }
+                services.Hub.InvalidateTargets();
+                return Answer(AllDevices(services));
+            }))
+            .WithName("revokePushDevice")
+            .WithSummary("Owner only: revoke one push device of any user by its ref from the list. It gets no more notifications until its user enables it again.")
+            .Produces<JsonObject>(StatusCodes.Status200OK)
+            .Produces<ProblemResponse>(StatusCodes.Status403Forbidden)
+            .Produces<ProblemResponse>(StatusCodes.Status404NotFound)
+            .Produces<ProblemResponse>(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    private const string OwnerOnly = "Only the owner sees and revokes the devices of other users.";
+
+    private static string DeviceRef(string user, PushDevice device) => PushSubscriptions.UserTag(user) + "-" + device.Id;
+
+    /// <summary>Every user's devices for the owner: who and which device, never an address, a key or the profile key.</summary>
+    internal static JsonObject AllDevices(PushV1Services services)
+    {
+        var channel = services.Channel;
+        string Name(string user) => services.UserName?.Invoke(user) is { Length: > 0 } name ? name : user.Contains(':', StringComparison.Ordinal) && !NotificationAccess.IsAccount(user) ? user[(user.IndexOf(':') + 1)..] : "Unknown user";
+        return new JsonObject
+        {
+            ["devices"] = new JsonArray(channel.Subscriptions.All().Select(found => (JsonNode?)new JsonObject
+            {
+                ["ref"] = DeviceRef(found.User, found.Device), ["user"] = Name(found.User), ["name"] = found.Device.Name, ["created"] = Stamp(found.Device.Created),
+                ["last_sent"] = found.Device.LastSent is { } sent ? Stamp(sent) : null, ["receiving"] = channel.Access?.MayReceive(found.User) ?? true,
+            }).ToArray()),
+        };
     }
 
     internal static JsonObject Overview(PushV1Services services, string user)
     {
         var channel = services.Channel;
+        // What may not stay goes before the list is read (a device of a sign-in that has ended, a refused address).
+        if (channel.Enabled) channel.Sweep();
         string key = "", keyProblem = "";
         // The keys are made on first use; without a usable config.key the tab says so instead of failing.
         try { if (channel.Enabled) key = channel.Keys.PublicKey(); }
@@ -149,6 +211,9 @@ internal static class PushV1Endpoints
         {
             ["enabled"] = channel.Enabled, ["public_key"] = key, ["key_problem"] = keyProblem,
             ["hide_details"] = channel.Subscriptions.HideDetails(user), ["channel"] = WebPushChannel.Choice,
+            // A tag of the signed-in profile (not its name): the page notes it with a device it enabled, so another
+            // user who signs in on the same browser does not take that device over without asking.
+            ["profile"] = PushSubscriptions.UserTag(user),
             ["max_devices"] = PushSubscriptions.MaxDevicesPerUser,
             ["devices"] = new JsonArray(channel.Subscriptions.Devices(user).Select(device => (JsonNode?)new JsonObject
             {

@@ -114,8 +114,8 @@ public static class NotificationChannelTests
             rig.Now += TimeSpan.FromSeconds(1);
             NotificationHubTests.Run(hub.ProcessAsync());
             Check.Equal(2, seen.Count);
-            Check.Equal("sent", hub.History()[0]!["status"]!.GetValue<string>());
-            Check.Equal("My discord", hub.History()[0]!["channel"]!.GetValue<string>());
+            Check.Equal("sent", hub.History(null)[0]!["status"]!.GetValue<string>());
+            Check.Equal("My discord", hub.History(null)[0]!["channel"]!.GetValue<string>());
         });
 
         suite.Add("notification webhook: stable JSON body, the secret header, and a signature that verifies", () =>
@@ -374,6 +374,9 @@ public static class NotificationChannelTests
             var results = test["results"]!.AsArray().ToDictionary(row => row!["channel"]!.GetValue<string>(), row => row!.AsObject());
             Check.True(!results[discord]["ok"]!.GetValue<bool>() && results[webhook]["ok"]!.GetValue<bool>(), test.ToJsonString());
             Check.Equal(HttpStatusCode.NotFound, Send(HttpMethod.Post, "/test", new JsonObject { ["channel"] = "nope" }).Status);
+            // 0.6.1 (audit p11b): one press every few seconds per user.
+            Check.Equal(HttpStatusCode.TooManyRequests, Send(HttpMethod.Post, "/test", new JsonObject { ["channel"] = webhook }).Status);
+            rig.Now += TimeSpan.FromSeconds(5);
             Check.Equal(1, Send(HttpMethod.Post, "/test", new JsonObject { ["channel"] = webhook }).Body["results"]!.AsArray().Count);
 
             // A queued message whose text carries secrets, and a failing channel that echoes its address.

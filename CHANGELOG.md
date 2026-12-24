@@ -40,7 +40,8 @@
   email: enable them per device under Settings > Notifications > "This device". They are per user, hide details on
   the lock screen until you switch that off, and can be turned off for the whole instance with
   `PUSH_ENABLED=false`. The server needs outbound HTTPS to the browser makers' push services; no new reverse-proxy
-  rule is needed.
+  rule is needed. Push goes only to those push services and only to people who are admins right now; signing out or
+  changing your password ends it on that account's devices, and the owner can see and revoke every user's devices.
 - **Current extensions open titles and chapters again.** Extensions rebuilt upstream on 22 December use new parts
   of the extension API; with 0.6.0 they listed titles but failed on details with "needs a newer AutoSourcarr". The
   source host now has those parts. It also records whether a source marks a chapter as locked or scheduled; the

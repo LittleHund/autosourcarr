@@ -84,6 +84,13 @@ const AutoSourcarrNotifications = (() => {
       status: device.last_error ? 'Last problem: ' + device.last_error : device.last_sent ? 'Last sent ' : 'Nothing sent yet', sent: device.last_error ? '' : device.last_sent || '',
     }));
   }
+  /* 0.6.1: every user's devices, for the owner only: who, which device, and whether it still receives. */
+  function allPushDevices(answer) {
+    return (answer?.devices || []).map(device => ({
+      ref: String(device.ref || ''), user: String(device.user || 'Unknown user'), name: String(device.name || 'Device'), added: device.created || '',
+      status: device.receiving === false ? 'Not receiving: this user is not an admin now' : device.last_sent ? 'Last sent ' : 'Nothing sent yet', sent: device.receiving === false ? '' : device.last_sent || '',
+    }));
+  }
   function pushTestSummary(answer) {
     const results = answer?.results || [];
     if (!results.length) return 'None of your devices is enabled yet.';
@@ -91,7 +98,7 @@ const AutoSourcarrNotifications = (() => {
     return `${sent} of ${results.length} device${results.length === 1 ? '' : 's'} accepted the test.` + (sent ? ' It should appear within a few seconds; if it does not, check that notifications are allowed for the browser or app in the device settings.' : '') +
       results.filter(result => !result.ok).map(result => ` ${result.label}: ${result.message || 'failed'}`).join('');
   }
-  return { typeLabel, statusLabel, validTime, rows, quietState, quietValue, collect, summary, quietNote, historyRow, testSummary, channelHead, pushDevices, pushTestSummary };
+  return { typeLabel, statusLabel, validTime, rows, quietState, quietValue, collect, summary, quietNote, historyRow, testSummary, channelHead, pushDevices, allPushDevices, pushTestSummary };
 })();
 if (typeof module === 'object' && module.exports) module.exports = AutoSourcarrNotifications;
 
@@ -184,18 +191,48 @@ if (typeof document !== 'undefined') (() => {
         devices.map(row => `<tr><td>${text(row.name)}${row.here ? ' <span class="muted">(this device)</span>' : ''}</td><td>${text(row.added ? new Date(row.added).toLocaleDateString() : '')}</td><td>${text(row.status + (row.sent ? new Date(row.sent).toLocaleString() : ''))}</td>` +
           `<td><button type="button" data-push-remove="${text(row.id)}" aria-label="${text('Remove ' + row.name)}">Remove</button></td></tr>`).join('') + '</tbody></table></div>'
       : (push?.enabled ? '<p class="muted">None of your devices gets push notifications yet.</p>' : '');
+    renderAllDevices();
+  }
+  /* The owner's list of every user's devices (0.6.1): shown to the owner only, the server refuses anyone else. */
+  function renderAllDevices() {
+    const box = $('pushAllDevices');
+    if (!box) return;
+    if (!state.pushOwner) { box.hidden = true; return; }
+    const rows = logic.allPushDevices(state.pushAll);
+    box.hidden = false;
+    box.innerHTML = '<h4>Devices of all users</h4><p class="muted">Only you, the owner, see this list. Revoke a device to stop its notifications; its user can enable it again while they are an admin.</p>' + (rows.length
+      ? `<div class="riTableScroll"><table class="dataTable"><thead><tr><th scope="col">User</th><th scope="col">Device</th><th scope="col">Added</th><th scope="col">Status</th><th scope="col"></th></tr></thead><tbody>` +
+        rows.map(row => `<tr><td>${text(row.user)}</td><td>${text(row.name)}</td><td>${text(row.added ? new Date(row.added).toLocaleDateString() : '')}</td><td>${text(row.status + (row.sent ? new Date(row.sent).toLocaleString() : ''))}</td>` +
+          `<td><button type="button" data-push-revoke="${text(row.ref)}" aria-label="${text('Revoke ' + row.name + ' of ' + row.user)}">Revoke</button></td></tr>`).join('') + '</tbody></table></div>'
+      : '<p class="muted">No user has a push device.</p>');
+    box.onclick = event => { const ref = event.target?.closest?.('[data-push-revoke]')?.dataset.pushRevoke; if (ref) revokePushDevice(ref); };
+  }
+  async function loadAllDevices() {
+    if (!state.pushOwner) return;
+    try { state.pushAll = await pushRequest('/devices', { suppressClientError: true }); } catch (_) { state.pushAll = { devices: [] }; }
+    renderAllDevices();
+  }
+  function revokePushDevice(ref) {
+    return pushBusy(async () => {
+      pushNote('');
+      state.pushAll = await pushRequest('/devices/' + encodeURIComponent(ref), { method: 'DELETE' });
+      toast('The device was revoked.');
+      await loadPush(); await loadNotificationsPane(true, false);
+    });
   }
   function pushNote(message) { const note = $('pushResult'); note.hidden = !message; note.textContent = message || ''; }
   async function loadPush() {
     if (!$('notificationsPushPanel')) return;
     try {
       state.push = await pushRequest('', { suppressClientError: true });
+      state.pushOwner = state.push?.all_devices === true;
       const subscription = await install()?.currentSubscription?.();
       state.pushDevice = subscription ? await install().deviceId(subscription.endpoint) : '';
       // PUSH_ENABLED was switched off: this browser lets go of its worker and subscription too.
       if (state.push.enabled === false && subscription) { await install().unsubscribe(); await install().removeWorker(); state.pushDevice = ''; }
     } catch (error) { state.push = { enabled: false, devices: [], key_problem: '' }; $('pushState').textContent = 'Unable to load push: ' + error.message; return; }
     renderPush();
+    loadAllDevices();
   }
   async function pushBusy(work) {
     if (state.pushBusy) return;
@@ -215,6 +252,7 @@ if (typeof document !== 'undefined') (() => {
       const subscription = await install().subscribe(state.push.public_key);
       state.push = await pushRequest('/subscriptions', { method: 'POST', body: JSON.stringify(subscription.toJSON()) });
       state.pushDevice = state.push.device || await install().deviceId(subscription.endpoint);
+      install().markSynced?.(state.push.profile, state.pushDevice); // who enabled this browser: another user here does not inherit it
       toast('This device now gets your notifications.');
       await loadNotificationsPane(true, false); // the column "Push" appears in the table above
     });

@@ -650,7 +650,7 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 <div class="toolbar wrap"><button class="goodAction" id="pushEnable" type="button" hidden>Enable notifications on this device</button><button id="pushDisable" type="button" hidden>Stop on this device</button><button id="pushTest" type="button" disabled>Send a test to my devices</button>
 <label class="connectionSwitch" title="On: a notification shows only what kind of event it is. Off: it also shows the message text, which can be read on a locked screen."><input id="pushHideDetails" type="checkbox" checked/><span>Hide details on the lock screen</span></label></div>
 <p class="notice" id="pushResult" role="status" aria-live="polite" hidden></p>
-<div id="pushDevices" data-testid="notification-push-devices"></div></section>
+<div id="pushDevices" data-testid="notification-push-devices"></div><div id="pushAllDevices" data-testid="notification-push-all-devices" hidden></div></section>
 <section class="statusPanel" aria-labelledby="notificationsQuietTitle"><h3 id="notificationsQuietTitle">Quiet hours</h3><p class="muted">During quiet hours only urgent messages are sent. The others wait and arrive as one message when the quiet hours end.</p>
 <div class="toolbar wrap"><label>Quiet hours<select id="notificationsQuietMode"><option value="default">Use the instance default</option><option value="off">None</option><option value="custom">My own times</option></select></label>
 <span id="notificationsQuietTimes" hidden><label>From<input id="notificationsQuietStart" type="time" value="22:00"/></label> <label>Until<input id="notificationsQuietEnd" type="time" value="07:00"/></label></span></div>

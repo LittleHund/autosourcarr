@@ -76,6 +76,8 @@ internal static class NotificationsV1Endpoints
                     return Problem(400, "channel must be the id of one of your channels, or left out for all of them.");
                 if (!services.Options().Enabled) return Problem(409, "Notifications are switched off (NOTIFICATIONS_ENABLED).");
                 if (channel is not null && services.Hub.TargetsFor(profile.Key).All(target => target.Choice != channel)) return Problem(404, "No such channel.");
+                // 0.6.1 (audit p11b): the button sends at once, past the queue; it is not a way to flood a channel.
+                if (!services.Hub.TryStartTest(profile.Key)) return Problem(429, "A test was sent a moment ago. Wait a few seconds and try again.");
                 var results = await services.Hub.SendTestAsync(profile.Key, channel, context.RequestAborted).ConfigureAwait(false);
                 return Answer(new JsonObject
                 {
@@ -85,27 +87,29 @@ internal static class NotificationsV1Endpoints
                         ["channel"] = result.Target.Choice, ["label"] = result.Target.Label, ["type"] = result.Target.Type, ["ok"] = result.Result.Ok,
                         ["message"] = result.Result.Ok ? "Sent." : result.Result.Error,
                     }).ToArray()),
-                    ["history"] = services.Hub.History(),
+                    ["history"] = services.Hub.History(profile.Key),
                 });
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("sendTestNotification")
-            .WithSummary("Send a test notification now: {channel?}. Without channel it goes to every enabled channel. It skips grouping, quiet hours and the queue, and the answer says per channel whether it was accepted.")
+            .WithSummary("Send a test notification now: {channel?}. Without channel it goes to every enabled channel. It skips grouping, quiet hours and the queue, and the answer says per channel whether it was accepted. At most one test every few seconds per user (429).")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status403Forbidden)
             .Produces<ProblemResponse>(StatusCodes.Status404NotFound)
             .Produces<ProblemResponse>(StatusCodes.Status409Conflict)
+            .Produces<ProblemResponse>(StatusCodes.Status429TooManyRequests)
             .Produces<ProblemResponse>(StatusCodes.Status503ServiceUnavailable);
 
         group.MapGet("/notifications/history", (Func<HttpContext, IResult>)(context =>
             {
                 context.Response.Headers.CacheControl = "no-store";
                 if (api.Notifications is not { } services) return Unavailable();
-                return Answer(new JsonObject { ["items"] = services.Hub.History(), ["status"] = services.Hub.Status() });
+                // A caller without a profile (a script key) sees the instance-wide channels only.
+                return Answer(new JsonObject { ["items"] = services.Hub.History(UiPreferencesV1Endpoints.Resolve(context, api.Settings())?.Key), ["status"] = services.Hub.Status() });
             }))
             .WithName("getNotificationHistory")
-            .WithSummary("The last 100 notification sends, newest first: at, status (sent, retry, failed), kind, title, channel label and type, attempts and a scrubbed error; plus the queue counts.")
+            .WithSummary("The last notification sends, newest first: at, status (sent, retry, failed), kind, title, channel label and type, attempts and a scrubbed error; plus the queue counts. Sends to push devices are listed for the caller's own devices only.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status503ServiceUnavailable);
     }
@@ -135,7 +139,7 @@ internal static class NotificationsV1Endpoints
             ["effective"] = effective,
             ["quiet_hours_in_force"] = quiet?.ToString() ?? "",
             ["status"] = hub.Status(),
-            ["history"] = hub.History(),
+            ["history"] = hub.History(user),
         };
     }
 }

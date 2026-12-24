@@ -90,7 +90,23 @@
   /* Only a path of this app: "/#/activity". Anything else opens the start page. */
   function appPath(value){
     const path=typeof value==='string'?value:'';
-    return path.startsWith('/')&&!path.startsWith('//')&&!path.includes('\\')&&path.length<=512?path:'/';
+    // A browser drops tabs and line breaks from an address ("/<tab>/host" would become "//host"): refused, and the
+    // result must still be on one origin after the browser's own parsing.
+    if(!path.startsWith('/')||path.startsWith('//')||path.includes('\\')||path.length>512||/[\u0000-\u0020\u007f]/.test(path))return '/';
+    try{const base='https://app.invalid',url=new URL(path,base);return url.origin===base?url.pathname+url.search+url.hash:'/';}catch(_){return '/';}
+  }
+  /* What to do with a push subscription this browser still has, when the app starts. The note kept with it is
+     "<profile>:<device id>:<day>": who enabled it here (an opaque tag from the server), which device, when last told.
+     - "foreign": enabled by someone else in this browser, or nobody knows by whom: it is ended here, the user who is
+       signed in now does not inherit it;
+     - "removed": the server no longer has the device (signed out, revoked by the owner, new password): ended here too,
+       so it shows as "not enabled" and can be enabled again;
+     - "fresh": told today; "send": tell the server what the browser has now (once a day, or the address changed). */
+  function syncDecision(last,profile,id,day,listed){
+    const parts=String(last||'').split(':');
+    if(!profile||parts.length!==3||parts[0]!==profile)return 'foreign';
+    if(!(listed||[]).includes(parts[1]))return 'removed';
+    return parts[1]===id&&parts[2]===day?'fresh':'send';
   }
   /* The id the server gives a device: the first 16 hex digits of the SHA-256 of its push address. */
   async function deviceId(endpoint){
@@ -98,7 +114,7 @@
     return [...new Uint8Array(digest)].map(value=>value.toString(16).padStart(2,'0')).join('').slice(0,16);
   }
 
-  const logic={WORKER,platform,isStandalone,httpsCheck,installView,pushView,keyBytes,sameKey,appPath,deviceId,loopbackHost};
+  const logic={WORKER,platform,isStandalone,httpsCheck,installView,pushView,keyBytes,sameKey,appPath,deviceId,loopbackHost,syncDecision};
   if(typeof module==='object'&&module.exports){module.exports=logic;if(typeof document==='undefined')return;}
 
   /* ---- the page ---- */
@@ -145,25 +161,46 @@
     try{await subscription.unsubscribe();}catch(_){/* the server entry is removed anyway */}
     return endpoint;
   }
+  const SYNCED='autosourcarr.push.synced',today=()=>new Date().toISOString().slice(0,10);
+  const readSynced=()=>{try{return global.localStorage?.getItem(SYNCED)||'';}catch(_){return '';}};
+  const writeSynced=value=>{try{if(value)global.localStorage?.setItem(SYNCED,value);else global.localStorage?.removeItem(SYNCED);}catch(_){/* private mode */}};
+  /* Called when this browser was enabled for the signed-in user (profile: the tag in the push overview). */
+  function markSynced(profile,id){if(profile&&id)writeSynced(`${profile}:${id}:${today()}`);}
+  const quiet={noMutationRefresh:true,suppressClientError:true,timeoutMs:15000};
   /* A browser may replace a subscription on its own (new address, same permission). Once a day, and whenever the
-     address changed, an enabled device tells the server what it has now, so it keeps receiving. Quiet on failure. */
+     address changed, an enabled device tells the server what it has now, so it keeps receiving. A subscription that
+     another user of this browser enabled, or that the server no longer has, is ended instead. Quiet on failure. */
   async function refreshSubscription(){
     try{
-      if(!global.isSecureContext||global.Notification?.permission!=='granted'||typeof global.api!=='function')return;
+      if(!global.isSecureContext||typeof global.api!=='function')return;
       const subscription=await currentSubscription();
       if(!subscription)return;
-      const id=await deviceId(subscription.endpoint),stamp=`${id}:${new Date().toISOString().slice(0,10)}`;
-      let last='';try{last=global.localStorage?.getItem('autosourcarr.push.synced')||'';}catch(_){last='';}
-      if(last===stamp)return;
-      const answer=await global.api('/api/v1/push/subscriptions',{method:'POST',body:JSON.stringify(subscription.toJSON()),noMutationRefresh:true,suppressClientError:true,timeoutMs:15000});
-      if(answer?.enabled===false){await removeWorker();return;}
-      if(answer?.public_key&&!sameKey(subscription.options?.applicationServerKey,answer.public_key)){
-        const renewed=await subscribe(answer.public_key);
-        await global.api('/api/v1/push/subscriptions',{method:'POST',body:JSON.stringify(renewed.toJSON()),noMutationRefresh:true,suppressClientError:true,timeoutMs:15000});
-        if(id!==await deviceId(renewed.endpoint))await global.api('/api/v1/push/subscriptions/'+encodeURIComponent(id),{method:'DELETE',noMutationRefresh:true,suppressClientError:true,timeoutMs:15000}).catch(()=>{});
-      }
-      try{global.localStorage?.setItem('autosourcarr.push.synced',stamp);}catch(_){/* private mode */}
+      const overview=await global.api('/api/v1/push',{...quiet,cache:'no-store'});
+      if(overview?.enabled===false){await removeWorker();return;}
+      const profile=String(overview?.profile||'');if(!profile)return;
+      const id=await deviceId(subscription.endpoint),last=readSynced();
+      const decision=syncDecision(last,profile,id,today(),(overview.devices||[]).map(device=>device.id));
+      if(decision==='fresh')return;
+      if(decision!=='send'){try{await subscription.unsubscribe();}catch(_){/* gone already */}writeSynced('');return;}
+      let current=subscription;
+      if(overview.public_key&&!sameKey(subscription.options?.applicationServerKey,overview.public_key))current=await subscribe(overview.public_key);
+      await global.api('/api/v1/push/subscriptions',{...quiet,method:'POST',body:JSON.stringify(current.toJSON())});
+      const now=await deviceId(current.endpoint),before=last.split(':')[1];
+      if(before&&before!==now)await global.api('/api/v1/push/subscriptions/'+encodeURIComponent(before),{...quiet,method:'DELETE'}).catch(()=>{});
+      markSynced(profile,now);
     }catch(_){/* not an admin, offline, or push switched off: nothing to keep in step */}
+  }
+  /* Before signing out: this browser stops receiving and the server forgets the device, so a shared computer does
+     not keep showing the notifications of whoever signed out. Never stops the sign-out itself. */
+  async function signOutDevice(){
+    try{
+      const subscription=await currentSubscription();
+      writeSynced('');
+      if(!subscription)return;
+      const id=await deviceId(subscription.endpoint);
+      try{await subscription.unsubscribe();}catch(_){/* the server entry is removed anyway */}
+      if(typeof global.api==='function')await global.api('/api/v1/push/subscriptions/'+encodeURIComponent(id),{...quiet,method:'DELETE',timeoutMs:5000}).catch(()=>{});
+    }catch(_){/* signing out goes on */}
   }
 
   function render(){
@@ -202,7 +239,7 @@
     else global.location.assign(path);
   }
 
-  global.AutoSourcarrInstall={...logic,supported,here,registration,registerWorker,removeWorker,currentSubscription,subscribe,unsubscribe,refreshSubscription,render,loadPublicAddress};
+  global.AutoSourcarrInstall={...logic,supported,here,registration,registerWorker,removeWorker,currentSubscription,subscribe,unsubscribe,refreshSubscription,markSynced,signOutDevice,render,loadPublicAddress};
   if(!doc)return;
   // Chrome, Edge and Samsung Internet announce that the app can be installed; the offer is kept for the button.
   global.addEventListener?.('beforeinstallprompt',event=>{event.preventDefault();state.prompt=event;render();});

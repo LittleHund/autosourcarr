@@ -10,6 +10,10 @@ public sealed record PushDevice(string Id, string Endpoint, string P256dh, strin
 {
     public DateTimeOffset? LastSent { get; init; }
     public string LastError { get; init; } = "";
+    /// <summary>0.6.1 (audit p11b): the sign-in generation of the account that enabled the device (its session epoch; 0
+    /// for a profile without an account). When the account signs out, changes its password or is removed, the epoch
+    /// moves and the device goes: a shared computer does not keep receiving after "Sign out".</summary>
+    public long Session { get; init; }
 }
 
 /// <summary>
@@ -26,6 +30,7 @@ public sealed class PushSubscriptions
     private readonly string? _path;
     private readonly object _gate = new();
     private readonly Dictionary<string, UserDevices> _users = new(StringComparer.Ordinal);
+    private readonly List<(string User, string Name, string Reason)> _refused = [];
 
     public PushSubscriptions(string? directory)
     {
@@ -36,12 +41,37 @@ public sealed class PushSubscriptions
             if (value is not JsonObject row || _users.Count >= MaxUsers) continue;
             var user = new UserDevices { HideDetails = row["hide_details"] is not JsonValue flag || !flag.TryGetValue<bool>(out var hide) || hide };
             foreach (var saved in (row["devices"] as JsonArray ?? []).OfType<JsonObject>())
-                if (user.Devices.Count < MaxDevicesPerUser && Problem(Text(saved, "endpoint"), Text(saved, "p256dh"), Text(saved, "auth")) is null)
-                    user.Devices.Add(new(DeviceId(Text(saved, "endpoint")), Text(saved, "endpoint"), Text(saved, "p256dh"), Text(saved, "auth"), Text(saved, "name"), Time(saved, "created") ?? DateTimeOffset.UnixEpoch)
-                    { LastSent = Time(saved, "last_sent"), LastError = Text(saved, "last_error") });
+            {
+                // 0.6.1 (audit p11b): an entry from before the push-service rule, or typed into the file by hand, is
+                // not kept: it is never sent to, and the next listing says so and writes the file without it.
+                if (Problem(Text(saved, "endpoint"), Text(saved, "p256dh"), Text(saved, "auth")) is { } problem) { if (_refused.Count < 50) _refused.Add((key, DeviceLabel(Text(saved, "name")), problem)); }
+                else if (user.Devices.Count < MaxDevicesPerUser)
+                    user.Devices.Add(new(DeviceId(Text(saved, "endpoint")), Text(saved, "endpoint"), Text(saved, "p256dh"), Text(saved, "auth"), DeviceLabel(Text(saved, "name")), Time(saved, "created") ?? DateTimeOffset.UnixEpoch)
+                    { LastSent = Time(saved, "last_sent"), LastError = Text(saved, "last_error"), Session = saved["session"] is JsonValue number && number.TryGetValue<long>(out var session) ? session : 0 });
+            }
             _users[key] = user;
         }
     }
+
+    /// <summary>The saved devices that were refused when the file was read (once): who, the device's name and why. The file is written without them.</summary>
+    public IReadOnlyList<(string User, string Name, string Reason)> TakeRefused()
+    {
+        lock (_gate)
+        {
+            if (_refused.Count == 0) return [];
+            var refused = _refused.ToArray(); _refused.Clear();
+            try { Write(); } catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
+            return refused;
+        }
+    }
+
+    /// <summary>The users that have a row here (devices or the hide-details choice).</summary>
+    public IReadOnlyList<string> Users() { lock (_gate) return _users.Keys.ToArray(); }
+
+    /// <summary>A short tag of a user for a target id and the owner's device list: it says nothing about the profile key.</summary>
+    public static string UserTag(string user) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("push-user\n" + user)))[..12];
+
+    private static string DeviceLabel(string name) => name.Length > 60 ? name[..60] : name;
 
     /// <summary>Raised after a device was added or removed (the hub forgets its cached targets).</summary>
     public event Action? Changed;
@@ -50,15 +80,12 @@ public sealed class PushSubscriptions
 
     /// <summary>
     /// What is wrong with a subscription a browser sent, or null. The endpoint is chosen by the browser and is always
-    /// at its vendor's push service on the internet: only https, no sign-in part, no IP address and no name without a
-    /// dot, so a made-up subscription cannot point the app at the LAN or at itself.
+    /// at its vendor's push service: only https on the default port at one of <see cref="PushServices.Hosts"/>
+    /// (0.6.1, audit p11b: by name, because any other name could lead into the LAN or to the app itself).
     /// </summary>
     public static string? Problem(string endpoint, string p256dh, string auth)
     {
-        if (endpoint.Length is 0 or > MaxEndpointLength || !Uri.TryCreate(endpoint, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps)
-            return "The push address must be a full https:// address.";
-        if (url.UserInfo.Length > 0 || url.HostNameType != UriHostNameType.Dns || !url.Host.Contains('.', StringComparison.Ordinal) || url.IsLoopback || url.Fragment.Length > 0)
-            return "The push address must be at a push service on the internet.";
+        if (PushServices.Problem(endpoint) is { } address) return address;
         try
         {
             if (WebPushCrypto.Decode(p256dh) is not { Length: WebPushCrypto.PublicKeyLength } key) return "The subscription's public key (p256dh) is not a P-256 key.";
@@ -89,7 +116,7 @@ public sealed class PushSubscriptions
     /// Adds the device to the user, or refreshes it. An endpoint is one browser profile: when another user subscribes
     /// in that same browser the device moves to them, so nobody keeps receiving on a device someone else now uses.
     /// </summary>
-    public PushDevice Add(string user, string endpoint, string p256dh, string auth, string name, DateTimeOffset now)
+    public PushDevice Add(string user, string endpoint, string p256dh, string auth, string name, DateTimeOffset now, long session = 0)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(user);
         if (Problem(endpoint, p256dh, auth) is { } problem) throw new ArgumentException(problem);
@@ -101,7 +128,7 @@ public sealed class PushSubscriptions
             var before = own.Devices.FirstOrDefault(item => item.Id == id);
             if (before is null && own.Devices.Count >= MaxDevicesPerUser) throw new ArgumentException("You already have " + MaxDevicesPerUser.ToString(CultureInfo.InvariantCulture) + " devices. Remove one first.");
             foreach (var other in _users.Values) other.Devices.RemoveAll(item => item.Id == id);
-            device = new(id, endpoint, p256dh, auth, name.Length > 60 ? name[..60] : name, before?.Created ?? now) { LastSent = before?.LastSent };
+            device = new(id, endpoint, p256dh, auth, DeviceLabel(name), before?.Created ?? now) { LastSent = before?.LastSent, Session = session };
             own.Devices.Add(device);
             Write();
         }
@@ -130,6 +157,41 @@ public sealed class PushSubscriptions
             Write();
         }
         Changed?.Invoke();
+    }
+
+    /// <summary>0.6.1 (audit p11b): all devices of one user go (the account was removed, disabled or demoted, or a
+    /// sign-in portal user was seen without admin reach). Their hide-details choice goes too. Returns how many devices.</summary>
+    public int RemoveUser(string user)
+    {
+        int removed;
+        lock (_gate)
+        {
+            if (!_users.Remove(user, out var found)) return 0;
+            removed = found.Devices.Count;
+            Write();
+        }
+        Changed?.Invoke();
+        return removed;
+    }
+
+    /// <summary>0.6.1 (audit p11b): removes the devices whose sign-in generation is not the user's current one (signed
+    /// out, new password). Returns the removed ones.</summary>
+    public IReadOnlyList<(string User, PushDevice Device)> RemoveStale(Func<string, long> session)
+    {
+        var removed = new List<(string, PushDevice)>();
+        lock (_gate)
+        {
+            foreach (var (key, user) in _users)
+            {
+                if (user.Devices.Count == 0) continue;
+                var current = session(key);
+                foreach (var device in user.Devices.Where(device => device.Session != current).ToArray()) { user.Devices.Remove(device); removed.Add((key, device)); }
+            }
+            if (removed.Count == 0) return [];
+            Write();
+        }
+        Changed?.Invoke();
+        return removed;
     }
 
     /// <summary>Every device goes: the VAPID keys were replaced, so no saved subscription can be sent to any more.</summary>
@@ -168,7 +230,7 @@ public sealed class PushSubscriptions
                 ["hide_details"] = user.HideDetails,
                 ["devices"] = new JsonArray(user.Devices.Select(device => (JsonNode?)new JsonObject
                 {
-                    ["endpoint"] = device.Endpoint, ["p256dh"] = device.P256dh, ["auth"] = device.Auth, ["name"] = device.Name, ["created"] = Stamp(device.Created),
+                    ["endpoint"] = device.Endpoint, ["p256dh"] = device.P256dh, ["auth"] = device.Auth, ["name"] = device.Name, ["created"] = Stamp(device.Created), ["session"] = device.Session,
                     ["last_sent"] = device.LastSent is { } sent ? Stamp(sent) : null, ["last_error"] = device.LastError,
                 }).ToArray()),
             };

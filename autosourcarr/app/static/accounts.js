@@ -278,7 +278,7 @@
     $('securityRefresh').onclick = () => loadSecurityPane(true);
     $('securityShowToken').onclick = () => { state.shown = !state.shown; renderToken(); };
     $('securityEventKind').onchange = loadEvents;
-    $('securitySignOut').onclick = async () => { try { await client().logout(); } finally { location.href = '/login'; } };
+    $('securitySignOut').onclick = async () => { try { await globalThis.AutoSourcarrInstall?.signOutDevice?.(); await client().logout(); } finally { location.href = '/login'; } }; // 0.6.1: this device's push ends with the sign-out
     $('securityRegenerateToken').onclick = async () => {
       if (!window.confirm('Replace the admin token? Scripts using the old token stop working at once.')) return;
       try { state.token = (await client().regenerateAdminToken()).admin_token || ''; state.shown = true; renderToken(); } catch (error) { toast(error.message); }

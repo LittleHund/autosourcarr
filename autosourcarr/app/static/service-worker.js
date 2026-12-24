@@ -30,10 +30,13 @@ self.addEventListener('fetch', event => {
   })));
 });
 
-/* Only a path of this app is ever opened: "/..." and never "//host" or a full address. */
+/* Only a path of this app is ever opened: "/..." and never "//host" or a full address. Control characters and
+   spaces are refused too (a browser drops tabs and line breaks from an address, so "/<tab>/host" would become
+   "//host"), and the result must still be on the app's own origin after the browser's own parsing. */
 function appPath(value) {
   const path = typeof value === 'string' ? value : '';
-  return path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') && path.length <= 512 ? path : '/';
+  if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\') || path.length > 512 || /[\u0000-\u0020\u007f]/.test(path)) return '/';
+  try { const base = 'https://app.invalid', url = new URL(path, base); return url.origin === base ? url.pathname + url.search + url.hash : '/'; } catch (_) { return '/'; }
 }
 function shortText(value, fallback, length) {
   const text = typeof value === 'string' ? value.trim() : '';

@@ -17,9 +17,12 @@ internal sealed partial class ApplicationRuntime
     private (long At, bool Enabled, string Address)? _pushOptions;
 
     /// <summary>Called where the hub's channel list is built.</summary>
-    private IReadOnlyList<INotificationChannel> PushChannels(string configurationRoot, string directory)
+    private IReadOnlyList<INotificationChannel> PushChannels(string configurationRoot, string directory, NotificationPreferences preferences)
     {
         var subscriptions = new PushSubscriptions(directory);
+        // 0.6.1 (audit p11b): who may still receive, for every channel (the hub uses the same rule for saved choices).
+        var access = _notificationAccess = new NotificationAccess(directory, NotificationAccountsNow, [.. preferences.SavedUsers(), .. subscriptions.Users()]);
+        access.Revoked += user => { _push?.Revoke(user); _notifications?.InvalidateTargets(); };
         subscriptions.Changed += () => _notifications?.InvalidateTargets();
         var keys = new VapidKeys(configurationRoot, replaced: () =>
         {
@@ -27,12 +30,18 @@ internal sealed partial class ApplicationRuntime
             try { subscriptions.Clear(); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         });
-        _push = new WebPushChannel(subscriptions, keys, () => PushOptions().Enabled, () => PushOptions().Address);
+        _push = new WebPushChannel(subscriptions, keys, () => PushOptions().Enabled, () => PushOptions().Address, access: access,
+            log: line => _logs?.Record("Notifications", line));
         return [_push];
     }
 
     private PushV1Services? PushServices() => _push is { } channel && _notifications is { } hub
-        ? new PushV1Services { Channel = channel, Hub = hub, PublicAddress = () => PushOptions().Address } : null;
+        ? new PushV1Services { Channel = channel, Hub = hub, PublicAddress = () => PushOptions().Address, UserName = NotificationUserName } : null;
+
+    /// <summary>The name shown for a profile in the owner's list of all push devices.</summary>
+    private string NotificationUserName(string user) => NotificationAccess.IsAccount(user)
+        ? _access?.Accounts.Accounts().FirstOrDefault(account => "account:" + account.Id == user)?.Name ?? "Removed account"
+        : user == NotificationHub.DefaultUser ? "Local user" : user[(user.IndexOf(':') + 1)..];
 
     /// <summary>PUSH_ENABLED and the public address as saved (a change applies without a restart), read at most every five seconds.</summary>
     private (bool Enabled, string Address) PushOptions()
