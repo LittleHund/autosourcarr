@@ -71,9 +71,12 @@ public sealed class ReaderCandidatePages(SqliteDatabase database, object sourceW
     public async Task<int> PageCountAsync(long candidateId, CancellationToken cancellationToken)
     {
         var (row, cached) = database.Read(DatabaseFile.Origins, session => (
-            session.Query("SELECT source_manga_id,source_chapter_id,source_chapter_index FROM chapter_candidates WHERE id=$id", ("$id", candidateId)).FirstOrDefault(),
+            session.Query("SELECT source_manga_id,source_chapter_id,source_chapter_index,source_name,content_access,unlock_at FROM chapter_candidates WHERE id=$id", ("$id", candidateId)).FirstOrDefault(),
             Convert.ToInt64(session.Scalar("SELECT COUNT(*) FROM candidate_pages WHERE candidate_id=$id", ("$id", candidateId)), CultureInfo.InvariantCulture)));
         if (row is null) throw new KeyNotFoundException("Chapter candidate not found");
+        // 0.6.1 (hard rule 3): a locked or not yet released chapter is not sampled; no request reaches its source.
+        if (!Chapters.ChapterAccess.Requestable(row.Text("content_access"), row.Integer("unlock_at"), _clock.GetUtcNow()))
+            throw new ChapterLockedException(row.Text("source_name"), row.Text("content_access") == Chapters.ChapterAccess.Scheduled ? row.Integer("unlock_at") : 0);
         if (cached > 0) return checked((int)cached);
         var chapterId = row.Integer("source_chapter_id");
         var urls = await source.FetchPagesAsync(chapterId, cancellationToken).ConfigureAwait(false);

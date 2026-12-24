@@ -6,6 +6,10 @@
   of the extension API; with 0.6.0 they listed titles but failed on details with "needs a newer AutoSourcarr". The
   source host now has those parts. It also records whether a source marks a chapter as locked or scheduled; the
   app does not show that yet.
+- **Locked chapters are understood.** A chapter a source keeps locked or releases later shows a lock with "Locked
+  at the source" or "Unlocks <date>" (a lock before the name in Mihon). Such chapters are not queued, not counted as
+  missing downloads and never held against the source. If another source has the same chapter readable, that copy
+  is served, and a chapter that becomes unlocked is downloaded like a new one.
 - **The app icon you choose now stays.** Browsers that still held the old icon were told "unchanged" and kept
   showing the default. The icon is picked from the actual pictures under Settings > Customization and changes at
   once, without a reload.

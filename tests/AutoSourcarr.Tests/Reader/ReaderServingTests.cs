@@ -49,6 +49,22 @@ public static class ReaderServingTests
         suite.Add("reader serving: controlled Suwayomi HTTP stream preserves exact ID and encoding length", () => Adapter().GetAwaiter().GetResult());
         suite.Add("reader HTTP: exact routes, HEAD, reader token and profile admin separation", Http);
         suite.Add("reader HTTP: catalogue query/refresh wire and preparing responses use real middleware", CatalogueWire);
+        suite.Add("reader HTTP: a locked chapter answers 409 with its own text for pages and images, asks no source and is not a 502/503 (0.6.1)", () =>
+        {
+            using var setup = new Setup(http: true);
+            setup.Database.Write(DatabaseFile.Origins, session => session.Execute("UPDATE chapter_candidates SET content_access='locked'"));
+            foreach (var path in new[] { $"/api/v1/chapters/{Chapter}/pages", $"/api/v1/pages/{Candidate}/0" })
+            {
+                using var response = setup.Request(HttpMethod.Get, path, reader: true);
+                var body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                Check.Equal(HttpStatusCode.Conflict, response.StatusCode); Check.True(body.Contains("Gallery A: this chapter is locked at the source", StringComparison.Ordinal), body);
+            }
+            Check.Equal(0, setup.Source.Fetches + setup.Source.Opens);
+            // The same chapter open again: served as before.
+            setup.Database.Write(DatabaseFile.Origins, session => session.Execute("UPDATE chapter_candidates SET content_access='open'"));
+            using var open = setup.Request(HttpMethod.Get, $"/api/v1/chapters/{Chapter}/pages", reader: true);
+            Check.Equal(HttpStatusCode.OK, open.StatusCode);
+        });
         suite.Add("reader serving: copy start rejects source detached after image acquisition", () => LateCopy().GetAwaiter().GetResult());
         suite.Add("reader HTTP: late detach fences GET/HEAD publication before any image bytes", LatePublication);
         suite.Add("reader HTTP: shutdown before GET/HEAD publication closes image and returns local deferral", ShutdownPublication);

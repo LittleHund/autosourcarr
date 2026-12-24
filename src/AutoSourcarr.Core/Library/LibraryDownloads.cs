@@ -252,6 +252,13 @@ public sealed class LibraryDownloads : IAsyncDisposable
                 throw new IOException(error.Message + " Downloads wait " + ((int)WriteBlock.TotalMinutes).ToString(CultureInfo.InvariantCulture)
                     + " minutes before they try again; Start in the download queue tries at once.", error.InnerException);
             }
+            catch (AutoSourcarr.Core.Sources.ChapterLockedException error)
+            {
+                // 0.6.1 (hard rule 3): the chapter is locked at its source. That is no failed download and no source failure:
+                // it leaves the queue without a "failed" row or a used try, and monitoring queues it when it is unlocked.
+                _store.DropLocked(item, error.Message);
+                DropStaging(item.ChapterId);
+            }
             catch (Exception error) when (error is not OperationCanceledException && AutoSourcarr.Core.Sources.SourceResultTracker.IsLocal(error))
             {
                 // Hard rule 3: a local capacity deferral or timeout is no failed chapter: it goes back to the queue, without
@@ -281,6 +288,8 @@ public sealed class LibraryDownloads : IAsyncDisposable
         var series = _catalogue.Series(item.EntryId) ?? throw new KeyNotFoundException("Work no longer exists");
         var place = _store.Series(item.EntryId) ?? throw new LibraryConflictException("Work is not in the library");
         var chapter = _catalogue.Chapters(item.EntryId).FirstOrDefault(row => row.ChapterId == item.ChapterId) ?? item.Chapter;
+        // 0.6.1: queued while it could be read, locked at its source since: nothing is requested (hard rule 3).
+        if (chapter.Locked) throw new AutoSourcarr.Core.Sources.ChapterLockedException(chapter.SourceName, chapter.Access == "scheduled" ? chapter.UnlockAt : 0);
         var resolved = await _pages.ResolveAsync(item.ChapterId, token).ConfigureAwait(false);
         if (resolved.Count <= 0) throw new InvalidDataException("Source returned no chapter pages");
 

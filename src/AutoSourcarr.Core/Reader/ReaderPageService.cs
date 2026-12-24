@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using AutoSourcarr.Core.Collections;
 using AutoSourcarr.Core.Concurrency;
 using AutoSourcarr.Core.Reader;
+using AutoSourcarr.Core.Catalogue.Chapters;
 using AutoSourcarr.Core.Sources;
 
 namespace AutoSourcarr.Core.Reader;
@@ -83,6 +84,8 @@ public sealed class ReaderPageService(ReaderRepository repository, IReaderPageSo
             var currentSource = operation?.Source ?? source;
             var info = await io.RunAsync(() => repository.PageFetchInfo(candidateId, pageIndex), linked.Token).ConfigureAwait(false);
             operation?.ThrowIfRetired();
+            // 0.6.1: an image of a chapter that is locked at its source is not requested (kind "locked", hard rule 3).
+            if (!Requestable(info)) throw Locked(info);
             var index = checked((int)ReaderValue.Integer(info, "source_chapter_index", -1));
             if (index == -1)
             {
@@ -97,9 +100,16 @@ public sealed class ReaderPageService(ReaderRepository repository, IReaderPageSo
                 if (index != -1) await io.RunAsync(() => { operation?.ThrowIfRetired(); repository.SetChapterIndex(candidateId, index); return 0; }, operation?.CancellationToken ?? linked.Token).ConfigureAwait(false);
                 else info = await io.RunAsync(() => repository.PageFetchInfo(candidateId, pageIndex), linked.Token).ConfigureAwait(false);
             }
-            upstream = index >= 0
-                ? await currentSource.OpenPageAsync(ReaderValue.Integer(info, "source_manga_id"), index, pageIndex, linked.Token).ConfigureAwait(false)
-                : await currentSource.OpenBinaryAsync(ReaderValue.Text(info, "private_url"), linked.Token).ConfigureAwait(false);
+            try
+            {
+                upstream = index >= 0
+                    ? await currentSource.OpenPageAsync(ReaderValue.Integer(info, "source_manga_id"), index, pageIndex, linked.Token).ConfigureAwait(false)
+                    : await currentSource.OpenBinaryAsync(ReaderValue.Text(info, "private_url"), linked.Token).ConfigureAwait(false);
+            }
+            // 0.6.1: a scheduled chapter asked at its release time whose image still fails is locked, not a failed source.
+            catch (Exception error) when (error is not OperationCanceledException && !ChapterAccess.Readable(ReaderValue.Text(info, "content_access"))
+                && !SourceResultTracker.IsLocal(error) && !ConnectionFailed(error))
+            { throw Locked(info, error); }
             // Header acquisition can await while a split/detach changes membership.
             var current = await io.RunAsync(() => repository.PageFetchInfo(candidateId, pageIndex), linked.Token).ConfigureAwait(false);
             RequirePageSnapshot(info, current);
@@ -162,7 +172,8 @@ public sealed class ReaderPageService(ReaderRepository repository, IReaderPageSo
         foreach (var candidate in snapshot.Candidates)
         {
             var cached = snapshot.Cached.GetValueOrDefault(ReaderValue.Integer(candidate, "id"));
-            if (cached is null || cached.Count == 0 || Age(ReaderValue.Text(cached[^1], "updated_at")) > pageCacheTtl) continue;
+            // 0.6.1: a chapter its source keeps locked is not asked for, cached or not (see the lookup loop below).
+            if (!Requestable(candidate) || cached is null || cached.Count == 0 || Age(ReaderValue.Text(cached[^1], "updated_at")) > pageCacheTtl) continue;
             try { await currentSource.CheckAttentionAsync(ReaderValue.Integer(candidate, "source_chapter_id"), token).ConfigureAwait(false); }
             catch (HumanAssistanceRequiredException error) { lastError = error; continue; }
             operation?.ThrowIfRetired();
@@ -170,6 +181,10 @@ public sealed class ReaderPageService(ReaderRepository repository, IReaderPageSo
         }
         foreach (var candidate in snapshot.Candidates)
         {
+            // 0.6.1 (hard rule 3): a locked or not yet released chapter is not requested, so neither this app nor the source host
+            // can count it against the source; the answer is the chapter's own state. A readable copy's real error wins
+            // (readable candidates come first).
+            if (!Requestable(candidate)) { lastError ??= Locked(candidate); continue; }
             var key = (ReaderValue.Text(candidate, "source_id"), ReaderValue.Integer(candidate, "source_chapter_id"));
             lock (_gate)
             {
@@ -191,6 +206,10 @@ public sealed class ReaderPageService(ReaderRepository repository, IReaderPageSo
             catch (Exception error)
             {
                 operation?.ThrowIfRetired();
+                // 0.6.1: a scheduled chapter asked at its release time that still fails is locked, not a failed source: no
+                // chapter back-off, kind "locked". A local deferral keeps its own meaning.
+                if (!ChapterAccess.Readable(ReaderValue.Text(candidate, "content_access")) && !SourceResultTracker.IsLocal(error) && !ConnectionFailed(error))
+                { lastError ??= Locked(candidate, error); continue; }
                 lastError = error; var delay = SourceFailures.ChapterRetryDelay(error);
                 if (delay > 0)
                 {
@@ -224,13 +243,13 @@ public sealed class ReaderPageService(ReaderRepository repository, IReaderPageSo
         foreach (var candidate in snapshot.Candidates)
         {
             var cached = snapshot.Cached.GetValueOrDefault(ReaderValue.Integer(candidate, "id"));
-            if (cached is null || cached.Count == 0) continue;
+            if (!Requestable(candidate) || cached is null || cached.Count == 0) continue;
             try { await currentSource.CheckAttentionAsync(ReaderValue.Integer(candidate, "source_chapter_id"), token).ConfigureAwait(false); }
             catch (HumanAssistanceRequiredException error) { lastError = error; continue; }
             operation?.ThrowIfRetired();
             return await CachedAsync(chapterId, candidate, cached, true, lastError, operation?.CancellationToken ?? token).ConfigureAwait(false);
         }
-        if (lastError is SourceWorkDeferredException or ChapterPagesBlockedException) throw lastError;
+        if (lastError is SourceWorkDeferredException or ChapterPagesBlockedException or ChapterLockedException) throw lastError;
         throw new InvalidOperationException("Private source host could not resolve chapter pages" + (lastError is null ? "" : ": " + lastError.Message), lastError);
     }
 
@@ -246,6 +265,9 @@ public sealed class ReaderPageService(ReaderRepository repository, IReaderPageSo
         }
         return result;
     }
+    private bool Requestable(JsonObject row) => ChapterAccess.Requestable(ReaderValue.Text(row, "content_access"), ReaderValue.Integer(row, "unlock_at", 0), _clock.GetUtcNow());
+    private static ChapterLockedException Locked(JsonObject row, Exception? cause = null) => new(ReaderValue.Text(row, "source_name", "Source"),
+        ChapterAccess.Normalize(ReaderValue.Text(row, "content_access")) == ChapterAccess.Scheduled ? ReaderValue.Integer(row, "unlock_at", 0) : 0, cause);
     private TimeSpan Age(string value) => DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var timestamp) ? TimeSpan.FromSeconds(Math.Max(0, (_clock.GetUtcNow() - timestamp).TotalSeconds)) : TimeSpan.MaxValue;
     private static bool ConnectionFailed(Exception error) => error is HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError } || error.InnerException is SocketException;
     private static string PageUrl(long candidateId, int index) => FormattableString.Invariant($"/api/v1/pages/{candidateId}/{index}");

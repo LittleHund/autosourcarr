@@ -46,7 +46,7 @@
     const cards=window.AutoSourcarrReimagined?.renderLibrary(subbedData.entries,subbedData,byEntry);
     if(cards===false){
       byId('subbedTable').innerHTML='<thead><tr><th>Manga</th><th>Sources</th><th>Downloads</th><th>Coverage</th><th>Controls</th></tr></thead><tbody>'+subbedData.entries.map(e=>{
-        const o=e.observation||{},download=o.download_state==='checked'?`${o.downloaded} / ${o.chapter_count}`:'Not checked';
+        const o=e.observation||{},download=o.download_state==='checked'?window.AutoSourcarrReimaginedCore.downloadSummary(o,' / ','').text:'Not checked';
         return `<tr><td><button data-library-entry="${e.id}">${esc(e.preferred_title)}</button></td><td>${Number(e.source_count||0)}</td><td>${esc(download)}</td><td>${o.coverage_state==='checked'?Number(o.source_gaps||0)+' source gaps':'Verification needed'}</td><td><button data-manage-entry="${e.id}">Manage</button></td></tr>`;
       }).join('')+'</tbody>';
     }

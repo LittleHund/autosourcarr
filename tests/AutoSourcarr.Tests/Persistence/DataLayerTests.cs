@@ -16,9 +16,9 @@ public static class DataLayerTests
             using var database = new SqliteDatabase(new AutoSourcarrSettings { DataDir = temp.Path });
             new SchemaMigrator(database).Initialize();
             Check.Equal("2026103101,2026103102,2026110180,2026110184,2026110192", Versions(database, DatabaseFile.Catalog));
-            Check.Equal("2026103111", Versions(database, DatabaseFile.Origins));
+            Check.Equal("2026103111,2026122411", Versions(database, DatabaseFile.Origins));
             Check.Equal(2026110192L, SchemaMigrator.LatestMigration(DatabaseFile.Catalog));
-            Check.Equal(2026103111L, SchemaMigrator.LatestMigration(DatabaseFile.Origins));
+            Check.Equal(2026122411L, SchemaMigrator.LatestMigration(DatabaseFile.Origins));
             foreach (var file in new[] { DatabaseFile.Catalog, DatabaseFile.Origins })
             {
                 Check.Equal((long)SchemaMigrator.SchemaApplicationId, Scalar(database, file, "PRAGMA application_id"));

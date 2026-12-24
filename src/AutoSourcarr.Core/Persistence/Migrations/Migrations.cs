@@ -33,3 +33,17 @@ public sealed class OriginsBaseline : ForwardOnlyMigration
     public override void Up() => Execute.WithConnection((connection, transaction) =>
         SchemaMigrator.ApplyBaseline(connection, transaction, DatabaseFile.Origins));
 }
+
+/// <summary>
+/// 0.6.1: the access state extensions report per chapter (open, unlocked, locked, scheduled) and the unlock time of a
+/// scheduled chapter (epoch milliseconds, 0 = none), stored with each source chapter. Existing rows are "open": that is
+/// what an older source host and an extension without the field mean.
+/// </summary>
+[Migration(2026122411, "origins: chapter access state and unlock time")]
+[Tags(SchemaMigrator.OriginsTag)]
+public sealed class OriginsChapterAccess : ForwardOnlyMigration
+{
+    public override void Up() => Alter.Table("chapter_candidates")
+        .AddColumn("content_access").AsString().NotNullable().WithDefaultValue("open")
+        .AddColumn("unlock_at").AsInt64().NotNullable().WithDefaultValue(0);
+}

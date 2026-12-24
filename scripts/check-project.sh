@@ -117,6 +117,7 @@ if command -v node >/dev/null 2>&1; then
   node autosourcarr/tests/ui_v061_app_icon.js
   node --check autosourcarr/app/static/reader-connect.js
   node autosourcarr/tests/ui_v061_reader_connect.js
+  node autosourcarr/tests/ui_v061_chapter_access.js
   node --check autosourcarr/app/static/matching-review.js
   node autosourcarr/tests/ui_matching_review.js
   node autosourcarr/tests/ui_v0325_matching_state.js

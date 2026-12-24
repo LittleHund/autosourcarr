@@ -75,7 +75,7 @@ public sealed class NativeChapterWriter(SqliteDatabase database, object sourceWr
                     {
                         cursor = row.Integer("id");
                         if (!row.Flag("active") && !saved.Active.Contains(cursor) && o.Scalar("SELECT 1 FROM chapter_candidate_rejections WHERE source_id=$p0 AND source_chapter_id=$p1", P(sourceId, row.Integer("source_chapter_id"))) is null) continue;
-                        var chapter = new NativeChapter(row.Integer("source_chapter_id"), row.Text("chapter_key").StartsWith("g:", StringComparison.Ordinal) ? -1 : row.Number("chapter_number"), row.Text("name"), row.Text("source_chapter_url"), row.Integer("source_order"), row.Number("volume_number"), row.Integer("upload_date"), row.Text("scanlator"), row.Integer("page_count"));
+                        var chapter = new NativeChapter(row.Integer("source_chapter_id"), row.Text("chapter_key").StartsWith("g:", StringComparison.Ordinal) ? -1 : row.Number("chapter_number"), row.Text("name"), row.Text("source_chapter_url"), row.Integer("source_order"), row.Number("volume_number"), row.Integer("upload_date"), row.Text("scanlator"), row.Integer("page_count"), ChapterAccess.Normalize(row.Text("content_access")), row.Integer("unlock_at"));
                         Validate(chapter); frozen.Append(new(chapter, Old(row)));
                     }
                 }
@@ -220,25 +220,30 @@ public sealed class NativeChapterWriter(SqliteDatabase database, object sourceWr
             touched?.Add(vid.Value);
             if (isGallery && old is not null) MoveHistory(o, old.Id, old.VirtualId, vid.Value);
             if (item.Old is { } initial && (initial.MangaId != context.MangaId || initial.Order != ch.SourceOrder)) { o.Execute("DELETE FROM candidate_pages WHERE candidate_id=$p0", P(initial.Id)); invalidated?.Add(initial.Id); }
+            // 0.6.1: the access state the extension reports (open, unlocked, locked, scheduled + unlock time) is stored with the
+            // source chapter and follows every refresh; it is new information on the record, not a change of provenance.
             // PERF-5: an unchanged chapter is not rewritten, so last_seen means "last changed"; the scan time per source title is
             // source_record_scans.checked_at below. Nothing decides on last_seen.
             o.Execute("""
                 INSERT INTO chapter_candidates(virtual_chapter_id,source_id,source_name,source_match_id,source_manga_id,source_chapter_id,
-                  source_chapter_url,source_order,source_chapter_index,name,chapter_number,volume_number,upload_date,scanlator,page_count,active,first_seen,last_seen)
-                VALUES($p0,$p1,$p2,$p3,$p4,$p5,$p6,$p7,-1,$p8,$p9,$p10,$p11,$p12,$p13,$p14,$p15,$p15)
+                  source_chapter_url,source_order,source_chapter_index,name,chapter_number,volume_number,upload_date,scanlator,page_count,active,first_seen,last_seen,
+                  content_access,unlock_at)
+                VALUES($p0,$p1,$p2,$p3,$p4,$p5,$p6,$p7,-1,$p8,$p9,$p10,$p11,$p12,$p13,$p14,$p15,$p15,$p16,$p17)
                 ON CONFLICT(source_id,source_chapter_id) DO UPDATE SET virtual_chapter_id=excluded.virtual_chapter_id,source_name=excluded.source_name,source_match_id=excluded.source_match_id,
                   source_manga_id=excluded.source_manga_id,source_chapter_url=excluded.source_chapter_url,source_order=excluded.source_order,
                   source_chapter_index=CASE WHEN chapter_candidates.source_manga_id=excluded.source_manga_id AND chapter_candidates.source_order=excluded.source_order THEN chapter_candidates.source_chapter_index ELSE -1 END,
                   name=excluded.name,chapter_number=excluded.chapter_number,volume_number=excluded.volume_number,upload_date=excluded.upload_date,
-                  scanlator=excluded.scanlator,page_count=CASE WHEN excluded.page_count>0 THEN excluded.page_count ELSE chapter_candidates.page_count END,active=excluded.active,last_seen=excluded.last_seen
+                  scanlator=excluded.scanlator,page_count=CASE WHEN excluded.page_count>0 THEN excluded.page_count ELSE chapter_candidates.page_count END,active=excluded.active,last_seen=excluded.last_seen,
+                  content_access=excluded.content_access,unlock_at=excluded.unlock_at
                 WHERE (chapter_candidates.virtual_chapter_id,chapter_candidates.source_name,chapter_candidates.source_match_id,chapter_candidates.source_manga_id,
                        chapter_candidates.source_chapter_url,chapter_candidates.source_order,chapter_candidates.name,chapter_candidates.chapter_number,
-                       chapter_candidates.volume_number,chapter_candidates.upload_date,chapter_candidates.scanlator,chapter_candidates.active)
+                       chapter_candidates.volume_number,chapter_candidates.upload_date,chapter_candidates.scanlator,chapter_candidates.active,
+                       chapter_candidates.content_access,chapter_candidates.unlock_at)
                   IS NOT (excluded.virtual_chapter_id,excluded.source_name,excluded.source_match_id,excluded.source_manga_id,
                        excluded.source_chapter_url,excluded.source_order,excluded.name,excluded.chapter_number,
-                       excluded.volume_number,excluded.upload_date,excluded.scanlator,excluded.active)
+                       excluded.volume_number,excluded.upload_date,excluded.scanlator,excluded.active,excluded.content_access,excluded.unlock_at)
                   OR (excluded.page_count>0 AND excluded.page_count IS NOT chapter_candidates.page_count)
-                """, P(vid.Value, context.SourceId, context.SourceName, context.MatchId, context.MangaId, ch.Id, ch.Url, ch.SourceOrder, ch.Name.Length == 0 ? "Chapter" : ch.Name, number, ch.Volume, ch.UploadDate, ch.Scanlator, ch.PageCount, rejected ? 0 : 1, stamp));
+                """, P(vid.Value, context.SourceId, context.SourceName, context.MatchId, context.MangaId, ch.Id, ch.Url, ch.SourceOrder, ch.Name.Length == 0 ? "Chapter" : ch.Name, number, ch.Volume, ch.UploadDate, ch.Scanlator, ch.PageCount, rejected ? 0 : 1, stamp, ChapterAccess.Normalize(ch.Access), ch.UnlockAt));
         }
         if (updateScan) o.Execute("INSERT INTO source_record_scans VALUES($p0,$p1,$p2,$p3,$p4,'') ON CONFLICT(entry_id,source_id,source_manga_id) DO UPDATE SET checked_at=excluded.checked_at,chapter_count=excluded.chapter_count,error=''", P(context.EntryId, context.SourceId, context.MangaId, stamp, batch.Count));
         return new(touched?.Order().ToArray() ?? [], invalidated?.Order().ToArray() ?? []);

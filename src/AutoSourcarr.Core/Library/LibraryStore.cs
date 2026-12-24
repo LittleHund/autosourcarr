@@ -270,6 +270,16 @@ public sealed class LibraryStore
         return 0;
     });
 
+    /// <summary>0.6.1: a queued chapter turned out to be locked at its source. The row is deleted (not "removed" or
+    /// "failed", so nothing holds it back later) and the history gets a "locked" event; monitoring queues the chapter again
+    /// once a refresh finds it open or unlocked.</summary>
+    public void DropLocked(DownloadItem item, string detail) => database.Write(DatabaseFile.Catalog, c =>
+    {
+        c.Execute("DELETE FROM download_queue WHERE chapter_id=$chapter", ("$chapter", item.ChapterId));
+        History(c, item.EntryId, item.ChapterId, "locked", detail.Length > 2000 ? detail[..2000] : detail);
+        return 0;
+    });
+
     /// <summary>Restart recovery: anything left "downloading" by a stopped process is queued again.</summary>
     public int ResetInterrupted() => database.Write(DatabaseFile.Catalog, c =>
         c.Execute("UPDATE download_queue SET state='queued',updated_at=$now WHERE state='downloading'", ("$now", Now())));

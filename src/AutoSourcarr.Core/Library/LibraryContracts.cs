@@ -28,8 +28,15 @@ public sealed record LibrarySeriesInfo(long EntryId, string Title, string Author
     IReadOnlyList<string> Genres, int Status, string Web = "");
 
 /// <summary>One catalogue chapter as the library sees it (number and volume are -1 when unknown).</summary>
+/// <remarks>0.6.1: <paramref name="Access"/> is the access state of the serving copy (open, unlocked, locked, scheduled; see
+/// <see cref="AutoSourcarr.Core.Catalogue.Chapters.ChapterAccess"/>) and <paramref name="UnlockAt"/> its release time in epoch
+/// milliseconds (0 = none). A locked chapter is listed, but it is not queued and not a missing download.</remarks>
 public sealed record LibraryChapterInfo(long ChapterId, long EntryId, double Number, double Volume, string Title,
-    string SourceId, string SourceName, string Scanlator = "", long UploadDate = 0, string Language = "");
+    string SourceId, string SourceName, string Scanlator = "", long UploadDate = 0, string Language = "", string Access = "open", long UnlockAt = 0)
+{
+    /// <summary>No enabled source has a copy that can be read now.</summary>
+    public bool Locked => !AutoSourcarr.Core.Catalogue.Chapters.ChapterAccess.Readable(Access);
+}
 
 /// <summary>Source chapter coverage of a work: whether every attached record was checked and how many gaps it has.</summary>
 public sealed record LibraryCoverage(bool Checked, long SourceGaps, string CheckedAt);
