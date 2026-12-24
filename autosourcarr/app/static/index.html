@@ -570,6 +570,11 @@
 <button class="goodAction" id="applyCustomTheme" type="button">Apply custom color</button>
 </div>
 <p class="muted themeContrastNote" data-testid="theme-contrast-note" id="themeContrastNote" role="status" aria-live="polite">All colours meet WCAG AA contrast.</p><p class="muted customThemeHint">Primary colors card borders and actions. Secondary colors card backgrounds. Dual accents adds a third color for evidence.</p><div class="secondaryThemeControls" id="secondaryThemeControls"><label>Secondary · card color<input aria-label="Secondary accent color" id="secondaryThemePicker" type="color" value="#eeb392"/></label><label>HEX<input autocomplete="off" id="secondaryThemeHex" maxlength="7" spellcheck="false" value="#EEB392"/></label><span class="muted">Colors card backgrounds across every tab. Color strength adjusts the tint.</span></div><div class="secondaryThemeControls" hidden="" id="tertiaryThemeControls"><label>Tertiary · evidence panels<input aria-label="Tertiary evidence color" id="tertiaryThemePicker" type="color" value="#eeb392"/></label><label>HEX<input autocomplete="off" id="tertiaryThemeHex" maxlength="7" spellcheck="false" value="#EEB392"/></label><span class="muted">Dual accents adds this third color to evidence panels only.</span></div>
+</details><details class="statusPanel appearanceSettingsPanel" data-customization-section="icon" data-default-open="true" data-testid="app-icon-panel" hidden="" id="appIconPanel" open="">
+<summary class="statusPanelHeader"><h3>App icon</h3><span class="muted">For the whole app</span></summary>
+<p class="muted">The icon in the browser tab, on a phone's home screen and next to the name in the app.</p>
+<fieldset class="appIconPicker"><legend class="srOnly">App icon</legend><div class="appIconChoices" id="appIconPicker"></div></fieldset>
+<p class="muted" id="appIconNote"></p><p class="muted" id="appIconStatus" role="status" aria-live="polite"></p>
 </details><details class="statusPanel appearanceSettingsPanel" data-customization-section="covers" data-default-open="false">
 <summary class="statusPanelHeader"><h3>Cover and thumbnail size</h3></summary><button id="resetThumbnailSizes" type="button">Reset sizes</button>
 <p class="muted">Main covers changes Browse, Subbed, the main Matrix entry, review cards and title lists. Matched Matrix entries have their own size.</p>
@@ -727,7 +732,7 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 <script src="/static/source-raws.js?v=0.6.1"></script>
 <script src="/static/repair-queue.js?v=0.6.1"></script>
 <script src="/static/source-health.js?v=0.6.1"></script>
-<script src="/static/setup-steps.js?v=0.6.1"></script><script src="/static/setup.js?v=0.6.1"></script>
+<script src="/static/setup-steps.js?v=0.6.1"></script><script src="/static/app-icon.js?v=0.6.1"></script><script src="/static/setup.js?v=0.6.1"></script>
 <script src="/static/reimagined-core.js?v=0.6.1"></script>
 <script src="/static/library-controller.js?v=0.6.1"></script>
 <script src="/static/manage-tabs.js?v=0.6.1"></script>

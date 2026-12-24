@@ -14,7 +14,7 @@ Precedence, lowest first: built-in default, `config.json`, Compose environment v
 
 | Variable | Type | Default | Description | Compose | Wizard step |
 | --- | --- | --- | --- | --- | --- |
-| `APP_ICON` | choice (classic, gold, gear10) | `classic` | The icon AutoSourcarr shows in the browser tab, on a phone's home screen and on its own pages: classic (book and star, the default), gold (gold gear) or gear10 (blue gear). A change shows after you reload the page. |  |  |
+| `APP_ICON` | choice (classic, gold, gear10) | `classic` | The icon AutoSourcarr shows in the browser tab, on a phone's home screen and on its own pages: classic (book and star, the default), gold (gold gear) or gear10 (blue gear). In the app you choose it from the pictures on the Customization tab of Settings, and the change shows at once. |  |  |
 | `APP_SERVICES_MODE` | choice (integrated, external) | `external` | integrated runs the bundled helper services inside this container; external keeps separately deployed helpers (0.4.x layouts). | Compose only |  |
 | `DATABASE_DIR` | path | empty | Folder for the SQLite databases. Empty uses the data folder. Set it in Compose only, pointing at a mounted folder that already holds the databases; moving them from the app arrives with the new data layer (conversion phase 2). | Compose only |  |
 | `DATA_DIR` | path | `/data` | Folder inside the container for covers, caches and runtime data. Mount it as a persistent volume. | Compose only |  |

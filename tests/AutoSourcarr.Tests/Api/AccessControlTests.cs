@@ -25,6 +25,7 @@ public static class AccessControlTests
 {
     public static void Register(TestSuite suite)
     {
+        suite.Add("app icon: a changed APP_ICON reaches a browser that holds the old icon; pages name the icon in their links", () => AppIconFollowsSetting().GetAwaiter().GetResult());
         suite.Add("accounts: password hashes, owner first boot, sessions end on password change, keys shown once and revocable", Accounts);
         suite.Add("accounts: failed sign-ins slow down, then refuse; a burst is reported once", Throttle);
         suite.Add("accounts: the failed sign-in table is bounded per address and expires", () =>
@@ -693,6 +694,65 @@ public static class AccessControlTests
             })).Build();
         await host.StartAsync();
         return new App { Runtime = runtime, Host = host };
+    }
+
+    /// <summary>
+    /// 0.6.1: the owner's report "it went back to default even though another is selected". In the image every icon file
+    /// has the same modification time, and the routes sent only Last-Modified: a browser (or proxy) holding the classic
+    /// icon asked "changed since then?" and got 304 for the newly chosen set, so it kept showing the classic one.
+    /// </summary>
+    private static async Task AppIconFollowsSetting()
+    {
+        using var temp = new Sandbox();
+        await using var app = await Start(temp.Path, Settings(temp.Path));
+        var icons = Directory.CreateDirectory(Path.Combine(temp.Path, "assets", "icons")).FullName;
+        var built = new DateTime(2026, 12, 20, 10, 0, 0, DateTimeKind.Utc);
+        foreach (var set in AppIcons.Sets)
+        {
+            var folder = set == AppIcons.Default ? icons : Directory.CreateDirectory(Path.Combine(icons, set)).FullName;
+            foreach (var file in AppIcons.Files.Keys)
+            {
+                File.WriteAllText(Path.Combine(folder, file), set + "!"); // same length in no set: only the name tells them apart
+                File.SetLastWriteTimeUtc(Path.Combine(folder, file), built);
+            }
+        }
+        File.WriteAllText(Path.Combine(temp.Path, "assets", "login.html"), "<link rel=\"icon\" href=\"/app-icon/favicon.ico\"/><img src=\"/app-icon/app-icon-64.png\" alt=\"\"/>");
+        using var client = app.Client(); // anonymous: the sign-in page shows the icon
+        var first = await client.GetAsync("/app-icon/app-icon-64.png");
+        Check.Equal("classic!", await first.Content.ReadAsStringAsync());
+        Check.Equal("no-cache", first.Headers.CacheControl!.ToString());
+        Check.True(first.Headers.ETag!.Tag.Contains("classic", StringComparison.Ordinal), "the ETag names the icon set: " + first.Headers.ETag);
+
+        var editor = app.Runtime.ApiV1!.Editor;
+        using var change = System.Text.Json.JsonDocument.Parse("\"gear10\"");
+        editor.Save(new Dictionary<string, System.Text.Json.JsonElement> { ["APP_ICON"] = change.RootElement }, editor.Revision());
+
+        // What a browser that cached the classic icon under 0.6.0 sends (date only), and what one sends from now on.
+        foreach (var path in new[] { "/app-icon/app-icon-64.png", "/favicon.ico" })
+        {
+            using var old = new HttpRequestMessage(HttpMethod.Get, path);
+            old.Headers.IfModifiedSince = built;
+            var afterOld = await client.SendAsync(old);
+            Check.Equal(HttpStatusCode.OK, afterOld.StatusCode);
+            Check.Equal("gear10!", await afterOld.Content.ReadAsStringAsync());
+            using var current = new HttpRequestMessage(HttpMethod.Get, path);
+            current.Headers.IfModifiedSince = built;
+            current.Headers.IfNoneMatch.Add(first.Headers.ETag!);
+            var afterCurrent = await client.SendAsync(current);
+            Check.Equal(HttpStatusCode.OK, afterCurrent.StatusCode);
+            Check.Equal("gear10!", await afterCurrent.Content.ReadAsStringAsync());
+            Check.True(afterCurrent.Headers.ETag!.Tag.Contains("gear10", StringComparison.Ordinal) && afterCurrent.Content.Headers.LastModified is null, "ETag only");
+            using var unchanged = new HttpRequestMessage(HttpMethod.Get, path);
+            unchanged.Headers.IfNoneMatch.Add(afterCurrent.Headers.ETag!);
+            Check.Equal(HttpStatusCode.NotModified, (await client.SendAsync(unchanged)).StatusCode);
+        }
+
+        // The pages name the chosen set in every icon address, so a cache that ignores revalidation sees a new address too.
+        var page = await client.GetStringAsync("/login");
+        Check.Equal("<link rel=\"icon\" href=\"/app-icon/favicon.ico?v=gear10\"/><img src=\"/app-icon/app-icon-64.png?v=gear10\" alt=\"\"/>", page);
+        Check.Equal("<a href=\"/app-icon/x.png?v=classic\"> /app-icon/y.png \"/static/icons/z.png\"", AppIcons.Links("<a href=\"/app-icon/x.png\"> /app-icon/y.png \"/static/icons/z.png\"", "../nope"));
+        Check.Equal("gold", AppIcons.Known("gold"));
+        Check.Equal("classic", AppIcons.Known(null));
     }
 
     private static async Task RouteMatrix()

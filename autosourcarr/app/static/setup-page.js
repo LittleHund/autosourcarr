@@ -510,7 +510,7 @@
       action=async()=>{
         const set=document.querySelector('input[name=setupIconSet]:checked')?.value||'classic';
         if(!(set===saved.value&&saved.saved))await saveSettings({APP_ICON:set});
-        showIcon();
+        showIcon(set);
         done('icon',`App icon: ${S.ICON_SETS.find(([key])=>key===set)?.[1]||set}.`);
         return true;
       };
@@ -586,8 +586,9 @@
     return values;
   }
   const iconPath=(set,file)=>set==='classic'?`/static/icons/${file}`:`/static/icons/${encodeURIComponent(set)}/${file}`;
-  function showIcon(){
-    const stamp='?t='+Date.now();
+  /* 0.6.1: the same address form the server writes into the pages (?v=<set>), not a time stamp. */
+  function showIcon(set){
+    const stamp='?v='+encodeURIComponent(set);
     $('setupBrandIcon').src='/app-icon/app-icon-64.png'+stamp;
     for(const link of document.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon]'))link.href=link.getAttribute('href').split('?')[0]+stamp;
   }

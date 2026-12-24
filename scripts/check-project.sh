@@ -113,6 +113,8 @@ if command -v node >/dev/null 2>&1; then
   node --check autosourcarr/app/static/setup-page.js
   node autosourcarr/tests/ui_setup.js
   node autosourcarr/tests/ui_first_boot_setup.js
+  node --check autosourcarr/app/static/app-icon.js
+  node autosourcarr/tests/ui_v061_app_icon.js
   node --check autosourcarr/app/static/matching-review.js
   node autosourcarr/tests/ui_matching_review.js
   node autosourcarr/tests/ui_v0325_matching_state.js

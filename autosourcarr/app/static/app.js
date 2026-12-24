@@ -694,6 +694,7 @@ async function loadActiveTab(tab){
 }
 function ensureSettingsPane(){
   const pane=readLocalUiPreference('settingsSubtab')||'customization';
+  if(!['configuration','browser','services','connections','security'].includes(pane))globalThis.AutoSourcarrAppIcon?.load().catch(()=>{});
   if(pane==='browser')return loadSourceBrowser();
   if(pane==='services')return window.loadInternalServices?.()||Promise.resolve();
   if(pane!=='configuration'||settingsState.dirty||settingsState.data)return Promise.resolve(settingsState.data);
@@ -1676,8 +1677,11 @@ function settingsFromApi(view){
   const kind=item=>item.secret?'password':item.type==='boolean'?'boolean':item.type==='integer'||item.type==='number'?item.type:item.type==='url'?'url':'text';
   const note=item=>[item.description,item.editable===false?'Set in Compose only.':'',item.overridden_by_environment?'Currently decided by a Compose variable; saving a value here makes this app decide instead.':'',item.saved_in_app&&!item.secret?'Saved in this app.':'',item.secret?(item.is_set?'A value is saved; leave empty to keep it.':'Not set.'):'',item.problem?'Problem: '+item.problem:''].filter(Boolean).join(' ');
   return {files:[{id:'config',title:'config.json',path:'config.json',exists:!!view.config_file_exists,writable:true,revision:view.revision,
-    groups:(view.groups||[]).map(group=>({name:group.name,items:group.items.map(item=>({key:item.key,label:item.label,description:note(item),kind:kind(item),value:item.secret?'':(item.value??''),secret:item.secret,overridden:item.overridden_by_environment,editable:item.editable!==false,resettable:item.editable!==false&&(item.secret?item.is_set:item.saved_in_app||item.is_set)}))}))}]};
+    // 0.6.1: APP_ICON is chosen from pictures under Customization (app-icon.js), not typed here.
+    groups:(view.groups||[]).map(group=>({name:group.name,items:group.items.filter(item=>item.key!=='APP_ICON').map(item=>({key:item.key,label:item.label,description:note(item),kind:kind(item),value:item.secret?'':(item.value??''),secret:item.secret,overridden:item.overridden_by_environment,editable:item.editable!==false,resettable:item.editable!==false&&(item.secret?item.is_set:item.saved_in_app||item.is_set)}))}))}]};
 }
+// 0.6.1: the icon picker saved config.json: the open settings form keeps its edits and continues from the new revision.
+function appIconSaved(result){for(const file of settingsState.data?.files||[])file.revision=result.revision;}
 function loadEnvSettings({force=false}={}){
   if(settingsState.loadPromise)return settingsState.loadPromise;
   if(settingsState.dirty&&!force)return Promise.resolve(settingsState.data);

@@ -61,7 +61,7 @@ function rulesTests(){
   assert.equal(S.already('reach',{...signed,settings:{AUTOSOURCARR_PUBLIC_URL:{value:'http://nas:8282',environment:false,saved:true}}}).line,'Already set: http://nas:8282.');
   // The default icon that nobody chose is not "already set"; a saved choice is.
   assert.equal(S.already('icon',{...signed,settings:{APP_ICON:{value:'classic',environment:false,saved:false}}}).done,false);
-  assert.equal(S.already('icon',{...signed,settings:{APP_ICON:{value:'classic',environment:false,saved:true}}}).line,'Already set: Book and star.');
+  assert.equal(S.already('icon',{...signed,settings:{APP_ICON:{value:'classic',environment:false,saved:true}}}).line,'Already set: Classic.');
   // Sources need a repository and at least one installed extension.
   assert.equal(S.already('sources',{...signed,repositories:['https://x/index.min.json'],installed:0}).done,false);
   assert.equal(S.already('sources',{...signed,repositories:['a','b'],installed:1}).line,'Already set: 2 repositories and 1 installed extension.');

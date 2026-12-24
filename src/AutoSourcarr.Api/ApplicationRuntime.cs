@@ -744,34 +744,23 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         app.UseStaticFiles(new StaticFileOptions { RequestPath = "/static", FileProvider = _static });
         app.UseEndpoints(endpoints =>
         {
-            endpoints.MapGet("/", (HttpContext context) =>
+            // 0.6.0: the icon set chosen with APP_ICON, read from the saved settings so a change shows on the next reload.
+            // 0.6.1: the pages carry the set in their icon addresses and the icon routes answer with an ETag that names
+            // it (AppIcons.Result): the chosen icon had been answered "304, unchanged" to browsers holding the old one.
+            string? IconSet() => _apiV1 is { } api ? api.Editor.Effective().GetValueOrDefault("APP_ICON") : Settings.AppIcon;
+            IResult Page(HttpContext context, string name)
             {
                 context.Response.Headers.CacheControl = "no-store";
-                return Results.File(Path.Combine(_static.Root, "index.html"), "text/html; charset=utf-8");
-            });
+                return Results.Content(AutoSourcarr.Api.Http.AppIcons.Links(File.ReadAllText(Path.Combine(_static.Root, name)), IconSet()), "text/html; charset=utf-8");
+            }
+            endpoints.MapGet("/", (HttpContext context) => Page(context, "index.html"));
             endpoints.MapMethods("/api/v1/live", ["GET", "HEAD"], (Func<HttpContext, Task<IResult>>)LivenessAsync);
-            endpoints.MapGet("/login", (HttpContext context) =>
-            {
-                context.Response.Headers.CacheControl = "no-store";
-                return Results.File(Path.Combine(_static.Root, "login.html"), "text/html; charset=utf-8");
-            });
+            endpoints.MapGet("/login", (HttpContext context) => Page(context, "login.html"));
             // 0.6.0: the full-page first-boot setup. The page itself is public like /login (no owner exists yet on a
             // fresh install); every API call it makes keeps its own access check.
-            endpoints.MapGet("/setup", (HttpContext context) =>
-            {
-                context.Response.Headers.CacheControl = "no-store";
-                return Results.File(Path.Combine(_static.Root, "setup.html"), "text/html; charset=utf-8");
-            });
-            // 0.6.0: the icon set chosen with APP_ICON, read from the saved settings so a change shows on the next reload.
-            IResult Icon(HttpContext context, string file)
-            {
-                var set = _apiV1 is { } api ? api.Editor.Effective().GetValueOrDefault("APP_ICON") : Settings.AppIcon;
-                if (AutoSourcarr.Api.Http.AppIcons.Resolve(_static.Root, set, file) is not { } icon) return Results.NotFound();
-                context.Response.Headers.CacheControl = "no-cache";
-                return Results.File(icon.Path, icon.ContentType, enableRangeProcessing: false, lastModified: File.GetLastWriteTimeUtc(icon.Path));
-            }
-            endpoints.MapMethods("/favicon.ico", ["GET", "HEAD"], (HttpContext context) => Icon(context, "favicon.ico"));
-            endpoints.MapMethods("/app-icon/{file}", ["GET", "HEAD"], (HttpContext context, string file) => Icon(context, file));
+            endpoints.MapGet("/setup", (HttpContext context) => Page(context, "setup.html"));
+            endpoints.MapMethods("/favicon.ico", ["GET", "HEAD"], (HttpContext context) => AutoSourcarr.Api.Http.AppIcons.Result(context, _static.Root, IconSet(), "favicon.ico"));
+            endpoints.MapMethods("/app-icon/{file}", ["GET", "HEAD"], (HttpContext context, string file) => AutoSourcarr.Api.Http.AppIcons.Result(context, _static.Root, IconSet(), file));
             if (_upgrade?.SafeMode == true)
             {
                 // Minimal safe mode: sign-in, status/health, diagnostics, settings reads and System → Backups only.

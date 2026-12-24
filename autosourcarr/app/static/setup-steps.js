@@ -16,7 +16,7 @@
     {key:'finish',title:'Finish',short:'Finish',icon:'✅',lead:'Here is what was set up.',action:'Open AutoSourcarr',skip:false}
   ].map(Object.freeze));
   const PROVIDERS=Object.freeze([['anilist','AniList'],['mangaupdates','MangaUpdates'],['mangadex','MangaDex']]);
-  const ICON_SETS=Object.freeze([['classic','Book and star'],['gold','Gold gear'],['gear10','Blue gear']]);
+  const ICON_SETS=Object.freeze([['classic','Classic'],['gold','Gold gear'],['gear10','Blue gear']]);
   const ICON_FILES=Object.freeze(['favicon.ico','app-icon-32.png','app-icon-64.png','app-icon-192.png']);
   const KEIYOUSHI='https://github.com/keiyoushi/extensions/raw/repo/index.pb';
   /* 0.6.0: well-known general sources offered first in the Sources step, by package name. A name can have moved to a
