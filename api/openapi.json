@@ -284,7 +284,7 @@
     "/api/v1/auth/login/two-factor": {
       "post": {
         "operationId": "loginTwoFactor",
-        "summary": "0.6.1: the second sign-in step of an account with two-factor sign-in. Send the challenge the login answer gave and the code from the authenticator app (or a recovery code); the session starts only here. 401: wrong code. 410: the challenge is over (5 minutes, or 5 wrong codes); sign in with the password again.",
+        "summary": "0.6.1: the second sign-in step of an account with two-factor sign-in. Send the challenge the login answer gave and the code from the authenticator app (or a recovery code); the session starts only here. 401: wrong code. 410: the challenge is over (5 minutes, 5 codes tried, or the account\u0027s password or two-factor sign-in changed since the password step); sign in with the password again.",
         "requestBody": {
           "required": true,
           "content": {
@@ -547,7 +547,7 @@
     "/api/v1/auth/owner-transfer/confirm": {
       "post": {
         "operationId": "confirmOwnerTransfer",
-        "summary": "0.6.1: the admin the owner chose confirms the handover with their own password (and code, with two-factor sign-in). They become owner, the old owner becomes an admin, and both are signed out everywhere.",
+        "summary": "0.6.1: the admin the owner chose confirms the handover with their own password (and code, with two-factor sign-in). They become owner, the old owner becomes an admin, and both are signed out everywhere. The automatic admin token is replaced in the same step (admin_token_regenerated; the new owner reads the new one under Keys); a token set as ADMIN_TOKEN in the configuration is not (configured_admin_token).",
         "requestBody": {
           "required": true,
           "content": {
@@ -598,7 +598,7 @@
     "/api/v1/auth/password": {
       "post": {
         "operationId": "changePassword",
-        "summary": "Change your own password; other sessions of the account end. 0.6.0: with AUTH_FALLBACK_METHOD=forms the owner, signed in through the sign-in proxy, sets the login-page password here (password only, no current one).",
+        "summary": "Change your own password (current, password); other sessions of the account end. 0.6.1: an account with two-factor sign-in also sends code (from the authenticator app, or a recovery code). 0.6.0: with AUTH_FALLBACK_METHOD=forms the owner, signed in through the sign-in proxy, sets the login-page password here (password only, no current one).",
         "requestBody": {
           "required": true,
           "content": {
@@ -783,7 +783,7 @@
     "/api/v1/auth/two-factor/disable": {
       "post": {
         "operationId": "disableTwoFactor",
-        "summary": "0.6.1: switch your own two-factor sign-in off. Needs your password and a code from the app, or a recovery code. The recovery codes stop working.",
+        "summary": "0.6.1: switch your own two-factor sign-in off. Needs your password and a code from the app, or a recovery code. The recovery codes stop working; other sessions of the account end.",
         "requestBody": {
           "required": true,
           "content": {
@@ -834,7 +834,7 @@
     "/api/v1/auth/two-factor/recovery-codes": {
       "post": {
         "operationId": "regenerateRecoveryCodes",
-        "summary": "0.6.1: replace your 8 two-factor recovery codes; the old ones stop working. Needs your password and a code from the app (not a recovery code). The new codes are shown only in this answer.",
+        "summary": "0.6.1: replace your 8 two-factor recovery codes; the old ones stop working. Needs your password and a code from the app (not a recovery code). The new codes are shown only in this answer. Other sessions of the account end.",
         "requestBody": {
           "required": true,
           "content": {

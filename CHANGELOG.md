@@ -7,7 +7,8 @@
   switch it off for another account, and the owner reset (`AUTH_RESET_OWNER`) also clears the owner's two-factor.
   Accounts from your sign-in portal keep the portal's own two-factor.
 - **Handing over ownership.** The owner can hand ownership to an admin (Settings > Security); the admin confirms
-  within 15 minutes, both are signed out, and the security log records both steps.
+  within 15 minutes, both are signed out, and the security log records both steps. The automatic admin token is
+  replaced, so scripts that use it need the new one from Settings > Security.
 - **Scheduled backups.** AutoSourcarr can make one backup every day at a time you choose (Settings > Backup &
   restore, or the `BACKUP_SCHEDULE_*` variables; off by default) and keeps the newest 7 daily and 4 weekly ones,
   optionally monthly ones too. Only scheduled backups are ever removed by this. A missed backup is made once after

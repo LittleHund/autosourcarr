@@ -20,7 +20,9 @@ public static partial class AccessControlTests
         suite.Add("accounts: two-factor sign-in is off until its set-up is confirmed; the secret is stored encrypted, recovery codes as hashes and each works once", TwoFactorStore);
         suite.Add("accounts: the owner reset and owner recovery clear the owner's two-factor sign-in; only the owner's reset clears another account's", TwoFactorResets);
         suite.Add("accounts: owner transfer needs both people, swaps the roles, ends the sessions of both, expires after 15 minutes and takes only the chosen admin", OwnerTransferStore);
-        suite.Add("login: the two-factor challenge lasts 5 minutes, ends after 5 wrong codes and is spent by the right one", Challenges);
+        suite.Add("login: the two-factor challenge lasts 5 minutes, takes 5 codes however many requests come at once, and is spent once by the right one", Challenges);
+        suite.Add("accounts: every change of an account's sign-in raises its session epoch and ends an open two-factor login step; a password change with two-factor on needs a code; owner transfer replaces the admin token", SignInEpochs);
+        suite.Add("sign-in: two-factor attempts sent at once cannot pass the limit, two right codes at once give one session, and a login step from before a password change is refused", () => TwoFactorRaces().GetAwaiter().GetResult());
         suite.Add("sign-in: with two-factor the password answers a challenge and no session; the code or a recovery code (once) starts it; wrong codes count in the slow-down; no answer, log line or file holds the secret", () => TwoFactorLogin().GetAwaiter().GetResult());
         suite.Add("sign-in: two-factor works with the forms fallback next to external sign-in, is refused in plain words under basic sign-in, and leaves keys and external sign-in alone", () => TwoFactorOtherMethods().GetAwaiter().GetResult());
         suite.Add("security: owner transfer through the app (both confirm, both signed out, both steps logged), refused with external sign-in; owner recovery waits for backup recovery codes", () => OwnerTransferAndRecovery().GetAwaiter().GetResult());
@@ -225,15 +227,159 @@ public static partial class AccessControlTests
         Check.True(challenges.Find(token) is { AccountId: "id-1", Name: "Owner" } && challenges.Find(token + "0") is null && challenges.Find(null) is null && challenges.Find("") is null);
         now += TimeSpan.FromSeconds(299); Check.True(challenges.Find(token) is not null);
         now += TimeSpan.FromSeconds(1); Check.True(challenges.Find(token) is null && !challenges.Wrong(token), "over after 5 minutes");
-        var second = challenges.Issue("id-1", "Owner");
-        for (var wrong = 1; wrong < LoginChallenges.WrongCodes; wrong++) Check.True(challenges.Wrong(second) && challenges.Find(second) is not null);
-        Check.True(!challenges.Wrong(second) && challenges.Find(second) is null, "the fifth wrong code ends it");
+        var second = challenges.Issue("id-1", "Owner", 7);
+        Check.True(challenges.Find(second) is { Epoch: 7 }, "carries the session epoch of the password step");
+        for (var attempt = 1; attempt < LoginChallenges.Attempts; attempt++) Check.True(challenges.TryAttempt(second) && challenges.Wrong(second) && challenges.Find(second) is not null);
+        Check.True(challenges.TryAttempt(second) && !challenges.Wrong(second) && challenges.Find(second) is null, "the fifth wrong code ends it");
+        Check.True(!challenges.TryAttempt(second) && !challenges.TryAttempt(null) && !challenges.TryAttempt("asc_unknown"));
         var third = challenges.Issue("id-2", "Helper");
-        challenges.Spend(third);
-        Check.True(challenges.Find(third) is null, "spent by the right code");
+        Check.True(challenges.Spend(third) && !challenges.Spend(third) && challenges.Find(third) is null, "spent by the right code, once");
+        // 0.6.1 (audit a8): attempts are reserved before the check, so many requests at once get 5 checks, not one each.
+        var raced = challenges.Issue("id-4", "Racer");
+        var allowed = 0;
+        Parallel.For(0, 200, _ => { if (challenges.TryAttempt(raced)) Interlocked.Increment(ref allowed); });
+        Check.Equal(LoginChallenges.Attempts, allowed);
+        Check.True(!challenges.Wrong(raced) && challenges.Find(raced) is null);
+        var spent = 0;
+        var twice = challenges.Issue("id-5", "Twice");
+        Parallel.For(0, 50, _ => { if (challenges.Spend(twice)) Interlocked.Increment(ref spent); });
+        Check.Equal(1, spent);
         now += TimeSpan.FromMinutes(6);
         challenges.Issue("id-3", "x");
         Check.Equal(1, challenges.Open);
+    }
+
+    private static void SignInEpochs()
+    {
+        using var temp = new Sandbox();
+        var now = 1_800_000_000L;
+        var store = new AccountStore(temp.Path, () => now);
+        long Epoch(string id) => store.Accounts().Single(account => account.Id == id).SessionEpoch;
+        var owner = store.CreateOwner("Owner", "owner-password");
+        var helper = store.CreateUser("Helper", "helper-password", Role.Admin);
+        // Each step: the epoch rose, so a session and a login step made before it are worth nothing.
+        void Raises(string id, string what, Action change)
+        {
+            var before = Epoch(id);
+            var session = store.IssueSession(id);
+            change();
+            Check.True(Epoch(id) > before, what + " raises the session epoch");
+            Check.True(store.ValidateSession(session) is null && store.IssueSession(id, before) is null && store.SecondStep(id, before, "000000") is null, what + " ends sessions and open login steps");
+        }
+        Raises(owner.Id, "a password change", () => store.ChangePassword(owner.Id, "owner-password", "owner-password-2"));
+        Check.True(store.VerifyPassword("owner", "owner-password-2") is { } verified && verified.SessionEpoch == Epoch(owner.Id), "the password check answers the epoch it was made under");
+        string secret = ""; IReadOnlyList<string> codes = [];
+        Raises(owner.Id, "switching two-factor on", () => (secret, codes) = Enable(store, owner.Id, "owner-password-2", now));
+        // With two-factor on the password alone does not change the password; a code or a recovery code does.
+        Check.True(Check.Throws<AccountException>(() => store.ChangePassword(owner.Id, "owner-password-2", "owner-password-3")).Credentials);
+        Check.True(Check.Throws<AccountException>(() => store.ChangePassword(owner.Id, "owner-password-2", "owner-password-3", "000000")).Credentials);
+        Check.True(Check.Throws<AccountException>(() => store.ChangePassword(owner.Id, "wrong-password", "owner-password-3", codes[0])).Credentials && store.TwoFactor(owner.Id).RecoveryCodesLeft == 8, "a code is not spent with a wrong password");
+        Check.True(store.VerifyPassword("owner", "owner-password-2") is not null, "nothing changed");
+        Raises(owner.Id, "a password change with a recovery code", () => store.ChangePassword(owner.Id, "owner-password-2", "owner-password-3", codes[0]));
+        now += 60;
+        Raises(owner.Id, "a password change with a code", () => store.ChangePassword(owner.Id, "owner-password-3", "owner-password", CodeAt(secret, now)));
+        // The login step itself: right under the current epoch, each code once.
+        Check.Equal(SecondFactor.None, store.SecondStep(owner.Id, Epoch(owner.Id), "000000"));
+        Check.Equal(SecondFactor.RecoveryCode, store.SecondStep(owner.Id, Epoch(owner.Id), codes[1]));
+        Check.Equal(SecondFactor.None, store.SecondStep(owner.Id, Epoch(owner.Id), codes[1]));
+        now += 60;
+        Raises(owner.Id, "new recovery codes", () => codes = store.RegenerateRecoveryCodes(owner.Id, "owner-password", CodeAt(secret, now)));
+        Raises(owner.Id, "switching two-factor off", () => store.DisableTwoFactor(owner.Id, "owner-password", codes[0]));
+        Enable(store, helper.Id, "helper-password", now);
+        Raises(helper.Id, "the owner's reset of two-factor", () => store.ResetTwoFactor(helper.Id));
+        Raises(owner.Id, "signing out everywhere", () => store.EndSessions(owner.Id));
+        // Owner transfer: both epochs, and the automatic admin token in the same write.
+        var token = store.AutomaticAdminToken;
+        store.StartOwnerTransfer(owner.Id, helper.Id, "owner-password", "");
+        var rotated = "";
+        var helperBefore = Epoch(helper.Id);
+        Raises(owner.Id, "an owner transfer (old owner)", () => store.CompleteOwnerTransfer(helper.Id, "helper-password", "", out rotated));
+        Check.True(Epoch(helper.Id) > helperBefore, "an owner transfer raises the new owner's epoch");
+        Check.True(rotated.Length > 20 && rotated != token && store.AutomaticAdminToken == rotated, "the admin token is replaced by the transfer");
+        var reopened = new AccountStore(temp.Path, () => now);
+        Check.True(reopened.AutomaticAdminToken == rotated && reopened.Accounts().Single(account => account.Role == Role.Owner).Name == "Helper", "role swap and new token are written together");
+        Check.True(!File.ReadAllText(Directory.EnumerateFiles(temp.Path, "accounts.json", SearchOption.AllDirectories).Single()).Contains(token, StringComparison.Ordinal));
+        // No key carries owner rights, before or after: nothing of the old owner's stays owner-level.
+        Check.True(Check.Throws<AccountException>(() => store.CreateKey("x", "script", Role.Owner)) is not null && store.CreateKey("k", "admin", Role.Owner).Key.Role == Role.Admin);
+        // A failed confirmation changes neither the roles nor the token.
+        store.StartOwnerTransfer(helper.Id, owner.Id, "helper-password", "");
+        Check.Throws<AccountException>(() => store.CompleteOwnerTransfer(owner.Id, "wrong-password", "", out _));
+        Check.True(store.AutomaticAdminToken == rotated);
+        store.CancelOwnerTransfer(helper.Id);
+        // Recovery, the server-side reset and the setup after it, and the external binding.
+        Raises(helper.Id, "owner recovery", () => store.RecoverOwner("recovered-password"));
+        string? setupCode = null;
+        Raises(helper.Id, "the owner reset", () => setupCode = store.ResetOwnerLogin());
+        var afterReset = Epoch(helper.Id);
+        store.CreateOwner("Helper", "after-reset-password", setupCode);
+        Check.True(Epoch(helper.Id) > afterReset, "the new password after a reset raises the epoch");
+        Raises(helper.Id, "binding the owner to an external account", () => store.RebindExternalOwner("boss"));
+        var bound = Epoch(helper.Id);
+        store.SetExternalOwnerPassword(helper.Id, "fallback-password");
+        Check.True(Epoch(helper.Id) > bound, "the external owner's login-page password raises the epoch");
+        // A removed account: its open login step finds nobody.
+        var gone = store.CreateUser("Gone", "gone-password", Role.Guest);
+        Enable(store, gone.Id, "gone-password", now);
+        var goneEpoch = Epoch(gone.Id);
+        store.DeleteUser(gone.Id);
+        Check.True(store.SecondStep(gone.Id, goneEpoch, "000000") is null);
+    }
+
+    private static async Task TwoFactorRaces()
+    {
+        using var temp = new Sandbox();
+        await using var app = await Start(temp.Path, Settings(temp.Path));
+        var access = app.Runtime.Access!;
+        var accounts = access.Accounts;
+        var owner = accounts.CreateOwner("owner", "owner-password");
+        var started = UnixNow();
+        var (secret, codes) = Enable(accounts, owner.Id, "owner-password", started);
+        async Task<string> Challenge(string password, string peer = Lan)
+        {
+            using var client = app.Client(Peer(peer));
+            return (await Read(await client.PostAsync("/api/v1/auth/login", Json(new() { ["username"] = "owner", ["password"] = password }))))["challenge"]!.GetValue<string>();
+        }
+        async Task<HttpResponseMessage> Second(string challenge, string code, string peer = Lan)
+        {
+            using var client = app.Client(Peer(peer));
+            return await client.PostAsync("/api/v1/auth/login/two-factor", Json(new() { ["challenge"] = challenge, ["code"] = code }));
+        }
+        int WrongLogged() => access.Log.Snapshot("login-failed", 1000)["items"]!.AsArray().Count(row => row!["detail"]!.GetValue<string>() == "wrong two-factor code");
+
+        // Two right codes at once (the app's code and a recovery code, so both pass the check): one session.
+        var first = await Challenge("owner-password");
+        var both = await Task.WhenAll(Second(first, CodeAt(secret, started, 1)), Second(first, codes[0]));
+        Check.True(both.Count(response => response.StatusCode == HttpStatusCode.OK && response.Headers.Contains("Set-Cookie")) == 1
+            && both.Count(response => response.StatusCode == HttpStatusCode.Gone && !response.Headers.Contains("Set-Cookie")) == 1, string.Join(",", both.Select(response => (int)response.StatusCode)));
+        Check.Equal(1, access.Log.Snapshot("login")["items"]!.AsArray().Count);
+        using var session = app.Client(Peer(Lan, ("Cookie", CookieOf(both.Single(response => response.StatusCode == HttpStatusCode.OK)))));
+
+        // A login step opened with the old password, then the password changes (which itself needs a code now).
+        var stale = await Challenge("owner-password");
+        Check.Equal(HttpStatusCode.BadRequest, (await session.PostAsync("/api/v1/auth/password", Json(new() { ["current"] = "owner-password", ["password"] = "owner-password-2" }))).StatusCode);
+        Check.Equal(HttpStatusCode.BadRequest, (await session.PostAsync("/api/v1/auth/password", Json(new() { ["current"] = "owner-password", ["password"] = "owner-password-2", ["code"] = "000000" }))).StatusCode);
+        Check.True(accounts.VerifyPassword("owner", "owner-password") is not null, "the password alone did not change it");
+        var changed = await session.PostAsync("/api/v1/auth/password", Json(new() { ["current"] = "owner-password", ["password"] = "owner-password-2", ["code"] = codes[1] }));
+        Check.True(changed.StatusCode == HttpStatusCode.OK && changed.Headers.Contains("Set-Cookie"));
+        var left = accounts.TwoFactor(owner.Id).RecoveryCodesLeft;
+        var refused = await Second(stale, codes[2]);
+        Check.True(refused.StatusCode == HttpStatusCode.Gone && !refused.Headers.Contains("Set-Cookie") && (await Read(refused))["detail"]!.GetValue<string>().Contains("Sign in again", StringComparison.Ordinal));
+        Check.True(accounts.TwoFactor(owner.Id).RecoveryCodesLeft == left && access.Challenges.Find(stale) is null, "no code is spent on it and it is gone");
+        Check.Equal(1, access.Log.Snapshot("login")["items"]!.AsArray().Count);
+
+        // Wrong codes sent at once: the challenge lets 5 be checked, however many arrive before the first is counted.
+        const string elsewhere = "192.168.1.88";
+        access.Throttle.Succeeded(Lan, "owner");
+        var valid = new[] { -1, 0, 1, 2, 3 }.Select(offset => CodeAt(secret, started, offset)).ToHashSet();
+        var wrongCode = Enumerable.Range(0, 10).Select(digit => new string((char)('0' + digit), 6)).First(code => !valid.Contains(code));
+        var flooded = await Challenge("owner-password-2", elsewhere);
+        var logged = WrongLogged();
+        var answers = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Second(flooded, wrongCode, elsewhere)));
+        Check.True(answers.All(response => response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Gone && !response.Headers.Contains("Set-Cookie"))
+            && answers.Count(response => response.StatusCode == HttpStatusCode.Gone) >= 2, string.Join(",", answers.Select(response => (int)response.StatusCode)));
+        Check.Equal(LoginChallenges.Attempts, WrongLogged() - logged);
+        Check.True(access.Challenges.Find(flooded) is null && (await Second(flooded, codes[3], elsewhere)).StatusCode == HttpStatusCode.Gone, "after 5 codes even a right one needs the password again");
+        Check.Equal(1, access.Log.Snapshot("login")["items"]!.AsArray().Count);
     }
 
     private static string CookieOf(HttpResponseMessage response) => response.Headers.GetValues("Set-Cookie").First(value => value.StartsWith(AccessControlMiddleware.SessionCookie, StringComparison.Ordinal)).Split(';')[0];
@@ -423,6 +569,15 @@ public static partial class AccessControlTests
             Check.Equal(HttpStatusCode.Conflict, (await without.PostAsync("/api/v1/auth/two-factor/setup", Json(new() { ["password"] = "helper-password" }))).StatusCode);
             using var token = app.Client(("X-Admin-Token", "configured-admin-token"));
             Check.Equal(HttpStatusCode.OK, (await token.GetAsync("/api/v1/keys")).StatusCode);
+            // 0.6.1 (audit a8): admins read on the sign-in status and the Status page that the owner cannot sign in, and what to do; a visitor does not.
+            var notice = (await Read(await token.GetAsync("/api/v1/auth/status")))["notice"]!.GetValue<string>();
+            Check.True(notice.Contains("cannot ask for a code", StringComparison.Ordinal) && notice.Contains("AUTH_METHOD=forms", StringComparison.Ordinal) && notice.Contains("AUTH_RESET_OWNER", StringComparison.Ordinal), notice);
+            using var visitor = app.Client(("X-Test-Peer", "192.168.1.31"));
+            Check.True((await Read(await visitor.GetAsync("/api/v1/auth/status")))["notice"] is null);
+            var service = app.Runtime.InternalServices().ToJsonString();
+            Check.True(service.Contains("degraded", StringComparison.Ordinal) && service.Contains("cannot ask for a code", StringComparison.Ordinal), service);
+            accounts.ResetOwnerLogin();
+            Check.True((await Read(await token.GetAsync("/api/v1/auth/status")))["notice"] is null && !app.Runtime.InternalServices().ToJsonString().Contains("cannot ask for a code", StringComparison.Ordinal));
         }
     }
 
@@ -467,8 +622,31 @@ public static partial class AccessControlTests
             Check.Equal(HttpStatusCode.BadRequest, (await helperClient.PostAsync("/api/v1/auth/owner-transfer/confirm", Json(new() { ["password"] = "wrong-password" }))).StatusCode);
             Check.True(accounts.Accounts().Single(account => account.Role == Role.Owner).Id == owner.Id, "nothing changed yet");
             access.RecoveryCodes = fake;
+            // 0.6.1 (audit a8): what the old owner holds before the handover: the automatic admin token and a key they made.
+            var oldToken = accounts.AutomaticAdminToken;
+            var (_, oldOwnerKey) = accounts.CreateKey("Owner's script", "admin", Role.Admin);
+            using (var before = app.Client(Peer(Lan, ("X-Admin-Token", oldToken))))
+                Check.Equal(HttpStatusCode.OK, (await before.GetAsync("/api/v1/keys")).StatusCode);
             var confirmed = await helperClient.PostAsync("/api/v1/auth/owner-transfer/confirm", Json(new() { ["password"] = "helper-password" }));
             var answer = await Read(confirmed);
+            var newToken = accounts.AutomaticAdminToken;
+            Check.True(newToken != oldToken && answer["admin_token_regenerated"]!.GetValue<bool>() && answer["configured_admin_token"]!.GetValue<bool>()
+                && answer["note"]!.GetValue<string>().Contains("admin token was replaced", StringComparison.Ordinal) && answer["note"]!.GetValue<string>().Contains("ADMIN_TOKEN", StringComparison.Ordinal)
+                && !answer.ToJsonString().Contains(newToken, StringComparison.Ordinal), "the token is replaced and not answered");
+            using (var old = app.Client(Peer(Lan, ("X-Admin-Token", oldToken))))
+                Check.Equal(HttpStatusCode.Unauthorized, (await old.GetAsync("/api/v1/keys")).StatusCode);
+            using (var current = app.Client(Peer(Lan, ("X-Admin-Token", newToken))))
+                Check.Equal(HttpStatusCode.OK, (await current.GetAsync("/api/v1/keys")).StatusCode);
+            // The old owner's key works on as what it always was, an admin key: nothing owner-only opens for it.
+            using (var key = app.Client(Peer(Lan, ("X-Api-Key", oldOwnerKey))))
+            {
+                Check.Equal(HttpStatusCode.OK, (await key.GetAsync("/api/v1/keys")).StatusCode);
+                Check.True((await Read(await key.GetAsync("/api/v1/keys")))["admin_token"] is null, "the new token is not shown to it");
+                Check.Equal(HttpStatusCode.Forbidden, (await key.GetAsync("/api/v1/accounts")).StatusCode);
+                Check.Equal(HttpStatusCode.Forbidden, (await key.PostAsync("/api/v1/keys/admin-token/regenerate", null)).StatusCode);
+            }
+            Check.True(access.Log.Snapshot("admin-token-regenerated")["items"]!.AsArray().Any(row => row!["detail"]!.GetValue<string>().Contains("owner handover", StringComparison.Ordinal))
+                && !access.Log.Snapshot(null, 1000).ToJsonString().Contains(newToken, StringComparison.Ordinal));
             Check.True(confirmed.StatusCode == HttpStatusCode.OK && answer["owner"]!.GetValue<string>() == "helper" && answer["admin"]!.GetValue<string>() == "owner" && answer["backup_recovery_codes_regenerated"]!.GetValue<bool>(), answer.ToJsonString());
             Check.Equal(1, fake.Regenerated.Count);
             // Both are signed out; a third account is not. Signed in again, the roles are swapped.

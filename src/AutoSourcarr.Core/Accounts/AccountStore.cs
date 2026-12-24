@@ -8,7 +8,9 @@ using AutoSourcarr.Core.Persistence;
 namespace AutoSourcarr.Core.Accounts;
 
 /// <param name="TwoFactor">0.6.1 (AUTH-7): sign-in with the password also asks for a code from an authenticator app.</param>
-public sealed record Account(string Id, string Name, Role Role, string Source, long Created, bool HasPassword, bool Disabled, bool TwoFactor = false);
+/// <param name="SessionEpoch">0.6.1 (audit a8): raised by every change of the account's sign-in (password, two-factor, recovery codes, role);
+/// sessions and open two-factor login steps made under an older value stop working.</param>
+public sealed record Account(string Id, string Name, Role Role, string Source, long Created, bool HasPassword, bool Disabled, bool TwoFactor = false, long SessionEpoch = 0);
 
 /// <param name="Kind">admin (the permanent admin key), reader (one per device), script.</param>
 /// <param name="Role">The rights the key carries: admin or guest for scripts, reader for devices, admin for the admin key.</param>
@@ -59,11 +61,16 @@ public sealed partial class AccountStore
     /// sessions survive restarts. Changing the password, removing the account or signing out everywhere bumps the
     /// account's epoch and ends its sessions.
     /// </summary>
-    public string IssueSession(string accountId)
+    public string IssueSession(string accountId) => IssueSession(accountId, null) ?? throw new AccountException("Unknown account.");
+
+    /// <summary>0.6.1 (audit a8): the session of a sign-in that was checked under <paramref name="epoch"/>; null when the
+    /// account's sign-in changed since (the check no longer counts).</summary>
+    public string? IssueSession(string accountId, long? epoch)
     {
         lock (_gate)
         {
             var user = Users().FirstOrDefault(row => Text(row, "id") == accountId) ?? throw new AccountException("Unknown account.");
+            if (epoch is { } expected && Epoch(user) != expected) return null;
             var expires = _clock() + (long)SessionLifetime.TotalSeconds;
             var body = "v1." + accountId + "." + Epoch(user).ToString(CultureInfo.InvariantCulture) + "." + expires.ToString(CultureInfo.InvariantCulture);
             return body + "." + Mac(body);
@@ -144,10 +151,18 @@ public sealed partial class AccountStore
     {
         lock (_gate)
         {
-            _data["admin_token"] = PasswordHashing.NewSecret("asa_");
+            var token = RotateAdminToken();
             Save();
-            return Text(_data, "admin_token");
+            return token;
         }
+    }
+
+    // Without Save: the caller writes it together with what else it changes.
+    private string RotateAdminToken()
+    {
+        var token = PasswordHashing.NewSecret("asa_");
+        _data["admin_token"] = token;
+        return token;
     }
 
     public IReadOnlyList<Account> Accounts() { lock (_gate) return Users().Select(ToAccount).ToArray(); }
@@ -175,6 +190,7 @@ public sealed partial class AccountStore
             owner["name"] = name;
             owner["source"] = "local";
             owner["password_hash"] = PasswordHashing.Hash(password);
+            owner["session_epoch"] = Epoch(owner) + 1;
             Save();
             return ToAccount(owner);
         }
@@ -276,13 +292,16 @@ public sealed partial class AccountStore
         }
     }
 
-    public void ChangePassword(string id, string current, string replacement)
+    /// <summary>0.6.1 (audit a8): with two-factor sign-in on, the current password alone does not change it: a code from
+    /// the app or a recovery code is asked too (an open session plus a known password must not be enough to take the account).</summary>
+    public void ChangePassword(string id, string current, string replacement, string? code = null)
     {
         if (PasswordHashing.Problem(replacement) is { } problem) throw new AccountException(problem);
         lock (_gate)
         {
             var user = Users().FirstOrDefault(row => Text(row, "id") == id) ?? throw new AccountException("Unknown account.");
-            if (!PasswordHashing.Verify(current, Text(user, "password_hash"))) throw new AccountException("The current password is wrong.");
+            if (Active(user) is not null && Text(user, "password_hash").Length > 0) Check(user, current, code ?? "", allowRecoveryCode: true);
+            else if (!PasswordHashing.Verify(current ?? "", Text(user, "password_hash"))) throw new AccountException("The current password is wrong.") { Credentials = true };
             user["password_hash"] = PasswordHashing.Hash(replacement);
             user["session_epoch"] = Epoch(user) + 1;
             Save();
@@ -312,12 +331,17 @@ public sealed partial class AccountStore
     /// <summary>Forms and basic sign-in. Unknown names still spend one hash so timing does not reveal them.</summary>
     public Account? VerifyPassword(string name, string password)
     {
-        JsonObject? user;
-        lock (_gate) user = Users().FirstOrDefault(row => string.Equals(Text(row, "name"), name?.Trim(), StringComparison.OrdinalIgnoreCase));
-        var hash = user is null ? Dummy.Value : Text(user, "password_hash");
+        // 0.6.1 (audit a8): the account is read together with the hash that is checked, so the answer carries the session
+        // epoch of exactly that password (a two-factor login step started from it ends when the password changes).
+        Account? account; string hash;
+        lock (_gate)
+        {
+            var user = Users().FirstOrDefault(row => string.Equals(Text(row, "name"), name?.Trim(), StringComparison.OrdinalIgnoreCase));
+            account = user is null ? null : ToAccount(user);
+            hash = user is null ? "" : Text(user, "password_hash");
+        }
         var ok = PasswordHashing.Verify(password ?? "", hash.Length == 0 ? Dummy.Value : hash);
-        if (user is null || hash.Length == 0 || !ok || user["disabled"]?.GetValue<bool>() == true) return null;
-        return ToAccount(user);
+        return account is null || hash.Length == 0 || !ok || account.Disabled ? null : account;
     }
 
     public Account? FindByName(string name)
@@ -409,7 +433,7 @@ public sealed partial class AccountStore
 
     private static Account ToAccount(JsonObject row) => new(Text(row, "id"), Text(row, "name"), Roles.Parse(Text(row, "role")),
         Text(row, "source"), row["created"]?.GetValue<long>() ?? 0, Text(row, "password_hash").Length > 0, row["disabled"]?.GetValue<bool>() == true,
-        Active(row) is not null && Text(row, "password_hash").Length > 0);
+        Active(row) is not null && Text(row, "password_hash").Length > 0, Epoch(row));
 
     private static ApiKey ToKey(JsonObject row) => new(Text(row, "id"), Text(row, "name"), Text(row, "kind"), Roles.Parse(Text(row, "role")),
         Text(row, "prefix"), row["created"]?.GetValue<long>() ?? 0, (row["last_used"] is JsonValue used && used.TryGetValue<long>(out var at) ? (long?)at : null), row["revoked"]?.GetValue<bool>() == true);

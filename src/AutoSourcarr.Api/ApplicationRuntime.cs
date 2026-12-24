@@ -251,7 +251,9 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         + "manage accounts, sign-in settings or the admin token. Set AUTH_OWNER_EXTERNAL_USER to your sign-in name at the provider and restart.";
 
     /// <summary>The external sign-in problem (no or unusable AUTH_TRUSTED_PROXIES, or 0.6.0: no bound owner), or null.</summary>
-    internal string? SignInProblem => Settings.AuthMethod != "external" ? null
+    // 0.6.1 (audit a8): also basic sign-in while the owner has two-factor sign-in (basic cannot ask for the code).
+    internal string? SignInProblem => Settings.AuthMethod != "external"
+        ? (_access is { } basic ? AutoSourcarr.Api.Endpoints.AccountsV1Endpoints.BasicOwnerTwoFactorProblem(basic.Accounts, Settings) : null)
         : AutoSourcarr.Core.Settings.TrustedProxies.Problems(Settings.AuthTrustedProxies, external: true).FirstOrDefault() ?? ExternalOwnerProblem
             // 0.6.0: a bad AUTH_LOCAL_NETWORKS entry (set in Compose or config.json; the settings page refuses it) matches nothing.
             ?? (Settings.AuthFallbackMethod == "forms" ? AutoSourcarr.Core.Settings.TrustedProxies.NetworkProblems(Settings.AuthLocalNetworks, "AUTH_LOCAL_NETWORKS").FirstOrDefault() : null);
@@ -292,6 +294,12 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
     /// <summary>Phase 13 audit: a persistent admin notice while external sign-in cannot trust any proxy.</summary>
     private void RecordSignInNotice()
     {
+        // 0.6.1 (audit a8): basic sign-in with two-factor on for the owner: said at start, in the server log and as a notice.
+        if (Settings.AuthMethod == "basic" && SignInProblem is { } basic)
+        {
+            Errors.Record("Sign-in", basic, key: "auth-basic-owner-two-factor", pinned: true, statusCode: 503, errorType: "AuthBasicOwnerTwoFactor");
+            Console.WriteLine("AutoSourcarr: " + basic);
+        }
         if (Settings.AuthMethod != "external") return;
         if (AutoSourcarr.Core.Settings.TrustedProxies.Problems(Settings.AuthTrustedProxies, external: true).FirstOrDefault() is { } problem)
             Errors.Record("Sign-in", problem, key: "auth-trusted-proxies", pinned: true, statusCode: 503, errorType: "AuthTrustedProxiesMissing");

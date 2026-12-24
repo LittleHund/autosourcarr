@@ -228,11 +228,11 @@
     if (pending && pending.yours_to_confirm) {
       const password = passwordField('securityTransferPassword'), code = codeField('securityTransferCode');
       return [
-        el('p', { class: 'notice', text: pending.from + ' wants to make you the owner of this AutoSourcarr. The owner manages accounts and the sign-in settings; ' + pending.from + ' becomes an admin. You are both signed out on every device when you confirm. About ' + Math.max(1, Math.ceil(Number(pending.expires_in_seconds || 0) / 60)) + ' minutes are left.' }),
+        el('p', { class: 'notice', text: pending.from + ' wants to make you the owner of this AutoSourcarr. The owner manages accounts and the sign-in settings; ' + pending.from + ' becomes an admin. You are both signed out on every device when you confirm, and the automatic admin token is replaced (scripts that use it need the new one from Settings → Keys). About ' + Math.max(1, Math.ceil(Number(pending.expires_in_seconds || 0) / 60)) + ' minutes are left.' }),
         el('div', { class: 'toolbar wrap' }, [password.label, withCode ? code.label : null,
           button('Become owner', async () => {
             await client().confirmOwnerTransfer({ password: password.input.value, code: withCode ? code.input.value : '' });
-            toast('You are the owner now. Sign in again.'); location.href = '/login';
+            toast('You are the owner now. Sign in again. The automatic admin token was replaced: scripts that use it need the new one from Settings → Keys.'); location.href = '/login';
           }, 'goodAction'),
           button('Decline', async () => { await client().cancelOwnerTransfer(); toast('Declined. Nothing was changed.'); await loadOwnerTransfer(); })]),
       ];
@@ -247,7 +247,7 @@
       ];
     }
     const admins = state.accounts.filter(account => account.role === 'admin' && account.has_password);
-    const intro = el('p', { class: 'muted', text: 'Makes one of the admins the owner. You become an admin. They confirm with their own password within 15 minutes; then you are both signed out on every device. The security log records both steps.' });
+    const intro = el('p', { class: 'muted', text: 'Makes one of the admins the owner. You become an admin. They confirm with their own password within 15 minutes; then you are both signed out on every device. The automatic admin token is replaced at that moment (scripts that use it need the new one, which only the new owner can read); API keys keep working. The security log records both steps.' });
     if (!admins.length) return [intro, el('p', { class: 'muted', text: 'There is no admin account with a password yet. Add one under Accounts first.' })];
     const select = el('select', { id: 'securityTransferTarget' }, admins.map(account => el('option', { value: account.id, text: account.name })));
     const password = passwordField('securityTransferPassword'), code = codeField('securityTransferCode');

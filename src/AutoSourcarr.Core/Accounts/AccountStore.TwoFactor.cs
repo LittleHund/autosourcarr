@@ -90,6 +90,22 @@ public sealed partial class AccountStore
         }
     }
 
+    /// <summary>
+    /// 0.6.1 (audit a8): the second sign-in step of a login whose password was right under <paramref name="epoch"/>.
+    /// Null when that is no longer the account's sign-in (password changed, two-factor switched off or reset, recovery
+    /// codes replaced, role changed, account removed or disabled): the password step decides again. Compared and
+    /// checked under one lock, and a code is spent (last step, recovery code) in the same lock that accepts it.
+    /// </summary>
+    public SecondFactor? SecondStep(string accountId, long epoch, string? code)
+    {
+        lock (_gate)
+        {
+            var user = Users().FirstOrDefault(row => Text(row, "id") == accountId);
+            if (user is null || Epoch(user) != epoch || user["disabled"]?.GetValue<bool>() == true || Text(user, "password_hash").Length == 0 || Active(user) is null) return null;
+            return Verify(user, code, allowRecoveryCode: true);
+        }
+    }
+
     public void DisableTwoFactor(string accountId, string password, string code)
     {
         lock (_gate)
@@ -98,6 +114,8 @@ public sealed partial class AccountStore
             if (Active(user) is null && Pending(user) is null) throw new AccountException("Two-factor sign-in is not on for this account.");
             Check(user, password, code, allowRecoveryCode: true);
             Clear(user);
+            // 0.6.1 (audit a8): a change of the sign-in ends the account's sessions and open login steps (the caller's session is renewed by the route).
+            user["session_epoch"] = Epoch(user) + 1;
             Save();
         }
     }
@@ -112,6 +130,7 @@ public sealed partial class AccountStore
             Check(user, password, code, allowRecoveryCode: false);
             var codes = NewRecoveryCodes(accountId, out var hashes);
             active["recovery"] = hashes;
+            user["session_epoch"] = Epoch(user) + 1;
             Save();
             return codes;
         }
@@ -198,7 +217,12 @@ public sealed partial class AccountStore
     /// AUTH-9, step 2: the chosen admin confirms (password, and a code when two-factor is on) within 15 minutes.
     /// The roles swap: the admin is owner, the old owner is an admin. Every session of both ends.
     /// </summary>
-    public OwnerTransfer CompleteOwnerTransfer(string confirmerId, string password, string code)
+    public OwnerTransfer CompleteOwnerTransfer(string confirmerId, string password, string code) => CompleteOwnerTransfer(confirmerId, password, code, out _);
+
+    /// <param name="adminToken">0.6.1 (audit a8): the automatic admin token is replaced in the same step and the same write
+    /// as the role swap: only the owner reads it, so the old owner knew it, and it would have kept working for them.
+    /// API keys need nothing here: a key belongs to no account and none carries owner rights (admin, script or reader).</param>
+    public OwnerTransfer CompleteOwnerTransfer(string confirmerId, string password, string code, out string adminToken)
     {
         lock (_gate)
         {
@@ -216,6 +240,7 @@ public sealed partial class AccountStore
             owner["role"] = Roles.Name(Role.Admin); target["role"] = Roles.Name(Role.Owner);
             owner["session_epoch"] = Epoch(owner) + 1; target["session_epoch"] = Epoch(target) + 1;
             _transfer = null;
+            adminToken = RotateAdminToken();
             Save();
             return pending;
         }

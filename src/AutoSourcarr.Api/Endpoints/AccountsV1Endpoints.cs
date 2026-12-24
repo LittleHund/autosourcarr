@@ -34,6 +34,9 @@ internal static partial class AccountsV1Endpoints
                 // admins get it; everyone else reads which setting to look at and nothing of its value.
                 var problem = configured == "external" ? AutoSourcarr.Core.Settings.TrustedProxies.Problems(settings.AuthTrustedProxies, external: true).FirstOrDefault() : null;
                 if (problem is not null && caller.Role < Role.Admin) problem = fallback ? null : AutoSourcarr.Core.Settings.TrustedProxies.PublicMessage;
+                // 0.6.1 (audit a8): basic sign-in cannot ask for a code, so an owner with two-factor on is refused. Admins read why and
+                // what to do; a visitor does not learn who uses two-factor.
+                if (BasicOwnerTwoFactorProblem(access.Accounts, settings) is { } basic && Roles.IsAdmin(caller.Role)) problem = basic;
                 // 0.6.0: the setup's Owner account step says who the owner is and, with external sign-in, whether one is
                 // bound at all (AUTH_OWNER_EXTERNAL_USER; a password owner does not count there). The name is for the
                 // owner and admins only, the yes/no for anyone signed in; a visitor learns neither.
@@ -114,7 +117,8 @@ internal static partial class AccountsV1Endpoints
                     context.Response.Headers.CacheControl = "no-store";
                     return Results.Json(new JsonObject
                     {
-                        ["two_factor"] = true, ["challenge"] = access.Challenges.Issue(account.Id, name),
+                        // 0.6.1 (audit a8): bound to the sign-in the password was checked under; a change of it ends the step.
+                        ["two_factor"] = true, ["challenge"] = access.Challenges.Issue(account.Id, name, account.SessionEpoch),
                         ["expires_in_seconds"] = (int)LoginChallenges.Lifetime.TotalSeconds,
                     }, json.JsonObject);
                 }
@@ -178,11 +182,12 @@ internal static partial class AccountsV1Endpoints
                 var wait = access.Throttle.Before(address, caller.Name);
                 if (wait is null) return Problem(429, "Too many attempts; wait 15 minutes.");
                 if (wait > TimeSpan.Zero) await Task.Delay(wait.Value, context.RequestAborted).ConfigureAwait(false);
-                try { access.Accounts.ChangePassword(caller.KeyId, Text(body["current"]), Text(body["password"])); }
+                // 0.6.1 (audit a8): with two-factor on, code (from the app, or a recovery code) is needed too.
+                try { access.Accounts.ChangePassword(caller.KeyId, Text(body["current"]), Text(body["password"]), Text(body["code"])); }
                 catch (AccountException error)
                 {
-                    access.Log.Record("login-failed", caller.Name, address, "password change");
-                    access.Throttle.Failed();
+                    if (error.Credentials) access.Log.Record("login-failed", caller.Name, address, "password change");
+                    if (error.Credentials && access.Throttle.Failed()) access.Burst?.Invoke("Many failed sign-ins in the last minutes (latest from " + address + ").");
                     return Problem(400, error.Message);
                 }
                 access.Throttle.Succeeded(address, caller.Name);
@@ -192,7 +197,7 @@ internal static partial class AccountsV1Endpoints
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("changePassword")
-            .WithSummary("Change your own password; other sessions of the account end. 0.6.0: with AUTH_FALLBACK_METHOD=forms the owner, signed in through the sign-in proxy, sets the login-page password here (password only, no current one).")
+            .WithSummary("Change your own password (current, password); other sessions of the account end. 0.6.1: an account with two-factor sign-in also sends code (from the authenticator app, or a recovery code). 0.6.0: with AUTH_FALLBACK_METHOD=forms the owner, signed in through the sign-in proxy, sets the login-page password here (password only, no current one).")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest);
 
@@ -329,6 +334,14 @@ internal static partial class AccountsV1Endpoints
             .WithSummary("Security log: sign-ins, failed sign-ins, slow-downs, key, token and account events, newest first; filter with ?kind=.")
             .Produces<JsonObject>(StatusCodes.Status200OK);
     }
+
+    /// <summary>0.6.1 (audit a8): AUTH_METHOD=basic while the owner has two-factor sign-in: the owner cannot sign in. Null otherwise.</summary>
+    internal static string? BasicOwnerTwoFactorProblem(AccountStore accounts, AutoSourcarr.Core.Settings.AutoSourcarrSettings settings) =>
+        settings.AuthMethod == "basic" && accounts.Accounts().FirstOrDefault(account => account.Role == Role.Owner) is { TwoFactor: true } owner
+            ? "The owner (" + owner.Name + ") has two-factor sign-in, and the browser sign-in window (AUTH_METHOD=basic) cannot ask for a code, so the owner cannot sign in. "
+                + "Set AUTH_METHOD=forms and restart: the login page asks for the code. To stay with basic sign-in, the owner first switches two-factor off under "
+                + "Settings > Security while AUTH_METHOD=forms is set; with the phone lost, start once with AUTH_RESET_OWNER=true."
+            : null;
 
     private static bool ExternalOwnerSetsPassword(Caller caller, AutoSourcarr.Core.Settings.AutoSourcarrSettings settings) =>
         caller is { Via: "external", Role: Role.Owner, KeyId: not null } && settings.AuthMethod == "external" && settings.AuthFallbackMethod == "forms";
