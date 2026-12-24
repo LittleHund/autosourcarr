@@ -536,7 +536,10 @@ public sealed class ConnectionStore
             }
         }
         if (update && type.Fields.Any(field => field.Kind == ConnectionFieldKind.Url
-                && Origin(current.GetValueOrDefault(field.Key)) != Origin(result.GetValueOrDefault(field.Key))))
+                    && Origin(current.GetValueOrDefault(field.Key)) != Origin(result.GetValueOrDefault(field.Key))
+                // 0.6.1: also a destination that is not a Url (mail host, port, security mode); a missing value counts as its default.
+                || field.Destination && !string.Equals((current.GetValueOrDefault(field.Key) ?? field.Default ?? "").Trim(),
+                    (result.GetValueOrDefault(field.Key) ?? field.Default ?? "").Trim(), StringComparison.OrdinalIgnoreCase)))
             foreach (var field in type.Fields.Where(field => field.Kind == ConnectionFieldKind.Secret && !sent.Contains(field.Key)))
             {
                 if (!result.Remove(field.Key)) continue;

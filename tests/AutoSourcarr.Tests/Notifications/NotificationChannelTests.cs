@@ -197,6 +197,20 @@ public static class NotificationChannelTests
                 ["password"] = MailSecret, ["from"] = "app@example.org", ["to"] = "owner@example.org",
             });
 
+            // 0.6.1: the mail host, port and security mode decide where the saved password goes. Changing one of them
+            // drops a password that was not sent again; changing something else keeps it.
+            var moved = Add("email", new JsonObject { ["host"] = "mail.example.org", ["port"] = "587", ["security"] = "starttls", ["user"] = "mailer", ["password"] = MailSecret, ["from"] = "app@example.org", ["to"] = "owner@example.org" });
+            store.Update(moved, store.Revision(), null, null, new JsonObject { ["to"] = "other@example.org", ["password"] = new JsonObject { ["set"] = true } });
+            Check.Equal(MailSecret, store.Find(moved)!.Value("password"));
+            foreach (var (key, value) in new[] { ("host", "mail.attacker.example"), ("port", "2525"), ("security", "none") })
+            {
+                var probe = Add("email", new JsonObject { ["host"] = "mail.example.org", ["port"] = "587", ["security"] = "starttls", ["user"] = "mailer", ["password"] = MailSecret, ["from"] = "app@example.org", ["to"] = "owner@example.org" });
+                store.Update(probe, store.Revision(), null, null, new JsonObject { [key] = value, ["password"] = new JsonObject { ["set"] = true } });
+                Check.Equal("", store.Find(probe)!.Value("password"));
+                store.Delete(probe, store.Revision());
+            }
+            store.Delete(moved, store.Revision());
+
             var first = Wait(store.TestAsync(discord, CancellationToken.None));
             Check.True(first.Ok && first.Message.Contains("Captain Hook", StringComparison.Ordinal), first.Message);
             Check.Equal("GET", seen.Single().Method); // reading the webhook posts nothing

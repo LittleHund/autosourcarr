@@ -68,10 +68,10 @@ public sealed class EmailConnectionType : IConnectionType
     public bool Multiple => true;
     public IReadOnlyList<ConnectionField> Fields { get; } =
     [
-        new(EmailNotifier.HostField, "Mail server", ConnectionFieldKind.Text, Required: true, Default: null, Help: "The SMTP host of your mail provider, for example smtp.example.org."),
-        new(EmailNotifier.PortField, "Port", ConnectionFieldKind.Integer, Required: true, Default: "587", Help: "587 for STARTTLS, 465 for TLS."),
+        new(EmailNotifier.HostField, "Mail server", ConnectionFieldKind.Text, Required: true, Default: null, Help: "The SMTP host of your mail provider, for example smtp.example.org.", Destination: true),
+        new(EmailNotifier.PortField, "Port", ConnectionFieldKind.Integer, Required: true, Default: "587", Help: "587 for STARTTLS, 465 for TLS.", Destination: true),
         new(EmailNotifier.SecurityField, "Security", ConnectionFieldKind.Text, Required: true, Default: "starttls",
-            Help: "starttls, tls or none. With none everything, the password included, is sent unencrypted: only for a relay on your own machine or network."),
+            Help: "starttls, tls or none. With none everything, the password included, is sent unencrypted: only for a relay on your own machine or network.", Destination: true),
         new(EmailNotifier.UserField, "User name", ConnectionFieldKind.Text, Required: false, Default: null, Help: "Leave empty for a relay that needs no sign-in."),
         new(EmailNotifier.PasswordField, "Password", ConnectionFieldKind.Secret, Required: false, Default: null, Help: "Many providers want an app password here, not your normal one."),
         new(EmailNotifier.FromField, "From", ConnectionFieldKind.Text, Required: true, Default: null, Help: "The sender address, usually your own."),

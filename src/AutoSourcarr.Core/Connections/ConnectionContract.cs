@@ -6,7 +6,9 @@ namespace AutoSourcarr.Core.Connections;
 public enum ConnectionFieldKind { Text, Url, Secret, Integer, Boolean }
 
 /// <summary>One setting of a connection type (shown in the Connections menu, CON-1).</summary>
-public sealed record ConnectionField(string Key, string Label, ConnectionFieldKind Kind, bool Required, string? Default = null, string? Help = null);
+/// <param name="Destination">0.6.1: this field decides where the saved secrets are sent although it is not a Url (a mail
+/// server's host, port and security mode). Changing it drops every saved secret the request did not send again.</param>
+public sealed record ConnectionField(string Key, string Label, ConnectionFieldKind Kind, bool Required, string? Default = null, string? Help = null, bool Destination = false);
 
 /// <summary>A saved connection: its type, id, label, enabled switch and setting values (secrets already decrypted).</summary>
 public sealed record ConnectionConfig(string Id, string Type, string Label, bool Enabled, IReadOnlyDictionary<string, string> Values)
