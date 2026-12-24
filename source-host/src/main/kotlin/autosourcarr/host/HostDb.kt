@@ -8,6 +8,7 @@ import java.io.File
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.ResultSet
+import java.sql.Types
 
 /**
  * The host's only persistent state besides extensions: stable numeric ids for (source, url) of every title and
@@ -53,10 +54,25 @@ class HostDb(
                     st.executeQuery("PRAGMA table_info($table)").use { rows -> generateSequence { if (rows.next()) rows.getString("name") else null }.toSet() }
                 }
             if ("memo" !in columns) connection.createStatement().use { it.executeUpdate("ALTER TABLE $table ADD COLUMN memo TEXT") }
+            // 0.6.1: tachiyomix 1.7 content access of a chapter (NULL: open) and, for a scheduled one, when it unlocks
+            // (epoch milliseconds). Added to databases made before it.
+            if (table == "chapter") {
+                if ("content_access" !in columns) connection.createStatement().use { it.executeUpdate("ALTER TABLE chapter ADD COLUMN content_access TEXT") }
+                if ("unlock_at" !in columns) connection.createStatement().use { it.executeUpdate("ALTER TABLE chapter ADD COLUMN unlock_at INTEGER") }
+            }
         }
     }
 
     private fun memoText(value: JsonObject?): String? = value?.takeIf { it.isNotEmpty() }?.toString()
+
+    /** 0.6.1: the stored form of a chapter's tachiyomix 1.7 content access; an open chapter stores nothing. */
+    private fun accessText(access: SChapter.ContentAccess): String? =
+        when (access) {
+            SChapter.ContentAccess.Open -> null
+            SChapter.ContentAccess.Unlocked -> "unlocked"
+            SChapter.ContentAccess.Locked -> "locked"
+            is SChapter.ContentAccess.Scheduled -> "scheduled"
+        }
 
     private fun memoOf(text: String?): JsonObject = text?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() } ?: JsonObject(emptyMap())
 
@@ -89,6 +105,10 @@ class HostDb(
         val realUrl: String?,
         val pageCount: Int,
         val memo: JsonObject = JsonObject(emptyMap()),
+        /** 0.6.1: "unlocked", "locked" or "scheduled"; `null` is an open chapter. */
+        val contentAccess: String? = null,
+        /** 0.6.1: when a "scheduled" chapter unlocks, in epoch milliseconds. */
+        val unlockAt: Long? = null,
     )
 
     /** Records a title seen in a browse/search list; details already known are kept. */
@@ -167,11 +187,13 @@ class HostDb(
                 connection
                     .prepareStatement(
                         """
-                        INSERT INTO chapter(manga_id, url, name, upload_date, chapter_number, scanlator, source_order, real_url, present, memo)
-                        VALUES(?,?,?,?,?,?,?,?,1,?)
+                        INSERT INTO chapter(manga_id, url, name, upload_date, chapter_number, scanlator, source_order, real_url, present, memo,
+                          content_access, unlock_at)
+                        VALUES(?,?,?,?,?,?,?,?,1,?,?,?)
                         ON CONFLICT(manga_id, url) DO UPDATE SET name=excluded.name, upload_date=excluded.upload_date,
                           chapter_number=excluded.chapter_number, scanlator=excluded.scanlator, source_order=excluded.source_order,
-                          real_url=excluded.real_url, present=1, memo=excluded.memo
+                          real_url=excluded.real_url, present=1, memo=excluded.memo, content_access=excluded.content_access,
+                          unlock_at=excluded.unlock_at
                         """.trimIndent(),
                     ).use { statement ->
                         chapters.forEachIndexed { index, chapter ->
@@ -184,6 +206,10 @@ class HostDb(
                             statement.setInt(7, chapters.size - index)
                             statement.setString(8, realUrl(chapter))
                             statement.setString(9, memoText(chapter.memo))
+                            val access = chapter.contentAccess
+                            statement.setString(10, accessText(access))
+                            val unlockAt = (access as? SChapter.ContentAccess.Scheduled)?.unlockAt?.toEpochMilliseconds()
+                            if (unlockAt != null) statement.setLong(11, unlockAt) else statement.setNull(11, Types.INTEGER)
                             statement.addBatch()
                         }
                         statement.executeBatch()
@@ -370,6 +396,7 @@ class HostDb(
         Chapter(
             rows.getLong("id"), rows.getLong("manga_id"), rows.getString("url"), rows.getString("name"), rows.getLong("upload_date"),
             rows.getDouble("chapter_number"), rows.getString("scanlator"), rows.getInt("source_order"), rows.getString("real_url"),
-            rows.getInt("page_count"), memoOf(rows.getString("memo")),
+            rows.getInt("page_count"), memoOf(rows.getString("memo")), rows.getString("content_access"),
+            rows.getLong("unlock_at").takeIf { !rows.wasNull() },
         )
 }

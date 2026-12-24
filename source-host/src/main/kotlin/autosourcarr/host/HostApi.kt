@@ -37,6 +37,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.math.RoundingMode
 import java.net.InetSocketAddress
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
@@ -712,8 +713,27 @@ class HostApi(
             chapter_number = row.chapterNumber.toFloat()
             scanlator = row.scanlator
             memo = row.memo
+            // 0.6.1: extensions on tachiyomix 1.7 read the number as text and the access state; both go back as stored.
+            number = numberText(row.chapterNumber)
+            contentAccess =
+                when (row.contentAccess) {
+                    "unlocked" -> SChapter.ContentAccess.Unlocked
+                    "locked" -> SChapter.ContentAccess.Locked
+                    "scheduled" ->
+                        row.unlockAt?.let { SChapter.ContentAccess.Scheduled(kotlin.time.Instant.fromEpochMilliseconds(it)) }
+                            ?: SChapter.ContentAccess.Locked
+                    else -> SChapter.ContentAccess.Open
+                }
         }
     }
+
+    /** The stored chapter number as tachiyomix 1.7 text: -2 is an unnumbered chapter (`null`), another negative an unknown number. */
+    private fun numberText(value: Double): String? =
+        when {
+            value == -2.0 -> null
+            !value.isFinite() || value < 0 -> "nan"
+            else -> value.toBigDecimal().setScale(3, RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString()
+        }
 
     private fun health(): JsonObject =
         buildJsonObject {
@@ -810,6 +830,11 @@ class HostApi(
             put("sourceOrder", chapter.sourceOrder)
             put("realUrl", chapter.realUrl)
             put("pageCount", chapter.pageCount)
+            // 0.6.1: tachiyomix 1.7 content access as the source gave it at the last chapter fetch: "open", "unlocked" (by
+            // the account in use), "locked" (payment, waiting or sign-in needed) or "scheduled" with unlockAt (epoch
+            // milliseconds as text, like uploadDate). Extensions that do not know it give "open".
+            put("contentAccess", chapter.contentAccess ?: "open")
+            chapter.unlockAt?.let { put("unlockAt", it.toString()) }
         }
 
     private fun preferenceJson(
@@ -918,6 +943,8 @@ class HostApi(
 
     companion object {
         /** SManga.status values in Suwayomi's MangaStatus names. */
-        val STATUS = listOf("UNKNOWN", "ONGOING", "COMPLETED", "LICENSED", "PUBLISHING_FINISHED", "CANCELLED", "ON_HIATUS")
+        // 0.6.1: the tachiyomix 1.7 values DROPPED (7) and UPCOMING (8) are given under the names extensions gave apps
+        // without them (cancelled, unknown): the app's catalogue knows only the seven names.
+        val STATUS = listOf("UNKNOWN", "ONGOING", "COMPLETED", "LICENSED", "PUBLISHING_FINISHED", "CANCELLED", "ON_HIATUS", "CANCELLED", "UNKNOWN")
     }
 }
