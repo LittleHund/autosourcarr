@@ -205,6 +205,17 @@ public static class ApiV1Tests
             Check.Equal(SetupRevisions.Current, SetupRevisions.Completed(new ConfigSetupRecord { Completed = true, Revision = 999 })!.Value);
             Check.Equal(SetupRevisions.Current, SetupRevisions.Seen(new ConfigSetupRecord { Completed = true, DismissedRevision = SetupRevisions.Current })!.Value);
             Check.True(SetupRevisions.Seen(new ConfigSetupRecord { DismissedRevision = 1 }) is null, "a dismissal without a finished setup means nothing");
+            // 0.6.1: revision 2. An instance that finished the 0.6.0 setup (revision 1) is behind and reads only the 0.6.1 notes;
+            // "Not now" for revision 1 does not cover them, and finishing now (the current revision) leaves nothing to ask.
+            Check.Equal(2, SetupRevisions.Current);
+            var since060 = SetupRevisions.Since(SetupRevisions.Completed(new ConfigSetupRecord { Completed = true, Revision = 1 })!.Value);
+            Check.True(since060.Count == 1 && since060[0] is { Revision: 2, Version: "0.6.1" } && since060[0].Notes.Any(note => note.Contains("MangaBaka", StringComparison.Ordinal)), "0.6.0 reads the 0.6.1 notes");
+            Check.True(SetupRevisions.Seen(new ConfigSetupRecord { Completed = true, Revision = 1, DismissedRevision = 1 })!.Value < SetupRevisions.Current, "an older Not now does not hide the newer notice");
+            Check.Equal(0, SetupRevisions.Since(SetupRevisions.Completed(new ConfigSetupRecord { Completed = true, Revision = SetupRevisions.Current })!.Value).Count);
+            // The sign-in settings the address step offers have a wizard entry (label, kind) like the trusted proxy.
+            foreach (var key in new[] { "AUTH_PROXY_SECRET", "AUTH_FALLBACK_METHOD", "AUTH_LOCAL_NETWORKS" })
+                Check.True(SetupFields.ByKey.ContainsKey(key) && SettingsSchema.ByKey[key].WizardStep == "access" && SettingsSchema.OwnerOnly.Contains(key), key);
+            Check.True(SettingsSchema.ByKey["AUTH_PROXY_SECRET"].Secret && SettingsSchema.ByKey["AUTH_FALLBACK_METHOD"].Choices.Select(choice => choice.Value).SequenceEqual(["none", "forms"]), "secret stays secret; the fallback keeps its two values");
         });
 
         suite.Add("app icon: APP_ICON is a setting with the three sets; the icon routes serve the chosen set and only icon files", () =>

@@ -1,5 +1,5 @@
 {
-  "comment": "First-boot setup revisions (0.6.0). Raise the number by adding an entry whenever the setup gains, loses or changes a step; the notes are shown to the owner after the update, in plain words. Revision 0 is the 0.5.x setup wizard and has no entry.",
+  "comment": "First-boot setup revisions (0.6.0; revision 2 = 0.6.1). Raise the number by adding an entry whenever the setup gains, loses or changes a step; the notes are shown to the owner after the update, in plain words. Revision 0 is the 0.5.x setup wizard and has no entry.",
   "revisions": [
     {
       "revision": 1,
@@ -12,6 +12,18 @@
         "The Sources and Reader app steps no longer need a main Suwayomi: you add a repository, install your first extensions and create a reader key in setup itself.",
         "A main Suwayomi is optional now. The “Your library” step can connect one, open a Mihon backup import after setup, or be skipped.",
         "What you set up before stays as it is: a step that is already done says so, and you can simply continue."
+      ]
+    },
+    {
+      "revision": 2,
+      "version": "0.6.1",
+      "notes": [
+        "The “Metadata providers” step now lists every provider this server knows. MyAnimeList, Kitsu, MangaBaka and Bangumi are new and stay off until you switch them on.",
+        "AniList, MangaUpdates and MangaDex stay on until you switch them off, and the step shows what is really on.",
+        "With external sign-in, “How you reach the app” can make an optional proxy secret and shows the line to paste into your reverse proxy before you save it.",
+        "The same step can switch on a login page at the direct address, for signing in at home without the sign-in portal, limited to your own networks if you wish.",
+        "The “Reader app” step connects Mihon by scanning a code or tapping a link. Mihon shows the server and saves only after you confirm.",
+        "The “App icon” step uses the same picker as Settings → Customization, where you can change the icon later."
       ]
     }
   ]

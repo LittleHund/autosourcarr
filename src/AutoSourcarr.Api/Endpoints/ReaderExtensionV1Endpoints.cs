@@ -26,7 +26,7 @@ public sealed class ReaderExtensionServices
 /// (<see cref="ReaderConnectPages"/>) under the same public, read-only path. Neither holds a key: the second reads slot,
 /// address and key from the URL fragment in the phone's browser only.</item>
 /// <item>GET /api/v1/reader-extension/setup (admin): repository link, Mihon/Tachiyomi add-repository links and the
-/// address per server slot for the System page QR codes (READ-5).</item>
+/// address per server slot for the QR codes under System -> Status -> Reader setup (READ-5).</item>
 /// <item>GET /api/v1/source-extensions/{pkgName}/jar and /apk (admin): downloads for the Installed tab (READ-2).</item>
 /// </list>
 /// </summary>
@@ -79,7 +79,7 @@ public static class ReaderExtensionV1Endpoints
                 return Results.Json(ReaderSetup.Build(services.Settings().AutosourcarrPublicUrl, reader.Repository.Status()), json.JsonObject);
             }))
             .WithName("getReaderExtensionSetup")
-            .WithSummary("Reader setup for the System page: the reader extension repository URL, the Mihon and Tachiyomi add-repository links, the addresses of the 'Add to Mihon' and 'Connect Mihon' pages, the reader address and the source of each server slot, and the served build (version, slots, signing). Keys are never included.")
+            .WithSummary("Reader setup, as shown under Status → Reader setup, in the first-boot setup and after a reader key is created: the reader extension repository URL, the Mihon and Tachiyomi add-repository links, the addresses of the 'Add to Mihon' and 'Connect Mihon' pages, the reader address and the source of each server slot, and the served build (version, slots, signing). Keys are never included.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status503ServiceUnavailable);
 

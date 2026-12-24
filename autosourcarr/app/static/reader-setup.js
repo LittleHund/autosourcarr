@@ -1,7 +1,7 @@
 // Phase 10 reader setup (READ-5) and installed-source downloads (READ-2).
-// System -> Reader setup: per server slot, the two cards of reader-connect.js (0.6.1): a QR code + links that add
-// AutoSourcarr's extension repository to Mihon, and a QR code + link that fills the slot's address and reader key into
-// "AutoSourcarr (n)" through the "Connect Mihon" page. The key box is for a key you already have (a key is shown once,
+// System -> Status -> Reader setup: per server slot, the two cards of reader-connect.js (0.6.1): a QR code + links that add
+// AutoSourcarr's extension repository to Mihon, and a QR code + link that hands the slot's address and reader key to
+// "AutoSourcarr (n)" through the "Connect Mihon" page (Mihon shows the server and saves after you confirm). The key box is for a key you already have (a key is shown once,
 // when it is created under Settings -> Security, where the same cards appear).
 // The key never leaves this page: the server does not store or return it; it only goes into the drawn code and link,
 // in the URL fragment, which a browser never sends to a server.

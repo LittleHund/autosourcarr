@@ -15,7 +15,9 @@
     {key:'icon',title:'App icon',short:'App icon',icon:'🎨',lead:'Choose the icon for the browser tab and your home screen.',action:'Use this icon',skip:true},
     {key:'finish',title:'Finish',short:'Finish',icon:'✅',lead:'Here is what was set up.',action:'Open AutoSourcarr',skip:false}
   ].map(Object.freeze));
-  const PROVIDERS=Object.freeze([['anilist','AniList'],['mangaupdates','MangaUpdates'],['mangadex','MangaDex']]);
+  /* 0.6.1: no provider list here. The Metadata providers step reads it from the server (providers() below).
+     The icon names and pictures are the page's own (the server knows the set names only); iconSets() follows the
+     server's list of allowed values, and Settings -> Customization (app-icon.js) reads the same names from here. */
   const ICON_SETS=Object.freeze([['classic','Classic'],['gold','Gold gear'],['gear10','Blue gear']]);
   const ICON_FILES=Object.freeze(['favicon.ico','app-icon-32.png','app-icon-64.png','app-icon-192.png']);
   const KEIYOUSHI='https://github.com/keiyoushi/extensions/raw/repo/index.pb';
@@ -34,6 +36,43 @@
     ['eu.kanade.tachiyomi.extension.all.mangapark'],
     ['eu.kanade.tachiyomi.extension.en.flamecomics']
   ].map(Object.freeze));
+
+  /* 0.6.1: the metadata providers the step offers, from the answer of GET /api/v1/connections: every connection type
+     of the group "Metadata providers" that can be switched on without typing anything (no required field), with the
+     server's label and purpose and its real state. groupOf is the grouping of the Connections page (connections.js),
+     so both screens show the same providers. chosen = the owner saved it (or older settings set it); a provider that
+     is only on by default (the server lists it as a connection with source "default") is not a choice yet. */
+  function providers(data,groupOf){
+    if(typeof groupOf!=='function')return [];
+    const connections=Array.isArray(data?.connections)?data.connections:[];
+    return (Array.isArray(data?.types)?data.types:[])
+      .filter(type=>type&&typeof type.type==='string'&&type.type&&groupOf(type)==='metadata'&&!(Array.isArray(type.fields)?type.fields:[]).some(field=>field?.required))
+      .map(type=>{
+        const connection=connections.find(item=>item?.type===type.type)||null;
+        return {type:type.type,label:String(type.label||type.type),purpose:String(type.purpose||''),connection,enabled:!!connection?.enabled,
+          locked:!!connection&&connection.editable===false,chosen:!!connection&&connection.source!=='default'};
+      });
+  }
+  /* 0.6.1: the icon sets to offer: the server's allowed values of APP_ICON when it sent them (a set this page has no
+     name for shows under its own name), else the list above. */
+  function iconSets(choices){
+    const values=(Array.isArray(choices)?choices:[]).map(value=>String(value||'')).filter(Boolean);
+    return values.length?values.map(value=>ICON_SETS.find(([set])=>set===value)||[value,value]):ICON_SETS;
+  }
+  /* 0.6.1: a random secret for the proxy header: letters and digits only, so it can be pasted between double quotes
+     in a proxy configuration. Bytes that would favour some characters are thrown away. */
+  const SECRET_ALPHABET='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  function randomSecret(crypto,length=32){
+    if(typeof crypto?.getRandomValues!=='function')return '';
+    let text='';
+    while(text.length<length){
+      const bytes=crypto.getRandomValues(new Uint8Array(length*2));
+      for(const byte of bytes)if(byte<248&&text.length<length)text+=SECRET_ALPHABET[byte%62];
+    }
+    return text;
+  }
+  /* The exact line for Nginx Proxy Manager's Advanced tab (the header name is fixed by the server). */
+  const proxySecretLine=secret=>`proxy_set_header X-AutoSourcarr-Proxy-Secret "${secret}";`;
 
   const index=key=>STEPS.findIndex(step=>step.key===key);
   const step=key=>STEPS[index(key)]||null;
@@ -123,15 +162,16 @@
       return imports?{done:true,line:`Already set: ${plural(imports,'backup import')} on this instance.`}:none;
     }
     if(key==='metadata'){
-      const known=PROVIDERS.filter(([type])=>typeof state.providers?.[type]==='boolean');
-      if(!known.length)return none;
-      const on=known.filter(([type])=>state.providers[type]).map(([,label])=>label);
-      return {done:true,line:on.length?`Already set: ${on.join(', ')} ${on.length===1?'is':'are'} on.`:'Already set: all three are off.'};
+      // 0.6.1: the providers that are on by default are nobody's choice: only a saved switch counts (as for the address).
+      const list=Array.isArray(state.providers)?state.providers:[];
+      if(!list.some(item=>item.chosen))return none;
+      const on=list.filter(item=>item.enabled).map(item=>item.label);
+      return {done:true,line:on.length?`Already set: ${on.join(', ')} ${on.length===1?'is':'are'} on.`:'Already set: every provider is off.'};
     }
     if(key==='icon'){
       const item=setting(state,'APP_ICON');
       if(!item||!(item.environment||item.saved))return none;
-      const label=ICON_SETS.find(([value])=>value===item.value)?.[1]||item.value;
+      const label=iconSets(item.choices).find(([value])=>value===item.value)?.[1]||item.value;
       return {done:true,line:`Already set: ${label}.${fromEnvironment(item,'APP_ICON')}`};
     }
     return none;
@@ -193,5 +233,5 @@
   }
   const loopback=address=>/^(127\.|::1$|localhost$)/i.test(String(address||''));
 
-  global.AutoSourcarrSetupSteps={STEPS,PROVIDERS,ICON_SETS,ICON_FILES,KEIYOUSHI,SUGGESTED,suggested,adult,ownerUnbound,index,step,canSkip,lastReachable,already,mainLabel,progress,summary,changeNotes,decide,validPassword,addressProblem,isKeiyoushi,loopback,plural};
+  global.AutoSourcarrSetupSteps={STEPS,providers,iconSets,randomSecret,proxySecretLine,ICON_SETS,ICON_FILES,KEIYOUSHI,SUGGESTED,suggested,adult,ownerUnbound,index,step,canSkip,lastReachable,already,mainLabel,progress,summary,changeNotes,decide,validPassword,addressProblem,isKeiyoushi,loopback,plural};
 })(typeof globalThis!=='undefined'?globalThis:this);

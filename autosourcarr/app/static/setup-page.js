@@ -1,14 +1,18 @@
 /* 0.6.0 first-boot setup, the page (setup.html). One step at a time: a card with the step's fields, Back, Skip and
    one main button named after what it does. The rules (order, skipping, "already set", the summary) live in
    setup-steps.js. Every text from the server or the owner is put on the page as text, never as HTML.
-   Nothing secret is stored in the browser: a new reader key and passwords stay in memory until the step is left. */
+   Nothing secret is stored in the browser: a new reader key, passwords and a generated proxy secret (0.6.1) stay in
+   memory until the step is left. */
 (()=>{
   'use strict';
   const S=globalThis.AutoSourcarrSetupSteps;
   const $=id=>document.getElementById(id);
   const PROGRESS_KEY='autosourcarr.setup.progress',AFTER_KEY='autosourcarr.setup.after',COMPLETE_KEY='autosourcarr.setup.complete';
   const state={auth:null,setup:null,settings:{},settingsRevision:'',repositories:[],repositoryRevision:'',installed:0,extensions:null,
-    readerKeys:0,suwayomi:null,imports:0,providers:{},connections:null,problems:{}};
+    readerKeys:0,suwayomi:null,imports:0,providers:[],connections:null,problems:{}};
+  /* 0.6.1: which connection types are metadata providers is decided by the Connections page's own grouping
+     (connections.js, loaded before this file), so the step and that page always list the same ones. */
+  const groupOf=typeof AutoSourcarrConnections!=='undefined'&&typeof AutoSourcarrConnections?.groupOf==='function'?AutoSourcarrConnections.groupOf:null;
   let position=0,results={},view={dirty:false,acted:false,label:''},busy=false,after='',restart=false,completed=false,action=null,edited=null,drawn=0;
 
   /* ---- requests ---- */
@@ -83,18 +87,20 @@
 
   /* ---- what the instance already has ---- */
   function pickSettings(overview){
-    const wanted=['AUTOSOURCARR_PUBLIC_URL','AUTH_TRUSTED_PROXIES','APP_ICON','AUTOSOURCARR_READER_API_TOKEN','MAIN_SUWAYOMI_URL'];
+    const wanted=['AUTOSOURCARR_PUBLIC_URL','AUTH_TRUSTED_PROXIES','APP_ICON','AUTOSOURCARR_READER_API_TOKEN','MAIN_SUWAYOMI_URL',
+      'AUTH_METHOD','AUTH_PROXY_SECRET','AUTH_FALLBACK_METHOD','AUTH_LOCAL_NETWORKS'];
     const picked={};
     for(const group of overview?.groups||[])for(const item of group.items||[])if(wanted.includes(item.key))
-      picked[item.key]={value:item.secret?'':String(item.value??''),set:!!item.is_set,environment:!!item.overridden_by_environment,saved:!!item.saved_in_app};
+      picked[item.key]={value:item.secret?'':String(item.value??''),set:!!item.is_set,environment:!!item.overridden_by_environment,saved:!!item.saved_in_app,
+        // 0.6.1: the values the server allows (icon sets, sign-in fallbacks), so no step keeps its own copy of such a list.
+        choices:(Array.isArray(item.choices)?item.choices:[]).map(choice=>String(choice?.value??'')).filter(Boolean)};
     state.settings=picked;state.settingsRevision=String(overview?.revision||'');
   }
   function pickConnections(data){
     state.connections=data;const list=Array.isArray(data?.connections)?data.connections:[];
     const main=list.find(item=>item.type==='suwayomi');
     state.suwayomi=main?{url:typeof main.values?.url==='string'?main.values.url:'',environment:main.source==='settings'&&!!state.settings.MAIN_SUWAYOMI_URL?.environment}:null;
-    state.providers={};
-    for(const [type] of S.PROVIDERS){const found=list.find(item=>item.type===type);if(found)state.providers[type]=!!found.enabled;}
+    state.providers=S.providers(data,groupOf);
   }
   const loaders={
     setup:async()=>{state.setup=await client.getSetup();},
@@ -299,22 +305,79 @@
 
     reach(card){
       const note=problemNote(['settings','setup']);if(note)card.append(note);
-      const address=state.settings.AUTOSOURCARR_PUBLIC_URL||{},proxies=state.settings.AUTH_TRUSTED_PROXIES||{};
+      const address=state.settings.AUTOSOURCARR_PUBLIC_URL||{},proxies=state.settings.AUTH_TRUSTED_PROXIES||{},auth=state.auth||{};
+      /* 0.6.1: the sign-in settings (trusted proxy, proxy secret, login page at the direct address) are the owner's:
+         the server refuses them from anyone else, so an admin reads where they are set instead of a field that fails. */
+      const owner=auth.role==='owner';
+      // External sign-in: as the sign-in status says it, as a request at the direct address sees it (fallback), or as saved for the next start.
+      const external=auth.method==='external'||auth.fallback===true||state.settings.AUTH_METHOD?.value==='external';
       // The built-in default (http://127.0.0.1:8282) is not something the owner set: the field then stays empty.
       const shown=address.environment||address.saved?String(address.value||''):'',trustedNow=proxies.environment||proxies.saved?String(proxies.value||''):'';
       card.append(field('setupPublicUrl','Public address',{type:'url',inputmode:'url',autocomplete:'url',maxlength:'2048',placeholder:'https://manga.example.org',value:shown},
         'The address you type to open AutoSourcarr from your phone, for example https://manga.example.org. The reader app needs it. Environment variable: AUTOSOURCARR_PUBLIC_URL.'));
       if(address.environment)card.append(p('This address is set by the environment variable AUTOSOURCARR_PUBLIC_URL. A value you save here is used instead.','setupHint'));
-      card.append(field('setupProxies','Trusted proxy',{maxlength:'1024',placeholder:'172.18.0.3',value:trustedNow,autocomplete:'off',spellcheck:'false'},
+      card.append(field('setupProxies','Trusted proxy',{maxlength:'1024',placeholder:'172.18.0.3',value:trustedNow,autocomplete:'off',spellcheck:'false',disabled:!owner},
         'Only when a reverse proxy such as Nginx Proxy Manager or Authelia sits in front of AutoSourcarr: the address of that one proxy, or the word gateway. Leave empty otherwise. Environment variable: AUTH_TRUSTED_PROXIES.'));
+      if(!owner)card.append(el('p',{class:'setupNote','data-testid':'setup-owner-only',text:`Only the owner can change who is trusted to sign people in${auth.user?`; you are signed in as ${auth.user}${auth.role?` (${auth.role})`:''}`:''}. The owner sets the trusted proxy here in setup, under Settings → Application settings (group Security), or with the environment variable AUTH_TRUSTED_PROXIES.`}));
       card.append(p('Trusting a proxy means the app believes the user name this address sends. Enter only the address of the proxy itself, never a whole network.','setupHint'));
       // 0.6.0: the keyword is a choice the owner makes knowingly; it is typed into the field, never set by itself.
-      card.append(el('p',{class:'setupHint','data-testid':'setup-gateway'},'Or trust the Docker gateway: the word gateway stands for this container\'s default gateway (the Status page shows the address it found). With Docker\'s default bridge network that is the address every request from outside the Docker network appears to come from (published ports, the Docker host itself). It is right when your reverse proxy runs on the Docker host or reaches the app through its published port. It is wrong when anyone you do not trust can reach the published port directly: they could send the identity header themselves and sign in as anyone. An installed extension runs inside this container and could do the same, so trust the gateway only with extensions you trust, or set AUTH_PROXY_SECRET afterwards (a secret header only your proxy sends), which closes that weakness. ',
-        el('button',{type:'button',text:'Use gateway',on:{click:()=>{$('setupProxies').value='gateway';$('setupProxies').focus();}}})));
+      card.append(el('p',{class:'setupHint','data-testid':'setup-gateway'},'Or trust the Docker gateway: the word gateway stands for this container\'s default gateway (the Status page shows the address it found). With Docker\'s default bridge network that is the address every request from outside the Docker network appears to come from (published ports, the Docker host itself). It is right when your reverse proxy runs on the Docker host or reaches the app through its published port. It is wrong when anyone you do not trust can reach the published port directly: they could send the identity header themselves and sign in as anyone. An installed extension runs inside this container and could do the same, so trust the gateway only with extensions you trust, or add a proxy secret (a secret header only your proxy sends; with external sign-in it is offered further down, environment variable AUTH_PROXY_SECRET), which closes that weakness. ',
+        owner?el('button',{type:'button',text:'Use gateway',on:{click:()=>{$('setupProxies').value='gateway';$('setupProxies').focus();}}}):null));
       // Shown as information only, and only when this request passed through a proxy; you type the address yourself.
       const remote=state.setup?.forwarded?String(state.setup.remote_address||''):'';
       if(remote)card.append(el('p',{class:'setupHint','data-testid':'setup-remote',text:`This request reached AutoSourcarr through a proxy, from ${remote}. Check in your proxy's settings that this is its own address before you enter it.`}));
       if(proxies.environment)card.append(p('The trusted proxy is set by the environment variable AUTH_TRUSTED_PROXIES. A value you save here is used instead.','setupHint'));
+      /* 0.6.1: what external sign-in gained after this step was built. All optional and off until chosen here. */
+      const fallback=state.settings.AUTH_FALLBACK_METHOD||{},networks=state.settings.AUTH_LOCAL_NETWORKS||{},secret=state.settings.AUTH_PROXY_SECRET||{};
+      const fallbackNow=String(fallback.value||'none'),networksNow=String(networks.value||'');
+      // The login page is offered only when this server knows that choice (its own list of allowed values).
+      const canFallback=external&&owner&&fallback.choices?.includes('forms'),canSecret=external&&owner&&'AUTH_PROXY_SECRET' in state.settings;
+      // A generated secret lives in this variable only: it is on the page until the step is left and is never read back.
+      let newSecret='';
+      if(external&&(!owner||canFallback||canSecret)){
+        card.append(el('h2',{text:'More for external sign-in (optional)'}));
+        if(!owner)card.append(el('p',{class:'setupHint','data-testid':'setup-signin-elsewhere',text:'A proxy secret and a login page at the direct address can be added, by the owner only: under Settings → Application settings (group Security), or with the environment variables AUTH_PROXY_SECRET, AUTH_FALLBACK_METHOD and AUTH_LOCAL_NETWORKS.'}));
+      }
+      if(canFallback){
+        card.append(check('setupFallback','Login page at the direct address',fallbackNow==='forms',
+          'Shows AutoSourcarr\'s own login page to a request that did not come through your proxy, for example at the LAN address and port; you sign in there with a local account and password. Switch it on when you want to get in at home while the sign-in portal is down. Off: such a request is refused. Set your password for it under Settings → Security while signed in through the portal. Environment variable: AUTH_FALLBACK_METHOD.'));
+        card.append(field('setupLocalNetworks','Networks that get the login page',{maxlength:'1024',placeholder:'192.168.1.0/24',value:networksNow,autocomplete:'off',spellcheck:'false'},
+          'Only used with the login page above: the addresses that may see it, as comma-separated addresses or ranges. Fill it in when the port is reachable from more than your home network. Empty: every address that is not the trusted proxy. Environment variable: AUTH_LOCAL_NETWORKS.'));
+        if(fallback.environment||networks.environment)card.append(p('The login page is set by environment variables (AUTH_FALLBACK_METHOD, AUTH_LOCAL_NETWORKS). What you save here is used instead.','setupHint'));
+      }
+      if(canSecret){
+        const box=el('div',{id:'setupSecretBox','data-testid':'setup-proxy-secret',hidden:true});
+        const generate=el('button',{type:'button',id:'setupSecretGenerate',text:secret.set?'Generate a new secret':'Generate a secret',on:{click:()=>{
+          error('');
+          const made=S.randomSecret(globalThis.crypto);
+          if(!made){error('This browser cannot make a random value. Make one yourself (16 to 256 letters and digits) and set it under Settings → Application settings, group Security.');return;}
+          newSecret=made;
+          const line=S.proxySecretLine(made);
+          const copy=el('button',{type:'button',text:'Copy line',on:{click:async()=>{
+            try{await navigator.clipboard.writeText(line);copy.textContent='Copied';}catch(_){copy.textContent='Copy failed: select the line instead';}
+            setTimeout(()=>{copy.textContent='Copy line';},2000);
+          }}});
+          const discard=el('button',{type:'button',text:'Discard this secret',on:{click:()=>{newSecret='';box.replaceChildren();box.hidden=true;generate.focus();}}});
+          box.replaceChildren(
+            el('div',{class:'setupNote'},
+              p('Do this in order, or sign-in through your proxy stops working:'),
+              el('ol',{},
+                el('li',{text:'Paste the line below into your proxy first. In Nginx Proxy Manager: Hosts → Proxy Hosts → your AutoSourcarr host → Edit → Advanced tab, then Save there.'}),
+                el('li',{text:'Only then tick the box below and save this step.'})),
+              p('AutoSourcarr starts checking the secret at its next restart. If it is saved here while the proxy does not send the line yet, every request from the proxy is treated as a stranger\'s and nobody can sign in through it.')),
+            el('pre',{class:'setupSecretLine',id:'setupSecretLine',tabindex:'0','aria-label':'Line for the Advanced tab of Nginx Proxy Manager',text:line}),
+            el('div',{class:'setupRow'},copy,discard),
+            p('This is the only time the secret is shown: after saving, or when you leave this step, it cannot be read here again.','setupHint'),
+            check('setupSecretSent','My proxy sends this line now',false,'Without the tick the secret is not saved.'));
+          box.hidden=false;
+          // Not typed, so no input event: there is something to save now.
+          view.dirty=true;drawButtons();$('setupSecretLine').focus();
+        }}});
+        card.append(el('h3',{text:'Proxy secret'}),
+          p('A secret header that only your reverse proxy sends. With it a request counts as coming from the proxy only when it carries the secret, so an installed extension or another container at a trusted address cannot pose as the proxy. Use it when you trust the word gateway or a whole network. Environment variable: AUTH_PROXY_SECRET.','setupHint'));
+        if(secret.set)card.append(el('p',{class:'setupHint','data-testid':'setup-secret-saved',text:'A proxy secret is saved'+(secret.environment?' (set by the environment variable AUTH_PROXY_SECRET)':'')+'. It is never shown again. A new one replaces it: your proxy must send the new line first.'}));
+        card.append(el('div',{class:'setupRow'},generate),box);
+      }
       card.append(p('A change here takes effect after AutoSourcarr restarts.','setupNote'));
       action=async()=>{
         const url=value('setupPublicUrl'),trusted=value('setupProxies');
@@ -322,14 +385,26 @@
         if(problem){error(problem);$('setupPublicUrl').focus();return false;}
         const values={};
         if(url!==shown)values.AUTOSOURCARR_PUBLIC_URL=url;
-        if(trusted!==trustedNow)values.AUTH_TRUSTED_PROXIES=trusted;
+        if(owner&&trusted!==trustedNow)values.AUTH_TRUSTED_PROXIES=trusted;
+        const extra=[];
+        if(canFallback){
+          const wanted=$('setupFallback').checked?'forms':'none',ranges=value('setupLocalNetworks');
+          if(wanted!==fallbackNow){values.AUTH_FALLBACK_METHOD=wanted;extra.push(wanted==='forms'?'Login page at the direct address: on.':'Login page at the direct address: off.');}
+          if(ranges!==networksNow){values.AUTH_LOCAL_NETWORKS=ranges;extra.push(ranges?`Networks that get the login page: ${ranges}.`:'Every address gets the login page.');}
+        }
+        if(canSecret&&newSecret){
+          if(!$('setupSecretSent')?.checked){error('The new proxy secret is not saved yet. Paste the line into your proxy first, then tick “My proxy sends this line now”, or choose “Discard this secret”.');$('setupSecretSent')?.focus();return false;}
+          values.AUTH_PROXY_SECRET=newSecret;extra.push('Proxy secret saved.');
+        }
         if(!Object.keys(values).length){
           if(!url){error('Enter the public address, or skip this step.');$('setupPublicUrl').focus();return false;}
           return true;
         }
         const saved=await saveSettings(values);
         if(saved.restart_required)restart=true;
-        done('reach',(url?`Public address: ${url}.`:'No public address.')+(trusted?` Trusted proxy: ${trusted}.`:'')+(saved.restart_required?' Restart AutoSourcarr to apply it.':''));
+        // Saved: the secret is dropped from the page's memory; the summary line never carries it.
+        newSecret='';
+        done('reach',(url?`Public address: ${url}.`:'No public address.')+(trusted?` Trusted proxy: ${trusted}.`:'')+(extra.length?' '+extra.join(' '):'')+(saved.restart_required?' Restart AutoSourcarr to apply it.':''));
         return true;
       };
     },
@@ -395,7 +470,7 @@
 
     reader(card){
       const note=problemNote(['keys']);if(note)card.append(note);
-      card.append(p('Each phone gets its own key. AutoSourcarr then shows two codes to scan with the phone, each with a link to tap when you are on the phone itself: one adds the AutoSourcarr extension to Mihon, the other fills in the address and the key.'));
+      card.append(p('Each phone gets its own key. AutoSourcarr then shows two codes to scan with the phone, each with a link to tap when you are on the phone itself: one adds the AutoSourcarr extension to Mihon, the other hands Mihon the address and the key. Mihon shows the server and saves after you confirm.'));
       card.append(field('setupReaderName','Name for this key',{maxlength:'64',value:'My phone',autocomplete:'off'},'For example the phone it is for. You can revoke a key later under Settings → Security.'));
       const codes=el('div',{id:'setupReaderCodes'});card.append(codes);
       action=async()=>{
@@ -463,32 +538,42 @@
 
     metadata(card){
       const note=problemNote(['connections']);if(note)card.append(note);
-      card.append(p('AutoSourcarr asks these sites about a title to tell editions apart. No account is needed. Switch off the ones you do not want asked.'));
-      const list=Array.isArray(state.connections?.connections)?state.connections.connections:[];
-      const types=Array.isArray(state.connections?.types)?state.connections.types:[];
-      const none=!S.PROVIDERS.some(([type])=>typeof state.providers[type]==='boolean');
-      for(const [type,name] of S.PROVIDERS){
-        const saved=list.find(item=>item.type===type),locked=!!saved&&saved.editable===false;
-        const purpose=String(types.find(item=>item.type===type)?.purpose||'');
-        card.append(check('setupProvider_'+type,name,saved?!!saved.enabled:none,locked?'Set in Settings; change it there.':purpose,locked));
+      /* 0.6.1: the list is the server's (every metadata provider type of GET /api/v1/connections, with its label,
+         purpose and real state), and a switch is saved with the same two calls as on Settings → Connections:
+         a listed connection is changed (also one that is only on by default), a provider without one is added. */
+      const offered=state.providers;
+      if(!offered.length){
+        if(!note)card.append(p('The list of metadata providers could not be read from this server. Skip this step and switch them under Settings → Connections.','setupNote'));
+        action=null;return;
       }
+      card.append(p('AutoSourcarr asks these sites about a title to tell editions apart and to add covers and authors. No account is needed. The ones that are on are asked; switch the others on if you want them asked too.'));
+      const list=el('div',{class:'setupProviders','data-testid':'setup-providers'});
+      for(const item of offered){
+        const row=check('setupProvider_'+item.type,item.label,item.enabled,item.locked?'Set in Settings; change it there.':item.purpose,item.locked);
+        row.setAttribute('data-provider',item.type);
+        // MangaBaka's terms ask for a visible credit wherever its data is used (as on Settings → Connections).
+        if(item.type==='mangabaka')row.children[1].append(el('span',{class:'setupHint setupCredit'},el('a',{href:'https://mangabaka.org',target:'_blank',rel:'noopener noreferrer',text:'Data from MangaBaka'})));
+        list.append(row);
+      }
+      card.append(list,p('Change this at any time under Settings → Connections; a provider can also be tested there.','setupHint'));
       action=async()=>{
         const on=[],off=[];
-        for(const [type,name] of S.PROVIDERS){
-          const wanted=$('setupProvider_'+type).checked;
-          const saved=(state.connections?.connections||[]).find(item=>item.type===type);
+        for(const item of offered){
+          const wanted=$('setupProvider_'+item.type).checked;
+          // The newest state: an earlier save in this loop, or another tab, may have changed the list.
+          const saved=(state.connections?.connections||[]).find(entry=>entry.type===item.type);
           try{
             if(saved&&saved.editable!==false&&!!saved.enabled!==wanted){
               await withRevision('connections',()=>client.updateConnection(saved.id,{revision:String(state.connections?.revision||''),enabled:wanted},{timeoutMs:25000}));
             }else if(!saved&&wanted){
-              await withRevision('connections',()=>client.addConnection({revision:String(state.connections?.revision||''),type,enabled:true,values:{}},{timeoutMs:25000}));
+              await withRevision('connections',()=>client.addConnection({revision:String(state.connections?.revision||''),type:item.type,enabled:true,values:{}},{timeoutMs:25000}));
             }
           }catch(problem){
             await load('connections');
-            const failure=new Error(`${name} could not be saved: ${problem.message}${on.length+off.length?' The providers before it were saved.':''}`);failure.status=problem.status;failure.login=problem.login;
+            const failure=new Error(`${item.label} could not be saved: ${problem.message}${on.length+off.length?' The providers before it were saved.':''}`);failure.status=problem.status;failure.login=problem.login;
             throw failure;
           }
-          (saved&&saved.editable===false?!!saved.enabled:wanted?true:false)?on.push(name):off.push(name);
+          (saved&&saved.editable===false?!!saved.enabled:wanted)?on.push(item.label):off.push(item.label);
         }
         await load('connections');
         done('metadata',(on.length?`On: ${on.join(', ')}.`:'')+(on.length&&off.length?' ':'')+(off.length?`Off: ${off.join(', ')}.`:''));
@@ -498,20 +583,21 @@
 
     icon(card){
       const note=problemNote(['settings']);if(note)card.append(note);
-      const saved=state.settings.APP_ICON||{},chosen=S.ICON_SETS.some(([set])=>set===saved.value)?saved.value:'classic';
-      const group=el('fieldset',{class:'setupIcons'},el('legend',{text:'Icon'}));
-      for(const [set,name] of S.ICON_SETS){
+      // 0.6.1: the sets are the server's allowed values of APP_ICON; the names are the ones Settings → Customization shows.
+      const saved=state.settings.APP_ICON||{},sets=S.iconSets(saved.choices),chosen=sets.some(([set])=>set===saved.value)?saved.value:sets[0][0];
+      const group=el('fieldset',{class:'setupIcons'},el('legend',{text:'App icon'}));
+      for(const [set,name] of sets){
         const input=el('input',{type:'radio',name:'setupIconSet',id:'setupIcon_'+set,value:set,checked:set===chosen});input.checked=set===chosen;
         group.append(el('label',{class:'setupIconChoice',for:'setupIcon_'+set},el('img',{src:iconPath(set,'app-icon-64.png'),width:'64',height:'64',alt:''}),el('span',{class:'setupIconName'},input,document.createTextNode(name))));
       }
       card.append(group);
-      if(saved.environment)card.append(p('The icon is set by the environment variable APP_ICON. An icon you choose here is used instead.','setupHint'));
+      card.append(p(saved.environment?'Set by the environment variable APP_ICON. An icon you choose here is saved in this app and used instead.':'Applies to everyone who uses this AutoSourcarr. You can change it later under Settings → Customization.','setupHint'));
       card.append(p('The browser may show the old icon in its tab until you reload the page.','setupHint'));
       action=async()=>{
-        const set=document.querySelector('input[name=setupIconSet]:checked')?.value||'classic';
+        const set=document.querySelector('input[name=setupIconSet]:checked')?.value||chosen;
         if(!(set===saved.value&&saved.saved))await saveSettings({APP_ICON:set});
         showIcon(set);
-        done('icon',`App icon: ${S.ICON_SETS.find(([key])=>key===set)?.[1]||set}.`);
+        done('icon',`App icon: ${sets.find(([key])=>key===set)?.[1]||set}.`);
         return true;
       };
     },
