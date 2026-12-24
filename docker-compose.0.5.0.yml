@@ -117,6 +117,10 @@ services:
       # BACKUP_SCHEDULE_KEEP_WEEKLY: "4"       # plus the newest 4 taken on BACKUP_SCHEDULE_WEEKDAY (0 = none)
       # BACKUP_SCHEDULE_WEEKDAY: sunday
       # BACKUP_SCHEDULE_KEEP_MONTHLY: "0"      # plus the first backup of each of the newest N months (0 = none)
+      # Notifications (0.6.1): channels are added under Settings → Connections, choices under Settings → Notifications.
+      # NOTIFICATIONS_ENABLED: "false"         # default true; false sends nothing
+      # NOTIFICATION_GROUP_SECONDS: 300        # equal events within this time become one message with a count
+      # NOTIFICATION_QUIET_HOURS: 22:00-07:00  # default empty = none; only urgent messages are sent in these hours
     # NEW datasets filled from the migration tool's output (docs/upgrade-from-0.4.md); the 0.4.x datasets
     # (autosourcarr-data, config) stay untouched as the rollback. Never mount the 0.4.x datasets here.
     volumes:

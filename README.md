@@ -24,6 +24,7 @@ for your own Komga/Suwayomi servers.
 - Share catalogue entries and saved decisions between instances without a central server.
 - Export and import matching rules as a small versioned profile file, with a preview before anything changes.
 - Back up your instance and download redacted diagnostic logs from the Web UI.
+- Get told by Discord, webhook or email when a task, update, restore or source needs you.
 
 ## Install 0.5.0
 
@@ -98,6 +99,7 @@ see the [0.4.x installation guide](docs/INSTALLATION.md). Rollback: 0.5.0 runs o
 | 0.5.0 settings reference | [Settings](docs/settings.md) |
 | Install 0.4.5 (rollback) | [Installation (0.4.x)](docs/INSTALLATION.md) |
 | Matching, galleries, health, repairs and sharing | [User guide](docs/USER_GUIDE.md) |
+| Notifications (Discord, webhook, email; webhook body) | [User guide: Notifications](docs/USER_GUIDE.md#notifications) |
 | Persistent settings and storage | [Configuration](config/README.md) |
 | Repair isolation requirements | [Host permissions](security/repair-host-setup.md) |
 | TrueNAS deployment details | [TrueNAS](TRUENAS.md#recommended-dataset-layout) |

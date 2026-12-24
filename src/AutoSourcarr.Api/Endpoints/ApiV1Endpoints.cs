@@ -216,6 +216,8 @@ public sealed class ApiV1Services
     public Func<JsonObject>? InternalServices { get; init; }
     /// <summary>Phase 12 backups, restore, update rollback (SET-8/9) and old-file removal (SET-3); null answers 503.</summary>
     public BackupV1Services? Backups { get; init; }
+    /// <summary>0.6.1 notifications (SET-11); null answers 503. Settable: joined after either start path (normal or safe mode).</summary>
+    public NotificationsV1Services? Notifications { get; set; }
     public JobQueue? Jobs { get; init; }
     public EventStream? Events { get; init; }
     public ErrorRegistry? Errors { get; init; }
@@ -675,6 +677,8 @@ public static class ApiV1Endpoints
         InternalServicesV1Endpoints.Map(group, json, services.InternalServices);
         // Phase 12 "Backup and rollback".
         BackupV1Endpoints.Map(group, services, json, services.Backups);
+        // 0.6.1 "Notifications" (SET-11).
+        NotificationsV1Endpoints.Map(group, services, json);
 
         group.MapGet("/openapi.json", (Func<HttpContext, IResult>)(context =>
                 Results.Text(OpenApiDocumentBuilder.Build(context.RequestServices.GetRequiredService<EndpointDataSource>()).ToJsonString(),

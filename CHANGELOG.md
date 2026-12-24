@@ -18,6 +18,12 @@
   rules > Share matching rules as a file). An import shows every change first, refuses any file that goes below the
   94% title minimum or names an unknown check, and offers "Profile before import" to undo it. It only changes the
   rules used from now on; existing matches and manual decisions stay as they are.
+- **Notifications.** AutoSourcarr can tell you by Discord, webhook or email when a task, backup, restore or update
+  fails, an update finishes or is available, a source is paused, an extension needs a newer version, a repair waits
+  for you, or someone tries many wrong passwords. Add a channel under Settings > Connections, then choose per event
+  on the new Settings > Notifications tab. Equal events within five minutes arrive as one message with a count,
+  non-urgent messages wait for the end of your quiet hours, and a failing channel is retried without holding up
+  anything else.
 - **Current extensions open titles and chapters again.** Extensions rebuilt upstream on 22 December use new parts
   of the extension API; with 0.6.0 they listed titles but failed on details with "needs a newer AutoSourcarr". The
   source host now has those parts. It also records whether a source marks a chapter as locked or scheduled; the

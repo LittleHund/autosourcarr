@@ -692,6 +692,21 @@
       "description": "Minutes between two update checks (1 to 10080). A check is two small requests.",
       "compose": "allowed"
     },
+    "NOTIFICATIONS_ENABLED": {
+      "group": "Runtime",
+      "description": "Send notifications for the events each admin chose on the Notifications tab of Settings, through the Discord, webhook and email connections under Connections. Off stops every message; nothing is queued while it is off.",
+      "compose": "allowed"
+    },
+    "NOTIFICATION_GROUP_SECONDS": {
+      "group": "Runtime",
+      "description": "Equal events inside this many seconds become one notification with a count (10 to 86400; the default is 300, five minutes). A non-urgent notification is sent when this time has passed; an urgent one is sent at once.",
+      "compose": "allowed"
+    },
+    "NOTIFICATION_QUIET_HOURS": {
+      "group": "Runtime",
+      "description": "Quiet hours for users who set none of their own, as two times in the server's time zone, for example 22:00-07:00. Non-urgent notifications wait and are sent together when the quiet hours end; urgent ones (many failed sign-ins, a failed update, a failed restore) are sent at once. Empty means no quiet hours.",
+      "compose": "allowed"
+    },
     "UPDATE_IMAGE_TAG": {
       "group": "Runtime",
       "description": "How your Compose file names the image, so the update notice says what to do: latest (restart to update), pinned (a fixed version such as 0.5.4: change the tag) or auto (shows both).",

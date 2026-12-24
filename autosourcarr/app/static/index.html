@@ -554,6 +554,7 @@
 <button class="settingsSubtab" data-settings-subtab="services" type="button">Services</button>
 <button class="settingsSubtab" data-settings-subtab="browser" type="button">Source browser</button>
 <button class="settingsSubtab" data-settings-subtab="connections" type="button">Connections<span class="riTabBadge riNavWarn" hidden id="connectionsTabBadge" title="Connections whose last test failed">0</span></button>
+<button class="settingsSubtab" data-settings-subtab="notifications" type="button">Notifications</button>
 <button class="settingsSubtab" data-settings-subtab="security" type="button">Security</button>
 </div>
 <div aria-label="Settings tools" class="settingsToolTabs" role="group">
@@ -629,6 +630,19 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 <div class="toolbar wrap"><p class="muted grow" id="connectionsState" role="status">Add, test and switch external services.</p><button id="connectionsRefresh" type="button">Refresh</button></div>
 <div class="connectionGrid muted" id="connectionsList" data-testid="connections-grid">Loading…</div>
 <section class="statusPanel" id="connectionProvidersPanel" hidden><h3>Metadata providers</h3><p class="muted">Public catalogues used to identify manga. They need no account: switch on the ones you want.</p><div class="connectionGrid" id="connectionProviders"></div></section>
+</div>
+<div class="settingsSubpane" hidden id="settingsNotificationsPane">
+<div class="toolbar wrap"><p class="muted grow" id="notificationsState" role="status">Choose which events you are told about, and where.</p><button id="notificationsRefresh" type="button">Refresh</button><button id="notificationsTest" type="button" disabled>Send a test notification</button></div>
+<p class="notice" id="notificationsTestResult" role="status" aria-live="polite" hidden></p>
+<section class="statusPanel" aria-labelledby="notificationsChoicesTitle"><h3 id="notificationsChoicesTitle">What you get, and where</h3><p class="muted">These are your own choices; every admin has their own. A column is a Discord, webhook or email connection. Urgent events are ticked until you untick them; the others are off until you tick them.</p>
+<div id="notificationsChoices" data-testid="notification-choices"><p class="muted">Loading…</p></div>
+<div class="toolbar wrap"><button id="notificationsOpenConnections" type="button">Add or change a channel in Connections</button></div></section>
+<section class="statusPanel" aria-labelledby="notificationsQuietTitle"><h3 id="notificationsQuietTitle">Quiet hours</h3><p class="muted">During quiet hours only urgent messages are sent. The others wait and arrive as one message when the quiet hours end.</p>
+<div class="toolbar wrap"><label>Quiet hours<select id="notificationsQuietMode"><option value="default">Use the instance default</option><option value="off">None</option><option value="custom">My own times</option></select></label>
+<span id="notificationsQuietTimes" hidden><label>From<input id="notificationsQuietStart" type="time" value="22:00"/></label> <label>Until<input id="notificationsQuietEnd" type="time" value="07:00"/></label></span></div>
+<p class="muted" id="notificationsQuietDefault"></p><p class="muted" id="notificationsQuietNote"></p>
+<div class="toolbar wrap"><button class="goodAction" id="notificationsSave" type="button">Save my choices</button></div></section>
+<section class="statusPanel" aria-labelledby="notificationsHistoryTitle"><h3 id="notificationsHistoryTitle">Last messages</h3><p class="muted">The last 100 sends, newest first, so you can see that a channel works. Secrets and addresses are never shown here.</p><div id="notificationsHistory" data-testid="notification-history"><p class="muted">Loading…</p></div></section>
 </div>
 <div class="settingsSubpane" hidden id="settingsSecurityPane">
 <div class="toolbar wrap"><p class="muted grow" id="securityWho">Two-factor sign-in, accounts, keys and the security log.</p><button id="securityRefresh" type="button">Refresh</button><button id="securitySignOut" type="button">Sign out</button></div>
@@ -761,5 +775,6 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 <script src="/static/accounts.js?v=0.6.1"></script>
 <script src="/static/vendor/qrcode-generator-1.4.4.js?v=0.6.1"></script><script src="/static/reader-connect.js?v=0.6.1"></script><script src="/static/reader-setup.js?v=0.6.1"></script>
 <script src="/static/connections.js?v=0.6.1"></script>
+<script src="/static/notifications.js?v=0.6.1"></script>
 <script src="/static/filter-summary.js?v=0.6.1"></script>
 </body></html>

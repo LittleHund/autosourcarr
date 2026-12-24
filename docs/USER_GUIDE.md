@@ -226,6 +226,73 @@ Files are limited to 256 KiB. A file from a newer AutoSourcarr answers
 and upgraded while importing. The current profile format is in the compatibility
 list of each release (`profile_format`).
 
+## Notifications
+
+AutoSourcarr can tell you when something needs you, without you opening the app (0.6.1).
+
+1. Add a channel under **Settings → Connections → Add connection → Notifications**:
+
+   | Channel | What you enter | What **Test** does |
+   | --- | --- | --- |
+   | Discord | The webhook URL of a channel (Discord: channel settings → Integrations → Webhooks). It is stored as a secret. | Reads the webhook. Nothing is posted. |
+   | Webhook | An address that receives a JSON POST (ntfy, Gotify, Home Assistant, your own script; an address on your own network is fine). Optional: one secret header, and a signing secret. | Sends one message marked `"test": true`. |
+   | Email | Your mail account: server, port, security (`starttls`, `tls` or `none`), user name, password, From and To. | Connects and signs in. No mail is sent. |
+
+2. Open **Settings → Notifications**. Tick per event which channel gets it. These are your own choices; every admin has
+   their own. Urgent events are ticked from the start; the others are off until you tick them.
+3. Press **Send a test notification** to get a real message on every channel. **Last messages** shows what was sent
+   and what failed, without secrets.
+
+| Event | Id | Urgent |
+| --- | --- | --- |
+| Many failed sign-ins | `login-burst` | yes |
+| An update failed | `update-failed` | yes |
+| A restore failed | `restore-failed` | yes |
+| A restore finished | `restore-finished` | no |
+| AutoSourcarr was updated | `update-finished` | no |
+| A new version is available | `update-available` | no |
+| A backup failed | `backup-failed` | no |
+| A task failed (not one you cancelled) | `task-failed` | no |
+| A source needs attention (paused after real failures; a local timeout or a locked chapter never counts) | `source-attention` | no |
+| An extension needs a newer AutoSourcarr | `extension-incompatible` | no |
+| A repair proposal is waiting | `repair-proposal` | no |
+
+How messages are sent:
+
+- **Grouping.** Equal events within five minutes (`NOTIFICATION_GROUP_SECONDS`) become one message with a count and
+  the first and last time. A normal message is sent when that time has passed; an urgent one is sent at once and its
+  repeats follow as one message.
+- **Quiet hours.** Set your own on the Notifications tab, or one default for everyone with `NOTIFICATION_QUIET_HOURS`
+  (for example `22:00-07:00`, in the server's time zone). During quiet hours only urgent messages are sent; the others
+  arrive together as one message when the quiet hours end.
+- **Failures.** A channel that fails is tried again after 30 seconds, 2, 10 and 30 minutes (Discord's own waiting time
+  is respected), then given up. A failing channel never holds up another channel or the app. At most 500 messages
+  wait; beyond that the oldest are dropped and the channel is told how many.
+- **Privacy.** Texts are scrubbed of secrets, keys, addresses with credentials and IP addresses before they are sent.
+  Manga titles are kept. Redirects are never followed.
+- `NOTIFICATIONS_ENABLED=false` switches all of it off.
+
+Webhook body (format 1; fields are only ever added):
+
+```json
+{
+  "app": "AutoSourcarr", "format": 1, "id": "5f0c…", "test": false,
+  "kind": "task-failed", "title": "A task failed (3 times)", "text": "Library scan: the disk is full\nHappened 3 times between …",
+  "urgent": false, "sent_at": "2026-12-24T12:05:00.0000000+00:00",
+  "items": [
+    { "kind": "task-failed", "title": "A task failed", "text": "Library scan: the disk is full", "urgent": false,
+      "count": 3, "first_at": "2026-12-24T12:00:00.0000000+00:00", "last_at": "2026-12-24T12:04:00.0000000+00:00" }
+  ]
+}
+```
+
+`kind` is the event id from the table, `test` for a test message, or `digest` when several items waited together
+(then `items` has one entry each; an item of kind `dropped` says how many messages were dropped). The header
+`X-AutoSourcarr-Event` repeats `kind`. With a signing secret, `X-AutoSourcarr-Signature` is `sha256=` followed by the
+lower-case hex HMAC-SHA256 of the exact body bytes, keyed with the secret: compute the same on your side and compare.
+
+Not in this version: push to the installed app, and messages to guests.
+
 ## Diagnostics and recovery
 
 Open **Status → Download diagnostic logs** for one redacted file with bounded app,

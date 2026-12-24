@@ -6,17 +6,20 @@
 const AutoSourcarrConnections = (() => {
   const groups = [
     { key: 'metadata', label: 'Metadata providers' }, { key: 'solvers', label: 'Solvers' }, { key: 'suwayomi', label: 'Your Suwayomi' },
-    { key: 'translation', label: 'Translation' }, { key: 'security', label: 'Security checks' }, { key: 'other', label: 'Other services' },
+    { key: 'translation', label: 'Translation' }, { key: 'security', label: 'Security checks' }, { key: 'notifications', label: 'Notifications' },
+    { key: 'other', label: 'Other services' },
   ];
   const known = {
     anilist: 'metadata', mangadex: 'metadata', mangaupdates: 'metadata', myanimelist: 'metadata', kitsu: 'metadata', mangabaka: 'metadata', bangumi: 'metadata', komf: 'metadata',
     flaresolverr: 'solvers', byparr: 'solvers', suwayomi: 'suwayomi', libretranslate: 'translation', malwarebazaar: 'security',
+    discord: 'notifications', webhook: 'notifications', email: 'notifications',
   };
   /* The server sends no group; a type this file does not know yet is placed by its name and purpose, else under "Other services". */
   function groupOf(type) {
     const name = String(type?.type || '').toLowerCase();
     if (Object.hasOwn(known, name)) return known[name];
     const words = name + ' ' + String(type?.label || '').toLowerCase() + ' ' + String(type?.purpose || '').toLowerCase();
+    if (/^notifications:|notification/.test(String(type?.purpose || '').toLowerCase())) return 'notifications';
     if (/translat/.test(words)) return 'translation';
     if (/malware|virus|security check/.test(words)) return 'security';
     if (/solver|cloudflare|captcha|challenge/.test(words)) return 'solvers';

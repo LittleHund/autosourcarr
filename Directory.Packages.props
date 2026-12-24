@@ -18,5 +18,7 @@
     <!-- Phase 6b: generated index.pb parser. Grpc.Tools only runs protoc at build time. -->
     <PackageVersion Include="Google.Protobuf" Version="3.29.3" />
     <PackageVersion Include="Grpc.Tools" Version="2.69.0" />
+    <!-- 0.6.1 (SET-11): SMTP for email notifications. MIT. Brings MimeKit.Core (MIT). -->
+    <PackageVersion Include="MailKit" Version="5.2.0" />
   </ItemGroup>
 </Project>

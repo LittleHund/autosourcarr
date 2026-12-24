@@ -392,6 +392,8 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                 };
                 return 0;
             }, cancellationToken).ConfigureAwait(false);
+            // 0.6.1 (SET-11): notifications are built before the safe-mode branch, so a failed update is told there too.
+            owner.OpenNotifications(startup);
             if (owner._upgrade?.SafeMode == true)
             {
                 owner.OpenSafeMode(startup);
@@ -484,6 +486,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             // 0.6.0 (audit 06 #6): repair reports say what the source host runs under (reporting only).
             domainRepair.SourceSandbox = () => owner._hostProcess?.SandboxState;
             domainRepair.ReportWritten = package => owner.Events.PulseKeys("repairs", LiveWindow, "packages", [JsonValue.Create(package)!], "report");
+            owner._repairReport = domainRepair.LastReport; // 0.6.1: "a repair proposal is waiting" (ApplicationRuntime.Notifications.cs)
             // Hard rule 6: one store of the user's Fixed verdicts, shown in Tasks → Repairs and Sources → Health (audit A10).
             var repairConfirmations = new AutoSourcarr.Core.Repair.RepairConfirmations(maintenanceRoot);
             var maintenance = new AutoSourcarr.Core.Sources.Inventory.SourceMaintenanceState(maintenanceRoot, startup.ConfigurationRoot);
@@ -744,6 +747,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         _configured = true;
         _static = new(Path.GetFullPath(staticRoot));
         _appRoot = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(_static.Root));
+        if (_apiV1 is { } v1) v1.Notifications = NotificationServices(); // 0.6.1 (SET-11)
         app.Use(next => context => OwnRequestAsync(context, next));
         // Phase 12: in safe mode, and while a restore is armed for the next start, changes are refused.
         app.Use(next => context => WriteGateAsync(context, next));
@@ -1237,6 +1241,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         if (_sourceWatch is not null) await Attempt("Source status watch", () => _sourceWatch).ConfigureAwait(false);
         if (_sourceStateWatch is not null) await Attempt("Source state events", () => _sourceStateWatch).ConfigureAwait(false);
         // Last task changes (stopped jobs, finished lifetimes) are flushed before the I/O lane and the database close.
+        await Attempt("Notifications", CloseNotificationsAsync).ConfigureAwait(false);
         if (_journal is not null) await Attempt("Task history", () => _journal.DisposeAsync().AsTask()).ConfigureAwait(false);
         await Attempt("General physical I/O", () => Io.DisposeAsync().AsTask()).ConfigureAwait(false);
         if (_database is not null)

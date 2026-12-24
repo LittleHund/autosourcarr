@@ -17,7 +17,7 @@ const data={revision:'r1',types,connections:[saved('ani','anilist',{last_test:{o
   saved('old','gone',{type_known:false}),saved('fs','flaresolverr',{source:'settings',editable:false,last_test:{ok:true,at:'x',message:'fine'}})]};
 
 // 1. Groups: known types by name, unknown ones by their words, and a fallback.
-assert.deepEqual(logic.groups.map(g=>g.label),['Metadata providers','Solvers','Your Suwayomi','Translation','Security checks','Other services']);
+assert.deepEqual(logic.groups.map(g=>g.label),['Metadata providers','Solvers','Your Suwayomi','Translation','Security checks','Notifications','Other services']);
 assert.deepEqual(types.map(logic.groupOf),['metadata','metadata','metadata','solvers','solvers','suwayomi','translation','security','translation','other']);
 for(const name of ['anilist','mangadex','mangaupdates','myanimelist','kitsu','mangabaka','bangumi'])assert(logic.isSimple(type(name)),name+' is an on/off provider');
 assert(!logic.isSimple(types[2]),'a metadata service with values gets the dialog');

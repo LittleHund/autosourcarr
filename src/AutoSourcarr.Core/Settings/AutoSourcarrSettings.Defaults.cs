@@ -477,6 +477,18 @@ public sealed partial record AutoSourcarrSettings
     [System.Text.Json.Serialization.JsonPropertyName("backup_schedule_keep_monthly")]
     public int BackupScheduleKeepMonthly { get; init; }
 
+    /// <summary>0.6.1 (SET-11): send notifications (Discord, webhook, email) for the events each user chose.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("notifications_enabled")]
+    public bool NotificationsEnabled { get; init; } = true;
+
+    /// <summary>0.6.1 (SET-11): equal events inside this many seconds become one message with a count.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("notification_group_seconds")]
+    public int NotificationGroupSeconds { get; init; } = 300;
+
+    /// <summary>0.6.1 (SET-11): quiet hours for users who set none of their own, "HH:mm-HH:mm" in the server's time zone; empty is off.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("notification_quiet_hours")]
+    public string NotificationQuietHours { get; init; } = "";
+
     /// <summary>0.5.4: how the Compose file names the image: auto (unknown), latest or pinned (a fixed version).</summary>
     [System.Text.Json.Serialization.JsonPropertyName("update_image_tag")]
     public string UpdateImageTag { get; init; } = "auto";
@@ -691,6 +703,9 @@ public sealed partial record AutoSourcarrSettings
         new("SOURCE_WEBVIEW_ENABLED", nameof(SourceWebViewEnabled), SettingKind.Boolean, false, []),
         new("UPDATE_CHECK_ENABLED", nameof(UpdateCheckEnabled), SettingKind.Boolean, false, []),
         new("UPDATE_CHECK_MINUTES", nameof(UpdateCheckMinutes), SettingKind.Integer, false, []),
+        new("NOTIFICATIONS_ENABLED", nameof(NotificationsEnabled), SettingKind.Boolean, false, []),
+        new("NOTIFICATION_GROUP_SECONDS", nameof(NotificationGroupSeconds), SettingKind.Integer, false, []),
+        new("NOTIFICATION_QUIET_HOURS", nameof(NotificationQuietHours), SettingKind.Text, false, []),
         new("UPDATE_IMAGE_TAG", nameof(UpdateImageTag), SettingKind.Text, false, ["auto", "latest", "pinned"]),
         new("BACKUP_SCHEDULE_ENABLED", nameof(BackupScheduleEnabled), SettingKind.Boolean, false, []),
         new("BACKUP_SCHEDULE_TIME", nameof(BackupScheduleTime), SettingKind.Text, false, []),

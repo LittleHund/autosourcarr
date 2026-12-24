@@ -1140,6 +1140,20 @@
        */
       getMixedEntry(entryId, options) { return call('GET', `/api/v1/mixed-entries/${encodeURIComponent(entryId)}`, undefined, options); },
       /**
+       * The last 100 notification sends, newest first: at, status (sent, retry, failed), kind, title, channel label and type, attempts and a scrubbed error; plus the queue counts.
+       * GET /api/v1/notifications/history
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getNotificationHistory(options) { return call('GET', '/api/v1/notifications/history', undefined, options); },
+      /**
+       * The Notifications tab: the event kinds (id, title, urgent), the channels you can choose (the enabled Discord, webhook and email connections, by label), your own choices per kind and your quiet hours, the instance settings, what waits in the queue and the last sent or failed messages. No secrets.
+       * GET /api/v1/notifications
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getNotifications(options) { return call('GET', '/api/v1/notifications', undefined, options); },
+      /**
        * 0.6.1: an ownership handover that waits for its confirmation, for the owner who started it and the admin who is to confirm it; pending is null for everyone else. available is false with external sign-in (the owner follows AUTH_OWNER_EXTERNAL_USER there).
        * GET /api/v1/auth/owner-transfer
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -2241,6 +2255,14 @@
        */
       saveMatchingPolicy(scope, subject, direction, body, options) { return call('PUT', `/api/v1/matching-policies/${encodeURIComponent(scope)}/${encodeURIComponent(subject)}/${encodeURIComponent(direction)}`, body, options); },
       /**
+       * Save your own choices: {kinds: {<event kind>: [<channel id>, ...]}, quiet_hours}. A kind you leave out follows the default (urgent kinds on every channel, the others off); an empty list turns a kind off. quiet_hours is "" (the instance default), "off" or two times such as "22:00-07:00" in the server's time zone.
+       * PUT /api/v1/notifications/preferences
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      saveNotificationPreferences(body, options) { return call('PUT', '/api/v1/notifications/preferences', body, options); },
+      /**
        * Save a work's serving profile (body {revision, profile: {languages, sources, quality}}). Preferences only rank candidates already admitted by identity and edition checks; a stale revision answers 409.
        * PUT /api/v1/profiles/{entryId}
        * @param {string} entryId
@@ -2319,6 +2341,14 @@
        * @returns {Promise<JsonObject>}
        */
       sendSourceRepairFeedback(jobId, body, options) { return call('POST', `/api/v1/source-maintenance/jobs/${encodeURIComponent(jobId)}/feedback`, body, options); },
+      /**
+       * Send a test notification now: {channel?}. Without channel it goes to every enabled channel. It skips grouping, quiet hours and the queue, and the answer says per channel whether it was accepted.
+       * POST /api/v1/notifications/test
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      sendTestNotification(body, options) { return call('POST', '/api/v1/notifications/test', body, options); },
       /**
        * Keep a source record as its own entry and remember it (body {source_id, source_manga_id, candidate}); the two entries are marked as different works.
        * POST /api/v1/entries/{entryId}/separate-source

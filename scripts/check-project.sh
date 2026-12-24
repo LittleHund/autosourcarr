@@ -150,6 +150,8 @@ if command -v node >/dev/null 2>&1; then
   node autosourcarr/tests/ui_v090.js
   node autosourcarr/tests/ui_v092.js
   node --check autosourcarr/app/static/connections.js
+  node --check autosourcarr/app/static/notifications.js
+  node autosourcarr/tests/ui_v061_notifications.js
   node --check autosourcarr/app/static/internal-services.js
   node --check autosourcarr/app/static/workbench.js
   node --check autosourcarr/app/static/mixed-entries.js

@@ -57,6 +57,8 @@ AutoSourcarr.Tests.Connections.MetadataProviderTests.Register(suite);
 AutoSourcarr.Tests.Connections.ProviderSearchNamesTests.Register(suite);
 AutoSourcarr.Tests.Connections.SuwayomiChangeFeedTests.Register(suite);
 AutoSourcarr.Tests.Connections.SolverConnectionTests.Register(suite);
+AutoSourcarr.Tests.Notifications.NotificationHubTests.Register(suite);
+AutoSourcarr.Tests.Notifications.NotificationChannelTests.Register(suite);
 AutoSourcarr.Tests.Sources.SourceHostWebViewIntegrationTests.Register(suite);
 SchemaStampTests.Register(suite);
 DatabaseBlobTests.Register(suite);
