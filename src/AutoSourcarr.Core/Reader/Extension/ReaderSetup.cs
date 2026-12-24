@@ -6,8 +6,10 @@ namespace AutoSourcarr.Core.Reader.Extension;
 /// <summary>
 /// READ-5: what a phone needs to read from this server. Mihon (and forks) add an extension repository from a link
 /// (mihon://extension-store?url=..., legacy tachiyomi://add-repo?url=...; checked against Mihon's AndroidManifest and
-/// MainActivity). There is no link that fills a source's settings, so each server slot gets its address and key as
-/// text to paste into "AutoSourcarr (n)" settings (the System page shows both as QR codes).
+/// MainActivity). Mihon itself has no link that fills a source's settings; 0.6.1: the reader extension answers
+/// autosourcarr://connect for that. Both QR codes hold the address of a small page (<see cref="ReaderConnectPages"/>),
+/// because a phone camera opens an https address but usually not an app link; the address and key as text stay as the
+/// way to type them.
 /// </summary>
 public static class ReaderSetup
 {
@@ -48,6 +50,10 @@ public static class ReaderSetup
             ["repository_url"] = repository,
             ["mihon_link"] = repository.Length == 0 ? "" : "mihon://extension-store?url=" + escaped,
             ["tachiyomi_link"] = repository.Length == 0 ? "" : "tachiyomi://add-repo?url=" + escaped,
+            // 0.6.1: the pages the two QR codes point at. The UI adds "#s=<slot>&a=<address>&k=<key>" to the second one;
+            // a fragment never reaches this server.
+            ["add_page_url"] = repository.Length == 0 ? "" : address + ReaderConnectPages.AddPath,
+            ["connect_page_url"] = repository.Length == 0 ? "" : address + ReaderConnectPages.ConnectPath,
             ["key_header"] = "X-AutoSourcarr-API-Key",
             ["reader_api"] = "/api/reader/v1",
             ["slots"] = slots,

@@ -25,6 +25,7 @@ public static class AccessControlTests
 {
     public static void Register(TestSuite suite)
     {
+        suite.Add("app icon: a changed APP_ICON reaches a browser that holds the old icon; pages name the icon in their links", () => AppIconFollowsSetting().GetAwaiter().GetResult());
         suite.Add("accounts: password hashes, owner first boot, sessions end on password change, keys shown once and revocable", Accounts);
         suite.Add("accounts: failed sign-ins slow down, then refuse; a burst is reported once", Throttle);
         suite.Add("accounts: the failed sign-in table is bounded per address and expires", () =>
@@ -695,6 +696,65 @@ public static class AccessControlTests
         return new App { Runtime = runtime, Host = host };
     }
 
+    /// <summary>
+    /// 0.6.1: the owner's report "it went back to default even though another is selected". In the image every icon file
+    /// has the same modification time, and the routes sent only Last-Modified: a browser (or proxy) holding the classic
+    /// icon asked "changed since then?" and got 304 for the newly chosen set, so it kept showing the classic one.
+    /// </summary>
+    private static async Task AppIconFollowsSetting()
+    {
+        using var temp = new Sandbox();
+        await using var app = await Start(temp.Path, Settings(temp.Path));
+        var icons = Directory.CreateDirectory(Path.Combine(temp.Path, "assets", "icons")).FullName;
+        var built = new DateTime(2026, 12, 20, 10, 0, 0, DateTimeKind.Utc);
+        foreach (var set in AppIcons.Sets)
+        {
+            var folder = set == AppIcons.Default ? icons : Directory.CreateDirectory(Path.Combine(icons, set)).FullName;
+            foreach (var file in AppIcons.Files.Keys)
+            {
+                File.WriteAllText(Path.Combine(folder, file), set + "!"); // same length in no set: only the name tells them apart
+                File.SetLastWriteTimeUtc(Path.Combine(folder, file), built);
+            }
+        }
+        File.WriteAllText(Path.Combine(temp.Path, "assets", "login.html"), "<link rel=\"icon\" href=\"/app-icon/favicon.ico\"/><img src=\"/app-icon/app-icon-64.png\" alt=\"\"/>");
+        using var client = app.Client(); // anonymous: the sign-in page shows the icon
+        var first = await client.GetAsync("/app-icon/app-icon-64.png");
+        Check.Equal("classic!", await first.Content.ReadAsStringAsync());
+        Check.Equal("no-cache", first.Headers.CacheControl!.ToString());
+        Check.True(first.Headers.ETag!.Tag.Contains("classic", StringComparison.Ordinal), "the ETag names the icon set: " + first.Headers.ETag);
+
+        var editor = app.Runtime.ApiV1!.Editor;
+        using var change = System.Text.Json.JsonDocument.Parse("\"gear10\"");
+        editor.Save(new Dictionary<string, System.Text.Json.JsonElement> { ["APP_ICON"] = change.RootElement }, editor.Revision());
+
+        // What a browser that cached the classic icon under 0.6.0 sends (date only), and what one sends from now on.
+        foreach (var path in new[] { "/app-icon/app-icon-64.png", "/favicon.ico" })
+        {
+            using var old = new HttpRequestMessage(HttpMethod.Get, path);
+            old.Headers.IfModifiedSince = built;
+            var afterOld = await client.SendAsync(old);
+            Check.Equal(HttpStatusCode.OK, afterOld.StatusCode);
+            Check.Equal("gear10!", await afterOld.Content.ReadAsStringAsync());
+            using var current = new HttpRequestMessage(HttpMethod.Get, path);
+            current.Headers.IfModifiedSince = built;
+            current.Headers.IfNoneMatch.Add(first.Headers.ETag!);
+            var afterCurrent = await client.SendAsync(current);
+            Check.Equal(HttpStatusCode.OK, afterCurrent.StatusCode);
+            Check.Equal("gear10!", await afterCurrent.Content.ReadAsStringAsync());
+            Check.True(afterCurrent.Headers.ETag!.Tag.Contains("gear10", StringComparison.Ordinal) && afterCurrent.Content.Headers.LastModified is null, "ETag only");
+            using var unchanged = new HttpRequestMessage(HttpMethod.Get, path);
+            unchanged.Headers.IfNoneMatch.Add(afterCurrent.Headers.ETag!);
+            Check.Equal(HttpStatusCode.NotModified, (await client.SendAsync(unchanged)).StatusCode);
+        }
+
+        // The pages name the chosen set in every icon address, so a cache that ignores revalidation sees a new address too.
+        var page = await client.GetStringAsync("/login");
+        Check.Equal("<link rel=\"icon\" href=\"/app-icon/favicon.ico?v=gear10\"/><img src=\"/app-icon/app-icon-64.png?v=gear10\" alt=\"\"/>", page);
+        Check.Equal("<a href=\"/app-icon/x.png?v=classic\"> /app-icon/y.png \"/static/icons/z.png\"", AppIcons.Links("<a href=\"/app-icon/x.png\"> /app-icon/y.png \"/static/icons/z.png\"", "../nope"));
+        Check.Equal("gold", AppIcons.Known("gold"));
+        Check.Equal("classic", AppIcons.Known(null));
+    }
+
     private static async Task RouteMatrix()
     {
         using var temp = new Sandbox();
@@ -749,6 +809,21 @@ public static class AccessControlTests
         Check.Equal("guest", (await guest.GetFromJsonAsync<JsonObject>("/api/v1/auth/me"))!["role"]!.GetValue<string>());
         // Guest reads the policy allows also pass the /api/v1 filter.
         Check.Equal(HttpStatusCode.OK, (await guest.GetAsync("/api/v1/health")).StatusCode);
+        // 0.6.0: a guest reads health without the sign-in setup (gateway, fallback, proxy secret); an admin reads it.
+        if ((await guest.GetFromJsonAsync<JsonObject>("/api/v1/health"))!["sign_in"] is JsonObject guestSignIn)
+        {
+            Check.True(!guestSignIn.ContainsKey("gateway") && !guestSignIn.ContainsKey("fallback") && !guestSignIn.ContainsKey("proxy_secret_configured"), guestSignIn.ToJsonString());
+            var guestHealth = (await guest.GetFromJsonAsync<JsonObject>("/api/v1/health"))!;
+            Check.True(guestHealth["errors"] is not JsonObject guestErrors || guestErrors["items"] is JsonArray { Count: 0 } && guestErrors["groups"] is JsonArray { Count: 0 }, "a guest reads error counts only");
+            Check.True(!guestHealth.ContainsKey("main_suwayomi") && !guestHealth.ContainsKey("repair_isolation"), "no service addresses for a guest");
+            // The allow-list itself: a made-up health answer with an address or path in every part leaves none behind.
+            var made = JsonNode.Parse("""{"ok":true,"version":"x","source_host":{"ok":true,"url":"http://secret-host:1","warning":"secret-host","detail":{"x":"secret-host"},"engine":{"mode":"m","state":"s","ready":true,"error":"secret-host"}},"sign_in":{"method":"external","problem":"secret-host","gateway":"secret-host"},"errors":{"active":1,"items":[{"m":"secret-host"}],"groups":[{"m":"secret-host"}]},"library":{"error":"secret-host","download_size":{"path":"/secret-host","error":"secret-host","bytes":1}},"stats":{"captured_at":"2026-12-21T10:00:00Z","storage":{"database_dir":"/secret-host","data_dir":"/secret-host","total_bytes":1},"performance":{"continuous_catalog_cursor":{"last_error":"secret-host","state":"http://secret-host/x","pages":3,"notes":["secret-host"]}}},"main_suwayomi":{"url":"secret-host"},"new_field":"secret-host"}""")!.AsObject();
+            var projected = AutoSourcarr.Api.Endpoints.ApiV1Endpoints.GuestHealth(made).ToJsonString();
+            Check.True(!projected.Contains("secret-host", StringComparison.Ordinal), projected);
+            Check.True(projected.Contains("\"total_bytes\":1", StringComparison.Ordinal) && projected.Contains("\"pages\":3", StringComparison.Ordinal) && projected.Contains("2026-12-21T10:00:00Z", StringComparison.Ordinal), "counts and times stay: " + projected);
+            Check.True(made.ToJsonString().Contains("/secret-host", StringComparison.Ordinal), "the original answer is not changed");
+            Check.True((await adminClient.GetFromJsonAsync<JsonObject>("/api/v1/health"))!["sign_in"] is JsonObject adminSignIn && adminSignIn.ContainsKey("gateway"), "an admin reads the sign-in setup");
+        }
         Check.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync("/API/V1/KEYS")).StatusCode);
         Check.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync("/api/v1/keys/")).StatusCode);
         // Case and trailing slash cannot skip the cross-site check or the policy.

@@ -40,15 +40,20 @@ runner, reader extension repository and Web UI inside. A main Suwayomi is option
    `http://YOUR-SERVER:8282`. The first-boot setup opens by itself and saves to `config.json`; an old `/config/autosourcarr.env` is converted
    on first start and kept as a backup.
 4. Install your sources under **Sources**. Connect your own Suwayomi under **Connections → Suwayomi** if you use one.
-5. Readers: open **System → Reader setup**. Each server slot shows a QR code and link that add the extension
-   repository `https://<your address>/api/reader/repo/index.min.json` to Mihon (`tachiyomi://add-repo` for older
-   forks), and a QR code with the slot's address and device key. Install AutoSourcarr from Browse → Extensions.
+5. Readers: create a reader key per phone (**Settings → Security**, or the reader step of the first-boot setup).
+   Two cards appear, each with a QR code to scan and a link to tap when you are on the phone itself:
+   "Add AutoSourcarr to Mihon" opens a page that adds the extension repository
+   `https://<your address>/api/reader/repo/index.min.json` (with a button for older Mihon and forks); install
+   AutoSourcarr from Browse → Extensions; then "Address and key" opens the "Connect Mihon" page, whose button fills
+   the server address and the key into the extension, so nothing has to be typed. For a key you already have, paste
+   it under **Status → Reader setup** to get the same cards.
    Readers that used the 0.4.x extension install it again from this repository.
 
 Behind a reverse proxy ([Authelia](docs/reverse-proxy/authelia.md), [Nginx Proxy Manager](docs/reverse-proxy/nginx-proxy-manager.md)):
 
 - keep the reader rule `^/api/reader/v1([/?].*)?$` (bypass; AutoSourcarr checks the reader key);
-- add a GET/HEAD-only bypass for the public repository files under `/api/reader/repo/`;
+- add a GET/HEAD-only bypass for the public repository files under `/api/reader/repo/`; since 0.6.1 it also
+  serves the two pages for phones (`add`, `connect`): add them to a rule written before 0.6.1;
 - with external sign-in (Authelia `Remote-User`), set `AUTH_TRUSTED_PROXIES` to the proxy's address or Docker
   network, otherwise sign-in through the proxy is refused.
 
@@ -102,7 +107,7 @@ from **Status → Download diagnostic logs**. Review the file before sharing it 
 [GitHub Issues](https://github.com/LittleHund/autosourcarr/issues).
 
 Keep remote access behind an authenticated reverse proxy or VPN. Readers use a device key
-(0.5.0: **System → Keys**; 0.4.5: `AUTOSOURCARR_READER_API_TOKEN`); with Authelia, use `policy: bypass` only for
+(since 0.5.0: **Settings → Security**; 0.4.5: `AUTOSOURCARR_READER_API_TOKEN`); with Authelia, use `policy: bypass` only for
 `^/api/reader/v1([/?].*)?$` and, in 0.5.0, the GET/HEAD repository files under `/api/reader/repo/`.
 Do not bypass `/api/v1/` or the whole application. See [Authelia](docs/reverse-proxy/authelia.md) for the full example.
 

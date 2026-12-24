@@ -698,7 +698,7 @@
     },
     "APP_ICON": {
       "group": "Runtime",
-      "description": "The icon AutoSourcarr shows in the browser tab, on a phone's home screen and on its own pages: classic (book and star, the default), gold (gold gear) or gear10 (blue gear). A change shows after you reload the page.",
+      "description": "The icon AutoSourcarr shows in the browser tab, on a phone's home screen and on its own pages: classic (book and star, the default), gold (gold gear) or gear10 (blue gear). In the app you choose it from the pictures on the Customization tab of Settings, and the change shows at once.",
       "compose": "allowed"
     },
     "BACKGROUND_IDLE_SECONDS": {

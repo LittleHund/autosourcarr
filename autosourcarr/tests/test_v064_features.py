@@ -77,4 +77,4 @@ def test_status_ui_shows_autosourcarr_and_database_sizes():
     assert "storage=st.storage||{}" in js
     assert "simpleMetric('AutoSourcarr size'" in js
     assert "simpleMetric('Database size'" in js
-    assert "manga downloads excluded" in js
+    assert "downloads excluded" in js

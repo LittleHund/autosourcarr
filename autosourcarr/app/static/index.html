@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/>
 <title>AutoSourcarr</title>
-<link href="/static/ui.css?v=0.6.0" rel="stylesheet"/>
+<link href="/static/ui.css?v=0.6.1" rel="stylesheet"/>
 <link rel="icon" type="image/x-icon" href="/app-icon/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="32x32" href="/app-icon/app-icon-32.png"/>
 <link rel="apple-touch-icon" sizes="192x192" href="/app-icon/app-icon-192.png"/></head>
@@ -377,9 +377,9 @@
 </div>
 </div>
 <div class="apkDownloadPanel"><div><strong>Android extension</strong><p id="apkDownloadStatus" role="status">Checking the current APK…</p></div><button class="primaryAction" disabled="" id="downloadApk" type="button">Download current APK</button></div><div class="toolbar wrap"><button id="configureReaderBuild" type="button">Review reader settings</button><button id="downloadJar" type="button" disabled>Download current JAR</button><span id="readerBuildStatus" role="status"></span></div><!-- 0.6.0: nothing is built in the app any more; this only shows a hint while no reader key exists. --><div id="readerBuildPreflight" aria-live="polite"></div><div class="attentionGrid" id="statusAttention"></div>
-<details class="statusPanel readerSetupPanel" id="readerSetupPanel"><summary><strong>Reader setup</strong> <span class="muted">Add this server to Mihon by QR code or link, one server slot per server</span></summary>
+<details class="statusPanel readerSetupPanel" id="readerSetupPanel"><summary><strong>Reader setup</strong> <span class="muted">Add this server to Mihon by QR code or by a link on the phone, one server slot per server</span></summary>
 <p class="muted" id="readerSetupStatus" role="status">Open to load the reader setup.</p>
-<div class="toolbar wrap"><label>Server slot<select id="readerSetupSlot"></select></label><label>Reader key<input id="readerSetupKey" type="password" autocomplete="off" maxlength="512" placeholder="Paste a reader device key from Keys"/></label><button id="readerSetupRefresh" type="button">Refresh</button></div>
+<div class="toolbar wrap"><label>Server slot<select id="readerSetupSlot"></select></label><label>Reader key<input id="readerSetupKey" type="password" autocomplete="off" maxlength="512" placeholder="Paste a reader key you already have"/></label><button id="readerSetupRefresh" type="button">Refresh</button></div>
 <div class="readerSetupCodes" id="readerSetupCodes"></div>
 </details>
 <div class="statusPrimaryGrid">
@@ -570,6 +570,11 @@
 <button class="goodAction" id="applyCustomTheme" type="button">Apply custom color</button>
 </div>
 <p class="muted themeContrastNote" data-testid="theme-contrast-note" id="themeContrastNote" role="status" aria-live="polite">All colours meet WCAG AA contrast.</p><p class="muted customThemeHint">Primary colors card borders and actions. Secondary colors card backgrounds. Dual accents adds a third color for evidence.</p><div class="secondaryThemeControls" id="secondaryThemeControls"><label>Secondary · card color<input aria-label="Secondary accent color" id="secondaryThemePicker" type="color" value="#eeb392"/></label><label>HEX<input autocomplete="off" id="secondaryThemeHex" maxlength="7" spellcheck="false" value="#EEB392"/></label><span class="muted">Colors card backgrounds across every tab. Color strength adjusts the tint.</span></div><div class="secondaryThemeControls" hidden="" id="tertiaryThemeControls"><label>Tertiary · evidence panels<input aria-label="Tertiary evidence color" id="tertiaryThemePicker" type="color" value="#eeb392"/></label><label>HEX<input autocomplete="off" id="tertiaryThemeHex" maxlength="7" spellcheck="false" value="#EEB392"/></label><span class="muted">Dual accents adds this third color to evidence panels only.</span></div>
+</details><details class="statusPanel appearanceSettingsPanel" data-customization-section="icon" data-default-open="true" data-testid="app-icon-panel" hidden="" id="appIconPanel" open="">
+<summary class="statusPanelHeader"><h3>App icon</h3><span class="muted">For the whole app</span></summary>
+<p class="muted">The icon in the browser tab, on a phone's home screen and next to the name in the app.</p>
+<fieldset class="appIconPicker"><legend class="srOnly">App icon</legend><div class="appIconChoices" id="appIconPicker"></div></fieldset>
+<p class="muted" id="appIconNote"></p><p class="muted" id="appIconStatus" role="status" aria-live="polite"></p>
 </details><details class="statusPanel appearanceSettingsPanel" data-customization-section="covers" data-default-open="false">
 <summary class="statusPanelHeader"><h3>Cover and thumbnail size</h3></summary><button id="resetThumbnailSizes" type="button">Reset sizes</button>
 <p class="muted">Main covers changes Browse, Subbed, the main Matrix entry, review cards and title lists. Matched Matrix entries have their own size.</p>
@@ -718,28 +723,28 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 <footer><div class="connectionDialogActions" id="connectionDialogActions"><button class="dangerAction" hidden id="connectionDelete" type="button">Delete</button><span class="grow"></span><button id="connectionAddTest" type="button">Test</button><button id="connectionEditCancel" type="button">Cancel</button><button class="goodAction" id="connectionAddSave" type="button">Add connection</button></div>
 <div class="connectionDialogActions" hidden id="connectionDeleteConfirm" role="alert"><p class="grow" id="connectionDeleteText"></p><button id="connectionDeleteKeep" type="button">Keep it</button><button class="dangerAction" id="connectionDeleteYes" type="button">Delete connection</button></div></footer></dialog>
 <div id="toast" role="status"></div>
-<script src="/static/confirmation-dialog.js?v=0.6.0"></script>
-<script src="/static/generated/api-client.js?v=0.6.0"></script><script src="/static/live-events.js?v=0.6.0"></script><script src="/static/theme.js?v=0.6.0"></script><script src="/static/workbench.js?v=0.6.0"></script><script src="/static/app.js?v=0.6.0"></script><script src="/static/mixed-entries.js?v=0.6.0"></script><script src="/static/repair-login.js?v=0.6.0"></script><script src="/static/source-repairs.js?v=0.6.0"></script><script src="/static/tag-review.js?v=0.6.0"></script><script src="/static/orphan-sources.js?v=0.6.0"></script><script src="/static/source-controls.js?v=0.6.0"></script>
-<script src="/static/internal-services.js?v=0.6.0"></script><script src="/static/navigation-state.js?v=0.6.0"></script>
-<script src="/static/matching-review.js?v=0.6.0"></script>
-<script src="/static/repair-isolation.js?v=0.6.0"></script>
-<script src="/static/repair-tasks.js?v=0.6.0"></script>
-<script src="/static/source-raws.js?v=0.6.0"></script>
-<script src="/static/repair-queue.js?v=0.6.0"></script>
-<script src="/static/source-health.js?v=0.6.0"></script>
-<script src="/static/setup-steps.js?v=0.6.0"></script><script src="/static/setup.js?v=0.6.0"></script>
-<script src="/static/reimagined-core.js?v=0.6.0"></script>
-<script src="/static/library-controller.js?v=0.6.0"></script>
-<script src="/static/manage-tabs.js?v=0.6.0"></script>
-<script src="/static/identity-review.js?v=0.6.0"></script>
-<script src="/static/manage-entry.js?v=0.6.0"></script>
-<script src="/static/gallery-policy.js?v=0.6.0"></script>
-<script src="/static/catalog-sharing.js?v=0.6.0"></script>
-<script src="/static/instance-tools.js?v=0.6.0"></script>
-<script src="/static/reimagined-controls.js?v=0.6.0"></script>
-<script src="/static/reimagined.js?v=0.6.0"></script>
-<script src="/static/accounts.js?v=0.6.0"></script>
-<script src="/static/vendor/qrcode-generator-1.4.4.js?v=0.6.0"></script><script src="/static/reader-setup.js?v=0.6.0"></script>
-<script src="/static/connections.js?v=0.6.0"></script>
-<script src="/static/filter-summary.js?v=0.6.0"></script>
+<script src="/static/confirmation-dialog.js?v=0.6.1"></script>
+<script src="/static/generated/api-client.js?v=0.6.1"></script><script src="/static/live-events.js?v=0.6.1"></script><script src="/static/theme.js?v=0.6.1"></script><script src="/static/workbench.js?v=0.6.1"></script><script src="/static/app.js?v=0.6.1"></script><script src="/static/mixed-entries.js?v=0.6.1"></script><script src="/static/repair-login.js?v=0.6.1"></script><script src="/static/source-repairs.js?v=0.6.1"></script><script src="/static/tag-review.js?v=0.6.1"></script><script src="/static/orphan-sources.js?v=0.6.1"></script><script src="/static/source-controls.js?v=0.6.1"></script>
+<script src="/static/internal-services.js?v=0.6.1"></script><script src="/static/navigation-state.js?v=0.6.1"></script>
+<script src="/static/matching-review.js?v=0.6.1"></script>
+<script src="/static/repair-isolation.js?v=0.6.1"></script>
+<script src="/static/repair-tasks.js?v=0.6.1"></script>
+<script src="/static/source-raws.js?v=0.6.1"></script>
+<script src="/static/repair-queue.js?v=0.6.1"></script>
+<script src="/static/source-health.js?v=0.6.1"></script>
+<script src="/static/setup-steps.js?v=0.6.1"></script><script src="/static/app-icon.js?v=0.6.1"></script><script src="/static/setup.js?v=0.6.1"></script>
+<script src="/static/reimagined-core.js?v=0.6.1"></script>
+<script src="/static/library-controller.js?v=0.6.1"></script>
+<script src="/static/manage-tabs.js?v=0.6.1"></script>
+<script src="/static/identity-review.js?v=0.6.1"></script>
+<script src="/static/manage-entry.js?v=0.6.1"></script>
+<script src="/static/gallery-policy.js?v=0.6.1"></script>
+<script src="/static/catalog-sharing.js?v=0.6.1"></script>
+<script src="/static/instance-tools.js?v=0.6.1"></script>
+<script src="/static/reimagined-controls.js?v=0.6.1"></script>
+<script src="/static/reimagined.js?v=0.6.1"></script>
+<script src="/static/accounts.js?v=0.6.1"></script>
+<script src="/static/vendor/qrcode-generator-1.4.4.js?v=0.6.1"></script><script src="/static/reader-connect.js?v=0.6.1"></script><script src="/static/reader-setup.js?v=0.6.1"></script>
+<script src="/static/connections.js?v=0.6.1"></script>
+<script src="/static/filter-summary.js?v=0.6.1"></script>
 </body></html>

@@ -245,6 +245,8 @@ mkdir -p "$TARGET"
 # arbitrary stale Kotlin files that may remain when a user updates the project by
 # dragging a new release over the old project directory.
 cp "$ROOT/extension/module/build.gradle.kts" "$TARGET/build.gradle.kts"
+# 0.6.1: the module's own manifest part (the autosourcarr://connect link); Keiyoushi's build merges it into the generated one.
+cp "$ROOT/extension/module/AndroidManifest.xml" "$TARGET/AndroidManifest.xml"
 if [[ -d "$ROOT/extension/module/res" ]]; then
   cp -a "$ROOT/extension/module/res" "$TARGET/res"
 fi

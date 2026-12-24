@@ -7559,7 +7559,7 @@
     "/api/v1/reader-extension/setup": {
       "get": {
         "operationId": "getReaderExtensionSetup",
-        "summary": "Reader setup for the System page: the reader extension repository URL, the Mihon and Tachiyomi add-repository links, the reader address and the source of each server slot, and the served build (version, slots, signing). Keys are never included.",
+        "summary": "Reader setup for the System page: the reader extension repository URL, the Mihon and Tachiyomi add-repository links, the addresses of the \u0027Add to Mihon\u0027 and \u0027Connect Mihon\u0027 pages, the reader address and the source of each server slot, and the served build (version, slots, signing). Keys are never included.",
         "responses": {
           "200": {
             "description": "Success",

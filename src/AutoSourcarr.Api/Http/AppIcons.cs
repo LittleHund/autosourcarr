@@ -7,7 +7,7 @@ namespace AutoSourcarr.Api.Http;
 /// and gets the file of the chosen set: static/icons for "classic", static/icons/&lt;set&gt; for the others. Only the four
 /// known file names are served, and an unknown or incomplete set falls back to the classic file.
 /// </summary>
-public static class AppIcons
+public static partial class AppIcons
 {
     public const string Default = "classic";
 
@@ -35,4 +35,33 @@ public static class AppIcons
         var classic = Path.Combine(icons, file);
         return File.Exists(classic) ? (classic, type) : null;
     }
+
+    /// <summary>The set a setting value stands for: an unknown or missing name is the classic set.</summary>
+    public static string Known(string? set) => set is not null && Sets.Contains(set, StringComparer.Ordinal) ? set : Default;
+
+    /// <summary>
+    /// 0.6.1: the answer for an icon route. 0.6.0 sent Last-Modified only, and in the image every icon file has the same
+    /// modification time: a browser or proxy that held the classic icon asked "changed since?", got 304 for the newly
+    /// chosen set and kept the old picture. Now the validator is an ETag that names the set (with the file's size and
+    /// time), no Last-Modified is sent, so a date-only question from an old cached copy gets the file again.
+    /// </summary>
+    public static IResult Result(HttpContext context, string staticRoot, string? set, string file)
+    {
+        if (Resolve(staticRoot, set, file) is not { } icon) return Results.NotFound();
+        var info = new FileInfo(icon.Path);
+        context.Response.Headers.CacheControl = "no-cache";
+        var tag = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"\"{Known(set)}-{info.Length:x}-{info.LastWriteTimeUtc.Ticks:x}\"");
+        // A stream, not the path: the path overload adds the file's Last-Modified on its own. The result closes the stream.
+        return Results.Stream(new FileStream(icon.Path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete), icon.ContentType,
+            entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue(tag));
+    }
+
+    /// <summary>
+    /// 0.6.1: a page's HTML with the chosen set in every icon address (/app-icon/x.png?v=gold), so the address itself
+    /// changes with the setting and a cache in front of the app cannot hand out the previous icon.
+    /// </summary>
+    public static string Links(string html, string? set) => IconAddress().Replace(html, "$1?v=" + Known(set) + "\"");
+
+    [System.Text.RegularExpressions.GeneratedRegex("((?:href|src)=\"/app-icon/[a-z0-9.-]+)\"")]
+    private static partial System.Text.RegularExpressions.Regex IconAddress();
 }

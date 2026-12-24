@@ -61,7 +61,7 @@ function rulesTests(){
   assert.equal(S.already('reach',{...signed,settings:{AUTOSOURCARR_PUBLIC_URL:{value:'http://nas:8282',environment:false,saved:true}}}).line,'Already set: http://nas:8282.');
   // The default icon that nobody chose is not "already set"; a saved choice is.
   assert.equal(S.already('icon',{...signed,settings:{APP_ICON:{value:'classic',environment:false,saved:false}}}).done,false);
-  assert.equal(S.already('icon',{...signed,settings:{APP_ICON:{value:'classic',environment:false,saved:true}}}).line,'Already set: Book and star.');
+  assert.equal(S.already('icon',{...signed,settings:{APP_ICON:{value:'classic',environment:false,saved:true}}}).line,'Already set: Classic.');
   // Sources need a repository and at least one installed extension.
   assert.equal(S.already('sources',{...signed,repositories:['https://x/index.min.json'],installed:0}).done,false);
   assert.equal(S.already('sources',{...signed,repositories:['a','b'],installed:1}).line,'Already set: 2 repositories and 1 installed extension.');
@@ -170,7 +170,7 @@ function page(routes,options={}){
       return {ok:status<400,status,text:async()=>JSON.stringify(answer)};
     }};
   context.globalThis=context;context.window=context;vm.createContext(context);
-  for(const file of ['generated/api-client.js','setup-steps.js','setup-page.js'])vm.runInContext(read(file),context,{filename:file});
+  for(const file of ['generated/api-client.js','reader-connect.js','setup-steps.js','setup-page.js'])vm.runInContext(read(file),context,{filename:file});
   const $=id=>body.find(node=>node.id===id);
   const api={body,requests,session,location,$,
     text:id=>$(id)?.textContent||'',card:()=>$('setupCard').textContent,
@@ -212,7 +212,7 @@ function instance(overrides={}){
     'POST /api/v1/source-extensions/eu.kanade.tachiyomi.extension.all.mangadex/action':()=>{world.extensions[0].isInstalled=true;return {extension:world.extensions[0]};},
     'GET /api/v1/keys':()=>({keys:world.keys}),
     'POST /api/v1/keys':request=>{const key={id:'k1',name:request.body.name,kind:request.body.kind,revoked:false};world.keys.push(key);return {...key,secret:'reader-secret-123'};},
-    'GET /api/v1/reader-extension/setup':()=>({repository_url:'https://manga.example.org/api/reader/repo/index.min.json',mihon_link:'mihon://extension-store?url=x',tachiyomi_link:'tachiyomi://add-repo?url=x',slots:[{slot:1,source_name:'AutoSourcarr (1)',settings_text:'Address: https://manga.example.org\nKey: '}],warnings:[]}),
+    'GET /api/v1/reader-extension/setup':()=>({repository_url:'https://manga.example.org/api/reader/repo/index.min.json',mihon_link:'mihon://extension-store?url=x',tachiyomi_link:'tachiyomi://add-repo?url=x',address:'https://manga.example.org',add_page_url:'https://manga.example.org/api/reader/repo/add',connect_page_url:'https://manga.example.org/api/reader/repo/connect',slots:[{slot:1,source_name:'AutoSourcarr (1)',address:'https://manga.example.org',settings_text:'Address: https://manga.example.org\nKey: '}],warnings:[]}),
     'GET /api/v1/connections':()=>({revision:'conn-'+world.connections.length,types:[{type:'anilist',purpose:'Looks up AniList titles.'}],connections:world.connections}),
     'POST /api/v1/connections':request=>{const connection={id:request.body.type+'-1',type:request.body.type,enabled:request.body.enabled!==false,editable:true,source:'saved',values:request.body.values||{}};world.connections.push(connection);world.revision++;return {revision:'conn-'+world.connections.length,connection,notice:''};},
     'PUT /api/v1/connections/anilist-1':request=>{world.connections.find(item=>item.id==='anilist-1').enabled=request.body.enabled;return {revision:'conn-x'};},
@@ -289,6 +289,13 @@ async function firstRun(){
   await p.type('setupReaderName','Pixel');await p.next();
   assert.deepEqual(p.sent('POST','/api/v1/keys')[0].body,{name:'Pixel',kind:'reader',role:'reader'});
   assert(p.card().includes('reader-secret-123')&&p.card().includes('1. Add AutoSourcarr to Mihon')&&p.card().includes('2. Address and key'));
+  // 0.6.1: every code has a link to tap on the phone itself; the key only travels in the fragment of the connect page.
+  {
+    const links=p.$('setupReaderCodes').all(node=>node.tagName==='A').map(node=>[node.textContent,node.getAttribute('href')]);
+    assert.deepEqual(plain(links),[['Open on this phone','https://manga.example.org/api/reader/repo/add'],['Open in Mihon','mihon://extension-store?url=x'],['Older Mihon or a fork','tachiyomi://add-repo?url=x'],
+      ['Connect on this phone','https://manga.example.org/api/reader/repo/connect#s=1&a=https%3A%2F%2Fmanga.example.org&k=reader-secret-123']]);
+    assert(p.requests.every(request=>!request.path.includes('reader-secret-123')),'the key is in no request address');
+  }
   assert.equal(p.state().next,'Continue');
   assert(![...p.session.values()].some(value=>value.includes('reader-secret-123')||value.includes('correct horse')),'no key or password in sessionStorage');
   await p.next();
@@ -570,10 +577,14 @@ function files(){
   for(const id of STATIC_IDS)assert(html.includes(`id="${id}"`),'setup.html lacks #'+id);
   assert(/<h1 id="setupTitle" tabindex="-1"/.test(html),'the step title can take focus');
   assert(/<button id="setupNext"[^>]*type="submit"/.test(html)&&/<button id="setupBack"[^>]*type="button"/.test(html)&&/<button id="setupSkip"[^>]*type="button"/.test(html));
-  assert(html.indexOf('setup-steps.js')<html.indexOf('setup-page.js')&&html.includes('/static/generated/api-client.js')&&html.includes('qrcode-generator'));
+  assert(html.indexOf('setup-steps.js')<html.indexOf('setup-page.js')&&html.includes('/static/generated/api-client.js')&&html.includes('qrcode-generator')&&html.indexOf('reader-connect.js')>0&&html.indexOf('reader-connect.js')<html.indexOf('setup-page.js'));
   // No inline handlers, no page-built HTML from data, nothing kept in localStorage.
   for(const [name,text] of [['setup.html',html],['index.html',read('index.html').slice(read('index.html').indexOf('id="setupNotice"'),read('index.html').indexOf('id="riSearchDialog"'))]])assert(!/\son[a-z]+\s*=/.test(text),name+' has an inline handler');
-  assert.equal((script.match(/innerHTML/g)||[]).length,1,'only the QR drawing is set as HTML');assert(script.includes('art.innerHTML=qr(text)'));
+  // 0.6.1: the codes are drawn by reader-connect.js; the QR drawing there is the only HTML either script sets.
+  const connect=read('reader-connect.js');
+  assert.equal((script.match(/innerHTML/g)||[]).length,0,'the setup page sets no HTML');
+  assert.equal((connect.match(/innerHTML/g)||[]).length,1,'only the QR drawing is set as HTML');assert(connect.includes('art.innerHTML=qr(item.qr)'));
+  assert(!/localStorage|sessionStorage|document\.write|eval\(|fetch\(|XMLHttpRequest/.test(connect),'the cards keep nothing and send nothing');
   assert(!/localStorage\.setItem|document\.write|eval\(/.test(script));
   assert(!/sessionStorage\.setItem\([^)]*(secret|password)/i.test(script));
   // At phone width the step list collapses to the progress line.

@@ -113,6 +113,10 @@ if command -v node >/dev/null 2>&1; then
   node --check autosourcarr/app/static/setup-page.js
   node autosourcarr/tests/ui_setup.js
   node autosourcarr/tests/ui_first_boot_setup.js
+  node --check autosourcarr/app/static/app-icon.js
+  node autosourcarr/tests/ui_v061_app_icon.js
+  node --check autosourcarr/app/static/reader-connect.js
+  node autosourcarr/tests/ui_v061_reader_connect.js
   node --check autosourcarr/app/static/matching-review.js
   node autosourcarr/tests/ui_matching_review.js
   node autosourcarr/tests/ui_v0325_matching_state.js
@@ -176,7 +180,7 @@ if command -v node >/dev/null 2>&1; then
     echo 'ERROR: simple entry mutation again waits for both 500-row matrices' >&2
     exit 1
   fi
-  grep -q "item.backup_thumbnail_url" autosourcarr/app/static/app.js
+  grep -q "item.backup_thumbnail_url" autosourcarr/app/static/workbench.js
   grep -q "comparisonCover" autosourcarr/app/static/workbench.js
   grep -q "importAcceptedMatchHtml" autosourcarr/app/static/app.js
   grep -q "rejectImportMatch" autosourcarr/app/static/app.js
@@ -325,7 +329,7 @@ import json, re
 def code(v):
     p=[int(x) for x in v.split('.')]; return p[0]*1000000+p[1]*1000+p[2]
 release=Path('VERSION').read_text().strip()
-assert release=='0.6.0' and code(release)==6000, f'release VERSION {release}'
+assert release=='0.6.1' and code(release)==6001, f'release VERSION {release}'
 props=Path('Directory.Build.props').read_text()
 assert f'<VersionPrefix>{release}</VersionPrefix>' in props and '<VersionSuffix>' not in props, 'Directory.Build.props version drifted'
 assert f'internal const string Version = "{release}";' in Path('src/AutoSourcarr.Api/ApplicationRuntime.cs').read_text(), 'ApplicationRuntime.Version drifted'
@@ -405,6 +409,7 @@ for f in \
   autosourcarr/app/static/index.html autosourcarr/app/static/workbench.js autosourcarr/app/static/workbench.css \
   extension/verify-suwayomi-jar.sh extension/verify-tachiyomi-apk.sh extension/INSTALL-SUWAYOMI.txt extension/signing_state.py \
   extension/module/build.gradle.kts \
+  extension/module/AndroidManifest.xml \
   extension/module/src/autosourcarr/AutoSourcarr.kt \
   extension/module/src/autosourcarr/Dto.kt \
   extension/module/src/autosourcarr/Filters.kt \
@@ -418,6 +423,12 @@ done
 # it must not recursively copy a possibly stale local source tree.
 grep -q 'rm -rf "$TARGET"' extension/build-in-container.sh
 for f in AutoSourcarr.kt Dto.kt Filters.kt MiniJson.kt BuildAuth.kt; do grep -q "$f" extension/build-in-container.sh; done
+# 0.6.1: both builders stage the manifest part with the autosourcarr://connect link, and it names Keiyoushi's own activity.
+grep -q 'extension/module/AndroidManifest.xml' extension/build-in-container.sh
+grep -q 'extension/module/AndroidManifest.xml' scripts/build-reader-extension.sh
+grep -q 'android:name="keiyoushi.source.UrlActivity"' extension/module/AndroidManifest.xml
+grep -q 'android:scheme="autosourcarr"' extension/module/AndroidManifest.xml
+grep -q 'CONNECT_LINK = "autosourcarr://connect"' extension/module/src/autosourcarr/AutoSourcarr.kt
 if grep -q 'cp -a "$ROOT/extension/module"' extension/build-in-container.sh; then
   echo 'Extension staging recursively copies extension/module; stale overlay files could leak into the build.' >&2
   exit 1
@@ -602,8 +613,8 @@ for version in 0.1.0 0.1.1 0.1.2 0.1.3 0.1.4 0.1.5 0.1.6 0.1.7 0.1.8 0.1.9 0.2.0
 grep -q 'Every future AutoSourcarr release must add a new version section here' CHANGELOG.md
 test "$(grep -c '^## 0.4.5 - ' CHANGELOG.md)" -eq 1 || { echo 'CHANGELOG must contain exactly one 0.4.5 section' >&2; exit 1; }
 test "$(grep -c '^## 0.5.0 - ' CHANGELOG.md)" -eq 1 || { echo 'CHANGELOG must contain exactly one 0.5.0 section' >&2; exit 1; }
-test "$(grep -c '^## 0.6.0 - ' CHANGELOG.md)" -eq 1 || { echo 'CHANGELOG must contain exactly one 0.6.0 section' >&2; exit 1; }
-test "$(grep -m1 '^## ' CHANGELOG.md)" = "$(grep -m1 '^## 0.6.0 - ' CHANGELOG.md)" || { echo 'CHANGELOG must start with the 0.6.0 section' >&2; exit 1; }
+test "$(grep -c '^## 0.6.1 - ' CHANGELOG.md)" -eq 1 || { echo 'CHANGELOG must contain exactly one 0.6.1 section' >&2; exit 1; }
+test "$(grep -m1 '^## ' CHANGELOG.md)" = "$(grep -m1 '^## 0.6.1 - ' CHANGELOG.md)" || { echo 'CHANGELOG must start with the 0.6.1 section' >&2; exit 1; }
 if grep -qE '^## (0\.5\.0 \(in progress\)|Unreleased)' CHANGELOG.md; then echo 'CHANGELOG still has an in-progress or Unreleased section' >&2; exit 1; fi
 echo 'single CHANGELOG policy + complete version history OK'
 

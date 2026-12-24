@@ -123,6 +123,7 @@ def test_paused_discovery_keeps_candidates_without_a_false_searching_indicator()
     node("const assert=require('assert');"+esc+'''
       const cleanImportDisplayTitle=x=>x,importStateLabel=x=>x;
       const importReasonHtml=()=>'',importCandidateHtml=()=>'<span>Existing candidate</span>';
+      const importBackupCover=()=>'';
       const workbenchState={importCandidates:new Map()};const importsState={review:'searching',items:[]};const count={};
       const $=s=>s==='#importReviewCount-searching'?count:null;
     '''+code+filters+'''

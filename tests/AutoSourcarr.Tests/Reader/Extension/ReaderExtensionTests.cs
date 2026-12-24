@@ -62,6 +62,9 @@ public static class ReaderExtensionTests
         Check.Equal("https://books.example.com/api/reader/repo/index.min.json", setup["repository_url"]!.GetValue<string>());
         Check.Equal("mihon://extension-store?url=https%3A%2F%2Fbooks.example.com%2Fapi%2Freader%2Frepo%2Findex.min.json", setup["mihon_link"]!.GetValue<string>());
         Check.Equal("tachiyomi://add-repo?url=https%3A%2F%2Fbooks.example.com%2Fapi%2Freader%2Frepo%2Findex.min.json", setup["tachiyomi_link"]!.GetValue<string>());
+        // 0.6.1: the pages the two QR codes point at.
+        Check.Equal("https://books.example.com/api/reader/repo/add", setup["add_page_url"]!.GetValue<string>());
+        Check.Equal("https://books.example.com/api/reader/repo/connect", setup["connect_page_url"]!.GetValue<string>());
         var slots = setup["slots"]!.AsArray().OfType<JsonObject>().ToList();
         Check.Equal(2, slots.Count);
         Check.Equal("AutoSourcarr (2)", slots[1]["source_name"]!.GetValue<string>());
@@ -79,6 +82,8 @@ public static class ReaderExtensionTests
         var setup = ReaderSetup.Build("autosourcarr:8282", missing);
         Check.Equal("", setup["repository_url"]!.GetValue<string>());
         Check.Equal("", setup["mihon_link"]!.GetValue<string>());
+        Check.Equal("", setup["add_page_url"]!.GetValue<string>());
+        Check.Equal("", setup["connect_page_url"]!.GetValue<string>());
         Check.Equal(ReaderExtensionRepository.DefaultSlots, setup["slots"]!.AsArray().Count);
         Check.Equal(2, setup["warnings"]!.AsArray().Count);
         Check.Equal("", ReaderSetup.Address("https://user:pw@example.com"));

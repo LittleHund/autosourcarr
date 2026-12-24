@@ -609,6 +609,7 @@ public static class ApiV1Endpoints
             {
                 if (services.Status is null) return Problem(503, "Status counts are not available in this host.");
                 var value = await services.Status.SnapshotAsync(context.RequestAborted).ConfigureAwait(false);
+                if (!AccessControlMiddleware.CallerOf(context).AdminReach) value = GuestStats(value);
                 return Results.Json(value, json.JsonObject);
             }))
             .WithName("getStatusStats")
@@ -619,7 +620,12 @@ public static class ApiV1Endpoints
             {
                 context.Response.Headers.CacheControl = "no-store";
                 if (services.Health is null) return Problem(503, "Health is not available in this host.");
-                return Results.Json(await services.Health(context.RequestAborted).ConfigureAwait(false), json.JsonObject);
+                var health = await services.Health(context.RequestAborted).ConfigureAwait(false);
+                // 0.6.0: guests and reader keys may read health, but how sign-in is set up (the proxy problem text, which
+                // quotes configured entries, the resolved gateway, the fallback, whether a proxy secret exists) is for
+                // admins only, as in /api/v1/auth/status. Everyone else reads the method and that there is a problem.
+                if (!AccessControlMiddleware.CallerOf(context).AdminReach) health = GuestHealth(health);
+                return Results.Json(health, json.JsonObject);
             }))
             .WithName("getHealth")
             .WithSummary("Status page: version, databases, catalogue counts, active errors and dependency checks.")
@@ -887,4 +893,62 @@ public static class ApiV1Endpoints
         }
         return null;
     }
+
+    /// <summary>
+    /// 0.6.0: what a caller without admin reach (guest account, reader key) reads from /api/v1/health: an allow-list.
+    /// How sign-in is set up, the error list (admin-only at /api/v1/errors), and every address or path of the host's
+    /// own services stay with admins, as in /api/v1/auth/status.
+    /// </summary>
+    internal static JsonObject GuestHealth(JsonObject health)
+    {
+        var guest = new JsonObject();
+        foreach (var key in new[] { "ok", "version", "captured_at", "instance_id" }) guest[key] = health[key]?.DeepClone();
+        if (health["source_host"] is JsonObject host)
+        {
+            var engine = host["engine"] as JsonObject;
+            guest["source_host"] = new JsonObject
+            {
+                ["ok"] = host["ok"]?.DeepClone(), ["checked"] = host["checked"]?.DeepClone(), ["configured"] = host["configured"]?.DeepClone(),
+                ["engine"] = new JsonObject { ["mode"] = engine?["mode"]?.DeepClone(), ["state"] = engine?["state"]?.DeepClone(), ["ready"] = engine?["ready"]?.DeepClone() },
+            };
+        }
+        if (health["sign_in"] is JsonObject signIn)
+            guest["sign_in"] = new JsonObject
+            {
+                ["method"] = signIn["method"]?.DeepClone(),
+                ["problem"] = signIn["problem"] is null ? null : AutoSourcarr.Core.Settings.TrustedProxies.PublicMessage,
+            };
+        if (health["errors"] is JsonObject errors)
+            guest["errors"] = new JsonObject
+            {
+                ["active"] = errors["active"]?.DeepClone(), ["active_errors"] = errors["active_errors"]?.DeepClone(),
+                ["active_warnings"] = errors["active_warnings"]?.DeepClone(), ["items"] = new JsonArray(), ["groups"] = new JsonArray(),
+            };
+        if (health["library"] is JsonObject library)
+        {
+            guest["library"] = CountsOnly(library);
+        }
+        if (health["stats"] is JsonObject stats) guest["stats"] = GuestStats(stats);
+        return guest;
+    }
+
+    /// <summary>
+    /// 0.6.0: the status counts for a caller without admin reach: numbers, yes/no values and times only. Every other
+    /// text (folder paths, addresses, error messages such as a crawler's last_error) is left out wherever it sits, so a
+    /// field added later is not shown by accident. Never changes the cached snapshot.
+    /// </summary>
+    internal static JsonObject GuestStats(JsonObject stats) => (JsonObject)CountsOnly(stats)!;
+
+    private static JsonNode? CountsOnly(JsonNode? node, string key = "") => node switch
+    {
+        JsonObject found => new JsonObject(found.Select(pair => KeyValuePair.Create(pair.Key, CountsOnly(pair.Value, pair.Key)))
+            .Where(pair => pair.Value is not null || found[pair.Key] is null)),
+        JsonArray list => new JsonArray(list.Where(item => item is not JsonValue value || value.GetValueKind() != System.Text.Json.JsonValueKind.String)
+            .Select(item => CountsOnly(item)).ToArray()),
+        JsonValue value when value.GetValueKind() == System.Text.Json.JsonValueKind.String =>
+            (key.EndsWith("_at", StringComparison.Ordinal) || key is "state" or "status") && value.GetValue<string>() is { Length: <= 40 } text
+                && !text.Contains('/') && !text.Contains('\\') ? JsonValue.Create(text) : null,
+        null => null,
+        _ => node.DeepClone(),
+    };
 }

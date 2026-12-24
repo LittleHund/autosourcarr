@@ -69,6 +69,26 @@
   }
   window.loadSecurityPane = loadSecurityPane;
 
+  // 0.6.1: a new reader key gets the same two cards as the first-boot setup (reader-connect.js): a code and a link that
+  // add the extension to Mihon, and a code and a link that fill in the address and this key. Shown once, like the key.
+  async function showReaderCodes(note, secret) {
+    let box = $('securityNewKeyCodes');
+    if (!box) { box = document.createElement('div'); box.id = 'securityNewKeyCodes'; box.setAttribute('data-testid', 'security-new-key-codes'); note.after(box); }
+    box.replaceChildren();
+    if (!secret || !window.AutoSourcarrReaderConnect) return;
+    const warning = document.createElement('p'); warning.className = 'notice';
+    warning.textContent = 'Shown once: scan these codes with the phone, or open their links on the phone itself, before you leave or reload this page.';
+    box.append(warning);
+    let setup = null;
+    try { setup = await client().getReaderExtensionSetup(); }
+    catch (error) {
+      const failed = document.createElement('p'); failed.className = 'muted';
+      failed.textContent = 'The codes for Mihon could not be loaded: ' + error.message + ' Paste the key under Status → Reader setup to get them.';
+      box.append(failed);
+    }
+    window.AutoSourcarrReaderConnect.mount(box, { setup, key: secret, warnings: true });
+  }
+
   function bind() {
     if (!$('settingsSecurityPane')) return;
     $('securityRefresh').onclick = () => loadSecurityPane(true);
@@ -96,6 +116,7 @@
         const key = await client().createKey({ name, kind, role: role || (kind === 'reader' ? 'reader' : 'admin') });
         const note = $('securityNewKey'); note.hidden = false;
         note.innerHTML = `Key <b>${text(key.name)}</b> created. Copy it now; it is not shown again: <code>${text(key.secret)}</code>`;
+        await showReaderCodes(note, kind === 'reader' ? String(key.secret || '') : '');
         $('securityKeyName').value = ''; await loadSecurityPane(true);
       } catch (error) { toast(error.message); }
     };

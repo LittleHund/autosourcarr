@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  0.6.1: merged into the manifest Keiyoushi's build generates for the extension. It gives the autosourcarr://connect link
+  of AutoSourcarr's "Connect Mihon" page to keiyoushi.source.UrlActivity, the activity Keiyoushi's own deeplink
+  extensions use: it starts the reader's search inside this extension with the link as the query and finishes
+  (AutoSourcarr.kt, connect). Keiyoushi's deeplink { } block cannot declare this itself: it only writes http/https filters.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name="keiyoushi.source.UrlActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="autosourcarr" />
+                <data android:host="connect" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

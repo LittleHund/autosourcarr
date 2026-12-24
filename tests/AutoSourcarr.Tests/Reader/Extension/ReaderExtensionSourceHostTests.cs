@@ -107,6 +107,28 @@ public static class ReaderExtensionSourceHostTests
             // Changing a slot's server applies without restarting: slot 2 now reads alpha.
             await Configure(client, slot2, alpha.Address, alpha.Key);
             Check.Equal("Alpha Chronicle|Alpha Saga", string.Join('|', (await Titles(client, slot2)).Order(StringComparer.Ordinal)));
+
+            // 0.6.1: a "Connect Mihon" link reaches the extension as a search in every one of its slots. Only the slot the
+            // link names saves the address and key, and answers one line that says so; the others answer nothing.
+            await using var gamma = await TestServer.StartAsync("asr_" + new string('c', 64), ["Gamma Tale"]);
+            var slot4 = Slot("AutoSourcarr (4)"); var slot5 = Slot("AutoSourcarr (5)");
+            var link = "autosourcarr://connect?s=4&a=" + Uri.EscapeDataString(gamma.Address + "/") + "&k=" + Uri.EscapeDataString(gamma.Key);
+            Check.Equal("", string.Join('|', await Titles(client, slot5, link)));
+            Check.Equal("Connected to AutoSourcarr (" + gamma.Address + ")", string.Join('|', await Titles(client, slot4, link)));
+            Check.Equal("Gamma Tale", string.Join('|', await Titles(client, slot4)));
+            Check.True(gamma.KeyedReads(gamma.Key) > 0, "the connected slot reads its server with the key from the link");
+            Check.Equal(0, alpha.KeyedReads(gamma.Key));
+            Check.True((await Failure(client, slot5)).Contains("address", StringComparison.OrdinalIgnoreCase), "the other slot stayed unconfigured");
+            // A link without a usable key or address is refused in words and saves nothing; the key is not in the message.
+            var shortKey = await Failure(client, slot5, "autosourcarr://connect?s=5&a=" + Uri.EscapeDataString(gamma.Address) + "&k=too-short-key");
+            Check.True(shortKey.Contains("reader key", StringComparison.Ordinal) && !shortKey.Contains("too-short-key", StringComparison.Ordinal), "unusable key: " + shortKey);
+            var noAddress = await Failure(client, slot5, "autosourcarr://connect?s=5&a=ftp%3A%2F%2Fexample.org&k=" + gamma.Key);
+            Check.True(noAddress.Contains("server address", StringComparison.Ordinal) && !noAddress.Contains(gamma.Key, StringComparison.Ordinal), "unusable address: " + noAddress);
+            var remote = await Failure(client, slot5, "autosourcarr://connect?s=5&a=http%3A%2F%2Fmanga.example.org&k=" + gamma.Key);
+            Check.True(remote.Contains("http://", StringComparison.Ordinal) && !remote.Contains(gamma.Key, StringComparison.Ordinal), "plain http to a public address: " + remote);
+            Check.True((await Failure(client, slot5)).Contains("address", StringComparison.OrdinalIgnoreCase), "refused links saved nothing");
+            // An ordinary search still searches.
+            Check.Equal("Gamma Tale", string.Join('|', await Titles(client, slot4, "Gamma")));
         }
         catch
         {
@@ -127,17 +149,19 @@ public static class ReaderExtensionSourceHostTests
         await client.HostAsync(HttpMethod.Delete, "/v1/sources/" + Uri.EscapeDataString(sourceId) + "/backoff");
     }
 
-    private static async Task<List<string>> Titles(SuwayomiClient client, string sourceId)
+    /// <summary>The popular list, or with a query a search (the way the reader hands over a "Connect Mihon" link).</summary>
+    private static async Task<List<string>> Titles(SuwayomiClient client, string sourceId, string? query = null)
     {
-        var page = await client.HostAsync(HttpMethod.Get, "/v1/sources/" + Uri.EscapeDataString(sourceId) + "/mangas?type=POPULAR&page=1") as JsonObject;
+        var page = await client.HostAsync(HttpMethod.Get, "/v1/sources/" + Uri.EscapeDataString(sourceId) + "/mangas?"
+            + (query is null ? "type=POPULAR" : "type=SEARCH&query=" + Uri.EscapeDataString(query)) + "&page=1") as JsonObject;
         return ((page?["mangas"] as JsonArray) ?? []).OfType<JsonObject>().Select(row => SourceResponseContract.Text(row["title"])).ToList();
     }
 
-    private static async Task<string> Failure(SuwayomiClient client, string sourceId)
+    private static async Task<string> Failure(SuwayomiClient client, string sourceId, string? query = null)
     {
         try
         {
-            var titles = await Titles(client, sourceId);
+            var titles = await Titles(client, sourceId, query);
             throw new InvalidOperationException("Expected an error, got " + titles.Count + " entries");
         }
         catch (SuwayomiException error) { return error.Message; }

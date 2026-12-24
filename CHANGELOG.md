@@ -1,7 +1,14 @@
-## 0.6.0 - YYYY-MM-DD
+## 0.6.1 - YYYY-MM-DD
 
-0.6.0 is in development. This section lists what has changed since 0.5.5 so far. It starts with a pass over the
-whole app that fixed what did not work correctly.
+0.6.1 is in development.
+
+## 0.6.0 - 2026-12-21
+
+0.6.0 brings a new first-boot setup, a new navigation and look, more metadata providers, sign-in on the LAN next
+to your proxy, and a pass over the whole app that fixed what did not work correctly.
+
+**Before you update:** do not update extensions on 0.5.5 first; update AutoSourcarr, then the extensions. After the
+update, Tasks > Repairs > Check tells you whether the repair runner starts on your system.
 
 - **New first-boot setup:** setup is now a full page that takes you through the owner account, the address,
   sources, the reader app, your library, metadata providers and the app icon. Every step after the owner account can
