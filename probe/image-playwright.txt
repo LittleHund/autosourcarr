@@ -1,4 +1,4 @@
-playwright 1.64.1: expected=192 unexpected=0 flaky=0 skipped=24 duration_s=604
+playwright 1.64.1: expected=168 unexpected=24 flaky=0 skipped=24 duration_s=947
 
 per project (passed/failed/flaky/skipped):
   desktop-amber-dark: 5/0/0/1
@@ -13,189 +13,374 @@ per project (passed/failed/flaky/skipped):
   desktop-rose-light: 5/0/0/1
   desktop-violet-dark: 5/0/0/1
   desktop-violet-light: 5/0/0/1
-  phone-amber-dark: 6/0/0/0
-  phone-amber-light: 6/0/0/0
-  phone-blue-dark: 6/0/0/0
-  phone-blue-light: 6/0/0/0
-  phone-cyan-dark: 6/0/0/0
-  phone-cyan-light: 6/0/0/0
-  phone-emerald-dark: 6/0/0/0
-  phone-emerald-light: 6/0/0/0
-  phone-rose-dark: 6/0/0/0
-  phone-rose-light: 6/0/0/0
-  phone-violet-dark: 6/0/0/0
-  phone-violet-light: 6/0/0/0
-  tablet-amber-dark: 5/0/0/1
-  tablet-amber-light: 5/0/0/1
-  tablet-blue-dark: 5/0/0/1
-  tablet-blue-light: 5/0/0/1
-  tablet-cyan-dark: 5/0/0/1
-  tablet-cyan-light: 5/0/0/1
-  tablet-emerald-dark: 5/0/0/1
-  tablet-emerald-light: 5/0/0/1
-  tablet-rose-dark: 5/0/0/1
-  tablet-rose-light: 5/0/0/1
-  tablet-violet-dark: 5/0/0/1
-  tablet-violet-light: 5/0/0/1
+  phone-amber-dark: 5/1/0/0
+  phone-amber-light: 5/1/0/0
+  phone-blue-dark: 5/1/0/0
+  phone-blue-light: 5/1/0/0
+  phone-cyan-dark: 5/1/0/0
+  phone-cyan-light: 5/1/0/0
+  phone-emerald-dark: 5/1/0/0
+  phone-emerald-light: 5/1/0/0
+  phone-rose-dark: 5/1/0/0
+  phone-rose-light: 5/1/0/0
+  phone-violet-dark: 5/1/0/0
+  phone-violet-light: 5/1/0/0
+  tablet-amber-dark: 4/1/0/1
+  tablet-amber-light: 4/1/0/1
+  tablet-blue-dark: 4/1/0/1
+  tablet-blue-light: 4/1/0/1
+  tablet-cyan-dark: 4/1/0/1
+  tablet-cyan-light: 4/1/0/1
+  tablet-emerald-dark: 4/1/0/1
+  tablet-emerald-light: 4/1/0/1
+  tablet-rose-dark: 4/1/0/1
+  tablet-rose-light: 4/1/0/1
+  tablet-violet-dark: 4/1/0/1
+  tablet-violet-light: 4/1/0/1
+
+failures (24):
+  FAIL [phone-blue-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-blue-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-amber-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-amber-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-emerald-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-emerald-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-violet-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-violet-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-rose-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-rose-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-cyan-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-cyan-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-blue-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-blue-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-amber-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-amber-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-emerald-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-emerald-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-violet-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-violet-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-rose-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-rose-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-cyan-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-cyan-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
 screenshots=1188
 screenshot-diff: no previous screenshots; 1188 page screenshot(s) form the first baseline.
 --- log tail
-� a sidebar group opens by keyboard and the choice survives a reload (2.3s)
-  ✓   57 [phone-rose-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (22.1s)
-  ✓   64 [phone-cyan-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.4s)
-  ✓   65 [phone-cyan-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.2s)
-  ✓   66 [phone-cyan-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click (3.3s)
-  ✓   67 [phone-cyan-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.1s)
-  ✓   68 [phone-cyan-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.3s)
-  ✓   63 [phone-cyan-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (21.0s)
-  ✓   70 [phone-cyan-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.5s)
-  ✓   71 [phone-cyan-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.0s)
-  ✓   72 [phone-cyan-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click (2.2s)
-  ✓   73 [tablet-blue-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.0s)
-  ✓   74 [tablet-blue-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.1s)
-  ✓   69 [phone-cyan-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (21.0s)
-  ✓   76 [tablet-blue-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.6s)
-  ✓   77 [tablet-blue-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  -   78 [tablet-blue-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓   79 [tablet-blue-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.1s)
-  ✓   80 [tablet-blue-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.1s)
-  ✓   75 [tablet-blue-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (19.9s)
-  ✓   82 [tablet-blue-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.5s)
-  ✓   83 [tablet-blue-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.0s)
-  -   84 [tablet-blue-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓   85 [tablet-amber-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.2s)
-  ✓   86 [tablet-amber-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.2s)
-  ✓   81 [tablet-blue-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (19.8s)
-  ✓   88 [tablet-amber-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.7s)
-  ✓   89 [tablet-amber-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  -   90 [tablet-amber-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓   91 [tablet-amber-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.8s)
-  ✓   92 [tablet-amber-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.3s)
-  ✓   87 [tablet-amber-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (20.1s)
-  ✓   94 [tablet-amber-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.7s)
-  ✓   95 [tablet-amber-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.0s)
-  -   96 [tablet-amber-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓   97 [tablet-emerald-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (3.9s)
-  ✓   98 [tablet-emerald-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.6s)
-  ✓   93 [tablet-amber-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (19.2s)
-  ✓  100 [tablet-emerald-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.6s)
-  ✓  101 [tablet-emerald-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.0s)
-  -  102 [tablet-emerald-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  103 [tablet-emerald-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.1s)
-  ✓  104 [tablet-emerald-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.7s)
-  ✓   99 [tablet-emerald-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (19.6s)
-  ✓  106 [tablet-emerald-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (4.0s)
-  ✓  107 [tablet-emerald-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.1s)
-  -  108 [tablet-emerald-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  109 [tablet-violet-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.0s)
-  ✓  110 [tablet-violet-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.3s)
-  ✓  105 [tablet-emerald-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (20.2s)
-  ✓  112 [tablet-violet-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.7s)
-  ✓  113 [tablet-violet-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  -  114 [tablet-violet-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  115 [tablet-violet-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (3.9s)
-  ✓  116 [tablet-violet-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (3.4s)
-  ✓  111 [tablet-violet-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (20.2s)
-  ✓  118 [tablet-violet-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.6s)
-  ✓  119 [tablet-violet-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.1s)
-  -  120 [tablet-violet-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  121 [tablet-rose-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.0s)
-  ✓  122 [tablet-rose-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.3s)
-  ✓  117 [tablet-violet-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (19.8s)
-  ✓  124 [tablet-rose-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.6s)
-  ✓  125 [tablet-rose-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  -  126 [tablet-rose-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  127 [tablet-rose-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (3.9s)
-  ✓  128 [tablet-rose-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.3s)
-  ✓  123 [tablet-rose-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (21.1s)
-  ✓  130 [tablet-rose-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.7s)
-  ✓  131 [tablet-rose-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.0s)
-  -  132 [tablet-rose-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  133 [tablet-cyan-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.1s)
-  ✓  134 [tablet-cyan-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.3s)
-  ✓  129 [tablet-rose-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (19.5s)
-  ✓  136 [tablet-cyan-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.4s)
-  ✓  137 [tablet-cyan-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.0s)
-  -  138 [tablet-cyan-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  139 [tablet-cyan-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (3.8s)
-  ✓  140 [tablet-cyan-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.3s)
-  ✓  135 [tablet-cyan-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (19.4s)
-  ✓  142 [tablet-cyan-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.7s)
-  ✓  143 [tablet-cyan-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.0s)
-  -  144 [tablet-cyan-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  145 [desktop-blue-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (3.9s)
-  ✓  146 [desktop-blue-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.1s)
-  ✓  141 [tablet-cyan-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (19.3s)
-  ✓  148 [desktop-blue-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.5s)
-  ✓  149 [desktop-blue-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  -  150 [desktop-blue-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  147 [desktop-blue-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (13.8s)
-  ✓  151 [desktop-blue-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.0s)
-  ✓  152 [desktop-blue-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.8s)
-  ✓  154 [desktop-blue-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.4s)
-  ✓  155 [desktop-blue-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  -  156 [desktop-blue-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  153 [desktop-blue-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (14.4s)
-  ✓  157 [desktop-amber-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.0s)
-  ✓  159 [desktop-amber-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.7s)
-  ✓  160 [desktop-amber-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.4s)
-  ✓  161 [desktop-amber-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.0s)
-  -  162 [desktop-amber-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  158 [desktop-amber-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (14.0s)
-  ✓  163 [desktop-amber-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (3.9s)
-  ✓  164 [desktop-amber-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.3s)
-  ✓  166 [desktop-amber-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.1s)
-  ✓  167 [desktop-amber-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  -  168 [desktop-amber-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  169 [desktop-emerald-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.0s)
-  ✓  165 [desktop-amber-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (15.3s)
-  ✓  170 [desktop-emerald-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.3s)
-  ✓  171 [desktop-emerald-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.2s)
-  ✓  173 [desktop-emerald-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (3.9s)
-  -  174 [desktop-emerald-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  175 [desktop-emerald-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.4s)
-  ✓  172 [desktop-emerald-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (14.1s)
-  ✓  176 [desktop-emerald-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.4s)
-  ✓  178 [desktop-emerald-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.7s)
-  ✓  179 [desktop-emerald-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.7s)
-  -  180 [desktop-emerald-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  181 [desktop-violet-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (3.8s)
-  ✓  177 [desktop-emerald-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (13.8s)
-  ✓  182 [desktop-violet-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.7s)
-  ✓  184 [desktop-violet-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.5s)
-  ✓  185 [desktop-violet-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.8s)
-  -  186 [desktop-violet-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  187 [desktop-violet-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (3.9s)
-  ✓  183 [desktop-violet-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (14.0s)
-  ✓  188 [desktop-violet-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.4s)
-  ✓  190 [desktop-violet-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.3s)
-  ✓  191 [desktop-violet-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.8s)
-  -  192 [desktop-violet-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  189 [desktop-violet-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (13.4s)
-  ✓  193 [desktop-rose-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (3.8s)
-  ✓  195 [desktop-rose-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.7s)
-  ✓  196 [desktop-rose-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (2.3s)
-  ✓  197 [desktop-rose-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.8s)
-  -  198 [desktop-rose-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  194 [desktop-rose-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (13.7s)
-  ✓  199 [desktop-rose-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (3.9s)
-  ✓  200 [desktop-rose-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.3s)
-  ✓  202 [desktop-rose-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.4s)
-  ✓  203 [desktop-rose-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  -  204 [desktop-rose-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  201 [desktop-rose-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (13.5s)
-  ✓  205 [desktop-cyan-dark] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.0s)
-  ✓  206 [desktop-cyan-dark] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.4s)
-  ✓  208 [desktop-cyan-dark] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.7s)
-  ✓  209 [desktop-cyan-dark] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.8s)
-  -  210 [desktop-cyan-dark] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  207 [desktop-cyan-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (13.6s)
-  ✓  211 [desktop-cyan-light] › tests/e2e/pages.spec.js:26:1 › sidebar is reachable (4.0s)
-  ✓  212 [desktop-cyan-light] › tests/e2e/pages.spec.js:48:1 › a sidebar group opens by keyboard and the choice survives a reload (2.4s)
-  ✓  214 [desktop-cyan-light] › tests/e2e/popups.spec.js:28:1 › search dialog closes on Escape and outside click (3.3s)
-  ✓  215 [desktop-cyan-light] › tests/e2e/popups.spec.js:43:1 › Run setup again opens the full-page setup, which works with the keyboard and can be left (2.9s)
-  -  216 [desktop-cyan-light] › tests/e2e/popups.spec.js:89:1 › navigation drawer closes on Escape and outside click
-  ✓  213 [desktop-cyan-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout (12.9s)
+ |   base.expect.soft(result.small, `${where}: ${result.small.length} of ${result.checked} sampled controls are smaller than 44x44 px`).toEqual([]);
+          |                                                                                                                                      ^
+      108 | }
+      109 |
+      110 | /**
+        at expectTouchTargets (/work/tests/e2e/fixtures.js:107:134)
+        at checkLayout (/work/tests/e2e/pages.spec.js:20:3)
+        at /work/tests/e2e/pages.spec.js:89:7
 
+    Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077
+
+    expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 769
+    Received:    1077
+
+       at fixtures.js:82
+
+      80 |   }, page.viewportSize().width);
+      81 |   base.expect.soft(result.scrollWidth, `${where}: document is ${result.scrollWidth}px wide in a ${result.width}px viewport; widest: ${result.offenders.join(', ')}`)
+    > 82 |     .toBeLessThanOrEqual(result.width + 1);
+         |      ^
+      83 | }
+      84 |
+      85 | /** On a coarse pointer the visible controls are at least 44x44 px (their label counts for checkboxes). */
+        at expectNoHorizontalScroll (/work/tests/e2e/fixtures.js:82:6)
+        at checkLayout (/work/tests/e2e/pages.spec.js:19:3)
+        at /work/tests/e2e/pages.spec.js:80:5
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-rose-light-retry1/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-rose-light-retry1/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-rose-light-retry1/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-rose-light-retry1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  23) [tablet-cyan-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ──
+
+    Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 4
+
+    - Array []
+    + Array [
+    +   "input[type=checkbox] in .connectionSwitch \"Use MangaDex\" 42x44",
+    +   "input[type=checkbox] in .connectionSwitch \"Use AniList\" 42x44",
+    + ]
+
+       at fixtures.js:107
+
+      105 |   });
+      106 |   if (!result.coarse) return;
+    > 107 |   base.expect.soft(result.small, `${where}: ${result.small.length} of ${result.checked} sampled controls are smaller than 44x44 px`).toEqual([]);
+          |                                                                                                                                      ^
+      108 | }
+      109 |
+      110 | /**
+        at expectTouchTargets (/work/tests/e2e/fixtures.js:107:134)
+        at checkLayout (/work/tests/e2e/pages.spec.js:20:3)
+        at /work/tests/e2e/pages.spec.js:89:7
+
+    Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077
+
+    expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 769
+    Received:    1077
+
+       at fixtures.js:82
+
+      80 |   }, page.viewportSize().width);
+      81 |   base.expect.soft(result.scrollWidth, `${where}: document is ${result.scrollWidth}px wide in a ${result.width}px viewport; widest: ${result.offenders.join(', ')}`)
+    > 82 |     .toBeLessThanOrEqual(result.width + 1);
+         |      ^
+      83 | }
+      84 |
+      85 | /** On a coarse pointer the visible controls are at least 44x44 px (their label counts for checkboxes). */
+        at expectNoHorizontalScroll (/work/tests/e2e/fixtures.js:82:6)
+        at checkLayout (/work/tests/e2e/pages.spec.js:19:3)
+        at /work/tests/e2e/pages.spec.js:80:5
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-cyan-dark/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-cyan-dark/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-cyan-dark/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-cyan-dark/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 4
+
+    - Array []
+    + Array [
+    +   "input[type=checkbox] in .connectionSwitch \"Use MangaDex\" 42x44",
+    +   "input[type=checkbox] in .connectionSwitch \"Use AniList\" 42x44",
+    + ]
+
+       at fixtures.js:107
+
+      105 |   });
+      106 |   if (!result.coarse) return;
+    > 107 |   base.expect.soft(result.small, `${where}: ${result.small.length} of ${result.checked} sampled controls are smaller than 44x44 px`).toEqual([]);
+          |                                                                                                                                      ^
+      108 | }
+      109 |
+      110 | /**
+        at expectTouchTargets (/work/tests/e2e/fixtures.js:107:134)
+        at checkLayout (/work/tests/e2e/pages.spec.js:20:3)
+        at /work/tests/e2e/pages.spec.js:89:7
+
+    Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077
+
+    expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 769
+    Received:    1077
+
+       at fixtures.js:82
+
+      80 |   }, page.viewportSize().width);
+      81 |   base.expect.soft(result.scrollWidth, `${where}: document is ${result.scrollWidth}px wide in a ${result.width}px viewport; widest: ${result.offenders.join(', ')}`)
+    > 82 |     .toBeLessThanOrEqual(result.width + 1);
+         |      ^
+      83 | }
+      84 |
+      85 | /** On a coarse pointer the visible controls are at least 44x44 px (their label counts for checkboxes). */
+        at expectNoHorizontalScroll (/work/tests/e2e/fixtures.js:82:6)
+        at checkLayout (/work/tests/e2e/pages.spec.js:19:3)
+        at /work/tests/e2e/pages.spec.js:80:5
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-cyan-dark-retry1/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-cyan-dark-retry1/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-cyan-dark-retry1/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-cyan-dark-retry1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  24) [tablet-cyan-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ─
+
+    Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 4
+
+    - Array []
+    + Array [
+    +   "input[type=checkbox] in .connectionSwitch \"Use MangaDex\" 42x44",
+    +   "input[type=checkbox] in .connectionSwitch \"Use AniList\" 42x44",
+    + ]
+
+       at fixtures.js:107
+
+      105 |   });
+      106 |   if (!result.coarse) return;
+    > 107 |   base.expect.soft(result.small, `${where}: ${result.small.length} of ${result.checked} sampled controls are smaller than 44x44 px`).toEqual([]);
+          |                                                                                                                                      ^
+      108 | }
+      109 |
+      110 | /**
+        at expectTouchTargets (/work/tests/e2e/fixtures.js:107:134)
+        at checkLayout (/work/tests/e2e/pages.spec.js:20:3)
+        at /work/tests/e2e/pages.spec.js:89:7
+
+    Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077
+
+    expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 769
+    Received:    1077
+
+       at fixtures.js:82
+
+      80 |   }, page.viewportSize().width);
+      81 |   base.expect.soft(result.scrollWidth, `${where}: document is ${result.scrollWidth}px wide in a ${result.width}px viewport; widest: ${result.offenders.join(', ')}`)
+    > 82 |     .toBeLessThanOrEqual(result.width + 1);
+         |      ^
+      83 | }
+      84 |
+      85 | /** On a coarse pointer the visible controls are at least 44x44 px (their label counts for checkboxes). */
+        at expectNoHorizontalScroll (/work/tests/e2e/fixtures.js:82:6)
+        at checkLayout (/work/tests/e2e/pages.spec.js:19:3)
+        at /work/tests/e2e/pages.spec.js:80:5
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-cyan-light/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-cyan-light/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-cyan-light/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-cyan-light/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 4
+
+    - Array []
+    + Array [
+    +   "input[type=checkbox] in .connectionSwitch \"Use MangaDex\" 42x44",
+    +   "input[type=checkbox] in .connectionSwitch \"Use AniList\" 42x44",
+    + ]
+
+       at fixtures.js:107
+
+      105 |   });
+      106 |   if (!result.coarse) return;
+    > 107 |   base.expect.soft(result.small, `${where}: ${result.small.length} of ${result.checked} sampled controls are smaller than 44x44 px`).toEqual([]);
+          |                                                                                                                                      ^
+      108 | }
+      109 |
+      110 | /**
+        at expectTouchTargets (/work/tests/e2e/fixtures.js:107:134)
+        at checkLayout (/work/tests/e2e/pages.spec.js:20:3)
+        at /work/tests/e2e/pages.spec.js:89:7
+
+    Error: /system: document is 1077px wide in a 768px viewport; widest: #statusOverview div.muted right=1059, #statusOverview div.tinyText right=1059, #statusOverview span.connectionState.good right=1077
+
+    expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 769
+    Received:    1077
+
+       at fixtures.js:82
+
+      80 |   }, page.viewportSize().width);
+      81 |   base.expect.soft(result.scrollWidth, `${where}: document is ${result.scrollWidth}px wide in a ${result.width}px viewport; widest: ${result.offenders.join(', ')}`)
+    > 82 |     .toBeLessThanOrEqual(result.width + 1);
+         |      ^
+      83 | }
+      84 |
+      85 | /** On a coarse pointer the visible controls are at least 44x44 px (their label counts for checkboxes). */
+        at expectNoHorizontalScroll (/work/tests/e2e/fixtures.js:82:6)
+        at checkLayout (/work/tests/e2e/pages.spec.js:19:3)
+        at /work/tests/e2e/pages.spec.js:80:5
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-cyan-light-retry1/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-cyan-light-retry1/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-cyan-light-retry1/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/pages-every-page-and-sub-tab-keeps-the-layout-tablet-cyan-light-retry1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  24 failed
+    [phone-blue-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ─────
+    [phone-blue-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ────
+    [phone-amber-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ────
+    [phone-amber-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ───
+    [phone-emerald-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ──
+    [phone-emerald-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ─
+    [phone-violet-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ───
+    [phone-violet-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ──
+    [phone-rose-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ─────
+    [phone-rose-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ────
+    [phone-cyan-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ─────
+    [phone-cyan-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ────
+    [tablet-blue-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ────
+    [tablet-blue-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ───
+    [tablet-amber-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ───
+    [tablet-amber-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ──
+    [tablet-emerald-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ─
+    [tablet-emerald-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout 
+    [tablet-violet-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ──
+    [tablet-violet-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ─
+    [tablet-rose-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ────
+    [tablet-rose-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ───
+    [tablet-cyan-dark] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ────
+    [tablet-cyan-light] › tests/e2e/pages.spec.js:64:1 › every page and sub-tab keeps the layout ───
   24 skipped
-  192 passed (10.1m)
+  168 passed (15.8m)

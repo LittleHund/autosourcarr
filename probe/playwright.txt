@@ -1,4 +1,4 @@
-playwright 1.64.1: expected=192 unexpected=0 flaky=0 skipped=24 duration_s=491
+playwright 1.64.1: expected=168 unexpected=24 flaky=0 skipped=24 duration_s=691
 
 per project (passed/failed/flaky/skipped):
   desktop-amber-dark: 5/0/0/1
@@ -13,27 +13,53 @@ per project (passed/failed/flaky/skipped):
   desktop-rose-light: 5/0/0/1
   desktop-violet-dark: 5/0/0/1
   desktop-violet-light: 5/0/0/1
-  phone-amber-dark: 6/0/0/0
-  phone-amber-light: 6/0/0/0
-  phone-blue-dark: 6/0/0/0
-  phone-blue-light: 6/0/0/0
-  phone-cyan-dark: 6/0/0/0
-  phone-cyan-light: 6/0/0/0
-  phone-emerald-dark: 6/0/0/0
-  phone-emerald-light: 6/0/0/0
-  phone-rose-dark: 6/0/0/0
-  phone-rose-light: 6/0/0/0
-  phone-violet-dark: 6/0/0/0
-  phone-violet-light: 6/0/0/0
-  tablet-amber-dark: 5/0/0/1
-  tablet-amber-light: 5/0/0/1
-  tablet-blue-dark: 5/0/0/1
-  tablet-blue-light: 5/0/0/1
-  tablet-cyan-dark: 5/0/0/1
-  tablet-cyan-light: 5/0/0/1
-  tablet-emerald-dark: 5/0/0/1
-  tablet-emerald-light: 5/0/0/1
-  tablet-rose-dark: 5/0/0/1
-  tablet-rose-light: 5/0/0/1
-  tablet-violet-dark: 5/0/0/1
-  tablet-violet-light: 5/0/0/1
+  phone-amber-dark: 5/1/0/0
+  phone-amber-light: 5/1/0/0
+  phone-blue-dark: 5/1/0/0
+  phone-blue-light: 5/1/0/0
+  phone-cyan-dark: 5/1/0/0
+  phone-cyan-light: 5/1/0/0
+  phone-emerald-dark: 5/1/0/0
+  phone-emerald-light: 5/1/0/0
+  phone-rose-dark: 5/1/0/0
+  phone-rose-light: 5/1/0/0
+  phone-violet-dark: 5/1/0/0
+  phone-violet-light: 5/1/0/0
+  tablet-amber-dark: 4/1/0/1
+  tablet-amber-light: 4/1/0/1
+  tablet-blue-dark: 4/1/0/1
+  tablet-blue-light: 4/1/0/1
+  tablet-cyan-dark: 4/1/0/1
+  tablet-cyan-light: 4/1/0/1
+  tablet-emerald-dark: 4/1/0/1
+  tablet-emerald-light: 4/1/0/1
+  tablet-rose-dark: 4/1/0/1
+  tablet-rose-light: 4/1/0/1
+  tablet-violet-dark: 4/1/0/1
+  tablet-violet-light: 4/1/0/1
+
+failures (24):
+  FAIL [phone-blue-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-blue-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-amber-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-amber-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-emerald-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-emerald-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-violet-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-violet-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-rose-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-rose-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-cyan-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [phone-cyan-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 1 of 19 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-blue-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-blue-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-amber-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-amber-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-emerald-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-emerald-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-violet-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-violet-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-rose-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-rose-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-cyan-dark] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1
+  FAIL [tablet-cyan-light] pages.spec.js > every page and sub-tab keeps the layout: Error: /settings > connections: 2 of 34 sampled controls are smaller than 44x44 px | expect(received).toEqual(expected) // deep equality | - Expected  - 1

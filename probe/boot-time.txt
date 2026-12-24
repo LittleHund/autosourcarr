@@ -1,7 +1,7 @@
 image=autosourcarr:probe
 live_seconds=2.4
 ui_seconds=5.2
-source_host_seconds=3.1
+source_host_seconds=1.4
 ready_seconds=5.2
 target_seconds=60
 budget_seconds=300
@@ -14,4 +14,4 @@ webview=ready
 runtime_result=pass
 health=healthy
 aot_cache=AOT cache: 32M
-image_size_bytes=1577540362
+image_size_bytes=1577611226
