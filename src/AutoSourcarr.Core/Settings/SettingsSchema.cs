@@ -68,7 +68,8 @@ public static class SettingsSchema
                 throw new InvalidDataException("settings-schema.json has no entry for " + definition.Key + ".");
             SetupFields.ByKey.TryGetValue(definition.Key, out var wizard);
             var hasWizard = wizard.ValueKind == JsonValueKind.Object;
-            var description = hasWizard ? Text(wizard, "description") : Text(item, "description");
+            // 0.6.1: "help" in settings-schema.json is the text of the Settings page and docs/settings.md when the wizard's own text no longer fits there.
+            var description = item.TryGetProperty("help", out _) ? Text(item, "help") : hasWizard ? Text(wizard, "description") : Text(item, "description");
             if (string.IsNullOrWhiteSpace(description))
                 throw new InvalidDataException("Setting " + definition.Key + " has no description.");
             var type = hasWizard ? Text(wizard, "kind")! : definition.Kind switch

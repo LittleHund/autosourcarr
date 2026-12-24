@@ -1,5 +1,11 @@
 # User guide
 
+> **This guide describes AutoSourcarr 0.4.x.** The menus were rearranged in 0.6.0 (Library, Catalogue, Activity, Sources,
+> Settings, System), so several names below no longer exist: for example "Subbed/Library" is now **Library → Manga**,
+> "Manual actions" is **Catalogue → Saved decisions** and repairs are under **Activity → Source repairs**. For the
+> current version use the [README](../README.md) (install, readers, reverse proxy) and the in-app setup
+> (**Settings → Run setup again**).
+
 [Back to the overview](../README.md) · [Installation](INSTALLATION.md)
 
 ## Browse and manage your library

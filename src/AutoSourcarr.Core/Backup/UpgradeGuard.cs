@@ -437,7 +437,7 @@ public static class UpgradeGuard
 
     /// <summary>What a guest may read (health): the state and a short message, no errors, ids, migrations or tokens.</summary>
     public static JsonObject? PublicNotice(InstanceBackupStore store) => Marker(store) is { } marker
-        ? new JsonObject { ["status"] = Text(marker, "status"), ["message"] = "AutoSourcarr runs in safe mode after a failed or interrupted update. An admin can see the details in System → Backup & restore." }
+        ? new JsonObject { ["status"] = Text(marker, "status"), ["message"] = "AutoSourcarr runs in safe mode after a failed or interrupted update. An admin can see the details in Settings → Backup & restore." }
         : null;
 
     /// <summary>A restore at start replaced the data the marker is about: the notice says so and offers Retry.</summary>

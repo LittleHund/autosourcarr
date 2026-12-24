@@ -6,7 +6,7 @@ namespace AutoSourcarr.Core.Catalogue.Metadata.Hydration;
 
 /// <summary>
 /// identity_provider_status (metadata_catalog.provider_status): every known metadata provider with its label, identity
-/// scope (work or edition), priority, whether it is configured (METADATA_IDENTITY_PROVIDERS or an enabled connection) and
+/// scope (work or edition), priority, whether it is configured (0.6.1: switched on in Connections; Comic Vine: named in METADATA_IDENTITY_PROVIDERS) and
 /// whether a client is actually in use, plus the provider's last rate-limit view. Comic Vine is listed but has no client
 /// in this version (0.6.0: MyAnimeList, Kitsu, MangaBaka and Bangumi have one).
 /// </summary>
@@ -20,7 +20,8 @@ public static class MetadataProviderStatus
     ];
 
     /// <param name="clients">The clients in use (MetadataProviderSet.Current()).</param>
-    public static JsonArray Status(AutoSourcarrSettings settings, IReadOnlyList<IMetadataProviderClient> clients)
+    /// <param name="switchedOn">MetadataProviderSet.SwitchedOn: also names a provider whose connection cannot be used; null = the clients' providers.</param>
+    public static JsonArray Status(AutoSourcarrSettings settings, IReadOnlyList<IMetadataProviderClient> clients, IReadOnlySet<string>? switchedOn = null)
     {
         ArgumentNullException.ThrowIfNull(settings); ArgumentNullException.ThrowIfNull(clients);
         var listed = (settings.MetadataIdentityProviders ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -29,7 +30,8 @@ public static class MetadataProviderStatus
         foreach (var (key, label, scope, priority, needsKey) in Specs)
         {
             var client = clients.FirstOrDefault(item => item.Provider == key);
-            var configured = listed.Contains(key) || client is not null;
+            // 0.6.1: the setting switches no provider on; it only still names Comic Vine, which has no connection type.
+            var configured = client is not null || switchedOn?.Contains(key) == true || (key == "comicvine" && listed.Contains(key));
             var available = settings.MetadataIdentityEnabled && client is not null;
             var reason = available ? ""
                 : !configured ? "disabled"

@@ -39,11 +39,26 @@
     if(valid(id))await detail(id);
     else{details.open=false;details.hidden=true;}
   }
+  // 0.6.1: a refused repair names the address it found. The button starts the normal manual repair with it: the form is
+  // filled and sent, so the same checks and the same question about an unsandboxed source host follow as when typed by hand.
+  function useProposed(pkg,host){
+    const form=byId('sourceRepairForm'),select=byId('sourceRepairPackage'),address=byId('sourceRepairNewHost');
+    if(!form||!select||!address||!pkg||!host)return;
+    if(![...select.options].some(option=>option.value===pkg)){toast('This source is not in the repair list any more. Refresh repairs and retry.');return;}
+    if(!confirm(`Repair ${pkg} with the new address ${host}?\n\nOnly continue when the source really moved there. The working version is kept and can be restored.`))return;
+    select.value=pkg;select.dispatchEvent(new Event('change',{bubbles:true}));address.value=host;
+    form.scrollIntoView?.({block:'nearest'});
+    if(typeof form.requestSubmit==='function')form.requestSubmit();else form.querySelector('button[type=submit]')?.click();
+  }
+  const refusalWords={name_label_differs:'Not repaired: the site now leads to an address with a different name',source_host_not_sandboxed:'Not repaired: the source host runs without its sandbox',
+    new_host_unknown:'Not repaired: the new address is not known',parked_domain:'Not repaired: the address found looks like a parked domain',official_replacement:'Not repaired: an official update replaces this source',
+    busy:'Not started: another repair of this source is running',interrupted_repair:'Not started: an earlier repair was interrupted and must be finished first',cancelled:'Cancelled'};
   async function action(id,verb,button,pkg){
     if(mutation)return;
     if(verb==='raws'){await window.openSourceRawInput?.(pkg,valid(id)?id:null);return;}
     if(!valid(id))return;
     if(verb==='evidence'){await detail(id);return;}
+    if(verb==='use-proposed'){useProposed(pkg,button.dataset.repairProposedHost);return;}
     if(!['install','discard','cancel','inputs','code','original-code','fixed','retry','revert'].includes(verb))return;
     const own=generation;mutation=true;button.disabled=true;
     try{
@@ -107,6 +122,7 @@
       const button=(verb,label)=>`<button type="button" data-repair-id="${valid(task.repair_id)?task.repair_id:''}" data-repair-package="${esc(task.raw_package||task.context||'')}" data-repair-revision="${Number(task.repair_history_revision)||0}" data-repair-hash="${esc(task.installed_sha256||'')}" data-repair-address-count="${Number(task.address_migration_count)||0}" data-repair-action="${verb}">${label}</button>`;
       if(!valid(task.repair_id))return task.raw_package?button('raws','Provide code / Unavailable'):'';
       let result=button('evidence','Evidence & session');
+      if(task.repair_proposed_host&&task.package)result+=`<button type="button" data-repair-id="${task.repair_id}" data-repair-package="${esc(task.package)}" data-repair-proposed-host="${esc(task.repair_proposed_host)}" data-repair-action="use-proposed">Repair with ${esc(task.repair_proposed_host)}</button>`;
       if(task.repair_state==='awaiting-raws'||task.raw_first&&['blocked','failed','interrupted'].includes(task.repair_state))result+=button('raws','Provide code / Unavailable');
       if(task.repair_raw_available&&!task.repair_is_current)result+=button('original-code','Download acquired code');
       if(task.repair_is_current){
@@ -127,7 +143,10 @@
       // In-app repair jobs (domain move, rollback, automatic repair) carry their kind, package and report outcome.
       // Hard rule 6: only the user's confirmation makes a repair Fixed; installed and content-checked is weaker.
       const verdict={fixed:'Fixed · you confirmed it works'+(task.repair_confirmed_at?' ('+new Date(task.repair_confirmed_at).toLocaleString()+')':''),'not-working':'Reported not working',unconfirmed:'Installed and checked · not confirmed by you yet'}[task.repair_confirmation]||'';
-      if(task.repair_kind)return [{domain:'Website move repair',rollback:'Restore kept working jar',auto:'Automatic website move repair'}[task.repair_kind]||'Source repair',task.package||'',task.repair_outcome||'',verdict].filter(Boolean).join(' · ');
+      // 0.6.1: a refusal in plain words, the address it found and what the source host ran under (all from the report).
+      const refusal=task.repair_state==='refused'?(refusalWords[task.repair_reason]||'')+(task.repair_proposed_host?' ('+task.repair_proposed_host+')':''):'';
+      const sandbox=task.repair_sandbox?(task.repair_sandbox.sandboxed===true?'Source host sandbox: on':'Source host sandbox: off'+(task.repair_sandbox.message?' ('+task.repair_sandbox.message+')':'')):'';
+      if(task.repair_kind)return [{domain:'Website move repair',rollback:'Restore kept working jar',auto:'Automatic website move repair'}[task.repair_kind]||'Source repair',task.package||'',refusal,task.repair_outcome||'',sandbox,verdict].filter(Boolean).join(' · ');
       const when=stamp=>stamp?new Date(stamp*1000).toLocaleString():'';
       return [!task.repair_version||task.repair_version==='unknown'?'Retained repair · version not recorded':'Started in AutoSourcarr '+task.repair_version,
               task.repair_installed_at?'Installed '+when(task.repair_installed_at):'',task.repair_working_at?'Last confirmed working '+when(task.repair_working_at):'',

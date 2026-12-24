@@ -26,25 +26,30 @@
    services for a single instance; the main Suwayomi service is optional.
 3. Keep `restart: unless-stopped` (or `always`/`on-failure`): the app exits with code 75 when it restarts itself
    (setup changes, an armed restore). Keep `cap_drop: [ALL]` and `no-new-privileges`; no Docker socket, no helpers.
-4. Open `http://NAS:8282`, go through the first-boot setup (every step after the owner account can be skipped), connect your own Suwayomi under **Connections → Suwayomi**
+4. Open `http://NAS:8282`, go through the first-boot setup (every step after the owner account can be skipped), connect your own Suwayomi under **Settings → Connections**
    (`http://suwayomi:30058` inside the Compose network) if you use one.
 5. Reverse proxy: see [Authelia](docs/reverse-proxy/authelia.md) and
    [Nginx Proxy Manager](docs/reverse-proxy/nginx-proxy-manager.md). Keep the `^/api/reader/v1([/?].*)?$` bypass,
    add the GET/HEAD-only `/api/reader/repo/` bypass. To keep Authelia as the only sign-in, set `AUTH_METHOD=external`
    **and** `AUTH_TRUSTED_PROXIES` to the proxy container's own address (for example `172.18.0.3`; a whole Docker network trusts every container on it;
    Settings, `config.json` or the Compose `environment:`). Without `AUTH_METHOD=external` 0.5.0 uses its own forms
-   sign-in (an owner account is created at the first visit).
+   sign-in (an owner account is created at the first visit). More sign-in settings (0.6.0, all optional, default off):
+   the word `gateway` in `AUTH_TRUSTED_PROXIES` = this container's default gateway (Status shows the address found; right
+   for a proxy on the Docker host, wrong when people you do not trust can reach the published port);
+   `AUTH_PROXY_SECRET` = the proxy must also send the header `X-AutoSourcarr-Proxy-Secret` with this value;
+   `AUTH_FALLBACK_METHOD=forms` = `http://NAS:8282` gets the login page with a local account instead of being refused,
+   and `AUTH_LOCAL_NETWORKS` (for example `192.168.1.0/24`) limits which addresses get it. Details: the Authelia guide.
 6. Readers: a new reader key (**Settings → Security**) comes with two cards, each a QR code plus a link to tap on
    the phone itself: one adds the repository (`https://<your address>/api/reader/repo/index.min.json`) to Mihon, the
-   other opens "Connect Mihon", which fills the slot's address and key into the extension. **Status → Reader setup**
-   shows the same cards for a key you paste. Since 0.6.1 the `/api/reader/repo/` bypass also covers the two pages
-   `add` and `connect` (see the reverse proxy guides).
+   other opens "Connect Mihon", which hands the slot's address and key to the extension; Mihon saves them only after
+   you confirm there. **System → Status → Reader setup** shows the same cards for a key you paste. Since 0.6.1 the
+   `/api/reader/repo/` bypass also covers the two pages `add` and `connect` (see the reverse proxy guides).
    Reinstall the AutoSourcarr extension from that repository.
 7. Repairs that run code need Linux Landlock ABI ≥ 6 (Linux 6.12 or newer); without it they are refused and everything else works.
    From 0.6.0 the repair runner needs no added capability and no custom seccomp profile: it starts with Docker's default
    profile, `cap_drop: [ALL]` and `no-new-privileges`, as the Compose file sets them. Do not add `security/repair-seccomp.json`
    for it; that file belongs to the 0.4.x rollback Compose files below and does nothing for this runner. The one host setting
-   that still stops it is `kernel.yama.ptrace_scope` 2 or 3 (0 and 1 work). **Check** under Tasks → Repairs shows whether
+   that still stops it is `kernel.yama.ptrace_scope` 2 or 3 (0 and 1 work). **Check** under Activity → Source repairs shows whether
    the runner really starts on your host.
 
 Rollback: 0.5.0 runs on **new** datasets filled by the migration tool; the 0.4.x datasets stay untouched. To go back, stop 0.5.0 and start 0.4.5 with its old Compose file on the original 0.4.x datasets. Never point 0.4.x at the 0.5.0 folders: the 0.5.0 database migrations are forward-only, and 0.4.5 never reads `config.json` (it reads only `autosourcarr.env` and `source-host.env`), so everything changed in 0.5.0 would silently be missing. Decisions made in 0.5.0 after the switch are not in the 0.4.x data. The 0.4.x setup is described below.

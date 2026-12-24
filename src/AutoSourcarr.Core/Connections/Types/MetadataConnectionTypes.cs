@@ -16,6 +16,8 @@ public abstract class MetadataConnectionType : IConnectionType
     public abstract string Label { get; }
     public abstract string Purpose { get; }
     public bool Multiple => false;
+    /// <summary>0.6.1: only the three original providers are on without a saved connection (ConnectionStore's default connections).</summary>
+    public virtual bool OnByDefault => false;
     protected abstract Uri DefaultBaseUri { get; }
     protected abstract string TokenHelp { get; }
 
@@ -64,6 +66,7 @@ public abstract class MetadataConnectionType : IConnectionType
 public sealed class AniListConnectionType : MetadataConnectionType
 {
     public override string Type => "anilist";
+    public override bool OnByDefault => true;
     public override string Label => "AniList";
     public override string Purpose => "Looks up AniList titles, alternative names, authors and covers to identify catalogue entries (30 requests per minute).";
     protected override Uri DefaultBaseUri => AniListClient.DefaultBaseUri;
@@ -74,6 +77,7 @@ public sealed class AniListConnectionType : MetadataConnectionType
 public sealed class MangaUpdatesConnectionType : MetadataConnectionType
 {
     public override string Type => "mangaupdates";
+    public override bool OnByDefault => true;
     public override string Label => "MangaUpdates";
     public override string Purpose => "Looks up MangaUpdates series, associated names and authors to identify catalogue entries.";
     protected override Uri DefaultBaseUri => MangaUpdatesClient.DefaultBaseUri;
@@ -84,6 +88,7 @@ public sealed class MangaUpdatesConnectionType : MetadataConnectionType
 public sealed class MangaDexConnectionType : MetadataConnectionType
 {
     public override string Type => "mangadex";
+    public override bool OnByDefault => true;
     public override string Label => "MangaDex";
     public override string Purpose => "Looks up MangaDex titles, alternative names, authors, covers and cross-links to identify catalogue entries.";
     protected override Uri DefaultBaseUri => MangaDexClient.DefaultBaseUri;
@@ -91,7 +96,7 @@ public sealed class MangaDexConnectionType : MetadataConnectionType
     protected override IMetadataProviderClient Create(HttpMessageHandler http, MetadataClientOptions options) => new MangaDexClient(http, options);
 }
 
-// ---- 0.6.0: META-8, more providers. Each is off until its connection is enabled or it is named in METADATA_IDENTITY_PROVIDERS. ----
+// ---- 0.6.0: META-8, more providers. 0.6.1: each is off until a connection of its type is added and enabled (METADATA_IDENTITY_PROVIDERS switches nothing). ----
 
 public sealed class MyAnimeListConnectionType : MetadataConnectionType
 {

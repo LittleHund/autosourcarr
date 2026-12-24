@@ -123,7 +123,7 @@ public sealed class RepairIsolation
         if (_lastCheck is not { } last)
         {
             answer["checked"] = false;
-            answer["message"] = state.Message + " Not verified on this host yet: run Check under Tasks → Repairs.";
+            answer["message"] = state.Message + " Not verified on this host yet: run Check under Activity → Source repairs.";
             return answer;
         }
         answer = last.DeepClone().AsObject();

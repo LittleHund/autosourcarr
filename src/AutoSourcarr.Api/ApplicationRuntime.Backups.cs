@@ -16,7 +16,7 @@ internal sealed partial class ApplicationRuntime
 
     /// <summary>Safe mode (a failed or blocked update) or an armed restore: changes are refused with this reason.</summary>
     internal string? WritesRefused => _upgrade?.SafeMode == true
-        ? "AutoSourcarr runs in safe mode after a failed update; changes are refused. See System → Backup & restore."
+        ? "AutoSourcarr runs in safe mode after a failed update; changes are refused. See Settings → Backup & restore."
         : _restoreArmed ? "A restore is armed for the next start; changes are refused until AutoSourcarr restarts (or the restore is cancelled)." : null;
 
     internal bool SafeMode => _upgrade?.SafeMode == true;
@@ -40,7 +40,7 @@ internal sealed partial class ApplicationRuntime
     /// <summary>
     /// The minimal safe mode (phase 12 audit): after a rolled-back or blocked update nothing that reads or writes the
     /// catalogue is built — no source engine, catalogue, matching, reader, library, jobs or feature-schema writers. Only
-    /// sign-in, status/health, diagnostics, settings reads and System → Backup & restore are served; every change except
+    /// sign-in, status/health, diagnostics, settings reads and Settings → Backup & restore are served; every change except
     /// sign-in and the backup actions is refused (<see cref="WriteGateAsync"/>).
     /// </summary>
     private void OpenSafeMode(StartupConfigurationSnapshot startup)
@@ -61,7 +61,7 @@ internal sealed partial class ApplicationRuntime
     private Task<JsonObject> SafeHealthAsync(CancellationToken cancellationToken) => Task.FromResult(new JsonObject
     {
         ["ok"] = false, ["status"] = "safe-mode", ["version"] = Version, ["safe_mode"] = _backups is null ? null : UpgradeGuard.PublicNotice(_backups), // guests read health: status and a short message only
-        ["message"] = "AutoSourcarr runs in safe mode after a failed update. Open System → Backup & restore.",
+        ["message"] = "AutoSourcarr runs in safe mode after a failed update. Open Settings → Backup & restore.",
     });
 
     /// <summary>Refuses changes while in safe mode or while a restore is armed; sign-in and the backup actions stay open.</summary>
@@ -99,7 +99,7 @@ internal sealed partial class ApplicationRuntime
         {
             var task = Tasks.Create("Automatic backup before update", origin: "automatic", kind: "instance-backup", context: backup.Id);
             Tasks.Complete(task, (backup.Reason ?? "Before an update") + ": backup of " + backup.CreatedAt + " with "
-                + backup.Entries.ToString(CultureInfo.InvariantCulture) + " entries kept in System → Backups.");
+                + backup.Entries.ToString(CultureInfo.InvariantCulture) + " entries kept in Settings → Backup & restore.");
         }
         if (outcome.SafeMode)
         {

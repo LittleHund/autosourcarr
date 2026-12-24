@@ -4738,7 +4738,7 @@
     "/api/v1/imports/suwayomi-plan": {
       "post": {
         "operationId": "importSuwayomiPlan",
-        "summary": "Create catalogue entries for the stored Suwayomi library plan (Connections \u2192 Suwayomi import) through the import pipeline; the plan becomes \u0022imported\u0022.",
+        "summary": "Create catalogue entries for the stored Suwayomi library plan (Settings \u2192 Connections, the Suwayomi card\u0027s Import library) through the import pipeline; the plan becomes \u0022imported\u0022.",
         "responses": {
           "200": {
             "description": "Success",

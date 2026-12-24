@@ -1376,7 +1376,7 @@
        */
       importSuwayomiLibrary(connectionId, body, options) { return call('POST', `/api/v1/connections/${encodeURIComponent(connectionId)}/import`, body, options); },
       /**
-       * Create catalogue entries for the stored Suwayomi library plan (Connections → Suwayomi import) through the import pipeline; the plan becomes "imported".
+       * Create catalogue entries for the stored Suwayomi library plan (Settings → Connections, the Suwayomi card's Import library) through the import pipeline; the plan becomes "imported".
        * POST /api/v1/imports/suwayomi-plan
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}

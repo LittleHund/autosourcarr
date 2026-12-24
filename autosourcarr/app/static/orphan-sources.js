@@ -17,7 +17,7 @@
     state.busy=true;++state.generation;pending();
     try{
       const result=await api(`/api/v1/source-orphans/${encodeURIComponent(pkg)}/${verb}`,{method:'POST',timeoutMs:verb==='repair'?45000:20000,noMutationRefresh:true});
-      toast(result.message||(verb==='install'?'Archived installation queued':'Repair queued. Follow progress in Tasks → Repairs.'));
+      toast(result.message||(verb==='install'?'Archived installation queued':'Repair queued. Follow progress in Activity → Source repairs.'));
       if(verb==='repair')window.openSourceRepairTask?.();
       await load();
     }catch(error){toast('Unable to '+(verb==='install'?'install archived source':'start repair')+': '+error.message);}

@@ -29,6 +29,13 @@ public sealed record ConnectionTestResult(bool Ok, string Message, JsonObject? D
 /// </summary>
 public interface IConnectionType
 {
+    /// <summary>
+    /// 0.6.1: true for a service that is in use without the owner adding it (AniList, MangaUpdates, MangaDex). While no
+    /// connection of the type is saved, the store lists and uses one enabled connection <c>default-&lt;type&gt;</c> with
+    /// the field defaults; switching it off or editing it saves it. Every other type is off until a connection is added.
+    /// </summary>
+    bool OnByDefault => false;
+
     /// <summary>Stable id in config.json, lowercase, e.g. "flaresolverr", "anilist".</summary>
     string Type { get; }
     string Label { get; }

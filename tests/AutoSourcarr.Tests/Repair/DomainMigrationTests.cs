@@ -408,7 +408,7 @@ public static class DomainMigrationTests
             Check.Equal("unsandboxed", refused["source_host_sandbox"]!["state"]!.GetValue<string>());
             Check.True(refused["message"]!.GetValue<string>().Contains("Nothing was installed", StringComparison.Ordinal)
                 && refused["message"]!.GetValue<string>().Contains("not sandboxed (unsandboxed: sandbox-missing)", StringComparison.Ordinal)
-                && refused["message"]!.GetValue<string>().Contains("accept_unsandboxed", StringComparison.Ordinal), refused["message"]!.GetValue<string>());
+                && refused["message"]!.GetValue<string>().Contains("confirm running without the sandbox", StringComparison.Ordinal), refused["message"]!.GetValue<string>());
             Check.Equal(0, host.Installs.Count);
             Check.True(host.Jar.AsSpan().SequenceEqual(original), "the installed jar is untouched");
             Check.True(!repair.HasPending(FakeHost.Package), "no install was prepared");

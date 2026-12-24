@@ -99,7 +99,7 @@ internal sealed partial class ApplicationRuntime
         }
         IReadOnlyList<Core.Connections.ConnectionConfig> EnabledConnections(string type)
         {
-            // A damaged connection store means no provider connection (public endpoints still follow METADATA_IDENTITY_PROVIDERS).
+            // A damaged connection store means no provider connection (0.6.1: an unreadable config.json alone still leaves the three default providers on).
             try { return owner._connections?.Enabled(type) ?? []; }
             catch (Exception error) when (error is Core.Settings.ConfigurationException or IOException or UnauthorizedAccessException) { return []; }
         }

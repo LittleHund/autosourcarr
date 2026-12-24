@@ -97,6 +97,9 @@ public static class RepairV1EndpointsTests
             Check.Equal(Package, row["package"]!.GetValue<string>());
             Check.Equal("refused", row["repair_state"]!.GetValue<string>());
             Check.Equal(id, row["repair_id"]!.GetValue<string>());
+            // 0.6.1: the row carries the report's reason; without a proposal in the report no address is offered.
+            Check.Equal(job["report"]!["reason"]?.ToJsonString() ?? "null", row["repair_reason"]?.ToJsonString() ?? "null");
+            Check.True(row.ContainsKey("repair_proposed_host") && row["repair_proposed_host"] is null && row.ContainsKey("repair_sandbox"), "no proposal offered");
             Check.Equal("Repair source domain " + Package, row["name"]!.GetValue<string>());
             Check.Equal(1, tasks["source_repairs"]!["count"]!.GetValue<int>());
             var general = tasks["items"]!.AsArray().OfType<JsonObject>().Single(item => item["id"]!.GetValue<string>() == other);

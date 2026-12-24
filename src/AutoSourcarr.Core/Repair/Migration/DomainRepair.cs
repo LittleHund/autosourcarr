@@ -475,7 +475,7 @@ public sealed class DomainRepair
                 {
                     report["reason"] = "name_label_differs"; report["proposed_new_host"] = newHost; report["needs_confirmation"] = true;
                     return Finish("refused", "Nothing was installed: " + oldHost + " now redirects to " + newHost + ", a site with a different name, and an automatic repair does not follow that on its own. "
-                        + "If the source really moved there, start a repair of " + packageName + " under Tasks \u2192 Repairs with the new address " + newHost + ".");
+                        + "If the source really moved there, start a repair of " + packageName + " under Activity \u2192 Source repairs with the new address " + newHost + ".");
                 }
             }
             // 0.6.0 (audit 06 #6, hard rule 13): the repaired jar is third-party code that would run in the source host. Without
@@ -485,8 +485,8 @@ public sealed class DomainRepair
                 NoteSandbox(report);
                 report["reason"] = NotSandboxedReason; report["proposed_new_host"] = newHost; report["needs_confirmation"] = true;
                 return Finish("refused", "Nothing was installed: the source host is not sandboxed (" + unsandboxed + "), so the repaired extension code would run without the sandbox. "
-                    + "An automatic repair never does that. To repair anyway, start a repair of " + packageName + " under Tasks \u2192 Repairs with the new address " + newHost
-                    + " and confirm running without the sandbox (API: \"accept_unsandboxed\": true).");
+                    + "An automatic repair never does that. To repair anyway, start a repair of " + packageName + " under Activity \u2192 Source repairs with the new address " + newHost
+                    + " and confirm running without the sandbox.");
             }
             report["new_host"] = newHost;
 

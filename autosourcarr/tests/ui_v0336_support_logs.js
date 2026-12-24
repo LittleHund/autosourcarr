@@ -30,7 +30,7 @@ vm.runInContext(fs.readFileSync(__dirname+'/../app/static/workbench.js','utf8'),
  vm.runInContext('repositoryState.can_restart=false;',ctx);ctx.renderRepositories();await ctx.applySavedRepositories();
  assert.equal(restarts,1);assert.equal(elements['#restartRepositorySources'].disabled,true);
  const translation=ctx.diagnosticCause({message:'All connection attempts failed',component:'translation'});
- assert.match(translation.next,/Settings.*Services/);assert(!translation.next.includes('autosourcarr-translate'));
+ assert.match(translation.next,/Settings.*Connections/);assert.match(translation.next,/Provider titles are still used/);assert(!translation.next.includes('autosourcarr-translate'));
  const source=ctx.diagnosticCause({message:'Name or service not known',component:'source host'});
  assert.match(source.next,/bundled AutoSourcarr image/);assert(!source.next.includes('external source host'));
  const dotted='package.'.repeat(8192);assert.equal(ctx.scrubDiagnosticExport(dotted),dotted);

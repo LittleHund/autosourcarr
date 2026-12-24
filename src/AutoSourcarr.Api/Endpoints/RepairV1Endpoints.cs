@@ -667,6 +667,13 @@ internal static class RepairV1Endpoints
             row["package"] = package;
             row["repair_state"] = state;
             row["repair_outcome"] = report is null ? null : report["message"]?.DeepClone();
+            // 0.6.1: what a refusal already says in its report, for the task row: why, the address it found (the owner can
+            // start a repair with it) and what the source host ran under. Only this row's own report, never a carried one.
+            var own = carried ? null : report;
+            row["repair_reason"] = own?["reason"]?.DeepClone();
+            row["repair_proposed_host"] = state == "refused" && own?["needs_confirmation"] is JsonValue needs && needs.TryGetValue<bool>(out var wanted) && wanted ? own["proposed_new_host"]?.DeepClone() : null;
+            row["repair_sandbox"] = own?["source_host_sandbox"] is JsonObject sandbox
+                ? new JsonObject { ["sandboxed"] = sandbox["sandboxed"]?.DeepClone(), ["state"] = sandbox["state"]?.DeepClone(), ["message"] = sandbox["message"]?.DeepClone() } : null;
             row["repair_is_current"] = current;
             row["repair_can_feedback"] = current;
             row["repair_can_revert"] = current && kept;

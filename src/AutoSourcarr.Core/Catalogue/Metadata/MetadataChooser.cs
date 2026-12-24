@@ -45,10 +45,10 @@ public sealed class MetadataChooser : IMetadataFieldPolicy
     /// <summary>After an override changed (cover cache, duplicate snapshot, search caches).</summary>
     public Action<long>? Changed { get; init; }
 
-    /// <summary>Provider order after the official sources: AniList, MangaUpdates, MangaDex, then the others by name.</summary>
+    /// <summary>Provider order after the official sources: AniList, MangaUpdates, MangaDex, Kitsu, MyAnimeList, Comic Vine, MangaBaka, Bangumi, then any other by name.</summary>
     public static int ProviderRank(string provider) => provider switch
     {
-        "anilist" => 0, "mangaupdates" => 1, "mangadex" => 2, "kitsu" => 3, "myanimelist" => 4, "comicvine" => 5, _ => 9,
+        "anilist" => 0, "mangaupdates" => 1, "mangadex" => 2, "kitsu" => 3, "myanimelist" => 4, "comicvine" => 5, "mangabaka" => 6, "bangumi" => 7, _ => 9, // 0.6.1: the two 0.6.0 providers have their place
     };
 
     // ---- reading -----------------------------------------------------------------------------------------------------
@@ -122,7 +122,7 @@ public sealed class MetadataChooser : IMetadataFieldPolicy
             return new JsonObject
             {
                 ["entry_id"] = id, ["fields"] = fields,
-                ["ranking"] = "official sources, then metadata providers (AniList, MangaUpdates, MangaDex), then other sources by health and priority; overrides always win",
+                ["ranking"] = "official sources, then metadata providers (AniList, MangaUpdates, MangaDex, Kitsu, MyAnimeList, Comic Vine, MangaBaka, Bangumi, in that order), then other sources by health and priority; overrides always win",
             };
         });
     }

@@ -241,7 +241,7 @@ internal static class SourceInventoryV1Endpoints
                 {
                     // 0.4.x sent no body: the last installed repair record names the package.
                     var operation = inventory.Maintenance.Operation();
-                    if (operation.ContainsKey("history_plan")) return Problem(409, "Use this installed repair’s Revert button in Tasks → Repairs");
+                    if (operation.ContainsKey("history_plan")) return Problem(409, "Use this installed repair’s Revert button in Activity → Source repairs");
                     if (operation["state"] is not JsonValue state || !state.TryGetValue<string>(out var name) || name != "installed")
                         return Problem(409, "There is no installed repair to roll back; name the package (pkg_name)");
                     package = (operation["extension"] as JsonObject)?["pkgName"]?.ToString() ?? operation["pkg_name"]?.ToString() ?? "";

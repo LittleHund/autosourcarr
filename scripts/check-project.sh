@@ -618,6 +618,26 @@ test "$(grep -m1 '^## ' CHANGELOG.md)" = "$(grep -m1 '^## 0.6.1 - ' CHANGELOG.md
 if grep -qE '^## (0\.5\.0 \(in progress\)|Unreleased)' CHANGELOG.md; then echo 'CHANGELOG still has an in-progress or Unreleased section' >&2; exit 1; fi
 echo 'single CHANGELOG policy + complete version history OK'
 
+# 0.6.1 (sweep 24): a metadata provider the server knows (one source: the connection types) must be named in every
+# file that lists providers by name: the Connections page groups, the search words, the order lists, the allowed
+# values of METADATA_IDENTITY_PROVIDERS and its help. A provider added later fails here until each list has it.
+# Not checked: setup (it reads the server's list) and Core/Catalogue/Sharing/PortableIdentity.cs (MangaBaka and
+# Bangumi ids join the share format with its next format version; older readers refuse an unknown provider).
+provider_types=src/AutoSourcarr.Core/Connections/Types/MetadataConnectionTypes.cs
+providers=$(grep -oE 'public override string Type => "[a-z0-9_-]+"' "$provider_types" | grep -oE '"[^"]+"' | tr -d '"')
+test "$(wc -w <<<"$providers")" -ge 7 || { echo "Could not read the metadata providers from $provider_types" >&2; exit 1; }
+for provider in $providers; do
+  for f in autosourcarr/app/static/connections.js autosourcarr/app/static/reimagined.js \
+           src/AutoSourcarr.Core/Catalogue/Metadata/Hydration/MetadataProviderStatus.cs src/AutoSourcarr.Core/Catalogue/Metadata/MetadataChooser.cs \
+           src/AutoSourcarr.Core/Catalogue/Metadata/MetadataIdentity.cs src/AutoSourcarr.Core/Catalogue/CatalogueQueries.cs \
+           src/AutoSourcarr.Core/Catalogue/CatalogueMetadata.cs src/AutoSourcarr.Core/Matching/Ingest/EntryIngest.cs \
+           src/AutoSourcarr.Core/Settings/SettingsEditor.cs src/AutoSourcarr.Core/Settings/settings-schema.json docs/settings.md; do
+    grep -q -- "$provider" "$f" || { echo "Metadata provider $provider (from $provider_types) is not named in $f" >&2; exit 1; }
+  done
+  grep -q -- "$provider: 'metadata'" autosourcarr/app/static/connections.js || { echo "Metadata provider $provider is not in the metadata group of autosourcarr/app/static/connections.js" >&2; exit 1; }
+done
+echo 'metadata provider lists name every known provider OK'
+
 step 10 'Docker validation'
 if command -v docker >/dev/null 2>&1; then
   docker compose config >/dev/null

@@ -47,6 +47,8 @@ public sealed record ConnectionChangedEvent(string Type, string Id, string Kind)
 public sealed class ConnectionStore
 {
     public const string SettingsIdPrefix = "settings-";
+    /// <summary>0.6.1: id prefix of the connection a type that is on by default has while none is saved (IConnectionType.OnByDefault).</summary>
+    public const string DefaultIdPrefix = "default-";
     public const string LastTestsFileName = "connection-tests.json";
     public const int MaxConnections = 200;
     public const string MainSuwayomiType = "suwayomi";
@@ -208,6 +210,7 @@ public sealed class ConnectionStore
                     items.Add(View(Decrypt(connection, secrets), "config"));
             }
             items.AddRange(FromSettings(document).Select(connection => View(connection, "settings")));
+            items.AddRange(Defaults(document).Select(connection => View(connection, "default")));
             return new(RevisionOf(document), items);
         }
     }
@@ -221,6 +224,8 @@ public sealed class ConnectionStore
             var document = _config.ReadDocument();
             if (id.StartsWith(SettingsIdPrefix, StringComparison.Ordinal))
                 return FromSettings(document).FirstOrDefault(connection => connection.Id == id);
+            if (id.StartsWith(DefaultIdPrefix, StringComparison.Ordinal))
+                return Defaults(document).FirstOrDefault(connection => connection.Id == id);
             var saved = document?.Connections?.FirstOrDefault(connection => connection.Id == id);
             return saved is null ? null : Decrypt(saved, OpenSecrets(document!, create: false));
         }
@@ -256,6 +261,8 @@ public sealed class ConnectionStore
                 }
             }
             result.AddRange(FromSettings(document).Where(connection => connection.Type == type && connection.Enabled));
+            // 0.6.1: a type that is on by default is used until a connection of it is saved; a saved one (on or off) decides alone.
+            result.AddRange(Defaults(document).Where(connection => connection.Type == type));
             return result;
         }
     }
@@ -276,6 +283,8 @@ public sealed class ConnectionStore
         ArgumentNullException.ThrowIfNull(id);
         if (id.StartsWith(SettingsIdPrefix, StringComparison.Ordinal))
             return SettingsSources.FirstOrDefault(source => SettingsIdPrefix + source.Type == id)?.Type;
+        if (id.StartsWith(DefaultIdPrefix, StringComparison.Ordinal))
+            return Types.All.FirstOrDefault(type => type.OnByDefault && DefaultIdPrefix + type.Type == id)?.Type;
         lock (_gate)
             return _config.ReadDocument()?.Connections?.FirstOrDefault(connection => connection.Id == id)?.Type;
     }
@@ -344,6 +353,14 @@ public sealed class ConnectionStore
         ArgumentNullException.ThrowIfNull(revision);
         if (id.StartsWith(SettingsIdPrefix, StringComparison.Ordinal))
             throw new SettingsConflictException("This connection comes from Settings; change it on the Settings page.");
+        // 0.6.1: the first change of a default connection (switch off, label, values) saves it; from then on the saved one decides.
+        if (id.StartsWith(DefaultIdPrefix, StringComparison.Ordinal))
+        {
+            var standard = Find(id) ?? throw new ConnectionNotFoundException("No connection " + id + ".");
+            // Nothing is saved yet, so "keep the saved secret" markers and cleared fields (null) say the same as leaving them out.
+            var given = values is null ? null : new JsonObject(values.Where(pair => pair.Value is JsonValue).Select(pair => KeyValuePair.Create(pair.Key, pair.Value?.DeepClone())));
+            return Add(revision, standard.Type, label, enabled ?? true, given) with { FirstSaved = false };
+        }
         ConnectionChange change;
         lock (_gate)
         {
@@ -381,6 +398,8 @@ public sealed class ConnectionStore
         ArgumentNullException.ThrowIfNull(revision);
         if (id.StartsWith(SettingsIdPrefix, StringComparison.Ordinal))
             throw new SettingsConflictException("This connection comes from Settings; clear it on the Settings page.");
+        if (id.StartsWith(DefaultIdPrefix, StringComparison.Ordinal))
+            throw new SettingsConflictException("This service is on by default and has nothing saved to delete; switch it off instead.");
         string next, type;
         lock (_gate)
         {
@@ -680,8 +699,16 @@ public sealed class ConnectionStore
                     : value is null ? null : JsonValue.Create(value);
             }
         }
-        return new(connection.Id, connection.Type, connection.Label, connection.Enabled, source, source == "config", type is not null, values, LastTest(connection.Id));
+        return new(connection.Id, connection.Type, connection.Label, connection.Enabled, source, source != "settings", type is not null, values, LastTest(connection.Id));
     }
+
+    /// <summary>
+    /// 0.6.1: one enabled connection with the field defaults for every type that is on by default and has no saved
+    /// connection (enabled or not). An unreadable config.json (null) counts as nothing saved.
+    /// </summary>
+    private List<ConnectionConfig> Defaults(ConfigDocument? document) => Types.All
+        .Where(type => type.OnByDefault && document?.Connections?.Any(connection => connection.Type == type.Type) != true)
+        .Select(type => new ConnectionConfig(DefaultIdPrefix + type.Type, type.Type, type.Label, true, new Dictionary<string, string>(StringComparer.Ordinal))).ToList();
 
     /// <summary>Read-only connections derived from older settings (shown when the type is registered and its address is set).</summary>
     private List<ConnectionConfig> FromSettings(ConfigDocument? document)

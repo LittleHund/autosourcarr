@@ -6,7 +6,7 @@
 # Docker socket, no sibling containers (hard rule 13). The source host (extension sources, JCEF WebView with its own
 # Xvfb), the repair runner and the reader extension repository are inside the AutoSourcarr image.
 # A single instance: keep `autosourcarr` (+ `suwayomi` if you want your own Suwayomi) and delete the `private-*`
-# services. A main Suwayomi is optional in 0.5.0; connect it in the Web UI under Connections -> Suwayomi
+# services. A main Suwayomi is optional in 0.5.0; connect it in the Web UI under Settings -> Connections
 # (address http://suwayomi:30058 inside this network).
 #
 # Image: ghcr.io/littlehund/autosourcarr is published only after the owner's go (release workflow, "publish" input
@@ -46,7 +46,7 @@
 # Repair runner: needs Linux Landlock ABI >= 6 (Linux 6.12+). From 0.6.0 it needs no capability and no custom
 # seccomp profile: Docker's default profile with cap_drop: [ALL] and no-new-privileges (as below) is enough, so do
 # not add security/repair-seccomp.json here (that file is for the 0.4.x rollback Compose files). Not yet run on
-# TrueNAS: "Check" under Tasks -> Repairs shows the result. When the runner cannot start, repairs that run code
+# TrueNAS: "Check" under Activity -> Source repairs shows the result. When the runner cannot start, repairs that run code
 # are refused (fail closed) and everything else works.
 
 x-autosourcarr: &autosourcarr

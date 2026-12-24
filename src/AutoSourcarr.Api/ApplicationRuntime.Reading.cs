@@ -153,7 +153,7 @@ internal sealed partial class ApplicationRuntime
                     fetchDetails: true, fetchChapters: false, cancellationToken: token),
                 NeedsMetadata = discovery.NeedsMetadata, Enrich = discovery.EnrichEntryAsync, Entry = queries.Entry,
             },
-            MetadataProviders = () => MetadataProviderStatus.Status(owner.Settings, providers.Current()),
+            MetadataProviders = () => { var current = providers.Current(); return MetadataProviderStatus.Status(owner.Settings, current, providers.SwitchedOn); },
             ResolveIdentity = identity.ResolveAsync,
             DiscoverAll = (id, token) => discovery.DiscoverAllAsync(id, exhaustive: true, token),
             Browse = catalogue.Browse.BrowseAsync,

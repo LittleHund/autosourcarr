@@ -238,7 +238,7 @@ public sealed class SourceRawService : IAsyncDisposable
                 else await _lanes.RunBackgroundAsync(Run, taskId: job.Id, cancellationToken: token).ConfigureAwait(false);
             }
             finally { _serial.Release(); }
-            _tasks.Complete(job.Id, "Raw-code capture finished; missing code appears in Tasks → Repairs.");
+            _tasks.Complete(job.Id, "Raw-code capture finished; missing code appears in Activity → Source repairs.");
         }
         catch (OperationCanceledException) when (job.Yielded) { _tasks.Complete(job.Id, "Paused for a backup, restore or reset; queued again behind it"); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { _tasks.Fail(job.Id, "Cancelled"); throw; }

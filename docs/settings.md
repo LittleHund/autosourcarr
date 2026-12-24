@@ -190,7 +190,7 @@ Precedence, lowest first: built-in default, `config.json`, Compose environment v
 | `METADATA_IDENTITY_MIN_SCORE` | number | `0.94` | Lowest title score (0–1) for a provider result to count as the same work. |  |  |
 | `METADATA_IDENTITY_ON_INGEST` | boolean | `true` | Look up the identity of new entries when they are first added. |  |  |
 | `METADATA_IDENTITY_OVERALL_TIMEOUT` | number | `12` | Time limit for one identity lookup across all providers, in seconds. |  |  |
-| `METADATA_IDENTITY_PROVIDERS` | providers | `mangadex,anilist,mangaupdates,kitsu,myanimelist,comicvine` | Comma-separated provider identifiers. Keep the supplied set unless you intentionally want fewer external lookups. |  | matching |
+| `METADATA_IDENTITY_PROVIDERS` | providers | `mangadex,anilist,mangaupdates,kitsu,myanimelist,comicvine` | Kept from older versions; it switches no provider on or off. Providers are switched in Settings → Connections: AniList, MangaUpdates and MangaDex are on until you switch them off; MyAnimeList, Kitsu, MangaBaka and Bangumi are off until you add them. Allowed names: mangadex, anilist, mangaupdates, kitsu, myanimelist, comicvine, mangabaka, bangumi. |  | matching |
 | `METADATA_IDENTITY_QUERY_LIMIT` | integer | `3` | Most title variants searched per identity lookup. |  |  |
 | `METADATA_IDENTITY_RESULTS_PER_PROVIDER` | integer | `6` | Most results read from each provider per search. |  |  |
 | `METADATA_IDENTITY_TIMEOUT` | number | `8` | Time limit for one metadata provider request, in seconds. |  |  |

@@ -3,7 +3,7 @@
   const byId=id=>document.getElementById(id),panel=byId('sourceHealthPanel');if(!panel)return;
   const visible=()=>!document.hidden&&panel.classList.contains('active')&&byId('sources').classList.contains('active');
   const labels={unchecked:'Never checked',working:'Working (sample)',failed:'Check failed',inconclusive:'Inconclusive',
-    deferred:'Deferred · local capacity',verification:'Needs verification',rate_limited:'Rate limited',cancelled:'Cancelled'};
+    deferred:'Deferred · local capacity',verification:'Needs verification',rate_limited:'Rate limited',cancelled:'Cancelled',extension_incompatible:'Needs a newer AutoSourcarr'};
   let data=null,read=null,generation=0,busy=false,timer=null,selected=null,mutationError='';
   const date=value=>value?new Date(Number(value)*1000).toLocaleString():'Not recorded';
   const installed=row=>row.available===true||row.available===1||row.available==='1';
