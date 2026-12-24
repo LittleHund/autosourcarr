@@ -253,9 +253,13 @@ abstract class AutoSourcarr : HttpSource(), ConfigurableSource, UnmeteredSource 
         if (values == null || values.queryParameter("s")?.toIntOrNull() != slot) {
             return MangasPage(emptyList(), false)
         }
-        val address = (values.queryParameter("a") ?: "").trim().removeSuffix("/")
+        val typed = (values.queryParameter("a") ?: "").trim()
         val key = (values.queryParameter("k") ?: "").trim()
-        val url = address.toHttpUrlOrNull()
+        // The same rule as the connect page: no blanks, control characters, user part, query or fragment, so the
+        // text shown for confirmation cannot differ from the address that is saved and used.
+        val url = if (typed.length <= 512 && CONNECT_ADDRESS_FORMAT.matches(typed)) typed.toHttpUrlOrNull() else null
+        // Shown and saved in the parsed form, never as typed.
+        val address = url?.toString()?.removeSuffix("/") ?: ""
         if (url == null || url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null) {
             throw IOException("$name: this link has no usable server address (http:// or https://). Create the code again in AutoSourcarr.")
         }
@@ -576,6 +580,7 @@ abstract class AutoSourcarr : HttpSource(), ConfigurableSource, UnmeteredSource 
 
         // What AutoSourcarr accepts as a reader key: its own device keys (asr_ and 64 hex digits) and a 0.5.x key.
         private val READER_KEY_FORMAT = Regex("""^[A-Za-z0-9._~-]{32,256}$""")
+        private val CONNECT_ADDRESS_FORMAT = Regex("""^https?://[^\s/?#@\p{Cntrl}]+(/[^\s?#\p{Cntrl}]*)?$""")
 
         /** Hosts a plain-http key may go to: loopback, private and link-local addresses, single-label and local names. */
         internal fun isLocalHost(host: String): Boolean {
