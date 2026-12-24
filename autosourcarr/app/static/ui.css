@@ -1252,7 +1252,9 @@ html[data-ui=reimagined] #subbed:has(.riFilterSummary) [data-clear-library-filte
 .connectionFailed{color:var(--bad);font-weight:600}
 .notice.connectionFailed{color:var(--text);font-weight:400;border-color:var(--bad)}
 .connectionSwitch{display:inline-flex;flex:none;align-items:center;gap:6px;margin:0;font-size:13px;cursor:pointer}
-html[data-ui=reimagined] .connectionSwitch input[type=checkbox],.connectionSwitch input[type=checkbox]{width:18px;min-width:18px;max-width:18px;height:18px;min-height:18px;flex:0 0 18px;padding:0;margin:0}
+/* Small box for a mouse; on touch screens the shared 22px box with its 11px margin (a 44px target) applies. */
+@media(pointer:fine){html[data-ui=reimagined] .connectionSwitch input[type=checkbox],.connectionSwitch input[type=checkbox]{width:18px;min-width:18px;max-width:18px;height:18px;min-height:18px;flex:0 0 18px;padding:0;margin:0}}
+@media(pointer:coarse){.connectionSwitch{min-width:44px;min-height:44px;justify-content:flex-end}}
 .connectionResult{margin:4px 0 0;overflow-wrap:anywhere}
 .connectionDetails{margin:6px 0 0;padding-left:18px;font-size:12px}
 .connectionCredit a{color:var(--accent);text-decoration:underline}
