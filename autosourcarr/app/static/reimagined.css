@@ -574,3 +574,7 @@ button.connectionTypeChoice:hover,button.connectionTypeChoice:focus-visible{bord
 .connectionTypeChoice small{grid-column:1/-1;font-size:12px;font-weight:400;color:var(--muted);white-space:normal}
 .connectionTypeAction{padding:1px 8px;border:1px solid var(--line);border-radius:999px;font-size:11px;font-weight:600}
 @media(max-width:767px){.connectionDialogBody{padding:14px;max-height:calc(100dvh - 200px)}.connectionDialogActions>button{flex:1 1 auto}}
+
+/* 0.6.1: a long status text (an address, a setting name) wraps inside its row at every width. */
+.connectionRow>.grow{min-width:0;overflow-wrap:anywhere}
+.connectionRow>.connectionState{flex:none}
