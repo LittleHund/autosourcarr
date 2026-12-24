@@ -341,7 +341,16 @@ public sealed partial class AccountStore
             hash = user is null ? "" : Text(user, "password_hash");
         }
         var ok = PasswordHashing.Verify(password ?? "", hash.Length == 0 ? Dummy.Value : hash);
-        return account is null || hash.Length == 0 || !ok || account.Disabled ? null : account;
+        if (account is null || hash.Length == 0 || !ok || account.Disabled) return null;
+        // The slow check ran outside the lock: an account that was disabled, deleted or given a new password or sign-in
+        // state meanwhile is refused (its session epoch moved), so the answer is never older than the check.
+        lock (_gate)
+        {
+            var now = Users().FirstOrDefault(row => Text(row, "id") == account.Id);
+            if (now is null || ToAccount(now) is not { Disabled: false } current || current.SessionEpoch != account.SessionEpoch
+                || !string.Equals(Text(now, "password_hash"), hash, StringComparison.Ordinal)) return null;
+        }
+        return account;
     }
 
     public Account? FindByName(string name)

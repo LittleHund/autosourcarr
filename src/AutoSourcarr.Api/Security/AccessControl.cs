@@ -284,6 +284,8 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
             name = text[..split]; password = text[(split + 1)..];
         }
         catch (FormatException) { return Caller.Anonymous; }
+        // Read before the check, so an account change during it makes this cache entry stale at once.
+        var version = services.Accounts.Version;
         var account = await SignInAsync(context, name, password).ConfigureAwait(false);
         if (account is null) return Caller.Anonymous;
         // 0.6.1 (AUTH-7): the password alone must not open an account that asks for a code; refused in plain words.
@@ -294,7 +296,7 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
             return Caller.Anonymous;
         }
         var caller = new Caller(account.Role, account.Name, "basic", account.Id);
-        _basic[fingerprint] = (caller, DateTimeOffset.UtcNow.AddMinutes(1), services.Accounts.Version);
+        _basic[fingerprint] = (caller, DateTimeOffset.UtcNow.AddMinutes(1), version);
         return caller;
     }
 

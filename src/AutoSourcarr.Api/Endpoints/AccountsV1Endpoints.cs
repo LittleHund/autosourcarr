@@ -122,8 +122,11 @@ internal static partial class AccountsV1Endpoints
                         ["expires_in_seconds"] = (int)LoginChallenges.Lifetime.TotalSeconds,
                     }, json.JsonObject);
                 }
+                // Bound to the sign-in state the password was checked under: a change during the check ends this sign-in.
+                if (access.Accounts.IssueSession(account.Id, account.SessionEpoch) is not { } session)
+                    return Problem(401, "This sign-in is no longer valid because the account changed. Sign in again.");
                 access.Log.Record("login", account.Name, AccessControlMiddleware.Address(context), services.Settings().AuthMethod == "forms" ? "forms" : "forms (fallback, not through the sign-in proxy)");
-                AccessControlMiddleware.IssueCookie(context, access.Accounts.IssueSession(account.Id));
+                AccessControlMiddleware.IssueCookie(context, session);
                 return Results.Json(new JsonObject { ["user"] = account.Name, ["role"] = Roles.Name(account.Role) }, json.JsonObject);
             }))
             .Accepts<JsonObject>("application/json")
