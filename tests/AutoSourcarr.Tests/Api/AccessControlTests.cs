@@ -539,6 +539,17 @@ public static partial class AccessControlTests
         Check.Equal(before, File.Exists(config) ? File.ReadAllText(config) : null);
         // A non-security setting stays an admin's to change.
         Check.Equal(HttpStatusCode.OK, (await admin.PutAsync("/api/v1/settings", Json(new() { ["revision"] = revision, ["values"] = new JsonObject { ["TZ"] = "Europe/Amsterdam" } }))).StatusCode);
+        // 0.6.1: the scheduled-backup settings decide which backups are removed: a script key with admin rights is refused
+        // like on the backup routes, an admin (token) may change them, and an unchanged value passes for the script.
+        var (_, scriptAdmin) = app.Runtime.Access!.Accounts.CreateKey("Automation", "script", Role.Admin);
+        using (var script = app.Client(("X-Api-Key", scriptAdmin), ("Sec-Fetch-Site", "same-origin")))
+        {
+            revision = (await admin.GetFromJsonAsync<JsonObject>("/api/v1/settings"))!["revision"]!.GetValue<string>();
+            Check.Equal(HttpStatusCode.Forbidden, (await script.PutAsync("/api/v1/settings", Json(new() { ["revision"] = revision, ["values"] = new JsonObject { ["BACKUP_SCHEDULE_KEEP_DAILY"] = "1" } }))).StatusCode);
+            Check.Equal(HttpStatusCode.OK, (await script.PutAsync("/api/v1/settings", Json(new() { ["revision"] = revision, ["values"] = new JsonObject { ["BACKUP_SCHEDULE_KEEP_DAILY"] = "7" } }))).StatusCode);
+            revision = (await admin.GetFromJsonAsync<JsonObject>("/api/v1/settings"))!["revision"]!.GetValue<string>();
+            Check.Equal(HttpStatusCode.OK, (await admin.PutAsync("/api/v1/settings", Json(new() { ["revision"] = revision, ["values"] = new JsonObject { ["BACKUP_SCHEDULE_KEEP_DAILY"] = "5" } }))).StatusCode);
+        }
         // A custom user header needs its groups header (another proxy may pass Remote-Groups through).
         revision = (await owner.GetFromJsonAsync<JsonObject>("/api/v1/settings"))!["revision"]!.GetValue<string>();
         Check.Equal(HttpStatusCode.BadRequest, (await owner.PutAsync("/api/v1/settings", Json(new() { ["revision"] = revision, ["values"] = new JsonObject { ["AUTHELIA_USER_HEADER"] = "X-Forwarded-User" } }))).StatusCode);

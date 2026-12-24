@@ -390,6 +390,8 @@ public static class ApiV1Endpoints
                 if (body?.Values is null || body.Revision is null) return Problem(400, "Send the revision and the changed values.");
                 if (OwnerSettingChanged(context, services.Editor, body.Values) is { } ownerKey)
                     return Problem(403, ownerKey + " decides who signs in and who is the owner: only the owner can change it. Nothing was saved.");
+                if (AccountSettingChanged(context, services.Editor, body.Values) is { } accountKey)
+                    return Problem(403, accountKey + " decides which backups are made and removed: only the owner or an admin account can change it, not a script key. Nothing was saved.");
                 return Guarded(() =>
                 {
                     var result = services.Editor.Save(body.Values, body.Revision);
@@ -515,6 +517,8 @@ public static class ApiV1Endpoints
                         throw new SettingsValidationException("Setup contains an unsupported setting.");
                     if (OwnerSettingChanged(context, services.Editor, changes) is { } ownerKey)
                         return Problem(403, ownerKey + " decides who signs in and who is the owner: only the owner can change it. Nothing was saved.");
+                    if (AccountSettingChanged(context, services.Editor, changes) is { } accountKey)
+                        return Problem(403, accountKey + " decides which backups are made and removed: only the owner or an admin account can change it, not a script key. Nothing was saved.");
                     var result = services.Editor.Save(changes, body.Revision, body.Transaction);
                     // SET-3: the 0.4.x cleanup_after_setup; the app's own old files move to the trash (never blocks setup).
                     if (services.Backups?.Cleanup is { } cleanup)
@@ -876,6 +880,26 @@ public static class ApiV1Endpoints
     /// or lock the owner out. Answers the first such key a non-owner changes (a value equal to the current one is no
     /// change), else null.
     /// </summary>
+    /// <summary>
+    /// 0.6.1: the scheduled-backup settings decide which backups are removed, so they follow the backup routes: the
+    /// owner or an admin account, never a script key with admin rights. An unchanged value passes.
+    /// </summary>
+    private static string? AccountSettingChanged(HttpContext context, SettingsEditor editor, IReadOnlyDictionary<string, JsonElement> changes)
+    {
+        if (MaintenanceV1Endpoints.OwnerOrAdmin(context)) return null;
+        var effective = editor.Effective();
+        foreach (var (key, value) in changes)
+        {
+            if (!AutoSourcarr.Core.Backup.BackupScheduleOptions.Keys.Contains(key, StringComparer.Ordinal)) continue;
+            if (!SettingsSchema.ByKey.TryGetValue(key, out var field)) return key;
+            string? normalized;
+            try { normalized = SettingsEditor.Normalize(field, value); }
+            catch (Exception error) when (error is SettingsValidationException or FormatException or InvalidOperationException) { return key; }
+            if (!string.Equals(normalized ?? "", (effective.TryGetValue(key, out var now) ? now : null) ?? "", StringComparison.Ordinal)) return key;
+        }
+        return null;
+    }
+
     private static string? OwnerSettingChanged(HttpContext context, SettingsEditor editor, IReadOnlyDictionary<string, JsonElement> changes)
     {
         if (AccessControlMiddleware.CallerOf(context).Role == AutoSourcarr.Core.Accounts.Role.Owner) return null;
