@@ -707,8 +707,22 @@ public sealed class ConnectionStore
     /// connection (enabled or not). An unreadable config.json (null) counts as nothing saved.
     /// </summary>
     private List<ConnectionConfig> Defaults(ConfigDocument? document) => Types.All
-        .Where(type => type.OnByDefault && document?.Connections?.Any(connection => connection.Type == type.Type) != true)
+        .Where(type => type.OnByDefault && document?.Connections?.Any(connection => connection.Type == type.Type) != true && !ExcludedBySetting(type.Type))
         .Select(type => new ConnectionConfig(DefaultIdPrefix + type.Type, type.Type, type.Label, true, new Dictionary<string, string>(StringComparer.Ordinal))).ToList();
+
+    /// <summary>
+    /// 0.6.1: an owner who took a provider out of METADATA_IDENTITY_PROVIDERS (the only switch before 0.6.1) keeps it
+    /// off: the setting can still exclude a default-on provider, it just never enables one. An empty or unreadable
+    /// setting excludes nothing.
+    /// </summary>
+    private bool ExcludedBySetting(string type)
+    {
+        string? listed;
+        try { listed = _settingValues?.Invoke().GetValueOrDefault("METADATA_IDENTITY_PROVIDERS"); }
+        catch (Exception error) when (error is IOException or InvalidOperationException or System.Text.Json.JsonException) { return false; }
+        var names = (listed ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return names.Length > 0 && !names.Contains(type, StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>Read-only connections derived from older settings (shown when the type is registered and its address is set).</summary>
     private List<ConnectionConfig> FromSettings(ConfigDocument? document)

@@ -136,6 +136,19 @@ public static class MetadataProviderTests
             Check.Equal("", string.Join(',', set.Current().Select(client => client.Provider)));
         });
 
+        suite.Add("connections metadata providers: a provider the owner took out of METADATA_IDENTITY_PROVIDERS stays off; the setting never enables one", () =>
+        {
+            using var temp = new Sandbox();
+            var listed = "mangadex, AniList, kitsu";
+            var store = new ConnectionStore(temp.Path, new ConnectionTypes(MetadataProviderSet.KnownTypes),
+                settingValues: () => new Dictionary<string, string?> { ["METADATA_IDENTITY_PROVIDERS"] = listed });
+            string Defaults() => string.Join(',', store.List().Connections.Select(item => item.Id).Order(StringComparer.Ordinal));
+            Check.Equal("default-anilist,default-mangadex", Defaults());
+            Check.True(store.Enabled("mangaupdates").Count == 0 && store.Enabled("kitsu").Count == 0, "excluded stays off, listed alone is not on");
+            listed = "";
+            Check.Equal("default-anilist,default-mangadex,default-mangaupdates", Defaults());
+        });
+
         suite.Add("connections metadata providers: the three original providers are on by default, the switch in Connections is the only switch", () =>
         {
             using var temp = new Sandbox();
