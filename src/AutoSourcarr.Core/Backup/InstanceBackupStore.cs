@@ -490,11 +490,11 @@ public sealed partial class InstanceBackupStore
                 var facts = CheckDatabases(target, manifest);
                 var preview = Preview(id, target, manifest, facts, source);
                 preview["secrets"] = StageSecrets(target, manifest, secretsPart);
-                File.WriteAllText(Path.Combine(target, "stage.json"), new JsonObject
+                WriteAtomic(Path.Combine(target, "stage.json"), Encoding.UTF8.GetBytes(new JsonObject
                 {
                     ["id"] = id, ["token"] = preview["preview_token"]!.GetValue<string>(), ["source"] = source, ["created_at"] = Now(),
                     ["backup_id"] = source.StartsWith("backup:", StringComparison.Ordinal) ? source["backup:".Length..] : null,
-                }.ToJsonString());
+                }.ToJsonString()));
                 var armed = PendingRestore()?["stage_id"]?.GetValue<string>();
                 foreach (var old in Directory.EnumerateDirectories(Staged).Where(path => Path.GetFileName(path) is var name && name != id && name != armed))
                     TryDeleteDirectory(old);
@@ -863,18 +863,41 @@ public sealed partial class InstanceBackupStore
         target = Path.Combine(Staged, stageId);
         var stagePath = Path.Combine(target, "stage.json");
         if (!File.Exists(stagePath)) throw new BackupRefusedException("This staged backup is gone; preview it again.", 409);
-        var stage = JsonNode.Parse(File.ReadAllText(stagePath))!.AsObject();
-        if (!string.Equals(stage["token"]?.GetValue<string>(), token, StringComparison.Ordinal) || !string.Equals(Token(stageId, target), token, StringComparison.Ordinal))
+        // 0.6.1 (audit p5b): a stage that cannot be read is refused in plain words, never taken as "nothing opened, no wrong codes".
+        JsonObject stage;
+        try { stage = JsonNode.Parse(File.ReadAllText(stagePath)) as JsonObject ?? throw new JsonException("stage.json is not an object."); }
+        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
+        { throw new BackupRefusedException("This staged backup cannot be read; preview it again.", 409, error); }
+        if (stage["secrets"] is not (null or JsonObject)) throw new BackupRefusedException("This staged backup cannot be read; preview it again.", 409);
+        if (!string.Equals(UpgradeGuard.Text(stage, "token"), token, StringComparison.Ordinal) || !string.Equals(Token(stageId, target), token, StringComparison.Ordinal))
             throw new BackupRefusedException("The settings, the saved decisions or the staged backup changed since the preview; open the preview again.", 409);
         return stage;
     }
 
-    /// <summary>The staged backup's secrets were opened with a recovery code (so only the owner may arm this restore).</summary>
+    /// <summary>A true/false field of the stage; anything else that stands there is not a "no".</summary>
+    private static bool? Flag(JsonNode? node) => node switch { null => false, JsonValue value when value.TryGetValue<bool>(out var flag) => flag, _ => null };
+
+    /// <summary>
+    /// The secrets of this staged backup were opened with a recovery code: the opened document is there, or the stage
+    /// says so. A stage that does not plainly say "no" counts as opened (the owner-only rule fails closed).
+    /// </summary>
+    private static bool SecretsOpened(string target, JsonObject stage) =>
+        File.Exists(Path.Combine(target, SecretsOpenFile)) || stage["secrets"] is not (null or JsonObject) || Flag(stage["secrets"]?["unlocked"]) != false;
+
+    /// <summary>
+    /// The staged backup's secrets were opened with a recovery code (so only the owner may arm this restore). Takes no
+    /// lock: the route uses it to refuse early, before it stops any job; <see cref="Arm"/> decides, under the lock.
+    /// 0.6.1 (audit p5b): a stage that cannot be read counts as opened.
+    /// </summary>
     public bool StagedSecretsOpen(string stageId)
     {
-        if (!ValidId(stageId)) return false;
-        try { return JsonNode.Parse(File.ReadAllText(Path.Combine(Staged, stageId, "stage.json")))?["secrets"]?["unlocked"]?.GetValue<bool>() == true; }
-        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException) { _ = error; return false; }
+        if (!ValidId(stageId) || !Directory.Exists(Path.Combine(Staged, stageId))) return false;
+        try
+        {
+            return SecretsOpened(Path.Combine(Staged, stageId), JsonNode.Parse(File.ReadAllText(Path.Combine(Staged, stageId, "stage.json"))) as JsonObject
+                ?? throw new JsonException("stage.json is not an object."));
+        }
+        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException) { _ = error; return true; }
     }
 
     /// <summary>
@@ -894,10 +917,12 @@ public sealed partial class InstanceBackupStore
             var partFile = Path.Combine(target, SecretsPartFile);
             if (!File.Exists(partFile)) throw new BackupRefusedException("This backup carries no secrets part; there is nothing a recovery code could open.", 409);
             var state = stage["secrets"] as JsonObject ?? new JsonObject();
-            var wrong = state["wrong"]?.GetValue<int>() ?? 0;
+            // Read and written under the store's lock, with the slow check in between: codes sent at once are checked one
+            // after the other and each sees the count the one before left. A count that is not a number is "no tries left".
+            var wrong = state["wrong"] switch { null => 0, JsonValue value when value.TryGetValue<int>(out var count) && count >= 0 => count, _ => SecretAttempts };
             if (wrong >= SecretAttempts)
                 throw new BackupRefusedException("Too many wrong recovery codes for this preview. Open the restore preview again to try once more.", 429);
-            void SaveStage() { if (state.Parent is null) stage["secrets"] = state; File.WriteAllText(Path.Combine(target, "stage.json"), stage.ToJsonString()); }
+            void SaveStage() { if (state.Parent is null) stage["secrets"] = state; WriteAtomic(Path.Combine(target, "stage.json"), Encoding.UTF8.GetBytes(stage.ToJsonString())); }
             var part = BackupSecrets.Parse(File.ReadAllBytes(partFile));
             var plain = BackupSecrets.Open(part, code);
             if (plain is null)
@@ -945,14 +970,17 @@ public sealed partial class InstanceBackupStore
     {
         var file = Path.Combine(target, SecretsOpenFile);
         if (!File.Exists(file) || !File.Exists(Path.Combine(target, "stage.json"))) return null;
-        var stage = JsonNode.Parse(File.ReadAllText(Path.Combine(target, "stage.json"))) as JsonObject;
-        if (stage?["secrets"]?["unlocked"]?.GetValue<bool>() != true) return null;
         try
         {
+            // 0.6.1 (audit p5b): an opened document next to a stage that cannot be read stops the restore (it is not applied
+            // as one without secrets, which is not what the owner armed); "take the accounts" counts only as a plain true.
+            if ((JsonNode.Parse(File.ReadAllText(Path.Combine(target, "stage.json"))) as JsonObject)?["secrets"] is not JsonObject state || Flag(state["unlocked"]) is not { } unlocked)
+                throw new JsonException("stage.json does not say whether the secrets were opened.");
+            if (!unlocked) return null;
             var secrets = SettingsSecrets.Open(ConfigurationRoot, create: false);
             var payload = JsonNode.Parse(Convert.FromBase64String(secrets.Unprotect(OpenName(Path.GetFileName(target)), File.ReadAllText(file)))) as JsonObject
                 ?? throw new BackupRefusedException("The opened secrets of the staged backup are damaged; preview the restore again.", 409);
-            return (payload, stage["secrets"]?["take_accounts"]?.GetValue<bool>() == true, secrets);
+            return (payload, Flag(state["take_accounts"]) == true, secrets);
         }
         catch (Exception error) when (error is ConfigurationException or JsonException or FormatException)
         { throw new BackupRefusedException("The opened secrets of the staged backup cannot be read; preview the restore again.", 409, error); }
@@ -1012,35 +1040,43 @@ public sealed partial class InstanceBackupStore
                 catch (Exception error) when (error is JsonException or FormatException or InvalidOperationException or NullReferenceException) { _ = error; TryDelete(note); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { _ = error; }
             }
-            var previous = Codes.Previous();
-            if (previous.Count == 0) return (0, 0);
-            if (Codes.Current() is not { } current) return (0, -1);
-            int done = 0, left = 0;
-            foreach (var row in List().Where(row => row.Secrets && row.SecretsSet != current.Id))
+            var done = 0;
+            // 0.6.1 (audit p5b): the owner can replace the codes again while a pass runs (that call finds the store busy and
+            // leaves the work to this one). The pass then wrapped for a set that is itself replaced: nothing is forgotten,
+            // and it runs again for the newest set before the store is released. Bounded; the next backup or start goes on.
+            for (var round = 0; ; round++)
             {
-                try
+                var previous = Codes.Previous();
+                if (previous.Count == 0) return (done, 0);
+                if (Codes.Current() is not { } current) return (done, -1);
+                var left = 0;
+                foreach (var row in List().Where(row => row.Secrets && row.SecretsSet != current.Id))
                 {
-                    var path = Path.Combine(Root, row.Id + Extension);
-                    var (length, raw) = BackupSecrets.Read(path);
-                    if (raw is null) continue;
-                    var part = BackupSecrets.Parse(raw);
-                    if (part.Set == current.Id) { NoteSet(row, current.Id); continue; }
-                    // Wrapped for a set this instance no longer has keys of (a backup brought from elsewhere): left as it is.
-                    if (BackupSecrets.DataKey(part, previous.SelectMany(set => set.Keys)) is not { } dataKey) continue;
-                    var wrapped = BackupSecrets.Rewrap(part, dataKey, current);
-                    CryptographicOperations.ZeroMemory(dataKey);
-                    WriteAtomic(Path.Combine(Root, row.Id + RewrapExtension), Encoding.UTF8.GetBytes(new JsonObject
+                    try
                     {
-                        ["length"] = length, ["set"] = current.Id, ["part"] = Convert.ToBase64String(wrapped),
-                    }.ToJsonString()));
-                    CrashPoints.Reach("rewrap:noted");
-                    FinishRewrap(row.Id, length, wrapped, current.Id);
-                    done++;
+                        var path = Path.Combine(Root, row.Id + Extension);
+                        var (length, raw) = BackupSecrets.Read(path);
+                        if (raw is null) continue;
+                        var part = BackupSecrets.Parse(raw);
+                        if (part.Set == current.Id) { NoteSet(row, current.Id); continue; }
+                        // Wrapped for a set this instance no longer has keys of (a backup brought from elsewhere): left as it is.
+                        if (BackupSecrets.DataKey(part, previous.SelectMany(set => set.Keys)) is not { } dataKey) continue;
+                        var wrapped = BackupSecrets.Rewrap(part, dataKey, current);
+                        CryptographicOperations.ZeroMemory(dataKey);
+                        WriteAtomic(Path.Combine(Root, row.Id + RewrapExtension), Encoding.UTF8.GetBytes(new JsonObject
+                        {
+                            ["length"] = length, ["set"] = current.Id, ["part"] = Convert.ToBase64String(wrapped),
+                        }.ToJsonString()));
+                        CrashPoints.Reach("rewrap:noted");
+                        FinishRewrap(row.Id, length, wrapped, current.Id);
+                        done++;
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or BackupRefusedException) { _ = error; left++; }
                 }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException or BackupRefusedException) { _ = error; left++; }
+                if (left > 0) return (done, left);
+                if (Codes.ForgetPrevious(previous.Select(set => set.Id).ToArray(), current.Id)) return (done, 0);
+                if (round >= 4) return (done, -1);
             }
-            if (left == 0) Codes.ForgetPrevious();
-            return (done, left);
         }
         finally { Monitor.Exit(_gate); }
     }
@@ -1069,12 +1105,18 @@ public sealed partial class InstanceBackupStore
     /// <summary>
     /// Arms a staged backup for the next start (hard rule 1: only with its preview token, and the token still matches
     /// the staged manifest, config.json and the saved decisions). Nothing is replaced now.
+    /// 0.6.1 (audit p5b): a restore whose secrets were opened with a recovery code can replace the accounts, so only the
+    /// owner arms it. Decided here, under the lock that opening the secrets takes too: a check made by the route before
+    /// this call can be overtaken by the owner opening them in between. <paramref name="callerIsOwner"/> is false
+    /// unless the caller says otherwise.
     /// </summary>
-    public JsonObject Arm(string stageId, string token)
+    public JsonObject Arm(string stageId, string token, bool callerIsOwner = false)
     {
         lock (_gate)
         {
             var stage = ReadStage(stageId, token, out var target);
+            if (!callerIsOwner && SecretsOpened(target, stage))
+                throw new BackupRefusedException("The owner opened this backup's secrets with a recovery code; only the owner can apply this restore.", 403);
             var manifest = Verify(target);
             if (File.Exists(Path.Combine(target, "settings", "config.json"))) MergedConfig(target, Path.Combine(target, "settings", "config.json"));
             var opened = OpenedSecrets(target);

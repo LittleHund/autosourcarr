@@ -157,6 +157,23 @@ public sealed partial class AccountStore
         }
     }
 
+    /// <summary>
+    /// 0.6.1 (audit p5b): a new key for signing sessions, so every session of every account ends, whoever holds it and
+    /// whatever key signed it. For the moments an earlier holder of the instance's secrets must lose access: new backup
+    /// recovery codes (here), owner recovery by code and an owner handover (both in their own write).
+    /// </summary>
+    public void RotateSessionKey()
+    {
+        lock (_gate)
+        {
+            NewSessionKey();
+            Save();
+        }
+    }
+
+    // Without Save: the caller writes it together with what else it changes.
+    private void NewSessionKey() => _data["session_key"] = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+
     // Without Save: the caller writes it together with what else it changes.
     private string RotateAdminToken()
     {

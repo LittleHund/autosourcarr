@@ -7,7 +7,7 @@
   switch it off for another account, and the owner reset (`AUTH_RESET_OWNER`) also clears the owner's two-factor.
   Accounts from your sign-in portal keep the portal's own two-factor.
 - **Handing over ownership.** The owner can hand ownership to an admin (Settings > Security); the admin confirms
-  within 15 minutes, both are signed out, and the security log records both steps. The automatic admin token is
+  within 15 minutes, every account is signed out, and the security log records both steps. The automatic admin token is
   replaced, so scripts that use it need the new one from Settings > Security.
 - **Scheduled backups.** AutoSourcarr can make one backup every day at a time you choose (Settings > Backup &
   restore, or the `BACKUP_SCHEDULE_*` variables; off by default) and keeps the newest 7 daily and 4 weekly ones,
@@ -30,7 +30,9 @@
   Accounts are only replaced when the owner asks for it and gives their password again. The owner can view,
   download, regenerate or lock the codes; backups kept by AutoSourcarr follow new codes, copies downloaded earlier
   still need the old ones. A code also sets a new owner password from the login page. A backup that carries secrets
-  cannot be restored by 0.6.0 or older.
+  cannot be restored by 0.6.0 or older. A backup never contains the key that signs sign-in sessions: restoring a
+  backup's accounts signs everyone out, and making new recovery codes or recovering the owner does too (the owner
+  who makes new codes stays signed in).
 - **Install as an app.** AutoSourcarr can be installed on a phone or tablet: it opens full-screen with your chosen
   icon, with no app store. Settings > Customization > "Install as an app" shows the button, or the two steps for
   iPhone and iPad. It needs your https address; setup and the Status page say whether that is in place.

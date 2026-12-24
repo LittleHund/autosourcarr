@@ -168,6 +168,8 @@ public sealed partial class AccountStore
             Clear(owner);
             _data["setup_code"] = "";
             _transfer = null;
+            // 0.6.1 (audit p5b): whoever took the account over loses every session, also one signed with a key they read.
+            NewSessionKey();
             Save();
             return ToAccount(owner);
         }
@@ -241,6 +243,8 @@ public sealed partial class AccountStore
             owner["session_epoch"] = Epoch(owner) + 1; target["session_epoch"] = Epoch(target) + 1;
             _transfer = null;
             adminToken = RotateAdminToken();
+            // 0.6.1 (audit p5b): the old owner could read the instance's secrets; no session signed before the handover stays.
+            NewSessionKey();
             Save();
             return pending;
         }

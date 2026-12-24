@@ -206,7 +206,8 @@ public static partial class AccessControlTests
         Check.True(done is { FromName: "Owner", ToName: "First" } && store.PendingOwnerTransfer() is null);
         var roles = store.Accounts().ToDictionary(account => account.Name, account => account.Role);
         Check.True(roles["First"] == Role.Owner && roles["Owner"] == Role.Admin && roles["Second"] == Role.Admin && roles["Guest"] == Role.Guest && roles.Values.Count(role => role == Role.Owner) == 1);
-        Check.True(store.ValidateSession(sessions[0]) is null && store.ValidateSession(sessions[1]) is null && store.ValidateSession(sessions[2]) is not null, "the sessions of both end, nobody else's");
+        Check.True(store.ValidateSession(sessions[0]) is null && store.ValidateSession(sessions[1]) is null && store.ValidateSession(sessions[2]) is null
+            && store.ValidateSession(store.IssueSession(second.Id)) is not null, "the sessions of both end, and since 0.6.1 (audit p5b: a new key signs sessions) everyone else's too; signing in again works");
         // Kept across a restart: the new owner is the owner, and the old one cannot hand over what is no longer theirs.
         var reopened = new AccountStore(temp.Path, () => now);
         Check.True(reopened.Accounts().Single(account => account.Role == Role.Owner).Name == "First");
@@ -649,10 +650,11 @@ public static partial class AccessControlTests
                 && !access.Log.Snapshot(null, 1000).ToJsonString().Contains(newToken, StringComparison.Ordinal));
             Check.True(confirmed.StatusCode == HttpStatusCode.OK && answer["owner"]!.GetValue<string>() == "helper" && answer["admin"]!.GetValue<string>() == "owner" && answer["backup_recovery_codes_regenerated"]!.GetValue<bool>(), answer.ToJsonString());
             Check.Equal(1, fake.Regenerated.Count);
-            // Both are signed out; a third account is not. Signed in again, the roles are swapped.
+            // Both are signed out, and since 0.6.1 (audit p5b: the key that signs sessions is replaced with the handover)
+            // every other account too. Signed in again, the roles are swapped.
             Check.Equal(HttpStatusCode.Unauthorized, (await ownerClient.GetAsync("/api/v1/auth/me")).StatusCode);
             Check.Equal(HttpStatusCode.Unauthorized, (await helperClient.GetAsync("/api/v1/auth/me")).StatusCode);
-            Check.Equal(HttpStatusCode.OK, (await otherClient.GetAsync("/api/v1/auth/me")).StatusCode);
+            Check.Equal(HttpStatusCode.Unauthorized, (await otherClient.GetAsync("/api/v1/auth/me")).StatusCode);
             using var newOwner = As(accounts.FindByName("helper")!, "192.168.1.12"); using var oldOwner = As(accounts.FindByName("owner")!, "192.168.1.11");
             Check.Equal("owner", (await Read(await newOwner.GetAsync("/api/v1/auth/me")))["role"]!.GetValue<string>());
             Check.Equal("admin", (await Read(await oldOwner.GetAsync("/api/v1/auth/me")))["role"]!.GetValue<string>());

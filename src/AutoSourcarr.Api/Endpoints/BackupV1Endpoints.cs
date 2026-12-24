@@ -274,11 +274,14 @@ internal static class BackupV1Endpoints
                 if (!backups.Store.StagedTokenIs(stage, token))
                     return Problem(409, "This preview is no longer current (the staged backup is gone or was previewed again); open the preview again.");
                 // 0.6.1 (SET-12): a restore whose secrets were opened with a recovery code can replace the accounts: owner only.
-                if (backups.Store.StagedSecretsOpen(stage) && AccessControlMiddleware.CallerOf(context).Role != Role.Owner)
+                // Refused here before any job is stopped; the store decides again under its lock (audit p5b), because the
+                // owner can open the secrets between this line and the arming.
+                var isOwner = AccessControlMiddleware.CallerOf(context).Role == Role.Owner;
+                if (!isOwner && backups.Store.StagedSecretsOpen(stage))
                     return Problem(403, "The owner opened this backup's secrets with a recovery code; only the owner can apply this restore.");
                 if (services.Jobs is { } jobs) await jobs.StopBackgroundAsync("A restore is armed for the next start").ConfigureAwait(false);
                 JsonObject armed;
-                try { armed = await Task.Run(() => backups.Store.Arm(stage, token)).ConfigureAwait(false); }
+                try { armed = await Task.Run(() => backups.Store.Arm(stage, token, isOwner)).ConfigureAwait(false); }
                 catch { services.Jobs?.ResumeBackground(); throw; }
                 backups.RestoreArmed?.Invoke(true);
                 Publish("restore-armed");

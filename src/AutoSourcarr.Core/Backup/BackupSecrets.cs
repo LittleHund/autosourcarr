@@ -303,10 +303,13 @@ public static class BackupSecrets
 
     /// <summary>
     /// Everything a backup leaves out as a secret, in plain form (it only ever exists encrypted, inside the part):
-    /// accounts.json (password hashes, key fingerprints, the automatic admin token, the session key; authenticator
+    /// accounts.json (password hashes, key fingerprints, the automatic admin token; authenticator
     /// secrets decrypted from this instance's config.key), every encrypted field of config.json, the connections'
     /// secrets, the recovery codes' own state, and <c>push_keys</c>, reserved for the web push keys.
     /// A value this instance cannot decrypt itself (another config.key) is left out and named in <paramref name="notes"/>.
+    /// 0.6.1 (audit p5b): the key that signs sessions (<c>session_key</c>) never travels: with it, whoever opens a
+    /// backup could sign themselves in on the instance that made it. Credentials somebody chose or was given (password
+    /// hashes, key fingerprints, the admin token, secret settings) do travel; they are what a restore is for.
     /// </summary>
     public static byte[] Collect(string configurationRoot, RecoveryCodes codes, List<string> notes)
     {
@@ -322,7 +325,7 @@ public static class BackupSecrets
         var raw = new PrivateDocumentStore(Path.Combine(configurationRoot, "accounts")).Locked("accounts.json", document => document.Read(4 * 1024 * 1024));
         if (raw is { Length: > 0 } && JsonNode.Parse(raw) is JsonObject accounts)
         {
-            accounts.Remove("setup_code"); accounts.Remove("reset_applied");
+            accounts.Remove("setup_code"); accounts.Remove("reset_applied"); accounts.Remove("session_key");
             foreach (var user in (accounts["users"] as JsonArray ?? []).OfType<JsonObject>())
             {
                 user.Remove("two_factor_pending"); // a set-up that was never confirmed is not an account's sign-in
@@ -425,8 +428,12 @@ public static class BackupSecrets
 
     /// <summary>
     /// Replaces accounts.json by the document's accounts (the owner chose "take the accounts from the backup").
-    /// Authenticator secrets are encrypted again with this instance's config.key. Writing the same document twice
-    /// gives the same accounts, so a start that was interrupted here repeats it.
+    /// Authenticator secrets are encrypted again with this instance's config.key. A start that was interrupted here
+    /// repeats it: the second write gives the same accounts (only the session counters are raised once more).
+    /// 0.6.1 (audit p5b): what was revoked on this instance does not come back through a backup. A session key in the
+    /// document (a backup made before it was left out) is dropped, so the account store makes a new one when it opens
+    /// and every earlier session ends, this instance's and the backup's; each account's session counter ends above
+    /// both the backup's and this instance's value; a key revoked here stays revoked.
     /// </summary>
     public static void ApplyAccounts(JsonObject payload, string configurationRoot, SettingsSecrets secrets)
     {
@@ -440,9 +447,23 @@ public static class BackupSecrets
                 factor["secret"] = secrets.Protect(TwoFactorName(id), secret);
             else user.Remove("two_factor");
         }
-        accounts.Remove("setup_code"); accounts.Remove("reset_applied");
-        var bytes = Encoding.UTF8.GetBytes(accounts.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        new PrivateDocumentStore(Path.Combine(configurationRoot, "accounts")).Locked("accounts.json", document => { document.Write(bytes); return 0; });
+        accounts.Remove("setup_code"); accounts.Remove("reset_applied"); accounts.Remove("session_key");
+        static string Id(JsonObject row) => row["id"] is JsonValue value && value.TryGetValue<string>(out var id) ? id : "";
+        static long Epoch(JsonObject? row) => row?["session_epoch"] is JsonValue value && value.TryGetValue<long>(out var epoch) ? Math.Clamp(epoch, 0, long.MaxValue / 2) : 0;
+        new PrivateDocumentStore(Path.Combine(configurationRoot, "accounts")).Locked("accounts.json", document =>
+        {
+            JsonObject? live = null;
+            try { live = document.Read(4 * 1024 * 1024) is { Length: > 0 } raw ? JsonNode.Parse(raw) as JsonObject : null; }
+            catch (JsonException error) { _ = error; } // unreadable accounts are replaced; the new session key ends their sessions
+            var liveUsers = (live?["users"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+            foreach (var user in accounts["users"]!.AsArray().OfType<JsonObject>())
+                user["session_epoch"] = Math.Max(Epoch(user), Epoch(liveUsers.FirstOrDefault(row => Id(row).Length > 0 && Id(row) == Id(user)))) + 1;
+            var revoked = (live?["keys"] as JsonArray ?? []).OfType<JsonObject>()
+                .Where(row => row["revoked"] is JsonValue value && value.TryGetValue<bool>(out var gone) && gone && Id(row).Length > 0).Select(Id).ToHashSet(StringComparer.Ordinal);
+            foreach (var key in accounts["keys"]!.AsArray().OfType<JsonObject>().Where(row => revoked.Contains(Id(row)))) key["revoked"] = true;
+            document.Write(Encoding.UTF8.GetBytes(accounts.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
+            return 0;
+        });
     }
 }
 

@@ -189,6 +189,11 @@ internal static class RecoveryCodesV1Endpoints
                 var store = backups!.Store;
                 // New codes wrap the kept backups again at once (only their key slots); a busy store finishes it after its backup.
                 var list = await Task.Run(store.Codes.RegenerateCodes).ConfigureAwait(false);
+                // 0.6.1 (audit p5b): new codes are for the moment somebody else may hold the old ones, and with them what an
+                // earlier backup carried. The key that signs sessions is replaced too, so every session ends, everybody's;
+                // the owner who did this keeps theirs (a new one, signed with the new key).
+                services.Access!.Accounts.RotateSessionKey();
+                if (AccessControlMiddleware.CallerOf(context).Via == "session") AccessControlMiddleware.IssueCookie(context, services.Access.Accounts.IssueSession(account!.Id));
                 var status = Status(context, account!);
                 var waiting = status["backups"]!["with_older_codes"]!.GetValue<int>();
                 Record(context, "regenerated", "new backup recovery codes; " + status["backups"]!["with_these_codes"]!.GetValue<int>().ToString(CultureInfo.InvariantCulture)
@@ -196,7 +201,8 @@ internal static class RecoveryCodesV1Endpoints
                 services.Events?.Publish("backups", new JsonObject { ["change"] = "recovery-codes" });
                 var answer = Shown(list, status);
                 answer["message"] = "New codes were made. The backups kept by AutoSourcarr open with the new codes" + (waiting > 0 ? " (" + waiting.ToString(CultureInfo.InvariantCulture) + " are finished after the running backup)" : "")
-                    + ". Copies you downloaded earlier still need the old codes: keep those with the old copies, or download the backups again.";
+                    + ". Copies you downloaded earlier still need the old codes: keep those with the old copies, or download the backups again."
+                    + " Everyone else was signed out and signs in again.";
                 return Answer(answer);
             })))
             .Accepts<JsonObject>("application/json")

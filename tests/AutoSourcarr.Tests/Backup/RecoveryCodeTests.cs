@@ -39,6 +39,11 @@ public static class RecoveryCodeTests
             () => Routes().GetAwaiter().GetResult());
         suite.Add("backup recovery codes restore routes: the owner opens a backup's secrets with a code, a wrong code is counted, only the owner applies it, the next start has the backup's accounts; owner recovery by code resets password and two-factor and is rate-limited",
             () => RestoreRoutes().GetAwaiter().GetResult());
+        // 0.6.1 (audit p5b)
+        suite.Add("backup recovery codes: the key that signs sessions never travels in a backup and is dropped from one that holds it; restored accounts end every earlier session, a revoked key stays revoked; owner recovery, owner handover and a rotation end all sessions", SessionKeyStays);
+        suite.Add("backup recovery codes restore: only the owner arms a restore whose secrets were opened, decided in the store; an unreadable stage is refused and counts as opened, never as no wrong codes", ArmOwnerOnly);
+        suite.Add("backup recovery codes: codes replaced again during the re-wrap pass keep every kept backup openable; replaced sets are forgotten only by id and only while the set wrapped for is current", RegenerateDuringRewrap);
+        suite.Add("backup recovery codes restore: a restore that brings only secret settings installs no codes; a re-wrapped backup restored with a new code does not bring the replaced codes back", CodesNotBroughtBack);
     }
 
     // ---- fixtures --------------------------------------------------------------------------------------------
@@ -69,7 +74,7 @@ public static class RecoveryCodeTests
         var preview = target.Store.Stage(backup, null, "upload");
         var stage = preview["stage_id"]!.GetValue<string>(); var token = preview["preview_token"]!.GetValue<string>();
         if (code is not null) target.Store.UnlockSecrets(stage, token, code, takeAccounts);
-        target.Store.Arm(stage, token);
+        target.Store.Arm(stage, token, callerIsOwner: true);
         SqliteConnection.ClearAllPools();
         return target.Store.ApplyAtStart()!;
     }
@@ -201,7 +206,7 @@ public static class RecoveryCodeTests
         Check.True(!opened.ToJsonString().Contains(SecretA, StringComparison.Ordinal) && b.Store.StagedSecretsOpen(preview["stage_id"]!.GetValue<string>()), "names only");
         Check.True(!Text(File.ReadAllBytes(Path.Combine(b.Store.Staged, preview["stage_id"]!.GetValue<string>(), "secrets.open"))).Contains(SecretA, StringComparison.Ordinal), "the opened secrets wait encrypted");
         // Cancelling the armed restore drops what was opened for it.
-        b.Store.Arm(preview["stage_id"]!.GetValue<string>(), preview["preview_token"]!.GetValue<string>());
+        b.Store.Arm(preview["stage_id"]!.GetValue<string>(), preview["preview_token"]!.GetValue<string>(), callerIsOwner: true);
         Check.True(b.Store.PendingRestore()!["secrets"]!["take_accounts"]!.GetValue<bool>() == false && b.Store.Disarm()
             && !File.Exists(Path.Combine(b.Store.Staged, preview["stage_id"]!.GetValue<string>(), "secrets.open")), "cancelled: nothing opened is kept");
 
@@ -509,8 +514,18 @@ public static class RecoveryCodeTests
             Check.Equal(HttpStatusCode.BadRequest, (await ownerClient.PostAsJsonAsync("/api/v1/recovery-codes/unlock", new { password = "wrong-password" })).StatusCode);
             await BackupTests.Json(await ownerClient.PostAsJsonAsync("/api/v1/recovery-codes/unlock", new { password = OwnerPassword }), HttpStatusCode.OK);
             Check.Equal(HttpStatusCode.BadRequest, (await ownerClient.PostAsJsonAsync("/api/v1/recovery-codes/regenerate", new { password = OwnerPassword })).StatusCode);
-            var regenerated = await BackupTests.Json(await ownerClient.PostAsJsonAsync("/api/v1/recovery-codes/regenerate", new { password = OwnerPassword, confirm = true }), HttpStatusCode.OK);
+            using var helperBefore = app.Client(session: accounts.IssueSession(helper.Id));
+            Check.Equal(HttpStatusCode.OK, (await helperBefore.GetAsync("/api/v1/backups")).StatusCode);
+            var regenerateResponse = await ownerClient.PostAsJsonAsync("/api/v1/recovery-codes/regenerate", new { password = OwnerPassword, confirm = true });
+            var renewedSession = regenerateResponse.Headers.TryGetValues("Set-Cookie", out var cookies) ? Uri.UnescapeDataString(cookies.First().Split(';')[0].Split('=', 2)[1]) : "";
+            var regenerated = await BackupTests.Json(regenerateResponse, HttpStatusCode.OK);
             var fresh = CodesOf(regenerated);
+            // 0.6.1 (audit p5b): new codes replace the key that signs sessions. Everyone is signed out; the owner gets a new session.
+            Check.True((await helperBefore.GetAsync("/api/v1/backups")).StatusCode == HttpStatusCode.Unauthorized && (await ownerClient.GetAsync("/api/v1/recovery-codes")).StatusCode == HttpStatusCode.Unauthorized,
+                "sessions from before the new codes are over");
+            using (var renewed = app.Client(session: renewedSession))
+                Check.True(renewedSession.Length > 0 && (await renewed.GetAsync("/api/v1/recovery-codes")).StatusCode == HttpStatusCode.OK, "the owner keeps a session, signed with the new key");
+            Check.True(regenerated["message"]!.GetValue<string>().Contains("signed out", StringComparison.Ordinal), regenerated["message"]!.GetValue<string>());
             Check.True(!fresh.Intersect(codes).Any() && regenerated["backups"]!["with_these_codes"]!.GetValue<int>() == 2 && regenerated["backups"]!["with_older_codes"]!.GetValue<int>() == 0
                 && regenerated["message"]!.GetValue<string>().Contains("downloaded earlier still need the old codes", StringComparison.Ordinal), regenerated["backups"]!.ToJsonString());
 
@@ -643,5 +658,263 @@ public static class RecoveryCodeTests
                 && list["restore"]!["message"]!.GetValue<string>().Contains("restored with a recovery code", StringComparison.Ordinal), list["restore"]!.ToJsonString());
         }
         finally { await BackupTests.StopAsync(app); }
+    }
+
+    // ---- 0.6.1 (audit p5b) ------------------------------------------------------------------------------------
+
+    private static JsonObject Accounts(string config) => JsonNode.Parse(AccountsFile(config))!.AsObject();
+
+    private static JsonObject UserRow(string config, string name) => Accounts(config)["users"]!.AsArray().Select(row => row!.AsObject()).Single(row => row["name"]!.GetValue<string>() == name);
+
+    /// <summary>A session as the account store signs it, made with <paramref name="key"/>: what a holder of that key could make.</summary>
+    private static string Forge(string key, string accountId, long epoch)
+    {
+        var body = "v1." + accountId + "." + epoch.ToString(CultureInfo.InvariantCulture) + "." + (DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 3600).ToString(CultureInfo.InvariantCulture);
+        return body + "." + Convert.ToHexStringLower(System.Security.Cryptography.HMACSHA256.HashData(Convert.FromHexString(key), Encoding.ASCII.GetBytes(body)));
+    }
+
+    private static JsonObject Opened(string file, string code) =>
+        JsonNode.Parse(BackupSecrets.Open(BackupSecrets.Parse(BackupSecrets.Read(file).Part!), code)!)!.AsObject();
+
+    private static void SessionKeyStays()
+    {
+        using var temp = new Sandbox();
+        using var a = Make(temp, "a", SecretA, populated: true);
+        var accountsA = new AccountStore(a.Config);
+        var owner = accountsA.CreateOwner("owner", OwnerPassword);
+        var helper = accountsA.CreateUser("helper", "helper-password", Role.Admin);
+        var visitor = accountsA.CreateUser("visitor", "visitor-password", Role.Guest);
+        var oldPhone = accountsA.CreateKey("old phone", "reader", Role.Reader);
+        var phone = accountsA.CreateKey("phone", "reader", Role.Reader);
+        var codes = a.Store.Codes.Generate();
+        var keyA = Accounts(a.Config)["session_key"]!.GetValue<string>();
+        long Epoch(string config, string name) => UserRow(config, name)["session_epoch"]?.GetValue<long>() ?? 0;
+        long ownerEpoch = Epoch(a.Config, "owner"), helperEpoch = Epoch(a.Config, "helper");
+        Check.True(accountsA.ValidateSession(Forge(keyA, owner.Id, ownerEpoch)) is not null, "the key signs sessions (the checks below mean something)");
+        var id = a.Store.Create("manual").Id;
+        var raw = File.ReadAllBytes(a.Store.FilePath(id));
+
+        // (1) Not in the secrets document; the credentials people chose or were given are.
+        var payload = Opened(a.Store.FilePath(id), codes[0]);
+        Check.True(payload["accounts"]!["session_key"] is null && !payload.ToJsonString().Contains(keyA, StringComparison.Ordinal), "the session key is not in the backup");
+        Check.True(payload["accounts"]!["admin_token"]!.GetValue<string>() == accountsA.AutomaticAdminToken && payload["accounts"]!["users"]!.AsArray().Count == 3 && payload["accounts"]!["keys"]!.AsArray().Count == 2,
+            "accounts, keys and the admin token travel");
+
+        // (2) After the backup: the helper is signed out twice and a key is revoked. Restoring the accounts of that
+        // backup on the same instance must not undo either.
+        var helperSession = accountsA.IssueSession(helper.Id); var ownerSession = accountsA.IssueSession(owner.Id);
+        accountsA.EndSessions(helper.Id); accountsA.EndSessions(helper.Id);
+        Check.True(accountsA.RevokeKey(oldPhone.Key.Id) && accountsA.ValidateSession(helperSession) is null && accountsA.ValidateSession(ownerSession) is not null, "revoked on the live instance");
+        var result = Restore(a, raw, codes[1], takeAccounts: true);
+        Check.True(result["status"]!.GetValue<string>() == "restored" && result["secrets"]!["accounts"]!.GetValue<bool>(), result.ToJsonString());
+        Check.True(Accounts(a.Config)["session_key"] is null, "restored accounts carry no session key; the store makes one");
+        // Above the backup's value and the live one (two higher for the helper, the same for the owner).
+        Check.Equal(helperEpoch + 3, Epoch(a.Config, "helper"));
+        Check.Equal(ownerEpoch + 1, Epoch(a.Config, "owner"));
+        var restored = new AccountStore(a.Config);
+        var keyNow = Accounts(a.Config)["session_key"]!.GetValue<string>();
+        Check.True(keyNow.Length == 64 && keyNow != keyA, "a fresh session key");
+        Check.True(restored.ValidateSession(helperSession) is null && restored.ValidateSession(ownerSession) is null, "sessions from before the restore are over");
+        for (var epoch = 0L; epoch <= helperEpoch + ownerEpoch + 4; epoch++)
+            Check.True(restored.ValidateSession(Forge(keyA, helper.Id, epoch)) is null && restored.ValidateSession(Forge(keyA, owner.Id, epoch)) is null, "the old key signs nothing any more");
+        Check.True(restored.ValidateSession(Forge(keyNow, helper.Id, helperEpoch + 3)) is not null && restored.ValidateSession(restored.IssueSession(owner.Id)) is not null, "new sessions work");
+        Check.True(restored.FindKey(oldPhone.Secret) is null && restored.Keys().Single(key => key.Id == oldPhone.Key.Id).Revoked && restored.FindKey(phone.Secret) is not null, "the revoked key stays revoked, the other works");
+        Check.True(restored.VerifyPassword("owner", OwnerPassword) is { Role: Role.Owner }, "the accounts are the backup's");
+
+        // (3) A secrets document that still holds a session key (made before it was left out): dropped, and writing it
+        // twice (a start interrupted between the write and the end of the restore) is as good as once.
+        using var b = Make(temp, "b", SecretB, populated: false);
+        new AccountStore(b.Config).CreateOwner("local-owner", OtherPassword);
+        payload["accounts"]!["session_key"] = keyA;
+        var secretsB = SettingsSecrets.Open(b.Config, create: true);
+        BackupSecrets.ApplyAccounts(payload, b.Config, secretsB);
+        var once = Accounts(b.Config);
+        BackupSecrets.ApplyAccounts(payload, b.Config, secretsB);
+        var twice = Accounts(b.Config);
+        Check.True(once["session_key"] is null && twice["session_key"] is null && payload["accounts"]!["session_key"]!.GetValue<string>() == keyA, "dropped from what is written, both times");
+        Check.True(once["users"]!.AsArray().Count == 3 && twice["users"]!.AsArray().Count == 3 && once["admin_token"]!.GetValue<string>() == twice["admin_token"]!.GetValue<string>(), "the same accounts twice");
+        Check.True(Epoch(b.Config, "owner") == ownerEpoch + 2 && once["users"]!.AsArray().All(row => row!["session_epoch"]!.GetValue<long>() > 0), "the second write raises the counter again, never lowers it");
+        var accountsB = new AccountStore(b.Config);
+        var keyB = Accounts(b.Config)["session_key"]!.GetValue<string>();
+        Check.True(keyB != keyA && keyB.Length == 64 && accountsB.VerifyPassword("owner", OwnerPassword) is not null && accountsB.VerifyPassword("local-owner", OtherPassword) is null, "this instance's own key");
+        for (var epoch = 0L; epoch <= ownerEpoch + 3; epoch++) Check.True(accountsB.ValidateSession(Forge(keyA, owner.Id, epoch)) is null, "a session signed with the backup's key is worth nothing here");
+        Check.True(accountsB.ValidateSession(Forge(keyB, owner.Id, ownerEpoch + 2)) is not null, "its own key does");
+
+        // (4) The moments an earlier holder must lose access: every session ends, of every account.
+        var guestSession = accountsB.IssueSession(visitor.Id);
+        accountsB.RotateSessionKey();
+        Check.True(accountsB.ValidateSession(guestSession) is null && Accounts(b.Config)["session_key"]!.GetValue<string>() != keyB, "rotated and saved");
+        guestSession = accountsB.IssueSession(visitor.Id);
+        accountsB.RecoverOwner("recovered-password-1");
+        Check.True(accountsB.ValidateSession(guestSession) is null && accountsB.ValidateSession(accountsB.IssueSession(visitor.Id)) is not null, "owner recovery ends everyone's sessions");
+        guestSession = accountsB.IssueSession(visitor.Id);
+        var before = Accounts(b.Config)["session_key"]!.GetValue<string>();
+        accountsB.StartOwnerTransfer(owner.Id, helper.Id, "recovered-password-1", "");
+        accountsB.CompleteOwnerTransfer(helper.Id, "helper-password", "");
+        Check.True(accountsB.ValidateSession(guestSession) is null && Accounts(b.Config)["session_key"]!.GetValue<string>() != before
+            && new AccountStore(b.Config).ValidateSession(guestSession) is null, "an owner handover ends everyone's sessions, also after a restart");
+    }
+
+    private static void ArmOwnerOnly()
+    {
+        using var temp = new Sandbox();
+        using var a = Make(temp, "a", SecretA, populated: true);
+        new AccountStore(a.Config).CreateOwner("owner", OwnerPassword);
+        var codes = a.Store.Codes.Generate();
+        var raw = File.ReadAllBytes(a.Store.FilePath(a.Store.Create("manual").Id));
+        using var b = Make(temp, "b", SecretB, populated: false);
+        new AccountStore(b.Config).CreateOwner("local-owner", OtherPassword);
+        var preview = b.Store.Stage(raw, null, "upload");
+        var stage = preview["stage_id"]!.GetValue<string>(); var token = preview["preview_token"]!.GetValue<string>();
+        var stageFile = Path.Combine(b.Store.Staged, stage, "stage.json");
+        Check.True(!File.Exists(stageFile + ".pending") && JsonNode.Parse(File.ReadAllText(stageFile)) is JsonObject, "the stage is written whole");
+
+        // Nothing opened: an admin arms it, as before.
+        Check.True(!b.Store.StagedSecretsOpen(stage) && b.Store.Arm(stage, token)["secrets"] is null && b.Store.Disarm(), "an admin arms a restore without secrets");
+
+        // Opened by the owner: the store itself refuses anyone else, whatever the route checked before.
+        b.Store.UnlockSecrets(stage, token, codes[0], false);
+        var refused = Check.Throws<BackupRefusedException>(() => b.Store.Arm(stage, token));
+        Check.True(refused.Status == 403 && refused.Message.Contains("only the owner", StringComparison.Ordinal) && b.Store.PendingRestore() is null, refused.Message);
+        Check.Equal(403, Check.Throws<BackupRefusedException>(() => b.Store.Arm(stage, token, callerIsOwner: false)).Status);
+
+        // The opened document is there but the stage says "not opened": still the owner's.
+        var saved = File.ReadAllText(stageFile);
+        void Rewrite(Action<JsonObject> change) { var node = JsonNode.Parse(saved)!.AsObject(); change(node); File.WriteAllText(stageFile, node.ToJsonString()); }
+        Rewrite(node => node["secrets"]!["unlocked"] = false);
+        Check.True(b.Store.StagedSecretsOpen(stage) && Check.Throws<BackupRefusedException>(() => b.Store.Arm(stage, token)).Status == 403, "the opened document decides");
+        // A stage that does not plainly say "no" counts as opened.
+        var openFile = Path.Combine(b.Store.Staged, stage, "secrets.open"); var openBytes = File.ReadAllBytes(openFile);
+        File.Delete(openFile);
+        Rewrite(node => node["secrets"]!["unlocked"] = "yes");
+        Check.True(b.Store.StagedSecretsOpen(stage) && Check.Throws<BackupRefusedException>(() => b.Store.Arm(stage, token)).Status == 403, "an unclear flag is not a no");
+        File.WriteAllBytes(openFile, openBytes);
+
+        // A stage that cannot be read: opened for the early check, and refused for everyone (the owner previews again).
+        foreach (var broken in new[] { "{ not json", "[]", "" })
+        {
+            File.WriteAllText(stageFile, broken);
+            Check.True(b.Store.StagedSecretsOpen(stage), "an unreadable stage counts as opened");
+            Check.Equal(409, Check.Throws<BackupRefusedException>(() => b.Store.Arm(stage, token)).Status);
+            Check.Equal(409, Check.Throws<BackupRefusedException>(() => b.Store.Arm(stage, token, callerIsOwner: true)).Status);
+            Check.Equal(409, Check.Throws<BackupRefusedException>(() => b.Store.UnlockSecrets(stage, token, BackupSecrets.NewCode(), false)).Status);
+        }
+        Rewrite(node => node["secrets"] = "opened");
+        Check.Equal(409, Check.Throws<BackupRefusedException>(() => b.Store.UnlockSecrets(stage, token, codes[0], true)).Status);
+        Check.Equal(409, Check.Throws<BackupRefusedException>(() => b.Store.Arm(stage, token)).Status);
+        // A count of wrong codes that is not a number is "no tries left", not zero.
+        Rewrite(node => node["secrets"]!["wrong"] = "none");
+        Check.Equal(429, Check.Throws<BackupRefusedException>(() => b.Store.UnlockSecrets(stage, token, codes[0], true)).Status);
+        Rewrite(node => node["secrets"]!["wrong"] = -3);
+        Check.Equal(429, Check.Throws<BackupRefusedException>(() => b.Store.UnlockSecrets(stage, token, codes[0], true)).Status);
+        // "Take the accounts" counts only as a plain true.
+        Rewrite(node => node["secrets"]!["take_accounts"] = "true");
+        Check.True(b.Store.Arm(stage, token, callerIsOwner: true)["secrets"]!["take_accounts"]!.GetValue<bool>() == false && b.Store.Disarm(), "an unclear choice does not take the accounts");
+        Check.True(b.Store.PendingRestore() is null && !File.Exists(openFile), "cancelled");
+
+        // The stage as it was, opened again: the owner arms it, and the accounts of this instance stay (not taken).
+        File.WriteAllText(stageFile, saved);
+        b.Store.UnlockSecrets(stage, token, codes[2], false);
+        var accounts = AccountsFile(b.Config);
+        Check.True(b.Store.Arm(stage, token, callerIsOwner: true)["secrets"]!["take_accounts"]!.GetValue<bool>() == false, "the owner arms it");
+        SqliteConnection.ClearAllPools();
+        var result = b.Store.ApplyAtStart()!;
+        Check.True(result["status"]!.GetValue<string>() == "restored" && !result["secrets"]!["accounts"]!.GetValue<bool>() && accounts.SequenceEqual(AccountsFile(b.Config)), result.ToJsonString());
+    }
+
+    private static void RegenerateDuringRewrap()
+    {
+        using var temp = new Sandbox();
+        // The codes on their own (nothing wraps backups here): what is forgotten, and when.
+        var alone = Path.Combine(temp.Path, "alone-config");
+        Directory.CreateDirectory(alone);
+        var lone = new RecoveryCodes(alone);
+        lone.Generate();
+        Check.Equal(409, Check.Throws<BackupRefusedException>(() => lone.Generate()).Status);
+        var setA = lone.Current()!.Id;
+        lone.RegenerateCodes();
+        var setB = lone.Current()!.Id;
+        lone.RegenerateCodes();
+        var setC = lone.Current()!.Id;
+        Check.True(lone.Previous().Select(set => set.Id).SequenceEqual(new[] { setA, setB }), "two replaced sets wait");
+        Check.True(!lone.ForgetPrevious([setA], setB) && lone.Previous().Count == 2, "a pass that wrapped for a replaced set forgets nothing");
+        Check.True(lone.ForgetPrevious([setA], setC) && lone.Previous().Single().Id == setB && lone.Status()["rewrap_pending"]!.GetValue<bool>(), "only the sets the pass worked with");
+        Check.True(lone.ForgetPrevious([], setC) && lone.Previous().Count == 1 && lone.ForgetPrevious([setB], setC) && lone.Previous().Count == 0 && !lone.Status()["rewrap_pending"]!.GetValue<bool>(), "then the rest");
+
+        // The owner replaces the codes again while the pass for the first new set runs (from another request: it finds
+        // the store busy). The pass must end with every kept backup openable by the newest codes.
+        using var a = Make(temp, "a", SecretA, populated: true);
+        new AccountStore(a.Config).CreateOwner("owner", OwnerPassword);
+        var first = a.Store.Codes.Generate();
+        foreach (var kind in new[] { "manual", "scheduled", "manual" }) a.Store.Create(kind);
+        string[]? newest = null;
+        CrashPoints.Hook = point =>
+        {
+            if (point != "rewrap:noted" || newest is not null) return;
+            newest = Task.Run(() => a.Store.Codes.RegenerateCodes().ToArray()).GetAwaiter().GetResult();
+        };
+        string[] second;
+        try { second = a.Store.Codes.RegenerateCodes().ToArray(); }
+        finally { CrashPoints.Hook = null; }
+        Check.True(newest is not null && !newest.Intersect(second).Any(), "the codes were replaced during the pass");
+        var current = a.Store.Codes.Current()!;
+        Check.True(a.Store.Codes.Verify(newest![0]) && !a.Store.Codes.Verify(second[0]), "the newest set is the current one");
+        Check.True(a.Store.List().Count == 3 && a.Store.List().All(row => row.Secrets && row.SecretsSet == current.Id) && !Directory.EnumerateFiles(a.Store.Root, "*.rewrap").Any(), "every kept backup is wrapped for the newest set");
+        foreach (var row in a.Store.List())
+        {
+            var part = BackupSecrets.Parse(BackupSecrets.Read(a.Store.FilePath(row.Id)).Part!);
+            Check.True(BackupSecrets.Open(part, newest[3]) is not null && BackupSecrets.Open(part, second[3]) is null && BackupSecrets.Open(part, first[3]) is null, "kept backup " + row.Id[..6] + " opens with the newest codes only");
+        }
+        Check.True(a.Store.Codes.Previous().Count == 0 && !a.Store.Codes.Status()["rewrap_pending"]!.GetValue<bool>(), "nothing waits, and no replaced key is kept");
+    }
+
+    private static void CodesNotBroughtBack()
+    {
+        using var temp = new Sandbox();
+        using var a = Make(temp, "a", SecretA, populated: true);
+        new AccountStore(a.Config).CreateOwner("owner", OwnerPassword);
+        var old = a.Store.Codes.Generate();
+        var id = a.Store.Create("manual").Id;
+        var raw = File.ReadAllBytes(a.Store.FilePath(id));
+
+        // (a) Secret settings only, on an instance without codes: the codes in the backup are not installed. They would
+        // be a way to reset the owner, and only "take the accounts" asked for the owner's password.
+        using (var d = Make(temp, "d", SecretB, populated: false))
+        {
+            new AccountStore(d.Config).CreateOwner("local-owner", OtherPassword);
+            var preview = d.Store.Stage(raw, null, "upload");
+            var stage = preview["stage_id"]!.GetValue<string>(); var token = preview["preview_token"]!.GetValue<string>();
+            var opened = d.Store.UnlockSecrets(stage, token, old[0], false);
+            Check.True(opened["recovery_codes"]!.GetValue<bool>() && !opened["recovery_codes_taken"]!.GetValue<bool>() && !opened["take_accounts"]!.GetValue<bool>(), opened.ToJsonString());
+            d.Store.Arm(stage, token, callerIsOwner: true);
+            SqliteConnection.ClearAllPools();
+            var result = d.Store.ApplyAtStart()!;
+            Check.True(result["status"]!.GetValue<string>() == "restored" && !result["secrets"]!["accounts"]!.GetValue<bool>() && !result["secrets"]!["recovery_codes_taken"]!.GetValue<bool>()
+                && result["secrets"]!["secret_settings"]!.GetValue<int>() == 1, result.ToJsonString());
+            Check.Equal(SecretA, new ConfigStore(d.Config).Load().Settings["MAIN_SUWAYOMI_PASSWORD"]);
+            Check.True(!d.Store.Codes.Available && !d.Store.Codes.Verify(old[0]) && !File.Exists(Path.Combine(d.Config, "accounts", "recovery-codes.json")), "no codes were installed");
+            Check.True(new AccountStore(d.Config).VerifyPassword("local-owner", OtherPassword) is not null, "this instance's accounts stay");
+        }
+
+        // (b) New codes: the kept backup is wrapped again without being opened, so inside it still holds the replaced set.
+        var fresh = a.Store.Codes.RegenerateCodes();
+        var file = a.Store.FilePath(id);
+        var part = BackupSecrets.Parse(BackupSecrets.Read(file).Part!);
+        var inside = Opened(file, fresh[0])["recovery_codes"]!.AsObject();
+        Check.True(part.Set == a.Store.Codes.Current()!.Id && inside["set"]!.GetValue<string>() != part.Set && BackupSecrets.Open(part, old[0]) is null, "re-wrapped for the new set, the replaced set still inside");
+        using var b = Make(temp, "b", SecretB, populated: false);
+        new AccountStore(b.Config).CreateOwner("local-owner", OtherPassword);
+        var kept = b.Store.Stage(File.ReadAllBytes(file), null, "upload");
+        var keptStage = kept["stage_id"]!.GetValue<string>(); var keptToken = kept["preview_token"]!.GetValue<string>();
+        Check.Equal(400, Check.Throws<BackupRefusedException>(() => b.Store.UnlockSecrets(keptStage, keptToken, old[0], true)).Status);
+        var answer = b.Store.UnlockSecrets(keptStage, keptToken, fresh[0], true);
+        Check.True(answer["take_accounts"]!.GetValue<bool>() && !answer["recovery_codes"]!.GetValue<bool>() && !answer["recovery_codes_taken"]!.GetValue<bool>(), answer.ToJsonString());
+        b.Store.Arm(keptStage, keptToken, callerIsOwner: true);
+        SqliteConnection.ClearAllPools();
+        var restored = b.Store.ApplyAtStart()!;
+        Check.True(restored["status"]!.GetValue<string>() == "restored" && restored["secrets"]!["accounts"]!.GetValue<bool>() && !restored["secrets"]!["recovery_codes_taken"]!.GetValue<bool>(), restored.ToJsonString());
+        Check.True(new AccountStore(b.Config).VerifyPassword("owner", OwnerPassword) is { Role: Role.Owner }, "the accounts arrived");
+        Check.True(!b.Store.Codes.Available && !b.Store.Codes.Verify(old[0]) && !b.Store.Codes.Verify(fresh[0]) && !File.Exists(Path.Combine(b.Config, "accounts", "recovery-codes.json")),
+            "the replaced codes did not come back; the owner makes new ones");
     }
 }

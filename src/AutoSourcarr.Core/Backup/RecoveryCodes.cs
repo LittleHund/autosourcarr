@@ -114,14 +114,28 @@ public sealed class RecoveryCodes : IInstanceRecoveryCodes
         catch (BackupRefusedException error) { _ = error; return []; }
     }
 
-    /// <summary>Every kept backup was wrapped again: the replaced sets' keys are dropped.</summary>
-    public void ForgetPrevious()
+    /// <summary>
+    /// Every kept backup was wrapped again for the set <paramref name="current"/>: the keys of the replaced sets that
+    /// pass worked with (<paramref name="processed"/>) are dropped. 0.6.1 (audit p5b): only those, and only while
+    /// <paramref name="current"/> is still the current set. False when the codes were replaced during the pass: the
+    /// backups it wrapped are then for a set that is itself replaced, nothing is dropped, and the pass runs again.
+    /// </summary>
+    public bool ForgetPrevious(IReadOnlyCollection<string> processed, string current)
     {
         lock (_gate)
         {
-            if (Load() is not { } state || state["previous"] is not JsonArray { Count: > 0 }) return;
+            JsonObject? state;
+            try { state = Load(); }
+            catch (BackupRefusedException error) { _ = error; return true; }
+            if (state is null) return true;
+            if (!string.Equals(Text(state, "set"), current, StringComparison.Ordinal)) return false;
+            if (state["previous"] is not JsonArray { Count: > 0 } previous) return true;
+            var kept = previous.OfType<JsonObject>().Where(row => !processed.Contains(Text(row, "set"))).Select(row => row.DeepClone()).ToArray();
+            if (kept.Length == previous.Count) return true;
             state.Remove("previous");
+            if (kept.Length > 0) state["previous"] = new JsonArray(kept);
             Save(state);
+            return true;
         }
     }
 
@@ -141,7 +155,7 @@ public sealed class RecoveryCodes : IInstanceRecoveryCodes
     }
 
     /// <summary>AUTH-9: ownership changed hands. New codes, unlocked (a lock was the previous owner's); the new owner reads them in Backup &amp; restore.</summary>
-    public void Regenerate(string reason) => Replace(requireUnlocked: false, requireExisting: false);
+    public void Regenerate(string reason) => Replace(requireUnlocked: false, requireExisting: false, requireAbsent: false);
 
     // ---- the owner's actions (the routes check who asks and the fresh password) ----------------------------------
 
@@ -164,23 +178,21 @@ public sealed class RecoveryCodes : IInstanceRecoveryCodes
     }
 
     /// <summary>The first codes of this instance. Refused when codes exist (use regenerate).</summary>
-    public IReadOnlyList<string> Generate()
-    {
-        lock (_gate)
-            if (Text(Load(), "set").Length > 0) throw new BackupRefusedException("Recovery codes exist already. Regenerate them to get new ones.", 409);
-        return Replace(requireUnlocked: false, requireExisting: false);
-    }
+    public IReadOnlyList<string> Generate() => Replace(requireUnlocked: false, requireExisting: false, requireAbsent: true);
 
     /// <summary>New codes; the old ones stop working for new backups, and kept backups are wrapped again.</summary>
-    public IReadOnlyList<string> RegenerateCodes() => Replace(requireUnlocked: true, requireExisting: true);
+    public IReadOnlyList<string> RegenerateCodes() => Replace(requireUnlocked: true, requireExisting: true, requireAbsent: false);
 
-    private IReadOnlyList<string> Replace(bool requireUnlocked, bool requireExisting)
+    // 0.6.1 (audit p5b): "no codes yet" is checked under the same lock that saves the new ones, so two generate calls at
+    // once make one set (the second is refused), never a set that replaces the one just shown.
+    private IReadOnlyList<string> Replace(bool requireUnlocked, bool requireExisting, bool requireAbsent)
     {
         string[] codes;
         lock (_gate)
         {
             var state = Load() ?? new JsonObject();
             var existing = Text(state, "set").Length > 0;
+            if (requireAbsent && existing) throw new BackupRefusedException("Recovery codes exist already. Regenerate them to get new ones.", 409);
             if (requireExisting && !existing) throw new BackupRefusedException("There are no recovery codes yet. Generate them first.", 409);
             if (requireUnlocked && state["locked"]?.GetValue<bool>() == true) throw Locked();
             var secrets = Secrets(create: true);
