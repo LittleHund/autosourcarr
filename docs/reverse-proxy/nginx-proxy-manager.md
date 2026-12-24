@@ -5,7 +5,10 @@ except the reader API and the reader extension repository:
 
 - `^/api/reader/v1([/?].*)?$`: the reader extension's API. AutoSourcarr requires its
   reader key (`X-AutoSourcarr-API-Key`) and allows only GET/HEAD.
-- `^/api/reader/repo/...`: the public extension repository (index, APK, JAR, icon).
+- `^/api/reader/repo/...`: the public extension repository (index, APK, JAR, icon) and, since
+  0.6.1, the two pages a phone opens from the QR codes and links of Status → Reader setup
+  (`add`: "Add to Mihon", `connect`: "Connect Mihon"). It stays the only other bypass, GET/HEAD
+  only. If you set this up before 0.6.1, add `add|connect` to the location below.
 
 Use the matching Authelia rules from [authelia.md](authelia.md) as well.
 
@@ -41,8 +44,8 @@ location ~ ^/api/reader/v1([/?].*)?$ {
     proxy_buffering off;
 }
 
-# 2. Reader extension repository: public files only.
-location ~ ^/api/reader/repo/(index\.min\.json|repo\.json|apk/[A-Za-z0-9._-]+\.apk|icon/[A-Za-z0-9._-]+\.png|jar/[A-Za-z0-9._-]+\.jar)$ {
+# 2. Reader extension repository and its two pages for phones: public, GET/HEAD only.
+location ~ ^/api/reader/repo/(index\.min\.json|repo\.json|add|connect|apk/[A-Za-z0-9._-]+\.apk|icon/[A-Za-z0-9._-]+\.png|jar/[A-Za-z0-9._-]+\.jar)$ {
     limit_except GET HEAD { deny all; }
     proxy_pass http://autosourcarr:8282;
     proxy_set_header Host $host;

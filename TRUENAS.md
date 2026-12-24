@@ -34,8 +34,11 @@
    **and** `AUTH_TRUSTED_PROXIES` to the proxy container's own address (for example `172.18.0.3`; a whole Docker network trusts every container on it;
    Settings, `config.json` or the Compose `environment:`). Without `AUTH_METHOD=external` 0.5.0 uses its own forms
    sign-in (an owner account is created at the first visit).
-6. Readers: **System → Reader setup** shows per server slot a QR code/link for the repository
-   (`https://<your address>/api/reader/repo/index.min.json`) and one with the slot's address and device key.
+6. Readers: a new reader key (**Settings → Security**) comes with two cards, each a QR code plus a link to tap on
+   the phone itself: one adds the repository (`https://<your address>/api/reader/repo/index.min.json`) to Mihon, the
+   other opens "Connect Mihon", which fills the slot's address and key into the extension. **Status → Reader setup**
+   shows the same cards for a key you paste. Since 0.6.1 the `/api/reader/repo/` bypass also covers the two pages
+   `add` and `connect` (see the reverse proxy guides).
    Reinstall the AutoSourcarr extension from that repository.
 7. Repairs that run code need Linux Landlock ABI ≥ 6 (Linux 6.12 or newer); without it they are refused and everything else works.
    From 0.6.0 the repair runner needs no added capability and no custom seccomp profile: it starts with Docker's default

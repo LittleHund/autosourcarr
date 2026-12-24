@@ -49,6 +49,8 @@ target="$work/src/all/autosourcarr"
 src_rel=src/eu/kanade/tachiyomi/extension/all/autosourcarr
 rm -rf "$target"; mkdir -p "$target/$src_rel"
 cp "$root/extension/module/build.gradle.kts" "$target/build.gradle.kts"
+# 0.6.1: the module's own manifest part (the autosourcarr://connect link); Keiyoushi's build merges it into the generated one.
+cp "$root/extension/module/AndroidManifest.xml" "$target/AndroidManifest.xml"
 cp -a "$root/extension/module/res" "$target/res"
 for file in AutoSourcarr.kt Dto.kt Filters.kt MiniJson.kt BuildAuth.kt; do
   cp "$root/extension/module/src/autosourcarr/$file" "$target/$src_rel/$file"

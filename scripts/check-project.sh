@@ -115,6 +115,8 @@ if command -v node >/dev/null 2>&1; then
   node autosourcarr/tests/ui_first_boot_setup.js
   node --check autosourcarr/app/static/app-icon.js
   node autosourcarr/tests/ui_v061_app_icon.js
+  node --check autosourcarr/app/static/reader-connect.js
+  node autosourcarr/tests/ui_v061_reader_connect.js
   node --check autosourcarr/app/static/matching-review.js
   node autosourcarr/tests/ui_matching_review.js
   node autosourcarr/tests/ui_v0325_matching_state.js
@@ -407,6 +409,7 @@ for f in \
   autosourcarr/app/static/index.html autosourcarr/app/static/workbench.js autosourcarr/app/static/workbench.css \
   extension/verify-suwayomi-jar.sh extension/verify-tachiyomi-apk.sh extension/INSTALL-SUWAYOMI.txt extension/signing_state.py \
   extension/module/build.gradle.kts \
+  extension/module/AndroidManifest.xml \
   extension/module/src/autosourcarr/AutoSourcarr.kt \
   extension/module/src/autosourcarr/Dto.kt \
   extension/module/src/autosourcarr/Filters.kt \
@@ -420,6 +423,12 @@ done
 # it must not recursively copy a possibly stale local source tree.
 grep -q 'rm -rf "$TARGET"' extension/build-in-container.sh
 for f in AutoSourcarr.kt Dto.kt Filters.kt MiniJson.kt BuildAuth.kt; do grep -q "$f" extension/build-in-container.sh; done
+# 0.6.1: both builders stage the manifest part with the autosourcarr://connect link, and it names Keiyoushi's own activity.
+grep -q 'extension/module/AndroidManifest.xml' extension/build-in-container.sh
+grep -q 'extension/module/AndroidManifest.xml' scripts/build-reader-extension.sh
+grep -q 'android:name="keiyoushi.source.UrlActivity"' extension/module/AndroidManifest.xml
+grep -q 'android:scheme="autosourcarr"' extension/module/AndroidManifest.xml
+grep -q 'CONNECT_LINK = "autosourcarr://connect"' extension/module/src/autosourcarr/AutoSourcarr.kt
 if grep -q 'cp -a "$ROOT/extension/module"' extension/build-in-container.sh; then
   echo 'Extension staging recursively copies extension/module; stale overlay files could leak into the build.' >&2
   exit 1

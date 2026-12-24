@@ -395,7 +395,7 @@
 
     reader(card){
       const note=problemNote(['keys']);if(note)card.append(note);
-      card.append(p('Each phone gets its own key. AutoSourcarr then shows two codes to scan with the phone: one adds the AutoSourcarr extension to Mihon, the other holds the address and the key.'));
+      card.append(p('Each phone gets its own key. AutoSourcarr then shows two codes to scan with the phone, each with a link to tap when you are on the phone itself: one adds the AutoSourcarr extension to Mihon, the other fills in the address and the key.'));
       card.append(field('setupReaderName','Name for this key',{maxlength:'64',value:'My phone',autocomplete:'off'},'For example the phone it is for. You can revoke a key later under Settings → Security.'));
       const codes=el('div',{id:'setupReaderCodes'});card.append(codes);
       action=async()=>{
@@ -404,10 +404,10 @@
         const key=await client.createKey({name,kind:'reader',role:'reader'});
         state.readerKeys++;done('reader',`Reader key "${name}" created.`);
         // The key exists now, whatever happens to the codes: show it first, it is not shown again.
-        codes.replaceChildren(p('The key was created. Copy it or scan the codes now: it is not shown again after you leave this step.','setupNote'));
+        codes.replaceChildren(p('The key was created. Scan the codes or open the links now: the key is not shown again after you leave this step.','setupNote'));
         let setup=null;
         try{setup=await client.getReaderExtensionSetup({timeoutMs:15000});}
-        catch(problem){codes.append(p('The codes for Mihon could not be loaded: '+problem.message+' You can copy the key below and find the codes later under System → Reader setup.','setupHint'));}
+        catch(problem){codes.append(p('The codes for Mihon could not be loaded: '+problem.message+' You can copy the key below and paste it later under Status → Reader setup to get the codes.','setupHint'));}
         drawReaderCodes(codes,setup,String(key?.secret||''));
         $('setupReaderName').value='';
         return 'stay';
@@ -680,33 +680,10 @@
       p('You can install more at any time under Sources.','setupHint'));
     fill();
   }
-  function qr(text){
-    if(typeof globalThis.qrcode!=='function')throw new Error('the code drawer is missing');
-    globalThis.qrcode.stringToBytes=globalThis.qrcode.stringToBytesFuncs['UTF-8'];
-    const code=globalThis.qrcode(0,'M');code.addData(text);code.make();
-    return code.createSvgTag({cellSize:4,margin:4,scalable:true});
-  }
-  function codeCard(title,text,note,link){
-    const art=el('div',{role:'img','aria-label':title});
-    // The drawing comes from the QR library (numbers only); the text itself is shown as text below.
-    try{art.innerHTML=qr(text);}catch(problem){art.textContent='The code could not be drawn: '+problem.message;}
-    const copy=el('button',{type:'button',text:'Copy text'});
-    copy.addEventListener('click',async()=>{
-      try{await navigator.clipboard.writeText(text);copy.textContent='Copied';}catch(_){copy.textContent='Copy failed: select the text instead';}
-      setTimeout(()=>{copy.textContent='Copy text';},2000);
-    });
-    return el('figure',{class:'setupCode'},art,el('figcaption',{},el('strong',{text:title})),note?p(note,'setupHint'):null,link?el('a',{href:link.href,text:link.text}):null,el('pre',{text}),copy);
-  }
+  // 0.6.1: the two cards come from reader-connect.js, the same ones as under Status → Reader setup and Settings → Security.
   function drawReaderCodes(target,setup,secret){
-    const slot=Array.isArray(setup?.slots)?setup.slots[0]:null;
-    const cards=el('div',{class:'setupCodes'});
-    if(setup?.repository_url&&setup.mihon_link)cards.append(codeCard('1. Add AutoSourcarr to Mihon',String(setup.mihon_link),'Scan with the phone camera, or tap the link on the phone. Then install AutoSourcarr under Browse → Extensions.',
-      /^mihon:\/\//i.test(String(setup.mihon_link))?{href:String(setup.mihon_link),text:'Open in Mihon'}:null));
-    if(slot&&typeof slot.settings_text==='string')cards.append(codeCard('2. Address and key',slot.settings_text+secret,`In Mihon open Browse → Extensions → AutoSourcarr → ${String(slot.source_name||'AutoSourcarr')} settings and enter this address and key.`));
-    else if(secret)cards.append(codeCard('Your reader key',secret,'Enter this key in the AutoSourcarr extension settings in Mihon.'));
-    target.append(cards);
-    for(const warning of Array.isArray(setup?.warnings)?setup.warnings:[])target.append(p(String(warning),'setupHint'));
-    if(setup&&!setup.repository_url)target.append(p('The code that adds AutoSourcarr to Mihon needs the public address. Go back to “How you reach the app”, save it, then look under System → Reader setup.','setupHint'));
+    globalThis.AutoSourcarrReaderConnect.mount(target,{setup,key:secret,warnings:true,
+      addressHint:'The codes for Mihon need the public address. Go back to “How you reach the app”, save it, then create another key here or under Settings → Security.'});
   }
   let completing=null;
   function complete(status){

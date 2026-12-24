@@ -140,7 +140,8 @@ Nothing in this guide touches your server until you decide to. When the report s
    refused and a pinned notice says so.
 5. Reverse proxy / Authelia (`docs/reverse-proxy/authelia.md`, `nginx-proxy-manager.md`): keep the unchanged
    `^/api/reader/v1([/?].*)?$` bypass and add the GET/HEAD-only bypass for the reader extension repository under
-   `/api/reader/repo/`. Never bypass `/`, `/api/v1/` or `/api/reader/` as a whole.
+   `/api/reader/repo/` (since 0.6.1 including its two pages for phones, `add` and `connect`). Never bypass `/`,
+   `/api/v1/` or `/api/reader/` as a whole.
 6. Start 0.5.0. The first start finds the data already migrated; it runs the network work listed above in the
    background. Settings shows the update notice until you dismiss it.
 7. Extensions: 0.5.0 runs its own source host (`/data/source-host`); reinstall your sources from your repositories under

@@ -22,6 +22,9 @@ public sealed class ReaderExtensionServices
 /// <item>GET/HEAD /api/reader/repo/{index.min.json | repo.json | apk/* | icon/* | jar/*}: AutoSourcarr's own extension
 /// repository. Public (readers add a repository by URL, without headers); it holds no address, key or catalogue data.
 /// Needs AccessPolicy to treat <see cref="ReaderExtensionRepository.RoutePrefix"/>/ as public.</item>
+/// <item>0.6.1: GET/HEAD /api/reader/repo/add and /connect: the "Add to Mihon" and "Connect Mihon" pages
+/// (<see cref="ReaderConnectPages"/>) under the same public, read-only path. Neither holds a key: the second reads slot,
+/// address and key from the URL fragment in the phone's browser only.</item>
 /// <item>GET /api/v1/reader-extension/setup (admin): repository link, Mihon/Tachiyomi add-repository links and the
 /// address per server slot for the System page QR codes (READ-5).</item>
 /// <item>GET /api/v1/source-extensions/{pkgName}/jar and /apk (admin): downloads for the Installed tab (READ-2).</item>
@@ -34,6 +37,30 @@ public static class ReaderExtensionV1Endpoints
         IResult Problem(int status, string detail) => Results.Json(new ProblemResponse(detail), json.ProblemResponse, statusCode: status);
         IResult Unavailable() => Problem(503, "The reader extension is not available in this host.");
         string Package(HttpContext context) => context.Request.RouteValues["pkgName"]?.ToString() ?? "";
+
+        // 0.6.1: both pages are documents a phone opens from a QR code or a link. They never vary by caller, are not kept
+        // by a browser or proxy, send no referrer and may not load or contact anything (policy with hashes of their own
+        // inline style and script).
+        IResult Page(HttpContext context, string html, string policy)
+        {
+            var headers = context.Response.Headers;
+            headers.CacheControl = "no-store";
+            headers.ContentSecurityPolicy = policy;
+            headers["Referrer-Policy"] = "no-referrer";
+            headers.XFrameOptions = "DENY";
+            return Results.Content(html, "text/html; charset=utf-8");
+        }
+        endpoints.MapMethods(ReaderConnectPages.AddPath, ["GET", "HEAD"], (Func<HttpContext, IResult>)(context =>
+            {
+                var request = context.Request;
+                return Page(context, ReaderConnectPages.AddHtml(ReaderConnectPages.RequestAddress(services.Settings().AutosourcarrPublicUrl, request.Scheme,
+                    request.Host.Value ?? "", request.Headers["X-Forwarded-Proto"].ToString(), request.Headers["X-Forwarded-Host"].ToString(), request.PathBase.Value)),
+                    ReaderConnectPages.AddPolicy);
+            }))
+            .ExcludeFromDescription();
+        endpoints.MapMethods(ReaderConnectPages.ConnectPath, ["GET", "HEAD"], (Func<HttpContext, IResult>)(context =>
+                Page(context, ReaderConnectPages.ConnectHtml, ReaderConnectPages.ConnectPolicy)))
+            .ExcludeFromDescription();
 
         endpoints.MapMethods(ReaderExtensionRepository.RoutePrefix + "/{**path}", ["GET", "HEAD"], (Func<HttpContext, IResult>)(context =>
             {
@@ -52,7 +79,7 @@ public static class ReaderExtensionV1Endpoints
                 return Results.Json(ReaderSetup.Build(services.Settings().AutosourcarrPublicUrl, reader.Repository.Status()), json.JsonObject);
             }))
             .WithName("getReaderExtensionSetup")
-            .WithSummary("Reader setup for the System page: the reader extension repository URL, the Mihon and Tachiyomi add-repository links, the reader address and the source of each server slot, and the served build (version, slots, signing). Keys are never included.")
+            .WithSummary("Reader setup for the System page: the reader extension repository URL, the Mihon and Tachiyomi add-repository links, the addresses of the 'Add to Mihon' and 'Connect Mihon' pages, the reader address and the source of each server slot, and the served build (version, slots, signing). Keys are never included.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status503ServiceUnavailable);
 

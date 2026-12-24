@@ -6,10 +6,18 @@ sign-in:
 | Path | Who calls it | Protection |
 |---|---|---|
 | `/api/reader/v1/...` | the AutoSourcarr reader extension (Mihon, Tachiyomi forks, Suwayomi) | AutoSourcarr's reader key (`X-AutoSourcarr-API-Key`), read-only GET/HEAD |
-| `/api/reader/repo/...` | the reader app adding and updating the AutoSourcarr extension repository | none needed: the prebuilt extension, its icon and index only (no address, key or catalogue data) |
+| `/api/reader/repo/...` | the reader app adding and updating the AutoSourcarr extension repository; since 0.6.1 also the phone's browser opening the two pages "Add to Mihon" (`/api/reader/repo/add`) and "Connect Mihon" (`/api/reader/repo/connect`) | none needed: the prebuilt extension, its icon and index, and two fixed pages (no address, key or catalogue data; GET/HEAD only) |
 
 Put these rules **before** your normal rule for the AutoSourcarr host. The first rule
 is the exact reader rule; do not widen it.
+
+`/api/reader/repo/` stays the only other bypass. Since 0.6.1 it also serves the two pages
+behind the QR codes and links of **Status → Reader setup**: `add` and `connect` in rule 2
+below. If you set this up before 0.6.1, add those two words to your rule 2; without them a
+phone that scans a code lands on the Authelia sign-in page first (it still works after
+signing in). The "Connect Mihon" page gets the address and the reader key only in the part
+of the link after `#`, which a browser never sends: they reach neither the proxy, its log
+nor AutoSourcarr.
 
 ```yaml
 access_control:
@@ -20,10 +28,10 @@ access_control:
       resources:
         - '^/api/reader/v1([/?].*)?$'
       policy: bypass
-    # 2. Reader extension repository (public files, GET/HEAD only).
+    # 2. Reader extension repository and its two pages for phones (public, GET/HEAD only).
     - domain: autosourcarr.example.com
       resources:
-        - '^/api/reader/repo/(index\.min\.json|repo\.json|apk/[A-Za-z0-9._-]+\.apk|icon/[A-Za-z0-9._-]+\.png|jar/[A-Za-z0-9._-]+\.jar)$'
+        - '^/api/reader/repo/(index\.min\.json|repo\.json|add|connect|apk/[A-Za-z0-9._-]+\.apk|icon/[A-Za-z0-9._-]+\.png|jar/[A-Za-z0-9._-]+\.jar)$'
       methods:
         - GET
         - HEAD
@@ -136,10 +144,12 @@ With external sign-in a request that does not come from a trusted proxy has no u
 ```sh
 # Reader API without a key: AutoSourcarr's own 401 (JSON), not an Authelia sign-in page.
 curl -si https://autosourcarr.example.com/api/reader/v1/sources | head -n 1
-# Reader API with a device key from System -> Keys: 200.
+# Reader API with a reader key from Settings -> Security: 200.
 curl -s -H 'X-AutoSourcarr-API-Key: <device key>' https://autosourcarr.example.com/api/reader/v1/sources | head -c 200
 # Repository: 200 JSON array.
 curl -s https://autosourcarr.example.com/api/reader/repo/index.min.json | head -c 200
+# The "Add to Mihon" page (0.6.1): 200, not an Authelia sign-in page.
+curl -si https://autosourcarr.example.com/api/reader/repo/add | head -n 1
 # Anything else: redirected to Authelia.
 curl -si https://autosourcarr.example.com/api/v1/settings | head -n 1
 ```
@@ -151,4 +161,5 @@ two_factor rule.
 
 Each server has its own hostname, its own two bypass rules and its own device keys.
 In the reader, server 1 goes into "AutoSourcarr" settings, server 2 into
-"AutoSourcarr (2)" and so on (System -> Reader setup shows a QR code per slot).
+"AutoSourcarr (2)" and so on (Status -> Reader setup shows a QR code and a link per slot;
+the "Connect Mihon" page fills the chosen slot in for you).

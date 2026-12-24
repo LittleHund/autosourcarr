@@ -21,6 +21,7 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import rx.Observable
 import java.io.IOException
 import java.io.InterruptedIOException
 
@@ -28,6 +29,10 @@ import java.io.InterruptedIOException
  * One prebuilt extension, several servers (READ-1). build.gradle.kts declares one source per server slot
  * ("AutoSourcarr", "AutoSourcarr (2)", ...) with stable ids, like the Komga extension. Each slot keeps its own
  * address and device key in its source settings; nothing is baked into the release APK/JAR.
+ *
+ * 0.6.1: AutoSourcarr's "Connect Mihon" page opens autosourcarr://connect?s=<slot>&a=<address>&k=<key>. The extension's
+ * AndroidManifest.xml gives that link to Keiyoushi's own UrlActivity, which starts the reader's search inside this
+ * extension with the link as the query; the slot it names saves the address and key (see [connect]).
  *
  * The legacy per-instance builder (build-in-container.sh) may still bake slot 1's defaults into BuildAuth.kt.
  */
@@ -129,7 +134,8 @@ abstract class AutoSourcarr : HttpSource(), ConfigurableSource, UnmeteredSource 
             key = PREF_READER_KEY
             title = "Server $slot reader key"
             dialogTitle = "Server $slot reader key"
-            dialogMessage = "A reader device key from AutoSourcarr's Keys page (System). Sent as X-AutoSourcarr-API-Key."
+            dialogMessage = "A reader key from AutoSourcarr (Settings -> Security). Sent as X-AutoSourcarr-API-Key. " +
+                "The \"Connect Mihon\" link AutoSourcarr shows with a new key fills in both values."
             setDefaultValue(if (slot == 1) AUTOSOURCARR_READER_API_KEY else "")
             summary = if (readerKey.isEmpty()) "Not set" else "Set"
             setOnPreferenceChangeListener { preference, value ->
@@ -202,14 +208,67 @@ abstract class AutoSourcarr : HttpSource(), ConfigurableSource, UnmeteredSource 
 
     override fun searchMangaParse(response: Response): MangasPage = parseBrowse(response)
 
+    // 0.6.1: a "Connect Mihon" link arrives as a search (see the class comment); it is never sent to a server.
+    override fun fetchSearchManga(page: Int, query: String, filters: FilterList): Observable<MangasPage> =
+        if (query.startsWith(CONNECT_LINK)) {
+            Observable.fromCallable { connect(query) }
+        } else {
+            super.fetchSearchManga(page, query, filters)
+        }
+
+    /**
+     * Saves the address and key of a "Connect Mihon" link into this slot's settings, the same two values the settings
+     * screen edits. The reader asks every slot of the extension, so a link for another slot answers nothing here.
+     * The key is never logged and never part of a message.
+     */
+    private fun connect(link: String): MangasPage {
+        // OkHttp reads http(s) addresses only: the link's values are read through a placeholder address.
+        val values = "http://connect/?${link.substringAfter('?', "")}".toHttpUrlOrNull()
+        if (values == null || values.queryParameter("s")?.toIntOrNull() != slot) {
+            return MangasPage(emptyList(), false)
+        }
+        val address = (values.queryParameter("a") ?: "").trim().removeSuffix("/")
+        val key = (values.queryParameter("k") ?: "").trim()
+        val url = address.toHttpUrlOrNull()
+        if (url == null || url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null) {
+            throw IOException("$name: this link has no usable server address (http:// or https://). Create the code again in AutoSourcarr.")
+        }
+        if (!url.isHttps && !isLocalHost(url.host)) {
+            throw IOException("$name: ${url.host} is http:// and not a local address, so the reader key would not be sent. Use the https:// address in AutoSourcarr.")
+        }
+        if (!READER_KEY_FORMAT.matches(key)) {
+            throw IOException("$name: this link has no usable reader key. Create the code again in AutoSourcarr.")
+        }
+        preferences.edit()
+            .putString(PREF_ADDRESS, address)
+            .putString(PREF_READER_KEY, key)
+            .remove(LEGACY_PREF_READER_KEY)
+            .apply()
+        val connected = SManga.create().apply {
+            this.url = CONNECTED_ENTRY
+            title = "Connected to AutoSourcarr ($address)"
+            description = "Server $slot is set up. Go back and open $name under Browse."
+            initialized = true
+        }
+        return MangasPage(listOf(connected), false)
+    }
+
+    /** The entry id of a catalogue entry; the "Connected to AutoSourcarr" line of [connect] is not one. */
+    private fun entryId(manga: SManga): String {
+        if (manga.url == CONNECTED_ENTRY) {
+            throw IOException("This line only confirms that server $slot is connected. Go back and open $name under Browse.")
+        }
+        return manga.url
+    }
+
     override fun mangaDetailsRequest(manga: SManga): Request =
-        GET("${endpoint("/entries/${manga.url}/refresh")}?fetch_details=true&fetch_chapters=false", headers)
+        GET("${endpoint("/entries/${entryId(manga)}/refresh")}?fetch_details=true&fetch_chapters=false", headers)
 
     override fun mangaDetailsParse(response: Response): SManga =
         parseRefreshDto(readerJsonBody(response)).entry.toSManga(baseUrl, apiPrefix)
 
     override fun chapterListRequest(manga: SManga): Request =
-        GET("${endpoint("/entries/${manga.url}/refresh")}?fetch_details=false&fetch_chapters=true", headers)
+        GET("${endpoint("/entries/${entryId(manga)}/refresh")}?fetch_details=false&fetch_chapters=true", headers)
 
     override fun chapterListParse(response: Response): List<SChapter> =
         parseRefreshDto(readerJsonBody(response)).chapters.map { it.toSChapter() }
@@ -351,6 +410,13 @@ abstract class AutoSourcarr : HttpSource(), ConfigurableSource, UnmeteredSource 
         private const val PREF_ADDRESS = "autosourcarr_address"
         private const val PREF_READER_KEY = "__PRIVATE_autosourcarr_reader_key"
         private const val LEGACY_PREF_READER_KEY = "autosourcarr_reader_key"
+
+        // 0.6.1: the link of AutoSourcarr's "Connect Mihon" page (the intent filter in AndroidManifest.xml).
+        private const val CONNECT_LINK = "autosourcarr://connect"
+        private const val CONNECTED_ENTRY = "autosourcarr-connected"
+
+        // What AutoSourcarr accepts as a reader key: its own device keys (asr_ and 64 hex digits) and a 0.5.x key.
+        private val READER_KEY_FORMAT = Regex("""^[A-Za-z0-9._~-]{32,256}$""")
 
         /** Hosts a plain-http key may go to: loopback, private and link-local addresses, single-label and local names. */
         internal fun isLocalHost(host: String): Boolean {

@@ -157,7 +157,7 @@ public static partial class SettingsParity
             if (settings.AuthMethod == "external" && TrustedProxies.Problems(settings.AuthTrustedProxies, external: true).FirstOrDefault() is { } problem)
                 lines.Add(new("AUTH_TRUSTED_PROXIES", "must_change", "AUTH_METHOD=external needs AUTH_TRUSTED_PROXIES (the reverse proxy's address); identity headers are refused otherwise. " + problem));
         }
-        lines.Add(new("reader-repo", "action", "Add the GET/HEAD-only Authelia/NPM bypass for /api/reader/repo/ (the reader extension's repository) next to the unchanged ^/api/reader/v1([/?].*)?$ rule."));
+        lines.Add(new("reader-repo", "action", "Add the GET/HEAD-only Authelia/NPM bypass for /api/reader/repo/ (the reader extension's repository and, since 0.6.1, its two pages for phones: add and connect) next to the unchanged ^/api/reader/v1([/?].*)?$ rule."));
         lines.Add(new("compose", "action", "Variables set in your Compose environment: are not part of the snapshot. They keep overriding config.json in 0.5.0; check them against docker-compose.0.5.0.yml."));
         return lines;
     }
