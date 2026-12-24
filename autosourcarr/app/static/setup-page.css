@@ -94,3 +94,8 @@ body.setupPage{margin:0;min-height:100vh;background:var(--bg);color:var(--text);
   .setupActions .setupMainButton{flex:1 1 auto}
 }
 @media (prefers-reduced-motion:reduce){.setupBar span{transition:none}}
+
+/* 0.6.1: long explanations fold away so a step stays short. */
+.setupMore{margin:.5rem 0}
+.setupMore>summary{cursor:pointer;color:var(--setup-muted,inherit);font-size:.92em}
+.setupMore[open]>summary{margin-bottom:.4rem}

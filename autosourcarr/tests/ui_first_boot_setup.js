@@ -298,7 +298,7 @@ async function firstRun(){
   assert.equal(p.button('Use this address'),null);assert(!p.card().includes('172.18.0.3'));
   assert(p.card().includes('the app believes the user name this address sends')&&p.card().includes('never a whole network'));
   // 0.6.0: the gateway keyword is offered with its warning, and only typed in when asked.
-  assert(p.card().includes('the word gateway stands for')&&p.card().includes('they could send the identity header themselves'));
+  assert(p.card().includes('The word gateway stands for')&&p.card().includes('they could send the identity header themselves'));
   assert.equal(p.$('setupProxies').value,'');assert.equal(p.$('setupProxies').disabled,false,'the owner may set the trusted proxy');
   // 0.6.1: the options for external sign-in are not offered on an instance that signs in with its own login page.
   assert(!p.card().includes('More for external sign-in'));for(const id of ['setupFallback','setupLocalNetworks','setupSecretGenerate'])assert.equal(p.$(id),null,id);
