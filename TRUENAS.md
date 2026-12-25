@@ -63,6 +63,21 @@
 
 Rollback: 0.5.0 runs on **new** datasets filled by the migration tool; the 0.4.x datasets stay untouched. To go back, stop 0.5.0 and start 0.4.5 with its old Compose file on the original 0.4.x datasets. Never point 0.4.x at the 0.5.0 folders: the 0.5.0 database migrations are forward-only, and 0.4.5 never reads `config.json` (it reads only `autosourcarr.env` and `source-host.env`), so everything changed in 0.5.0 would silently be missing. Decisions made in 0.5.0 after the switch are not in the 0.4.x data. The 0.4.x setup is described below.
 
+### Getting back in from the server
+
+Everything that gives access can be recovered from the TrueNAS side, with the Compose file and the container log,
+without the web UI. Nothing here touches your catalogue or settings.
+
+| You lost | Do this on the server |
+| --- | --- |
+| The owner's password, or the phone for two-factor | Add `AUTH_RESET_OWNER: "true"` to `environment:`, start once, read the setup code in the container log, enter it on the login page with a new password, then remove the line. It also switches the owner's two-factor off and cancels a restore that was waiting. |
+| Access through your sign-in portal (Authelia down or changed) | The owner is the account named in `AUTH_OWNER_EXTERNAL_USER`; change it there and restart. To get in without the portal, set `AUTH_FALLBACK_METHOD: forms` and use the LAN address with the owner's password (set that password once under Settings → Security while the portal still works). |
+| The admin token or the permanent admin key | Set `ADMIN_TOKEN: "<a long random value>"` in `environment:` and restart: that value is the admin token until you remove the line. Then sign in as the owner and make a new permanent admin key under Settings → Security; the old one can be revoked there. |
+| The backup recovery codes, or they are locked and the password changed | Sign in as the owner (first row if needed) and choose **Regenerate** under Settings → Backup & restore. Backups AutoSourcarr keeps follow the new codes; copies you downloaded earlier still need the old ones. |
+
+Anyone who can edit the Compose file and read the container log can do all of this, so that access is the real key
+to the instance: keep it to yourself.
+
 ## Previous version (rollback): 0.4.5 and older
 
 Everything below describes the Python 0.4.x app (`autosourcarr/Dockerfile`, `docker-compose.truenas.yml`).
