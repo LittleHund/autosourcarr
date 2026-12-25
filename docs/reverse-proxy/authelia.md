@@ -236,7 +236,7 @@ What you can do, all in Authelia:
   for these actions alone when the rest of the host is `one_factor`.
 - Keep the portal session short (`session.inactivity` and `session.expiration`); it applies to every application
   under the same cookie domain.
-- After generating the recovery codes, **lock** them (Settings > Backup & restore): a locked set cannot be viewed
+- After generating the recovery codes, **lock** them (Settings > Backup & tools > Backup & restore): a locked set cannot be viewed
   or replaced until it is unlocked. Through the portal the lock is a switch, not a password (there is none), so it
   stops an accident, not somebody who holds your session.
 - To have a password asked for these actions, set `AUTH_FALLBACK_METHOD=forms`, give the owner a login-page password

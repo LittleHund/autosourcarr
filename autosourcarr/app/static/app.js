@@ -112,16 +112,30 @@ function writeLocalUiPreference(key,value){
 }
 applyTheme(readLocalUiPreference('theme')||'blue',readLocalUiPreference('customColor')||DEFAULT_CUSTOM_COLOR);
 function applyDensity(value){const density=String(value||'')==='compact'?'compact':'comfortable';document.documentElement.dataset.density=density;writeLocalUiPreference('density',density);document.querySelectorAll('.densityChoice').forEach(b=>{const active=b.dataset.density===density;b.classList.toggle('active',active);b.setAttribute('aria-checked',active?'true':'false');});}
+// 0.6.2: the Settings sections are pages of the sidebar's Settings group; the page title names the open section.
+const SETTINGS_SECTIONS={
+  customization:['Customization','How AutoSourcarr looks for you: theme, app icon, installing it as an app, cover sizes and density.'],
+  configuration:['Application settings','Every setting of this instance, by group. Saved in its configuration; most need a restart.'],
+  services:['Services','The tools that run inside this AutoSourcarr instance and whether they are ready.'],
+  browser:['Source browser','How sources are opened: CAPTCHA handling, user agent, cookies and WebView data.'],
+  connections:['Connections','External services: Suwayomi, solvers, metadata providers and notification channels.'],
+  notifications:['Notifications','Which events you are told about, where, and when it stays quiet.'],
+  security:['Security','Two-factor sign-in, accounts, keys, guests and the security log.'],
+  tools:['Backup & tools','Backups, catalogue sharing, freshness and running the setup again.'],
+};
 function setSettingsSubtab(value,save=true){
-  const name=['configuration','browser','services','connections','notifications','security'].includes(value)?value:'customization';
-  document.querySelectorAll('.settingsSubtab').forEach(b=>{b.classList.toggle('active',b.dataset.settingsSubtab===name);b.setAttribute('aria-selected',String(b.dataset.settingsSubtab===name));});
-  for(const [key,id] of [['customization','settingsCustomizationPane'],['configuration','settingsConfigurationPane'],['browser','settingsBrowserPane'],['services','settingsServicesPane'],['connections','settingsConnectionsPane'],['notifications','settingsNotificationsPane'],['security','settingsSecurityPane']]){const pane=document.getElementById(id);if(pane){pane.hidden=name!==key;pane.classList.toggle('active',name===key);}}
+  const name=['tools','configuration','browser','services','connections','notifications','security'].includes(value)?value:'customization';
+  const heading=document.getElementById('settingsHeading'),intro=document.getElementById('settingsIntro');
+  if(heading)heading.textContent=SETTINGS_SECTIONS[name][0];if(intro)intro.textContent=SETTINGS_SECTIONS[name][1];
+  for(const [key,id] of [['customization','settingsCustomizationPane'],['tools','settingsToolsPane'],['configuration','settingsConfigurationPane'],['browser','settingsBrowserPane'],['services','settingsServicesPane'],['connections','settingsConnectionsPane'],['notifications','settingsNotificationsPane'],['security','settingsSecurityPane']]){const pane=document.getElementById(id);if(pane){pane.hidden=name!==key;pane.classList.toggle('active',name===key);}}
   document.querySelectorAll('.settingsConfigAction').forEach(x=>x.hidden=name!=='configuration');
   writeLocalUiPreference('settingsSubtab',name);if(save&&uiPreferencesState.loaded)queueUiPreferenceSave('settingsSubtab',name);
   if(document.querySelector('#settings.active'))ensureSettingsPane().catch(e=>toast(e.message));
   if(name==='security'&&typeof loadSecurityPane==='function')loadSecurityPane();
   if(name==='connections'&&typeof loadConnectionsPane==='function')loadConnectionsPane();
   if(name==='notifications'&&typeof loadNotificationsPane==='function')loadNotificationsPane(true);
+  // A section opened from inside a page (a "Open Connections" button) also moves the sidebar mark and the address.
+  if(document.querySelector('#settings.active'))globalThis.AutoSourcarrReimagined?.navigated?.();
 }
 applyDensity(readLocalUiPreference('density')||'comfortable');
 function updateUiPreferenceOwner(){
@@ -697,7 +711,7 @@ async function loadActiveTab(tab){
 }
 function ensureSettingsPane(){
   const pane=readLocalUiPreference('settingsSubtab')||'customization';
-  if(!['configuration','browser','services','connections','notifications','security'].includes(pane))globalThis.AutoSourcarrAppIcon?.load().catch(()=>{});
+  if(!['tools','configuration','browser','services','connections','notifications','security'].includes(pane))globalThis.AutoSourcarrAppIcon?.load().catch(()=>{});
   if(pane==='browser')return loadSourceBrowser();
   if(pane==='services')return window.loadInternalServices?.()||Promise.resolve();
   if(pane!=='configuration'||settingsState.dirty||settingsState.data)return Promise.resolve(settingsState.data);
@@ -731,7 +745,7 @@ function renderReleaseUpdate(){
   const body=$('#updateBody');if(!body)return;
   if(!u){body.innerHTML='<p class="muted">The update check has not run yet.</p>';return;}
   $('#updateTitle').textContent=show?`AutoSourcarr ${u.latest} is available`:'AutoSourcarr is up to date';
-  const steps=show?`<div class="updateSteps"><p><strong>How to update</strong></p><ul>${(u.instructions||[]).map(line=>`<li>${esc(line)}</li>`).join('')}</ul><p class="muted">Set UPDATE_IMAGE_TAG to latest or pinned (Settings → Configuration) to see only the step for your setup.</p></div>`:`<p>You have ${esc(u.current)}, the newest published version.</p>`;
+  const steps=show?`<div class="updateSteps"><p><strong>How to update</strong></p><ul>${(u.instructions||[]).map(line=>`<li>${esc(line)}</li>`).join('')}</ul><p class="muted">Set UPDATE_IMAGE_TAG to latest or pinned (Settings → Application settings) to see only the step for your setup.</p></div>`:`<p>You have ${esc(u.current)}, the newest published version.</p>`;
   const notes=(u.notes||[]).map(note=>`<h3>${esc(note.version)}${note.date?' · '+esc(note.date):''}</h3>${updateNotesHtml(note.text)}`).join('');
   const missing=show&&!(u.notes||[]).length?`<p class="muted">The list of changes is not available right now: <a href="${esc(u.changes_url)}" target="_blank" rel="noopener noreferrer">open the changelog on GitHub</a>.</p>`:'';
   body.innerHTML=steps+notes+missing+(u.error?`<p class="muted">${esc(u.error)}</p>`:'');
@@ -3902,7 +3916,7 @@ async function runCatalogueReset(kind){
         `${n(clears.entries)} entries with ${n(clears.records)} source records (${n(clears.hand_made_records)} of them matched, imported or split by hand), ${n(clears.merges)} completed merges and ${n(clears.identity_links)} provider identity links are cleared and matched again automatically.`];
     });
     ready.catch(error=>{previewError=error;});
-    const typed=await window.AutoSourcarrConfirm.request({title:text.title,ready,sections:[{heading:'Deleted',items:text.deleted},{heading:'Kept',items:text.kept}],details:[text.after,'Take a backup first (Settings, Backup & restore) if you may want to go back.'],phrase:text.phrase,acceptLabel:text.title});
+    const typed=await window.AutoSourcarrConfirm.request({title:text.title,ready,sections:[{heading:'Deleted',items:text.deleted},{heading:'Kept',items:text.kept}],details:[text.after,'Take a backup first (Settings, Backup & tools, Backup & restore) if you may want to go back.'],phrase:text.phrase,acceptLabel:text.title});
     if(typed!==text.phrase||!preview){toast(previewError?text.title+' failed: '+previewError.message:text.title+' cancelled');return;}
     const r=await api(text.route,{method:'POST',timeoutMs:30000,body:JSON.stringify({confirm:true,preview_token:preview.preview_token})});
     duplicateData=null;matrixData=null;subbedData=null;await Promise.allSettled([health(),loadTasks()]);
@@ -3924,7 +3938,6 @@ if($('#applyCustomTheme'))$('#applyCustomTheme').onclick=()=>commitCustomThemeCo
 if($('#customThemeHex'))$('#customThemeHex').addEventListener('change',()=>commitCustomThemeColor($('#customThemeHex').value));
 for(const id of ['customThemeR','customThemeG','customThemeB'])if($(`#${id}`))$(`#${id}`).addEventListener('change',()=>{const hex=rgbToHex($('#customThemeR').value,$('#customThemeG').value,$('#customThemeB').value);syncCustomColorInputs(hex);commitCustomThemeColor(hex);});
 document.querySelectorAll('.densityChoice').forEach(b=>b.onclick=()=>{const density=b.dataset.density||'comfortable';applyDensity(density);queueUiPreferenceSave('density',density);});
-document.querySelectorAll('.settingsSubtab').forEach(b=>b.onclick=()=>setSettingsSubtab(b.dataset.settingsSubtab||'customization'));
 $('#reloadSettings').onclick=()=>{if(settingsState.dirty&&!confirm('Discard unsaved settings changes?'))return;loadEnvSettings({force:true}).catch(e=>toast(e.message));};
 $('#saveSettings').onclick=saveEnvSettings;
 $('#saveSettingsBottom').onclick=saveEnvSettings;

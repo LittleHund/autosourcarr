@@ -17,8 +17,12 @@
     '/sources':{tab:'sources'}, '/sources/health':{tab:'sources',section:'health'},
     '/sources/manage':{tab:'sources',section:'manage'}, '/sources/repositories':{tab:'sources',section:'repositories'},
     '/sources/ai':{tab:'sources',section:'maintenance'},
-    '/settings':{tab:'settings'}, '/settings/configuration':{tab:'settings',section:'configuration'},
-    '/settings/appearance':{tab:'settings',section:'customization'},
+    // 0.6.2: every Settings section has an address. /settings is Customization (the Settings entry of the sidebar);
+    // /settings/appearance and /settings/customization are other names for it.
+    '/settings':{tab:'settings',section:'customization'}, '/settings/configuration':{tab:'settings',section:'configuration'},
+    '/settings/appearance':{tab:'settings',section:'customization'}, '/settings/customization':{tab:'settings',section:'customization'},
+    '/settings/services':{tab:'settings',section:'services'}, '/settings/browser':{tab:'settings',section:'browser'},
+    '/settings/security':{tab:'settings',section:'security'}, '/settings/tools':{tab:'settings',section:'tools'},
     '/settings/connections':{tab:'settings',section:'connections'},
     '/settings/notifications':{tab:'settings',section:'notifications'},
     '/system':{tab:'about'}, '/statistics':{tab:'statistics'},

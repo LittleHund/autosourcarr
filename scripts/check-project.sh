@@ -134,6 +134,7 @@ if command -v node >/dev/null 2>&1; then
   node --check autosourcarr/app/static/reimagined-core.js
   node --check autosourcarr/app/static/reimagined.js
   node autosourcarr/tests/ui_v060_navigation.js
+  node autosourcarr/tests/ui_v062_settings_navigation.js
   node autosourcarr/tests/ui_v060_connections.js
   node --check autosourcarr/app/static/reimagined-controls.js
   node --check autosourcarr/app/static/instance-tools.js
@@ -238,7 +239,7 @@ grep -q 'CREATE TABLE IF NOT EXISTS manual_title_scopes' autosourcarr/app/db.py
   grep -q '/api/v1/ui-preferences' autosourcarr/app/static/app.js
   grep -q '/api/v1/source-extension-icon/' autosourcarr/app/static/app.js
   grep -q 'data-theme="emerald"' autosourcarr/app/static/index.html
-  grep -q 'data-settings-subtab="customization"' autosourcarr/app/static/index.html
+  grep -q 'data-settings-pane="customization"' autosourcarr/app/static/index.html
   grep -q 'id="uiIdentityDiagnostics"' autosourcarr/app/static/index.html
   grep -q 'data-density="compact"' autosourcarr/app/static/index.html
   grep -q 'refreshManagedSourcesAfterMutation' autosourcarr/app/static/app.js
@@ -479,9 +480,9 @@ assert order == sorted(order), 'Reimagined sidebar must retain every core worksp
 assert {'browseInspectorBackdrop','workbenchDrawer'} <= classes('browseInspectorBackdrop') and 'hidden' in nodes.by_id['browseInspectorBackdrop'][1], 'Browse details must retain the initially closed scroll-stable workbench'
 assert all(x in html for x in ('id="browsePageSizePreset"','id="browsePageSize"','id="applyBrowsePageSize"')), 'Browse quick/custom entries-per-page controls are missing'
 assert {'tab','active'} <= classes('subbed') and 'active' not in classes('browse'), 'Manga library must be the experimental default'
-assert 'data-tab="settings"' in html and 'class="settingsNavButton"' in html, 'Settings navigation is missing'
+assert 'data-tab="settings" data-route="/settings"' in html and 'data-nav-parent="settings"' in html, 'Settings navigation is missing'
 assert re.findall(r'data-tab="([^"]+)"', html)[-1] == 'statistics', 'The System group (Status, Statistics) must remain the last sidebar destination'
-assert [m for m in re.findall(r'data-nav-group="([^"]+)"', html)] == ['library','catalogue','activity','system'], 'Sidebar groups must keep their reviewed order'
+assert [m for m in re.findall(r'data-nav-group="([^"]+)"', html)] == ['library','catalogue','activity','settings','system'], 'Sidebar groups must keep their reviewed order'
 assert {'riLibraryGrid','riSidebar','riSearchDialog','riStatisticsMetrics'} <= nodes.by_id.keys(), 'Reimagined functional surfaces are missing'
 assert html.index('id="health"') < html.index('</header>'), 'Errors must remain visible in the header'
 assert {'tab','settingsTab'} <= classes('settings')

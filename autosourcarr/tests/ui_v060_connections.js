@@ -59,7 +59,7 @@ assert(!/value="\$\{text\(value[^}]*\}"\/>`;\s*\} else if \(field\.kind === 'boo
 
 // 7. The page: route and tab stay, the parts the script fills exist once, dialogs are labelled.
 const pane=html.slice(html.indexOf('id="settingsConnectionsPane"'),html.indexOf('id="settingsSecurityPane"'));
-assert(pane.length>0&&html.includes('data-settings-subtab="connections"')&&nav.includes("return '/settings/connections'"));
+assert(pane.length>0&&html.includes('data-settings-subtab="connections"')&&nav.includes("'/settings/'+section")&&html.includes('data-route="/settings/connections" data-settings-subtab="connections"'));
 for(const id of ['connectionsState','connectionsRefresh','connectionsList','connectionProvidersPanel','connectionProviders'])assert.equal(pane.split(`id="${id}"`).length,2,id);
 for(const id of ['connectionTypeDialog','connectionTypeList','connectionTypeClose','connectionDialog','connectionFormTitle','connectionAddPurpose','connectionAddForm','connectionAddResult','connectionAddTest','connectionAddSave','connectionEditCancel','connectionDelete','connectionDeleteConfirm','connectionDeleteText','connectionDeleteKeep','connectionDeleteYes'])
   assert.equal(html.split(`id="${id}"`).length,2,id+' exists once');
@@ -74,11 +74,12 @@ for(const line of script.split('\n').filter(line=>!/\.textContent = /.test(line)
   for(const [,expression] of line.matchAll(/\$\{([^{}]*)\}/g))if(/^(item|type|connection|field|editing|kind|last|queued|group)[.?]/.test(expression)&&!/\?\s*['`]|\|\| *'|import_id|task_id/.test(expression))
     assert.fail('unescaped value in connections.js: ${'+expression+'}');
 
-// 8. Badges: failed tests reach the Settings entry and the Connections tab; identity reviews and mixed entries are fed at start.
-assert(/<span class="taskNavBadge riNavWarn" hidden id="connectionsNavBadge"/.test(html.slice(html.indexOf('data-route="/settings"'),html.indexOf('data-nav-group="system"'))),'the Settings entry has the warning count');
-assert(/data-settings-subtab="connections" type="button">Connections<span class="riTabBadge riNavWarn" hidden id="connectionsTabBadge"/.test(html));
+// 8. Badges: failed tests reach the Connections entry of the sidebar (0.6.2: its Settings group sums it while closed);
+// identity reviews and mixed entries are fed at start.
+assert(/data-settings-subtab="connections" class="riChildNav">.*?<span>Connections<\/span><span class="taskNavBadge riNavWarn" hidden id="connectionsNavBadge"/.test(html.slice(html.indexOf('data-nav-group="settings"'),html.indexOf('data-nav-group="system"'))),'the Connections entry has the warning count');
+assert(html.includes('data-nav-group-badge="settings" hidden')&&!html.includes('connectionsTabBadge'));
 assert(/data-instance-tool="identities" class="riChildNav">.*?<span>Identity review<\/span><span class="taskNavBadge riNavWarn" hidden id="identityNavBadge"/.test(html));
-assert(nav.includes("connections:['connectionsNavBadge','connectionsTabBadge']")&&nav.includes("identities:['identityNavBadge']"));
+assert(nav.includes("connections:['connectionsNavBadge']")&&nav.includes("identities:['identityNavBadge']"));
 assert(script.includes("navCount?.('connections', logic.warningCount(state.data))"));
 assert(nav.includes("navCount('identities',catalogue.identity_reviews_open)")&&nav.includes("navCount('mixed',catalogue.mixed_entries_needs_review)"),'both counts come from the health snapshot that is already polled');
 const boot=app.slice(app.indexOf('async function bootstrapAutoSourcarr'));

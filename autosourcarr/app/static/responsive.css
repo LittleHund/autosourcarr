@@ -49,7 +49,7 @@ html[data-ui=reimagined] .apkDownloadPanel>div{flex:1 1 16rem;min-width:0}html[d
   html[data-ui=reimagined] :is(.toolbarMenu,.advancedFilters)>.menuContent{max-width:calc(100vw - 24px)}
   /* Text that was 8-10px on phones stays readable. */
   html[data-ui=reimagined] :is(.riPosterMeta,.riChapterCount,.activityCell span,.activityCell strong,.riMetricCard p,.riProvenanceMetrics span){font-size:11px}
-  html[data-ui=reimagined] :is(.riPageToolbar button,.sourceSubtab,.taskSubtabs button,.settingsSubtab,.manualActionSubtab,.importStateFilter){font-size:12px}
+  html[data-ui=reimagined] :is(.riPageToolbar button,.sourceSubtab,.taskSubtabs button,.settingsSectionIndex button,.manualActionSubtab,.importStateFilter){font-size:12px}
 }
 
 /* Touch: 44x44 CSS px targets on coarse pointers, never hover-only. */

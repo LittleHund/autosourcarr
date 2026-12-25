@@ -2,16 +2,20 @@
 const {test, expect, signIn, expectNoHorizontalScroll, expectTouchTargets, expectContrast, expectNoErrors, openSidebar, captureScreenshot} = require('./fixtures');
 
 // Sub-tab buttons per page, by the data attribute the app switches on.
-const SUBTABS = {sources: 'data-source-subtab', settings: 'data-settings-subtab', 'manual-actions': 'data-manual-action-subtab'};
+// 0.6.2: the Settings sections are sidebar pages with their own addresses, so the sidebar loop below covers them.
+const SUBTABS = {sources: 'data-source-subtab', 'manual-actions': 'data-manual-action-subtab'};
 
 async function closeSidebarIfOpen(page) {
   if (await page.evaluate(() => document.documentElement.classList.contains('riSidebarOpen'))) await page.locator('#riMenuToggle').click();
 }
 
-/** Only the open sidebar group lists its pages: opens the group that holds this entry (0.6.0 navigation). */
+/** A group lists its pages only while its own page or one of them is shown (0.6.2): opens the group's page first.
+ *  On a phone that first tap leaves the drawer open; on wider screens the sidebar is always there. */
 async function showNavEntry(entry) {
-  const toggle = entry.locator('xpath=ancestor::div[@data-nav-group]/button[@data-nav-toggle]');
-  if (await toggle.count() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  const parent = entry.locator('xpath=ancestor::div[@data-nav-group]/button[@data-nav-parent]');
+  if (!await parent.count() || await parent.getAttribute('aria-expanded') === 'true') return;
+  await parent.click();
+  await expect(parent, 'the group opens with its page').toHaveAttribute('aria-expanded', 'true');
 }
 
 async function checkLayout(page, problems, where) {
@@ -38,27 +42,35 @@ test('sidebar is reachable', async ({page, sizeName, theme}) => {
   const box = await page.locator('#riSidebar').boundingBox();
   expect(box && box.x >= -1 && box.x + Math.min(box.width, 200) <= page.viewportSize().width + 1, 'sidebar is inside the viewport').toBe(true);
   // One group lists its pages at a time, and the version line never covers an entry.
-  expect(await page.locator('#riSidebar [data-nav-toggle][aria-expanded="true"]').count(), 'one sidebar group is open').toBe(1);
+  expect(await page.locator('#riSidebar [data-nav-parent][aria-expanded="true"]').count(), 'one sidebar group is open').toBe(1);
   const last = page.locator('#riSidebar .riNavGroupItems:not([hidden]) button').last();
   await last.scrollIntoViewIfNeeded();
   const entry = await last.boundingBox(), foot = await page.locator('.riSidebarFoot').boundingBox();
   expect(entry && foot && entry.y + entry.height <= foot.y + 1, 'the version line does not overlap a sidebar entry').toBe(true);
 });
 
-test('a sidebar group opens by keyboard and the choice survives a reload', async ({page, theme}) => {
+test('a sidebar group is a page, opens by keyboard and follows the address', async ({page, theme}) => {
   await signIn(page, theme);
   await openSidebar(page);
-  const toggle = page.locator('#riSidebar [data-nav-toggle="system"]');
-  await toggle.focus();
+  const system = page.locator('#riSidebar [data-nav-parent="system"]');
+  await system.focus();
   await page.keyboard.press('Enter');
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('section.tab#about'), 'the heading opens its own page').toHaveClass(/\bactive\b/);
+  await expect(system).toHaveAttribute('aria-expanded', 'true');
+  await expect(system).toHaveAttribute('aria-current', 'page');
+  await openSidebar(page);
   await expect(page.locator('#riSidebar button[data-route="/statistics"]')).toBeVisible();
-  await expect(page.locator('#riSidebar [data-nav-toggle="library"]'), 'the other groups close').toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#riSidebar [data-nav-parent="library"]'), 'the other groups close').toHaveAttribute('aria-expanded', 'false');
   await page.reload();
   await page.locator('#riSidebar').waitFor({state: 'attached'});
-  await expect(page.locator('#riSidebar [data-nav-toggle="system"]'), 'the open group is kept').toHaveAttribute('aria-expanded', 'true');
-  // Leave the default state for the tests that follow in this browser profile.
-  await page.evaluate(() => localStorage.removeItem('autosourcarr.reimagined.navGroup'));
+  await expect(page.locator('#riSidebar [data-nav-parent="system"]'), 'a reload shows the same group').toHaveAttribute('aria-expanded', 'true');
+  // A direct address opens its group; a page outside every group (Sources) closes them all.
+  await page.evaluate(() => { location.hash = '#/settings/security'; });
+  await expect(page.locator('#riSidebar [data-nav-parent="settings"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#riSidebar button[data-route="/settings/security"]')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#settingsHeading')).toHaveText('Security');
+  await page.evaluate(() => { location.hash = '#/sources'; });
+  await expect(page.locator('#riSidebar [data-nav-parent][aria-expanded="true"]')).toHaveCount(0);
 });
 
 test('every page and sub-tab keeps the layout', async ({page, problems, theme}) => {

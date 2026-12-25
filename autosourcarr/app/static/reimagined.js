@@ -18,16 +18,14 @@
   function activePath(tab) {
     if(tab==='subbed')return ({missing:'/wanted',missing_downloads:'/wanted',source_gaps:'/wanted/sources',verification:'/wanted/verification',unmatched:'/unmatched',monitored:'/series/monitored',catalog:'/catalog'}[workbenchState.libraryScope]||'/series');
     if(tab==='tasks'&&byId('tasksRepairsPanel').classList.contains('active'))return '/activity/repairs';
-    // 0.6.0: Settings → Connections has its own address and menu item; without this the address fell back to #/settings.
-    if(tab==='settings'&&byId('settingsConnectionsPane')?.classList.contains('active'))return '/settings/connections';
-    if(tab==='settings'&&byId('settingsNotificationsPane')?.classList.contains('active'))return '/settings/notifications';
+    // 0.6.2: every Settings section has its own address and sidebar entry; Customization is the Settings entry itself.
+    if(tab==='settings'){const section=document.querySelector('#settings .settingsSubpane.active')?.dataset.settingsPane||'customization';return section==='customization'?'/settings':'/settings/'+section;}
     return routePaths[tab]||'/series';
   }
   function syncNavigation(tab=document.querySelector('main > .tab.active')?.id||'subbed') {
     const path=activePath(tab);
     for(const button of document.querySelectorAll('.appNav [data-route]')) {
-      // 0.6.0: Settings tabs have no sidebar entries of their own; every #/settings/... address marks Settings.
-      const active=button.dataset.route===path||((path==='/unmatched'||path.startsWith('/wanted/'))&&button.dataset.route==='/wanted')||((path==='/catalog'||path.startsWith('/series/'))&&button.dataset.route==='/series')||(path.startsWith('/settings/')&&button.dataset.route==='/settings');
+      const active=button.dataset.route===path||((path==='/unmatched'||path.startsWith('/wanted/'))&&button.dataset.route==='/wanted')||((path==='/catalog'||path.startsWith('/series/'))&&button.dataset.route==='/series');
       button.classList.toggle('active',active);
       if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
     }
@@ -40,14 +38,14 @@
     document.title=(tab==='subbed'?(libraryHeading?.firstChild.textContent||'Manga'):(document.querySelector('#'+tab+' .pageHeading h2')?.textContent||'AutoSourcarr')).trim()+' · AutoSourcarr';
     if(!navigating&&location.hash!=='#'+path)history.replaceState(null,'','#'+path);
   }
-  async function navigate(path,{push=true,event=null}={}) {
+  async function navigate(path,{push=true,event=null,keepSidebar=false}={}) {
     const route=core.parseRoute('#'+path);if(!route)return;
     if(searchRequest)searchRequest.abort();
     if(event?.isTrusted){
       if(['subbed','matrix'].includes(route.tab)&&activeInspector[route.tab]!==null)window.closeInlineEntry(route.tab,event);
       if(route.tab==='browse'&&browseInspectorIsOpen())window.closeBrowseEntry(event);
     }
-    closeSidebar();
+    if(!keepSidebar)closeSidebar();
     if(push&&location.hash!=='#'+path)history.pushState(null,'','#'+path);
     navigating=true;
     try {
@@ -63,37 +61,27 @@
     } finally {navigating=false;syncNavigation();}
   }
 
-  // 0.6.0 sidebar groups: one group lists its pages at a time. The group of the page being shown opens by itself;
-  // a group opened or closed by hand stays that way across a reload until another group's page is opened.
+  // 0.6.2 sidebar groups: a group's heading is a page of its own (Library = Manga, Settings = Customization, ...), and
+  // the group lists its other pages exactly while that page or one of them is shown. Nothing about it is stored: the
+  // open group always follows the address (links, back and forward, search, reload).
   const navGroups=()=>[...document.querySelectorAll('.appNav [data-nav-group]')];
   const navGroupOf=button=>button?.closest('[data-nav-group]')?.dataset.navGroup||'';
   const visibleNavButtons=()=>[...document.querySelectorAll('.appNav button')].filter(button=>!button.closest('[hidden]'));
-  let openNavGroup='',routeNavGroup=null;
-  function setNavGroup(name,{save=true}={}) {
-    openNavGroup=navGroups().some(group=>group.dataset.navGroup===name)?name:'';
-    for(const group of navGroups()) {
-      const on=group.dataset.navGroup===openNavGroup;
-      group.classList.toggle('open',on);
-      group.querySelector('[data-nav-toggle]').setAttribute('aria-expanded',String(on));
-      group.querySelector('.riNavGroupItems').hidden=!on;
-    }
-    if(save)remember('navGroup',JSON.stringify({open:openNavGroup,route:routeNavGroup||''}));
-  }
   function syncNavGroups() {
     const current=navGroupOf(document.querySelector('.appNav [aria-current="page"]'));
-    for(const group of navGroups())group.classList.toggle('hasCurrent',group.dataset.navGroup===current);
-    if(current===routeNavGroup)return;
-    const first=routeNavGroup===null;routeNavGroup=current;
-    let saved=null;if(first){try{saved=JSON.parse(local('navGroup','null'));}catch(_){saved=null;}}
-    if(saved&&typeof saved.open==='string'&&saved.route===current)setNavGroup(saved.open,{save:false});
-    else if(current)setNavGroup(current);
-    else setNavGroup(openNavGroup);
+    for(const group of navGroups()) {
+      const on=group.dataset.navGroup===current,parent=group.querySelector('[data-nav-parent]'),list=group.querySelector('.riNavGroupItems');
+      if(group.classList.contains('open')!==on)group.classList.toggle('open',on);
+      if(parent.getAttribute('aria-expanded')!==String(on))parent.setAttribute('aria-expanded',String(on));
+      if(list.hidden===on)list.hidden=!on;
+    }
   }
   function renderBreadcrumb(tab) {
     const host=byId(tab)?.querySelector('.pageHeading > div');if(!host)return;
-    const current=document.querySelector('.appNav [aria-current="page"]');
-    const parts=[current?.closest('[data-nav-group]')?.querySelector('[data-nav-toggle] > span')?.textContent,current?.querySelector(':scope > span')?.textContent,
-      byId(tab).querySelector(':is(.settingsSubtab,.sourceSubtab).active')?.firstChild?.textContent].map(part=>String(part||'').trim()).filter(Boolean);
+    const current=document.querySelector('.appNav [aria-current="page"]'),parent=current?.closest('[data-nav-group]')?.querySelector('[data-nav-parent]');
+    // "Library / Manga", "Settings / Connections": the group, then its own page or the page chosen under it.
+    const parts=[parent?.querySelector(':scope > span')?.textContent,current===parent?parent?.dataset.navPage:current?.querySelector(':scope > span')?.textContent,
+      byId(tab).querySelector('.sourceSubtab.active')?.firstChild?.textContent].map(part=>String(part||'').trim()).filter(Boolean);
     let crumb=host.querySelector(':scope > .riBreadcrumb');
     if(!crumb){crumb=document.createElement('div');crumb.className='riBreadcrumb';host.prepend(crumb);}
     const path=parts.join(' / ');if(crumb.dataset.path===path)return;
@@ -105,8 +93,9 @@
   }
   // 0.6.0 count badges: a page's badge is filled by the code that already loads its data; the group badge is the sum of
   // its pages. Counts that need the owner (riNavWarn) win over neutral ones such as running tasks. Zero shows nothing.
-  // A count can have two places: failed connection tests show on the Settings entry and on the Connections tab.
-  const navBadgeIds={duplicates:['duplicatesNavBadge'],mixed:['mixedNavBadge'],tasksFailed:['taskFailedNavBadge'],identities:['identityNavBadge'],requests:['requestsNavBadge'],reports:['reportsNavBadge'],connections:['connectionsNavBadge','connectionsTabBadge']};
+  // 0.6.2: a heading that is a page with counts of its own (Activity = Tasks) adds them to its sum; the sum shows
+  // while the group is closed, the single counts while it is open (reimagined.css).
+  const navBadgeIds={duplicates:['duplicatesNavBadge'],mixed:['mixedNavBadge'],tasksFailed:['taskFailedNavBadge'],identities:['identityNavBadge'],requests:['requestsNavBadge'],reports:['reportsNavBadge'],connections:['connectionsNavBadge']};
   function navCount(name,value) {
     const count=Math.max(0,Math.floor(Number(value)||0)),text=String(count);
     for(const id of navBadgeIds[name]||[]) {
@@ -118,7 +107,7 @@
   function refreshNavGroupBadges() {
     for(const group of navGroups()) {
       const badge=group.querySelector('[data-nav-group-badge]');let neutral=0,warn=0;
-      for(const item of group.querySelectorAll('.riNavGroupItems .taskNavBadge')) {
+      for(const item of group.querySelectorAll('.taskNavBadge:not([data-nav-group-badge])')) {
         if(item.hidden)continue;
         const count=Number(item.textContent)||0;if(item.classList.contains('riNavWarn'))warn+=count;else neutral+=count;
       }
@@ -207,10 +196,6 @@
       const toolbar=document.createElement('div');toolbar.className='riPageToolbar';toolbar.setAttribute('aria-label',(heading.querySelector('h2')?.textContent||'Page')+' actions');
       // 0.6.0: the page's buttons sit in the page header, to the right of the breadcrumb and title.
       actions.classList.add('riPageActions');toolbar.append(actions);heading.append(toolbar);
-      if(tab.id==='settings') {
-        toolbar.prepend(byId('runSetup'));
-        const intro=heading.querySelector(':scope > p');if(intro){intro.classList.add('riSettingsIntro');heading.after(intro);}
-      }
       if(tab.id==='subbed') {
         const add=document.createElement('button');add.type='button';add.dataset.route='/add';add.className='riAddButton';add.innerHTML=icon('plus')+'Discover manga';actions.prepend(add);
         byId('loadSubbed').innerHTML=icon('refresh')+'Refresh & scan';
@@ -254,8 +239,8 @@
     if(health.reimagined_preview)byId('riPreviewBadge').hidden=false;
   }
 
-  // 0.6.0: the search box also offers pages and settings tabs by name. A small fixed list is enough: route = an address
-  // the app already has, settings = a Settings tab without an address of its own, tool = a window opened from a menu.
+  // 0.6.0: the search box also offers pages and settings sections by name. A small fixed list is enough: route = an
+  // address the app already has (0.6.2: every Settings section has one), tool = a window opened from a menu or card.
   // 0.6.1: open = a folded panel on that page to open and scroll to, press = a button to press there. Lists the server
   // knows are not repeated here: the Connections entry gets its words from the connection types (providerWords) and
   // every single setting comes from the settings view (settingEntries), so a new provider or setting is found at once.
@@ -288,17 +273,19 @@
     {label:'Discover sources',group:'Sources',icon:'source',route:'/sources/manage',words:'install extensions updates'},
     {label:'Repositories',group:'Sources',icon:'source',route:'/sources/repositories',words:'extension repository repo'},
     {label:'Repair AI',group:'Sources',icon:'tool',route:'/sources/ai',words:'provider account login'},
-    {label:'Customization',group:'Settings',icon:'settings',route:'/settings/appearance',words:'theme colours colors dark light appearance density accent icon app icon logo install app home screen phone tablet pwa add to home screen'},
+    {label:'Customization',group:'Settings',icon:'settings',route:'/settings',words:'theme colours colors dark light appearance density accent icon app icon logo install app home screen phone tablet pwa add to home screen'},
     {label:'Application settings',group:'Settings',icon:'settings',route:'/settings/configuration',words:'configuration environment variables options'},
-    {label:'Services',group:'Settings',icon:'settings',settings:'services',words:'internal services source engine webview repair runner translation provider titles'},
-    {label:'Source browser',group:'Settings',icon:'settings',settings:'browser',words:'captcha cloudflare user agent cookies webview'},
+    {label:'Services',group:'Settings',icon:'settings',route:'/settings/services',words:'internal services source engine webview repair runner translation provider titles'},
+    {label:'Source browser',group:'Settings',icon:'settings',route:'/settings/browser',words:'captcha cloudflare user agent cookies webview'},
     {label:'Connections',group:'Settings',icon:'source',route:'/settings/connections',connections:true,words:'suwayomi kavita solver metadata provider providers anilist mangadex mangaupdates myanimelist kitsu mangabaka bangumi flaresolverr byparr komf libretranslate translation malwarebazaar discord webhook email smtp mail notification channels'},
     {label:'Notifications',group:'Settings',icon:'settings',route:'/settings/notifications',words:'notify alerts discord webhook email mail smtp quiet hours urgent failed task update restore backup sign-in burst test notification history push this device phone lock screen devices'},
-    {label:'Security',group:'Settings',icon:'settings',settings:'security',words:'keys admin token accounts users sign-in log password reader key device proxy two-factor 2fa authenticator app code recovery codes lost phone owner transfer hand over ownership guests guest access invite link qr code guest device revoke guest requests request limit auto-approve guest reports per day'},
-    {label:'Run setup again',group:'Settings',icon:'settings',route:'/settings',press:'runSetup',words:'setup wizard first start owner address reader icon'},
-    {label:'Backup & restore',group:'Settings',icon:'import',tool:'backups',words:'backups export restore scheduled schedule daily weekly monthly retention keep prune automatic nightly recovery codes secrets accounts keys encrypted move new machine server migrate lock unlock regenerate'},
-    {label:'Database sharing',group:'Settings',icon:'copy',tool:'sharing',words:'share catalogue export'},
-    {label:'Freshness & performance',group:'Settings',icon:'list',tool:'research',words:'refresh speed engine compatibility'},
+    {label:'Security',group:'Settings',icon:'settings',route:'/settings/security',words:'keys admin token accounts users sign-in log password reader key device proxy two-factor 2fa authenticator app code recovery codes lost phone owner transfer hand over ownership guests guest access invite link qr code guest device revoke guest requests request limit auto-approve guest reports per day'},
+    {label:'App icon',group:'Settings · Customization',icon:'settings',route:'/settings',open:'appIconPanel',words:'icon logo favicon picture home screen'},
+    {label:'Backup & tools',group:'Settings',icon:'tool',route:'/settings/tools',words:'maintenance tools backup restore database sharing freshness performance setup'},
+    {label:'Run setup again',group:'Settings · Backup & tools',icon:'settings',route:'/settings/tools',press:'runSetup',words:'setup wizard first start owner address reader icon'},
+    {label:'Backup & restore',group:'Settings · Backup & tools',icon:'import',tool:'backups',words:'backups export restore scheduled schedule daily weekly monthly retention keep prune automatic nightly recovery codes secrets accounts keys encrypted move new machine server migrate lock unlock regenerate'},
+    {label:'Database sharing',group:'Settings · Backup & tools',icon:'copy',tool:'sharing',words:'share catalogue export'},
+    {label:'Freshness & performance',group:'Settings · Backup & tools',icon:'list',tool:'research',words:'refresh speed engine compatibility'},
     {label:'Status',group:'System',icon:'system',route:'/system',words:'system health version about logs diagnostic sign-in gateway proxy'},
     {label:'Reader setup',group:'System · Status',icon:'system',route:'/system',open:'readerSetupPanel',words:'reader qr code link mihon tachiyomi extension phone repository slot'},
     {label:'Statistics',group:'System',icon:'stats',route:'/statistics',words:'numbers counts charts'},
@@ -330,15 +317,14 @@
       if(panel){panel.open=true;panel.scrollIntoView?.({block:'start'});panel.querySelector('summary')?.focus?.({preventScroll:true});}
       if(page.press)byId(page.press)?.click();
     }).catch(error=>toast(error.message));
-    else if(page.settings)navigate('/settings',{event}).then(()=>{setSettingsSubtab(page.settings);syncNavigation();}).catch(error=>toast(error.message));
-    else if(page.tool)document.querySelector(`.appNav [data-instance-tool="${page.tool}"],.settingsToolTab[data-instance-tool="${page.tool}"],[data-instance-tool="${page.tool}"]`)?.click();
+    else if(page.tool)document.querySelector(`.appNav [data-instance-tool="${page.tool}"],.settingsToolAction[data-instance-tool="${page.tool}"],[data-instance-tool="${page.tool}"]`)?.click();
   }
   // Opens Application settings at one setting: the filter is cleared, its group unfolded, the field scrolled to and focused.
   async function showSetting(key) {
     if(typeof loadEnvSettings==='function')await loadEnvSettings().catch(()=>{});
     const filter=byId('settingsSearch');if(filter&&filter.value){filter.value='';if(typeof filterSettings==='function')filterSettings();}
     const field=[...document.querySelectorAll('#settingsGroups [data-env-key]')].find(input=>input.dataset.envKey===key);
-    if(!field){toast('This setting is not shown on the Application settings tab.');return;}
+    if(!field){toast('This setting is not shown on the Application settings page.');return;}
     const group=field.closest('details');if(group)group.open=true;
     field.closest('.settingsField')?.scrollIntoView?.({block:'center'});field.focus?.({preventScroll:true});
   }
@@ -376,9 +362,12 @@
 
   function initialize() {
     createToolbars();applyTheme(readLocalUiPreference('theme')||'blue',readLocalUiPreference('customColor'));
-    for(const button of document.querySelectorAll('.appNav [data-route]'))button.onclick=event=>navigate(button.dataset.route,{event}).catch(error=>toast(error.message));
-    // The legacy handler gives every nav button a page switch; a group heading only opens or closes its list.
-    for(const toggle of document.querySelectorAll('.appNav [data-nav-toggle]'))toggle.onclick=()=>setNavGroup(toggle.getAttribute('aria-expanded')==='true'?'':toggle.dataset.navToggle);
+    // A group heading is a page like any other entry. In the phone drawer its first tap opens the page and leaves the
+    // drawer open, so the pages under it can be chosen; a tap on the open group's heading closes the drawer.
+    const phone=matchMedia('(max-width: 767px)');
+    for(const button of document.querySelectorAll('.appNav [data-route]'))button.onclick=event=>navigate(button.dataset.route,{event,keepSidebar:phone.matches&&button.hasAttribute('data-nav-parent')&&button.getAttribute('aria-expanded')!=='true'}).catch(error=>toast(error.message));
+    // Before 0.6.2 the open group was stored; the stored value is no longer read.
+    try{localStorage.removeItem('autosourcarr.reimagined.navGroup');}catch(_){}
     new MutationObserver(refreshNavGroupBadges).observe(document.querySelector('.appNav'),{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
     refreshNavGroupBadges();
     document.addEventListener('click',event=>{
@@ -394,7 +383,7 @@
       const result=event.target.closest('[data-search-entry]');if(result){openSearchEntry(result,event);return;}
       const pageResult=event.target.closest('[data-search-page]');if(pageResult){openSearchPage(pageResult,event);return;}
       if(event.target.closest('[data-library-scope]')&&activeInspector.subbed!==null)window.closeInlineEntry('subbed',event);
-      if(event.target.closest('[data-library-scope],[data-task-section],.settingsSubtab,.sourceSubtab'))queueMicrotask(()=>syncNavigation());
+      if(event.target.closest('[data-library-scope],[data-task-section],.sourceSubtab'))queueMicrotask(()=>syncNavigation());
     });
     byId('riMenuToggle').onclick=()=>document.documentElement.classList.contains('riSidebarOpen')?closeSidebar():openSidebar();
     byId('riSidebarScrim').onclick=()=>closeSidebar();

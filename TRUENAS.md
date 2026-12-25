@@ -91,7 +91,7 @@ without the web UI. Nothing here touches your catalogue or settings.
 | Access through your sign-in portal (Authelia down or changed) | The owner is the account named in `AUTH_OWNER_EXTERNAL_USER`; change it there and restart. To get in without the portal, set `AUTH_FALLBACK_METHOD: forms` and use the LAN address with the owner's password (set that password once under Settings → Security while the portal still works). |
 | The admin token or the permanent admin key | Set `ADMIN_TOKEN: "<a long random value>"` in `environment:` and restart: that value is the admin token until you remove the line. Then sign in as the owner and make a new permanent admin key under Settings → Security; the old one can be revoked there. |
 | Control over who is a guest (a guest device or an invite link is out of your hands and you cannot reach Settings → Security → Guests) | Set `GUEST_ACCESS: "off"` in `environment:` and restart: that start removes every guest invite and every guest device, and none of them works again. Remove the line (or set `invite`) when you want to make new invites. Guests of the sign-in portal are ended at the portal: take them out of the group named in `AUTH_GUEST_GROUPS`, or empty that setting. |
-| The backup recovery codes, or they are locked and the password changed | Sign in as the owner (first row if needed) and choose **Regenerate** under Settings → Backup & restore. Backups AutoSourcarr keeps follow the new codes; copies you downloaded earlier still need the old ones. |
+| The backup recovery codes, or they are locked and the password changed | Sign in as the owner (first row if needed) and choose **Regenerate** under Settings → Backup & tools → Backup & restore. Backups AutoSourcarr keeps follow the new codes; copies you downloaded earlier still need the old ones. |
 
 Anyone who can edit the Compose file and read the container log can do all of this, so that access is the real key
 to the instance: keep it to yourself.
@@ -623,7 +623,7 @@ Overlay the complete project and rebuild/redeploy your existing AutoSourcarr
 service(s). Keep all retained config, data, source profiles and signing keys.
 No new Compose service, mount, worker token or AI environment field is needed.
 Open Sources → Source repairs → Setup and account → Configure repair AI. It opens
-the same Repair and AI wizard step as Settings → Run setup again. Finish saves
+the same Repair and AI wizard step as Settings → Backup & tools → Run setup again. Finish saves
 changed settings; restart this instance when prompted.
 
 Each instance automatically owns its internal repair process. No service-name
@@ -646,7 +646,7 @@ actual check identifies such a restriction, not when connecting an AI provider.
 Overlay the complete project and rebuild/redeploy the existing AutoSourcarr
 service(s), retaining all config, data, source profiles and signing keys. No new
 service, mount or AI environment variable is needed. Account setup is directly
-inside Settings → Run setup again → Repair AI. Finish saves changed configuration;
+inside Settings → Backup & tools → Run setup again → Repair AI. Finish saves changed configuration;
 restart when prompted. Explicit account actions are immediate, even if you cancel
 the configuration draft. Named cloud APIs require API credentials; Custom and local
 providers require a reachable API address and an exact tool-capable model ID.
@@ -684,7 +684,7 @@ copy the new diagnostic with the active service security options for diagnosis.
 
 Overlay the complete project and Save/Redeploy the existing AutoSourcarr service(s).
 Keep each instance’s existing Compose mounts, data and source profiles. No new
-service or Compose environment fields are required. Open Settings → Run setup
+service or Compose environment fields are required. Open Settings → Backup & tools → Run setup
 again: new steps cover repair AI, accounts/keys and companion-app browser links.
 After Finish, restart when prompted; refresh to continue the guided account checks.
 
@@ -719,7 +719,7 @@ AutoSourcarr service. No new service, port or mount is needed. Retain each insta
 actual config, data and source-profile directories and all signing keys.
 
 The first browser visit opens a review of current settings. Finish saves changed
-values; the wizard offers an app restart when required. Later, Settings → Run setup
+values; the wizard offers an app restart when required. Later, Settings → Backup & tools → Run setup
 again can be cancelled without saving. Changing a reader endpoint/key also requires
 Status → Build extensions and reinstalling those artifacts in the corresponding reader.
 
@@ -1429,15 +1429,15 @@ Back up the persistent configuration and data locations:
 
 The `project` folder is replaceable from this source bundle, and `python-deps` is disposable/cacheable.
 
-AutoSourcarr also makes its own backups (Settings → Backup & restore) in `instance-backups/` under the data location.
+AutoSourcarr also makes its own backups (Settings → Backup & tools → Backup & restore) in `instance-backups/` under the data location.
 There are four kinds: manual (up to 10, kept until you delete them), scheduled (0.6.1: one a day when switched on,
 pruned to the newest 7 daily and 4 weekly by default), automatic before an update and before a restore (the newest 3 of
-each). Only scheduled backups are removed by the schedule. Switch it on in Settings → Backup & restore or with
+each). Only scheduled backups are removed by the schedule. Switch it on in Settings → Backup & tools → Backup & restore or with
 `BACKUP_SCHEDULE_ENABLED=true` (time, weekday and counts: `BACKUP_SCHEDULE_TIME`, `BACKUP_SCHEDULE_KEEP_DAILY`,
 `BACKUP_SCHEDULE_KEEP_WEEKLY`, `BACKUP_SCHEDULE_WEEKDAY`, `BACKUP_SCHEDULE_KEEP_MONTHLY`; see `docs/settings.md`). These
 files are on the same dataset as the data, so they protect against a bad change, not against losing the pool: keep the
 dataset snapshots or copies above as well. A backup never holds downloaded chapters, cookies or `config.key`. Accounts,
-keys and secret settings are left out too, unless the owner made recovery codes (0.6.1, Settings → Backup & restore →
+keys and secret settings are left out too, unless the owner made recovery codes (0.6.1, Settings → Backup & tools → Backup & restore →
 Recovery codes): then every backup carries them in encrypted form and any one of the 8 codes opens them at a restore.
 To move to another machine or pool: install AutoSourcarr there, create the first owner, restore a backup and enter one
 recovery code (tick "replace the accounts" to bring the accounts and keys along). Keep the codes outside the NAS.

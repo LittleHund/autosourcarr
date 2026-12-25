@@ -131,7 +131,7 @@ The owner can also hand ownership to an admin on the same page (**Hand over owne
 their own password within 15 minutes, then they are the owner and the old owner is an admin. With external sign-in
 the owner is the account named in `AUTH_OWNER_EXTERNAL_USER` instead.
 
-Backup recovery codes (0.6.1, optional, owner only): **Settings → Backup & restore → Recovery codes**. The owner
+Backup recovery codes (0.6.1, optional, owner only): **Settings → Backup & tools → Backup & restore → Recovery codes**. The owner
 generates 8 codes; from then on every backup also carries the accounts, keys and secret settings in encrypted form, and
 any one code opens them at a restore, so a move to a new machine keeps them (install, create the first owner, restore
 the backup, enter a code). Without codes, and without entering one, a backup and a restore leave the secrets out as

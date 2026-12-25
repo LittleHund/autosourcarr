@@ -2,9 +2,13 @@
 
 > **This guide describes AutoSourcarr 0.4.x.** The menus were rearranged in 0.6.0 (Library, Catalogue, Activity, Sources,
 > Settings, System), so several names below no longer exist: for example "Subbed/Library" is now **Library → Manga**,
-> "Manual actions" is **Catalogue → Saved decisions** and repairs are under **Activity → Source repairs**. For the
+> "Manual actions" is **Catalogue → Saved decisions** and repairs are under **Activity → Source repairs**. Since 0.6.2
+> each of these menu names is a page itself (Library opens the Manga list, Catalogue the Match matrix, Activity the
+> Tasks, Settings the Customization page, System the Status page) and shows the pages under it while you are on it or on
+> one of them; Settings lists its sections there (Application settings, Services, Source browser, Connections,
+> Notifications, Security, Backup & tools). For the
 > current version use the [README](../README.md) (install, readers, reverse proxy) and the in-app setup
-> (**Settings → Run setup again**).
+> (**Settings → Backup & tools → Run setup again**).
 
 [Back to the overview](../README.md) · [Installation](INSTALLATION.md)
 
@@ -267,7 +271,7 @@ How messages are sent:
 - **Grouping.** Equal events within five minutes (`NOTIFICATION_GROUP_SECONDS`) become one message with a count and
   the first and last time. A normal message is sent when that time has passed; an urgent one is sent at once and its
   repeats follow as one message.
-- **Quiet hours.** Set your own on the Notifications tab, or one default for everyone with `NOTIFICATION_QUIET_HOURS`
+- **Quiet hours.** Set your own under Settings → Notifications, or one default for everyone with `NOTIFICATION_QUIET_HOURS`
   (for example `22:00-07:00`, in the server's time zone). During quiet hours only urgent messages are sent; the others
   arrive together as one message when the quiet hours end.
 - **Failures.** A channel that fails is tried again after 30 seconds, 2, 10 and 30 minutes (Discord's own waiting time
@@ -522,7 +526,7 @@ need collecting separately.
 source inputs** deliberately exports selected original JAR/APK files and hashes;
 these are unredacted source packages and should be shared privately.
 
-**Settings → Backup & restore** creates, downloads and restores backups of both
+**Settings → Backup & tools → Backup & restore** creates, downloads and restores backups of both
 databases and the settings. Secrets (accounts, keys, passwords of connections)
 are left out unless the owner made **recovery codes** in the same place: then
 each backup carries them encrypted, the list shows "with secrets", and a restore

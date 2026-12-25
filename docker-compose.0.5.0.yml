@@ -131,7 +131,7 @@ services:
       # GUEST_REQUEST_AUTO_APPROVE_UNLIMITED: "true"      # default true: auto-approved guests have no limit
       # Update notice (0.5.4): say how the image is named above, so the notice shows only your update step.
       # UPDATE_IMAGE_TAG: pinned               # pinned = a version such as :0.5.4 (change the tag); latest = :latest (restart)
-      # Scheduled backups (0.6.1; also in Settings, Backup & restore). One backup a day into /data/instance-backups; only
+      # Scheduled backups (0.6.1; also in Settings, Backup & tools, Backup & restore). One backup a day into /data/instance-backups; only
       # scheduled backups are pruned, manual ones and those before an update or a restore are kept.
       # BACKUP_SCHEDULE_ENABLED: "true"        # default false
       # BACKUP_SCHEDULE_TIME: "03:00"          # 24-hour HH:MM in the TZ above
