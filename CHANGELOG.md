@@ -1,6 +1,11 @@
-## 0.6.1 - YYYY-MM-DD
+## 0.6.1 - 2026-12-25
 
-0.6.1 is in development.
+0.6.1 makes current extensions work again, adds two-factor sign-in, notifications, scheduled backups, backups that
+can carry your accounts, and installing AutoSourcarr on a phone, and shows everything 0.6.0 added but did not show.
+
+**Before you update:** update AutoSourcarr first, then the extensions. With Authelia or Nginx Proxy Manager, add
+`add` and `connect` to the `/api/reader/repo/` rule. Kitsu and MyAnimeList are off unless you add them under
+Settings > Connections. A backup made with recovery codes cannot be restored by 0.6.0 or older.
 
 - **Two-factor sign-in.** Each account with a password can add an authenticator app under Settings > Security and
   gets 8 recovery codes for a lost phone; the login page then asks for a code after the password. The owner can
