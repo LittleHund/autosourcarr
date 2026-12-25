@@ -410,13 +410,14 @@ Like Overseerr for Sonarr: a guest asks, an admin decides.
 | A declined request | Stays declined for the guests who asked: the same title is not queued for them again, and they read your note. Another guest may ask. **Reopen** takes a decline back. |
 | A title that is already in the library through an earlier request | Answered "available" at once; no request, not counted. |
 | Limits (`GUEST_REQUEST_LIMIT`, `GUEST_REQUEST_LIMIT_DAYS`) | 20 titles in 7 days per guest by default; 0 = no limit. Titles over the limit are refused, the rest of a backup is taken. |
-| Other limits per user or group (`GUEST_REQUEST_LIMITS`) | `sam=50, group:family=10, kim=0`. A user's entry wins over groups; of several groups the most generous counts. |
-| No queue for trusted guests (`GUEST_REQUEST_AUTO_APPROVE`) | `sam, group:family`: their requests go straight to the import. The import still accepts a title only by its own rules (never below the 0.94 title floor, always with the edition and identity checks); the rest waits for you under Imports. These guests can start source searches, so name only people you trust. `GUEST_REQUEST_AUTO_APPROVE_UNLIMITED` (default on) also frees them from the limit. |
+| Other limits per user or group (`GUEST_REQUEST_LIMITS`) | `authelia:sam=50, group:family=10, guest:4f2a9c=0`. A guest's own entry wins over groups; of several groups the most generous counts. |
+| No queue for trusted guests (`GUEST_REQUEST_AUTO_APPROVE`) | `authelia:sam, group:family`: their requests go straight to the import. The import still accepts a title only by its own rules (never below the 0.94 title floor, always with the edition and identity checks); the rest waits for you under Imports. These guests can start source searches, so name only people you trust. `GUEST_REQUEST_AUTO_APPROVE_UNLIMITED` (default on) also frees them from the limit. |
 | Switch requests off | `GUEST_REQUESTS=false`: guests only read. |
 
-- A guest is named in these lists by the name shown for it (the invite's label, the account name, the portal's user
-  name), by its identity as the request list shows it (`guest:…`, `account:…`, `authelia:…`), or by a portal group
-  (`group:name`). Admins change these settings (not a script key); they apply without a restart, and each change is
+- A guest is named in these lists by its identity, as the Guests list and the Requests list show it to copy:
+  `guest:<invite id>` for an invite, `account:<id>` for a guest account, `authelia:<user name>` for a user of the
+  sign-in portal; or by a portal group (`group:name`). A plain name is refused when you save: an invite's label, an
+  account and a portal user can share a name. Admins change these settings (not a script key); they apply without a restart, and each change is
   in the security log, as is who sent requests and who decided them.
 - Requests are part of a backup (they are in the catalogue database) and are kept over a catalogue reset and a full
   reset. Guest invites are not in a backup: after a restore with the accounts a new invite is a new guest, and the
@@ -424,7 +425,20 @@ Like Overseerr for Sonarr: a guest asks, an admin decides.
 - Where: admins decide under **Activity → Requests** (Waiting, Approved, Finished, Declined; the sidebar shows how
   many wait). When no main library is connected the page says so and Approve is switched off. Guests ask under
   **Request a title** on their own pages.
-- Not in this version: removing old finished requests.
+- What a guest's request carries: the title, author, artist, description, genres and status. The source and the
+  source's address of a title in a guest's backup are not kept, and neither is the cover address: the import finds
+  the entry by the title and its checks, never by an address a guest named. The Requests list shows all of it.
+- An auto-approved guest joining somebody's waiting request replaces its stored details with their own before it is
+  approved; a request whose details came from another guest is never approved automatically.
+- A guest's backup is cut down before it is read: at most 16 MiB, 24 MiB unpacked and 5,000 titles; chapters, reading
+  history and tracking in it are skipped.
+- "My requests and reports": a guest's requests are a section of that list (`/api/v1/guest/mine`, section
+  `requests`, next to `reports`): open ones are pending or approved, finished ones (completed or declined) are in the
+  archive. `/api/v1/guest/requests` stays as the detailed view, which also says how many others asked for a title.
+- Finished requests are kept like finished reports: the newest 2,000 of the last 180 days (the admin list has them
+  under "archived"). Open requests are never removed, and a finished one is kept for as long as it still counts
+  toward a guest's limit. Once a declined request has left the archive, its title can be asked for again and you
+  decide again; once a completed one has left, the title is a new request that the import answers "existing".
 
 ### Reports from guests (0.6.2)
 

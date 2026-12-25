@@ -57,8 +57,9 @@
    No new proxy rule; never bypass `/guest/join` or `/api/v1/guests/`.
    Guest requests (0.6.2): guests can ask for titles (typed, or a Mihon backup); an admin approves or declines.
    `GUEST_REQUEST_LIMIT: "20"` titles per `GUEST_REQUEST_LIMIT_DAYS: "7"` per guest, other limits per user or group with
-   `GUEST_REQUEST_LIMITS: "sam=50, group:family=10"` (0 = no limit), no queue for the guests named in
-   `GUEST_REQUEST_AUTO_APPROVE: "sam, group:family"`, and `GUEST_REQUESTS: "false"` switches requests off. Approving
+   `GUEST_REQUEST_LIMITS: "authelia:sam=50, group:family=10"` (0 = no limit; a guest is named by its identity `guest:…`,
+   `account:…` or `authelia:name` as the Guests and Requests lists show it, never by a plain name), no queue for the guests named in
+   `GUEST_REQUEST_AUTO_APPROVE: "authelia:sam, group:family"`, and `GUEST_REQUESTS: "false"` switches requests off. Approving
    needs `MAIN_SUWAYOMI_URL` (it is a normal backup import).
 6. Readers: a new reader key (**Settings → Security**) comes with two cards, each a QR code plus a link to tap on
    the phone itself: one adds the repository (`https://<your address>/api/reader/repo/index.min.json`) to Mihon, the

@@ -172,6 +172,9 @@ internal static class ReportsV1Endpoints
                     {
                         var (used, allowed) = await Task.Run(() => reports.Store.Usage(identity), context.RequestAborted).ConfigureAwait(false);
                         answer["limits"] = new JsonObject { ["reports_per_day"] = allowed, ["reports_sent_today"] = used, ["report_note_length"] = GuestReports.MaxNoteLength };
+                        // 0.6.2 (GST-4): what is left of the caller's request limit, as GET /guest/requests answers it (same identity rule).
+                        if (services.Requests is { } requests && RequestsV1Endpoints.Requester(context, services) is { } requester)
+                            answer["limits"]!["requests"] = await Task.Run(() => requests.Requests.Allowance(requester), context.RequestAborted).ConfigureAwait(false);
                     }
                 }
                 catch (ArgumentException error) { return Problem(400, error.Message); }
@@ -179,7 +182,7 @@ internal static class ReportsV1Endpoints
                 return Answer(answer);
             }))
             .WithName("listMyGuestItems")
-            .WithSummary("0.6.2, for guests: \"My requests and reports\". sections.reports = {items, next_cursor, has_more}: the caller's own reports, newest first, the open ones or with archived=true the finished ones. An item has type, id, kind (chapter or entry), status (pending, fixed, declined), sent, entry {id, title}, chapter {id, label}, the caller's own note, finished, outcome and the admin's reply (plain text). Never another guest's items, names or counts. limit (default 50, at most 100); to continue one section pass only=<section> and cursor=<its next_cursor>. limits says how many reports a day are allowed and how many were sent in the last 24 hours. There is no live stream for guests: read it again to see a status change.")
+            .WithSummary("0.6.2, for guests: \"My requests and reports\". sections.reports = {items, next_cursor, has_more}: the caller's own reports, newest first, the open ones or with archived=true the finished ones. An item has type, id, kind (chapter or entry), status (pending, fixed, declined), sent, entry {id, title}, chapter {id, label}, the caller's own note, finished, outcome and the admin's reply (plain text). sections.requests has the same shape: the caller's own requests (GST-3), open = pending or approved, archived = completed or declined; an item has type, id, status, sent, title, finished, the admin's reply to a decline, progress while approved and entry_id once the title is in the library. Never another guest's items, names or counts. limit (default 50, at most 100); to continue one section pass only=<section> (reports or requests) and cursor=<its next_cursor>. limits says how many reports a day are allowed and how many were sent in the last 24 hours, and limits.requests what is left of the request limit (as GET /guest/requests answers it). There is no live stream for guests: read it again to see a status change.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status503ServiceUnavailable);

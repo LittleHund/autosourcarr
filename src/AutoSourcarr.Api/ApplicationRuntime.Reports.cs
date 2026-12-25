@@ -35,7 +35,8 @@ internal sealed partial class ApplicationRuntime
             // For the admins' page only: the event stream is not readable by guests, and the event names no guest.
             Changed = (id, change) => Events.Publish("reports", new JsonObject { ["id"] = id, ["change"] = change }),
         };
-        services.Own.Add(store); // the reports half of "My requests and reports"; requests are added here (GST-3)
+        services.Own.Add(store); // the reports half of "My requests and reports"
+        OwnRequests(services); // the requests half, when the request store was built first (ApplicationRuntime.Requests.cs)
         return services;
     }
 

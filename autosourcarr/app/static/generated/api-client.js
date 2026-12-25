@@ -1648,7 +1648,7 @@
        */
       listGuestReports(options) { return call('GET', '/api/v1/reports', undefined, options); },
       /**
-       * 0.6.2, for admins: the open guest requests (pending first, oldest first; at most 200), each with every requester (identity, name, requested_at), what the guest's file said (source_name, author, description), its import run once approved, counts per status, and rules: the request settings in force (GUEST_REQUESTS, GUEST_REQUEST_LIMIT, _LIMIT_DAYS, _LIMITS, _AUTO_APPROVE, _AUTO_APPROVE_UNLIMITED) and import_ready (false: MAIN_SUWAYOMI_URL is not set, so nothing can be approved).
+       * 0.6.2, for admins: the open guest requests (pending first, oldest first; at most 200), each with every requester (identity, name, requested_at), everything an approval hands to the import (title, author, artist, description, genre, publication_status; never a source or an address) and supplied_by (the identity whose row it is), its import run once approved, counts per status, and rules: the request settings in force (GUEST_REQUESTS, GUEST_REQUEST_LIMIT, _LIMIT_DAYS, _LIMITS, _AUTO_APPROVE, _AUTO_APPROVE_UNLIMITED) and import_ready (false: MAIN_SUWAYOMI_URL is not set, so nothing can be approved).
        * GET /api/v1/requests
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1692,7 +1692,7 @@
        */
       listMixedEntries(options) { return call('GET', '/api/v1/mixed-entries', undefined, options); },
       /**
-       * 0.6.2, for guests: "My requests and reports". sections.reports = {items, next_cursor, has_more}: the caller's own reports, newest first, the open ones or with archived=true the finished ones. An item has type, id, kind (chapter or entry), status (pending, fixed, declined), sent, entry {id, title}, chapter {id, label}, the caller's own note, finished, outcome and the admin's reply (plain text). Never another guest's items, names or counts. limit (default 50, at most 100); to continue one section pass only=<section> and cursor=<its next_cursor>. limits says how many reports a day are allowed and how many were sent in the last 24 hours. There is no live stream for guests: read it again to see a status change.
+       * 0.6.2, for guests: "My requests and reports". sections.reports = {items, next_cursor, has_more}: the caller's own reports, newest first, the open ones or with archived=true the finished ones. An item has type, id, kind (chapter or entry), status (pending, fixed, declined), sent, entry {id, title}, chapter {id, label}, the caller's own note, finished, outcome and the admin's reply (plain text). sections.requests has the same shape: the caller's own requests (GST-3), open = pending or approved, archived = completed or declined; an item has type, id, status, sent, title, finished, the admin's reply to a decline, progress while approved and entry_id once the title is in the library. Never another guest's items, names or counts. limit (default 50, at most 100); to continue one section pass only=<section> (reports or requests) and cursor=<its next_cursor>. limits says how many reports a day are allowed and how many were sent in the last 24 hours, and limits.requests what is left of the request limit (as GET /guest/requests answers it). There is no live stream for guests: read it again to see a status change.
        * GET /api/v1/guest/mine
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1827,7 +1827,7 @@
        */
       overrideEntryMetadataField(entryId, field, body, options) { return call('PUT', `/api/v1/entries/${encodeURIComponent(entryId)}/metadata/${encodeURIComponent(field)}`, body, options); },
       /**
-       * 0.6.2, for admins: one page of guest requests ({status: open, pending, approved, completed or declined; limit up to 500; offset} in the body). Finished ones newest first.
+       * 0.6.2, for admins: one page of guest requests ({status: open, archived (completed and declined together), pending, approved, completed or declined; limit up to 500; offset} in the body). Finished ones newest first. archive says what is kept of them: the newest 2,000 finished requests of the last 180 days (open requests, and finished ones that still count toward a guest's limit, are never removed).
        * POST /api/v1/requests/list
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`

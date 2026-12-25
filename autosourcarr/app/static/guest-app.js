@@ -435,7 +435,7 @@
     if (report && item.note) lines.push('Your note: ' + item.note);
     if (!report && item.status === 'approved' && item.progress) lines.push(String(item.progress));
     if (Number(item.other_requesters) > 0) lines.push(plural(Number(item.other_requesters), 'other guest asked', 'other guests asked') + ' for it too.');
-    const reply = report ? item.reply : item.note;
+    const reply = report ? item.reply : (item.reply || item.note);
     if (reply && (report || item.status === 'declined')) lines.push('Admin: ' + reply);
     return el('li', { 'data-item': (item.type || (report ? 'report' : 'request')) + ':' + item.id }, [el('span', { class: 'guestItemText' }, [
       entryId > 0 && (report || item.status === 'completed') ? el('a', { href: '#/entry/' + entryId }, [el('strong', { text: name })]) : el('strong', { text: name }),

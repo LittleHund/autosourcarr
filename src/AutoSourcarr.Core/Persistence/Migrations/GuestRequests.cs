@@ -46,3 +46,15 @@ public sealed class CatalogGuestRequests : ForwardOnlyMigration
         Create.Index("idx_guest_request_requesters_who").OnTable("guest_request_requesters").OnColumn("requester_key").Ascending().OnColumn("requested_at").Ascending();
     }
 }
+
+/// <summary>
+/// 0.6.2 (review of f86ee4b): which guest supplied the row a request imports (<c>raw_json</c>). An automatic approval
+/// takes a request only when its row came from the auto-approved guest itself; rows from before this column have no
+/// supplier and wait for an admin.
+/// </summary>
+[Migration(2026122612, "catalog: who supplied the row of a guest request")]
+[Tags(SchemaMigrator.CatalogTag)]
+public sealed class CatalogGuestRequestPayloadOwner : ForwardOnlyMigration
+{
+    public override void Up() => Alter.Table("guest_requests").AddColumn("payload_by").AsString(int.MaxValue).NotNullable().WithDefaultValue("");
+}

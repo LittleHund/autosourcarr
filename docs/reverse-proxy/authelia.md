@@ -105,7 +105,9 @@ If rule 3 names subjects, add the guest group to it, with the same or a stronger
   **Settings → Security → Keys**; the reader rule above stays the only path a phone uses without the portal.
 - Guest requests (0.6.2) use the same groups: `GUEST_REQUEST_LIMITS` and `GUEST_REQUEST_AUTO_APPROVE` take
   `group:name` entries, compared with the groups the proxy names for each request (for example
-  `GUEST_REQUEST_LIMITS=group:family=10`). A portal guest's requests are listed under the portal's user name.
+  `GUEST_REQUEST_LIMITS=group:family=10`). One portal user is named `authelia:<user name>`, for example
+  `GUEST_REQUEST_AUTO_APPROVE=authelia:sam`; a plain name is refused. A portal guest's requests are listed under the
+  portal's user name.
 
 ## Sign-in settings in AutoSourcarr 0.5.0
 

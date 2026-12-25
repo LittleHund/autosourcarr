@@ -45,6 +45,17 @@ internal sealed partial class ApplicationRuntime
         lock (_requestOptionsGate) { _requestOptionsVersion++; _requestOptions = null; }
     }
 
+    /// <summary>
+    /// 0.6.2 (GST-8): makes the request store the "requests" section of GET /api/v1/guest/mine. Called from both places
+    /// that build one of the two services, with the report services as they are then, so the order in which they are
+    /// built does not matter; the store is added once.
+    /// </summary>
+    private void OwnRequests(ReportsV1Services? reports)
+    {
+        if (reports is null || _requests is not { } requests || reports.Own.Contains(requests)) return;
+        reports.Own.Add(requests);
+    }
+
     /// <summary>Called once, before the HTTP pipeline is built. Null in safe mode and in a host without the catalogue
     /// database (the routes answer 503). Without the import pipeline requests are still taken; approving answers 503.</summary>
     private RequestsV1Services? OpenRequests()
@@ -68,6 +79,7 @@ internal sealed partial class ApplicationRuntime
             catch (Exception error) when (error is not OutOfMemoryException) { _logs?.Record("Requests", "Approved requests could not be checked at start: " + Privacy.Text(error.Message)); }
         }
         _requests = requests;
+        OwnRequests(api.Reports); // "My requests and reports", when the report services were built first
         return new RequestsV1Services { Requests = requests, Refresh = RequestOptionsChanged };
     }
 }

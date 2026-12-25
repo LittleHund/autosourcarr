@@ -133,8 +133,12 @@ internal static class RequestsV1Endpoints
                 context.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(retry.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
                 return Problem(429, "Too many requests were sent from this guest; wait a few minutes.");
             }
-            var rows = await read().ConfigureAwait(false);
             var recheck = context.Items.TryGetValue(AccessControlMiddleware.RecheckItem, out var value) ? value as CredentialRecheck : null;
+            // 0.6.2 (review of f86ee4b): nothing of the body (up to 16 MiB of a backup) is read for a send that cannot be
+            // stored anyway: requests switched off, or a guest who no longer stands. Both are asked again with the write.
+            if (!requests.Requests.Options().Enabled) return Problem(409, new GuestRequestsOffException().Message);
+            if (!access.Accounts.WhileGuest(caller, caller.SessionEpoch, recheck?.PortalStands, () => { })) return Problem(403, Ended);
+            var rows = await read().ConfigureAwait(false);
             GuestSubmitResult? result = null;
             if (!access.Accounts.WhileGuest(caller, caller.SessionEpoch, recheck?.PortalStands, () => result = requests.Requests.Submit(requester, rows, origin)) || result is null)
                 return Problem(403, Ended);
@@ -149,7 +153,7 @@ internal static class RequestsV1Endpoints
             {
                 try
                 {
-                    var done = requests.Requests.Approve(batch, DecisionActor.Automatic, requester.Name, automatic: true);
+                    var done = requests.Requests.ApproveAutomatic(batch, requester);
                     foreach (var id in (done["ids"] as JsonArray ?? []).Select(node => node!.GetValue<long>())) approved.Add(id);
                 }
                 catch (Exception error) when (error is ImportUnavailableException or IOException or UnauthorizedAccessException) { break; }
@@ -216,10 +220,10 @@ internal static class RequestsV1Endpoints
                 }
                 if (data.Length == 0) throw new ApiProblem(400, "Backup file is empty");
                 ImportRuns.CheckedFilename(filename);
-                // Decoded here and then dropped: the file is not kept, only the titles that become requests.
-                var library = MihonBackupReader.Read(data);
-                if (library.Manga.Count > GuestRequests.MaxRowsPerSubmit)
-                    throw new ApiProblem(400, "This backup has more than " + GuestRequests.MaxRowsPerSubmit.ToString(CultureInfo.InvariantCulture) + " titles. Ask an admin to import it.");
+                // Cut down before it is decoded (GuestRequestBackup.Reduce): unpacked up to 24 MiB, refused at title 5,001
+                // while scanning, and only the fields a request keeps reach the decoder; chapters, history and tracking
+                // are never built. Then dropped: the file is not kept, only the titles that become requests.
+                var library = MihonBackupReader.Read(GuestRequestBackup.Reduce(data, GuestRequests.MaxRowsPerSubmit));
                 return library.Manga.Select(manga => manga.ToJson()).ToList();
             }))))
             .WithMetadata(ApiJson.BoundedUploadMetadata)
@@ -255,7 +259,7 @@ internal static class RequestsV1Endpoints
                 return Task.FromResult(Answer(answer));
             })))
             .WithName("listGuestRequests")
-            .WithSummary("0.6.2, for admins: the open guest requests (pending first, oldest first; at most 200), each with every requester (identity, name, requested_at), what the guest's file said (source_name, author, description), its import run once approved, counts per status, and rules: the request settings in force (GUEST_REQUESTS, GUEST_REQUEST_LIMIT, _LIMIT_DAYS, _LIMITS, _AUTO_APPROVE, _AUTO_APPROVE_UNLIMITED) and import_ready (false: MAIN_SUWAYOMI_URL is not set, so nothing can be approved).")
+            .WithSummary("0.6.2, for admins: the open guest requests (pending first, oldest first; at most 200), each with every requester (identity, name, requested_at), everything an approval hands to the import (title, author, artist, description, genre, publication_status; never a source or an address) and supplied_by (the identity whose row it is), its import run once approved, counts per status, and rules: the request settings in force (GUEST_REQUESTS, GUEST_REQUEST_LIMIT, _LIMIT_DAYS, _LIMITS, _AUTO_APPROVE, _AUTO_APPROVE_UNLIMITED) and import_ready (false: MAIN_SUWAYOMI_URL is not set, so nothing can be approved).")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status503ServiceUnavailable);
 
@@ -268,7 +272,7 @@ internal static class RequestsV1Endpoints
             })))
             .Accepts<JsonObject>("application/json")
             .WithName("pageGuestRequests")
-            .WithSummary("0.6.2, for admins: one page of guest requests ({status: open, pending, approved, completed or declined; limit up to 500; offset} in the body). Finished ones newest first.")
+            .WithSummary("0.6.2, for admins: one page of guest requests ({status: open, archived (completed and declined together), pending, approved, completed or declined; limit up to 500; offset} in the body). Finished ones newest first. archive says what is kept of them: the newest 2,000 finished requests of the last 180 days (open requests, and finished ones that still count toward a guest's limit, are never removed).")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest);
 

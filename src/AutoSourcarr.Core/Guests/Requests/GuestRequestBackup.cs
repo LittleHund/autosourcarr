@@ -8,28 +8,27 @@ namespace AutoSourcarr.Core.Guests.Requests;
 /// <summary>
 /// 0.6.2 (GST-3): the approved requests as a Mihon backup file, so that an approval goes through the one existing
 /// import path (<c>ImportRuns.AcceptUpload</c>: decode, run, rows, the automatic gate, the Imports review) and nothing
-/// of it is copied here. Only what the import reads is written: source id and name, the source's own address of the
-/// title, title, people, description, genres and status. Every row is a library entry (favorite), in the order given,
-/// so row n of the import is request n. The cover address of a guest's file is never written: the app must not fetch
-/// an address a guest chose.
+/// of it is copied here. Only the title, people, description, genres and status are written. Every row is a library
+/// entry (favorite), in the order given, so row n of the import is request n. Never written: the source id, the
+/// source's address of the title (the import accepts an exact source address without looking at the title, so a
+/// guest could pick any entry with it) and the cover address (the app must not fetch an address a guest chose).
+/// <see cref="Reduce"/> is the other direction: a guest's own backup cut down to those fields before it is decoded.
 /// </summary>
 public static class GuestRequestBackup
 {
     /// <summary>The fields of a request row (the keys of <c>BackupMangaItem.ToJson</c> the import uses).</summary>
-    public static readonly IReadOnlyList<string> RowKeys = ["source", "sourceName", "url", "title", "author", "artist", "description", "genre", "status"];
+    public static readonly IReadOnlyList<string> RowKeys = ["title", "author", "artist", "description", "genre", "status"];
 
     /// <summary>A gzip-compressed backup (the .tachibk container) with one manga per row.</summary>
     public static byte[] Write(IReadOnlyList<JsonObject> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
         using var body = new MemoryStream();
-        var names = new Dictionary<long, string>();
         foreach (var row in rows)
         {
             using var manga = new MemoryStream();
-            var source = Long(row, "source");
-            Varint(manga, 1, unchecked((ulong)source));
-            Bytes(manga, 2, Encoding.UTF8.GetBytes(Text(row, "url")));
+            // No source id and no address (fields 1 and 2), whatever the stored row holds: the import must find the
+            // entry by the title through its gate, never by a source address a guest named (hard rule 2).
             Bytes(manga, 3, Encoding.UTF8.GetBytes(Text(row, "title")));
             foreach (var (field, key) in new[] { (4, "artist"), (5, "author"), (6, "description") })
                 if (Text(row, key) is { Length: > 0 } value) Bytes(manga, field, Encoding.UTF8.GetBytes(value));
@@ -39,18 +38,105 @@ public static class GuestRequestBackup
             if (Long(row, "status") is > 0 and <= int.MaxValue and var status) Varint(manga, 8, (ulong)status);
             Varint(manga, 100, 1); // favorite: a request is a library entry
             Bytes(body, 1, manga.ToArray());
-            if (Text(row, "sourceName") is { Length: > 0 } sourceName) names.TryAdd(source, sourceName);
-        }
-        foreach (var (id, name) in names)
-        {
-            using var source = new MemoryStream();
-            Bytes(source, 1, Encoding.UTF8.GetBytes(name));
-            Varint(source, 2, unchecked((ulong)id));
-            Bytes(body, 101, source.ToArray());
         }
         using var output = new MemoryStream();
         using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true)) body.WriteTo(gzip);
         return output.ToArray();
+    }
+
+    /// <summary>A guest's backup may decode to this much (an admin's: 64 MiB) and hold this many titles.</summary>
+    public const int GuestDecodedBytes = 24 * 1024 * 1024, GuestTextBytes = 64 * 1024;
+
+    /// <summary>
+    /// 0.6.2 (review of f86ee4b): a guest's backup, cut down BEFORE it is decoded, so a small upload cannot become a large
+    /// allocation. The gzip is read up to <see cref="GuestDecodedBytes"/> and no further; the protobuf is walked without
+    /// building it; the scan stops with a refusal at title number <paramref name="maximumTitles"/> + 1; of each title
+    /// only the fields a request keeps are copied (title, people, description, genres, status, favorite), each text up
+    /// to <see cref="GuestTextBytes"/>. Chapters, history, tracking, categories, preferences, the source id, the
+    /// source address and the cover address are skipped where they stand. The answer is a plain protobuf backup that
+    /// the import's own reader (<c>MihonBackupReader.Read</c>) decodes. The admin import does not come through here.
+    /// </summary>
+    /// <exception cref="Imports.Backup.BackupDecodeException">Too large, too many titles, or not a readable backup.</exception>
+    public static byte[] Reduce(byte[] upload, int maximumTitles)
+    {
+        ArgumentNullException.ThrowIfNull(upload);
+        static Imports.Backup.BackupDecodeException Refuse(string message) => new(message);
+        if (upload.Length == 0) throw Refuse("Backup file is empty");
+        const string TooLarge = "This backup is too large to send as requests (more than 24 MiB when unpacked). Ask an admin to import it.";
+        if (upload.Length > GuestDecodedBytes) throw Refuse(TooLarge);
+        byte[] raw = upload; var length = upload.Length;
+        if (upload.Length >= 2 && upload[0] == 0x1f && upload[1] == 0x8b)
+        {
+            // Unpacked in steps into a buffer that grows with what is really there, and stopped at the limit.
+            using var unpacked = new MemoryStream();
+            try
+            {
+                using var gzip = new GZipStream(new MemoryStream(upload, writable: false), CompressionMode.Decompress);
+                var chunk = new byte[81920]; int read;
+                while ((read = gzip.Read(chunk, 0, chunk.Length)) > 0)
+                {
+                    if (unpacked.Length + read > GuestDecodedBytes) throw Refuse(TooLarge);
+                    unpacked.Write(chunk, 0, read);
+                }
+            }
+            catch (Exception error) when (error is InvalidDataException or IOException && error is not Imports.Backup.BackupDecodeException) { throw Refuse("Invalid gzip backup: " + error.Message); }
+            raw = unpacked.GetBuffer(); length = (int)unpacked.Length;
+        }
+        var data = raw.AsSpan(0, length);
+        var first = data.IndexOfAnyExcept(" \t\n\r"u8);
+        if (first >= 0 && data[first] is (byte)'{' or (byte)'[') throw Refuse("JSON backups are not supported by current Mihon backup format");
+        using var output = new MemoryStream();
+        var position = 0; var titles = 0;
+        while (position < data.Length)
+        {
+            if (!Field(data, ref position, out var field, out var wire, out var start, out var size)) throw Refuse("Backup could not be decoded as a Mihon/Tachiyomi protobuf backup");
+            if (field != 1 || wire != 2) continue; // categories, sources, preferences, extension stores: not needed
+            if (++titles > maximumTitles)
+                throw Refuse("This backup has more than " + maximumTitles.ToString(System.Globalization.CultureInfo.InvariantCulture) + " titles. Ask an admin to import it.");
+            using var manga = new MemoryStream();
+            var inner = data.Slice(start, size); var at = 0;
+            while (at < inner.Length)
+            {
+                var begin = at;
+                if (!Field(inner, ref at, out var number, out var kind, out _, out var bytes)) throw Refuse("Backup could not be decoded as a Mihon/Tachiyomi protobuf backup");
+                var kept = number is 3 or 4 or 5 or 6 or 7 ? kind == 2 && bytes <= GuestTextBytes : number is 8 or 100 && kind == 0;
+                if (kept) manga.Write(inner[begin..at]);
+            }
+            Bytes(output, 1, manga.ToArray());
+        }
+        if (titles == 0) throw Refuse("No manga entries were found in the backup");
+        return output.ToArray();
+    }
+
+    /// <summary>Steps over one protobuf field: its number and wire type, and for a length-delimited one where its bytes are. False: not readable.</summary>
+    private static bool Field(ReadOnlySpan<byte> data, ref int position, out ulong field, out int wire, out int start, out int size)
+    {
+        field = 0; wire = 0; start = 0; size = 0;
+        if (!TryVarint(data, ref position, out var key)) return false;
+        field = key >> 3; wire = (int)(key & 7);
+        switch (wire)
+        {
+            case 0: return TryVarint(data, ref position, out _);
+            case 1: position += 8; return position <= data.Length;
+            case 5: position += 4; return position <= data.Length;
+            case 2:
+                if (!TryVarint(data, ref position, out var count) || count > (ulong)(data.Length - position)) return false;
+                start = position; size = (int)count; position += size;
+                return true;
+            default: return false;
+        }
+    }
+
+    private static bool TryVarint(ReadOnlySpan<byte> data, ref int position, out ulong value)
+    {
+        value = 0;
+        for (var shift = 0; shift < 64 && position < data.Length; shift += 7)
+        {
+            var current = data[position++];
+            value |= (ulong)(current & 0x7f) << shift;
+            if ((current & 0x80) == 0) return true;
+        }
+        return false;
     }
 
     private static string Text(JsonObject row, string key) => row[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : "";

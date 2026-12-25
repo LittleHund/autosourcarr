@@ -118,8 +118,10 @@ services:
       # GUEST_REQUESTS: "true"               # default true; false = guests only read
       # GUEST_REQUEST_LIMIT: "20"            # titles one guest may request per GUEST_REQUEST_LIMIT_DAYS (0 = no limit)
       # GUEST_REQUEST_LIMIT_DAYS: "7"        # 1 to 365
-      # GUEST_REQUEST_LIMITS: "sam=50, group:family=10"   # other limits per user or portal group (0 = no limit); default empty
-      # GUEST_REQUEST_AUTO_APPROVE: "sam, group:family"   # their requests skip the admin queue; default empty (nobody)
+      # A guest is named by its identity (guest:<invite id>, account:<id>, authelia:<portal user>; shown in the Guests and
+      # Requests lists) or a portal group (group:<name>). Plain names are refused: an invite and a portal user can share one.
+      # GUEST_REQUEST_LIMITS: "authelia:sam=50, group:family=10"   # other limits per guest or portal group (0 = no limit); default empty
+      # GUEST_REQUEST_AUTO_APPROVE: "authelia:sam, group:family"   # their requests skip the admin queue; default empty (nobody)
       # GUEST_REQUEST_AUTO_APPROVE_UNLIMITED: "true"      # default true: auto-approved guests have no limit
       # Update notice (0.5.4): say how the image is named above, so the notice shows only your update step.
       # UPDATE_IMAGE_TAG: pinned               # pinned = a version such as :0.5.4 (change the tag); latest = :latest (restart)

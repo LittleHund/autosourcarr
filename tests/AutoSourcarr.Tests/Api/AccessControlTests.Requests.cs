@@ -34,8 +34,14 @@ public static partial class AccessControlTests
         suite.Add("guest requests: the 21st title in a week is refused with the default limit, parallel submits cannot pass it, the window moves, and exempt users, groups and auto-approved guests are not limited", RequestsLimit);
         suite.Add("guest requests: a declined request stays declined for the same guest and title without a new request, another guest may ask, and an admin can take the decline back", RequestsDeclined);
         suite.Add("guest requests: a source that does not answer never declines or completes a request, a skipped row declines it, and a run cleared from the history can be approved again", RequestsFollowTheImport);
-        suite.Add("guest requests: the settings name guests by name, identity or portal group, unreadable values give nobody more, and the approval file reads back as the same rows without a cover address", RequestsOptionsAndFile);
+        suite.Add("guest requests: the settings name guests by identity or portal group and never by a name (a colliding name grants nothing), unreadable values give nobody more, and the approval file reads back as the same rows without a source, an address or a cover address", RequestsOptionsAndFile);
         suite.Add("guest requests: requests travel in a backup's catalogue copy, and neither a catalogue reset nor a full reset clears them", RequestsBackupAndReset);
+        suite.Add("guest requests: a row supplied by a guest who is not auto-approved is never approved automatically; an auto-approved guest who joins replaces it with its own row first", RequestsPayloadOwner);
+        suite.Add("guest requests: a source id or source address in a guest's backup cannot pick an entry; the request is matched by its title through the gate or waits", RequestsNoSourceAddress);
+        suite.Add("guest requests: a guest's backup is cut down before it is decoded: too many titles and too much unpacked data are refused, chapters are skipped, source and addresses dropped", RequestsBackupReduced);
+        suite.Add("guest requests: my requests and reports: open and archived pages with a cursor, only the guest's own, nothing that names another guest", RequestsOwnItems);
+        suite.Add("guest requests: finished requests are bounded to the newest 2,000 of 180 days; open ones and ones that still count toward a limit stay; a declined title can be asked again only after its row is gone", RequestsPruned);
+        suite.Add("guest request routes: GET /guest/mine answers reports and requests of the caller only, pages each section, and the admin list has the archive", () => RequestsMineRoute().GetAwaiter().GetResult());
         suite.Add("guest request routes: a guest sends titles and a backup and reads only its own requests; admins see all with their requesters; keys, the admin token and other guests are refused where they should be", () => RequestRoutes().GetAwaiter().GetResult());
         suite.Add("guest request routes: a request that waits while the invite is revoked or GUEST_ACCESS is switched off stores nothing (asked again with the write), and GUEST_REQUESTS off refuses guests", () => RequestHeldWrites().GetAwaiter().GetResult());
         suite.Add("guest request routes: a guest of the sign-in portal is limited by its group, and only an admin (never a script key) changes the request rules", () => RequestExternalAndRules().GetAwaiter().GetResult());
@@ -167,7 +173,7 @@ public static partial class AccessControlTests
 
         // What is kept of a guest's row: the fields the import reads, never the cover address of the guest's file.
         var raw = rig.Database.Read(DatabaseFile.Catalog, c => c.QueryAs<string>("SELECT raw_json FROM guest_requests ORDER BY id"));
-        Check.True(raw.All(text => !text.Contains("thumbnail", StringComparison.OrdinalIgnoreCase)) && raw[0].Contains("\"sourceName\":\"Harborlight (EN)\"", StringComparison.Ordinal), raw[0]);
+        Check.True(raw.All(text => !text.Contains("thumbnail", StringComparison.OrdinalIgnoreCase)) && raw.All(text => !text.Contains("\"url\"", StringComparison.Ordinal) && !text.Contains("\"source", StringComparison.Ordinal)) && raw[0].Contains("\"author\":\"Mirela Tov\"", StringComparison.Ordinal), raw[0]);
         Check.True(GuestRequests.Clean(new JsonObject { ["title"] = "A\u0007B\r\nC", ["thumbnailUrl"] = "http://10.0.0.1/x", ["description"] = new string('d', 9000) }) is { } clean
             && clean["title"]!.GetValue<string>() == "AB C" && !clean.ContainsKey("thumbnailUrl") && clean["description"]!.GetValue<string>().Length == 4000, "a row is cleaned and bounded");
         // Hard rule 2: a guest's row cannot carry what the import treats as evidence or as "already in the library": only the listed fields are kept.
@@ -185,6 +191,9 @@ public static partial class AccessControlTests
     private static void RequestsApprove()
     {
         using var rig = new RequestRig();
+        // The catalogue knows both works; the import finds them by title and creator (a guest's row has no source address).
+        MatchingFixtures.Entry(rig.Database, "Lantern Keeper of the Ninth Harbor", "Mirela Tov");
+        MatchingFixtures.Entry(rig.Database, "The Clockwork Orchard (Colored)", "Ansel Brightwater");
         var sam = rig.Requests.Submit(Sam, BackupRows(), "backup");
         // Kim types the same title in another spelling: one request, two requesters; nothing new for the admin to decide.
         var kim = rig.Requests.Submit(Kim, [Wanted("lantern keeper of the ninth harbor")]);
@@ -238,7 +247,7 @@ public static partial class AccessControlTests
     private static void RequestsAutoApprove()
     {
         using var rig = new RequestRig();
-        rig.Options = GuestRequestOptions.From(new Dictionary<string, string?> { ["GUEST_REQUEST_AUTO_APPROVE"] = "sam" });
+        rig.Options = GuestRequestOptions.From(new Dictionary<string, string?> { ["GUEST_REQUEST_AUTO_APPROVE"] = Sam.Key });
         var couriers = MatchingFixtures.Entry(rig.Database, "Salt Road Couriers", "Ines Varga");
         MatchingFixtures.Entry(rig.Database, "Glass Harbor Chronicle", "Tomas Reed");
         MatchingFixtures.Entry(rig.Database, "Ember Atlas", "Noor Halden", colorMode: "monochrome");
@@ -253,7 +262,7 @@ public static partial class AccessControlTests
         Check.Equal(4, sent.AutoApprove.Count);
         Check.True(sent.Limit == 0, "auto-approved guests are exempt from the limit by default");
         Check.True(rig.Notices.Count == 0, "no \"waiting for you\" message for requests that skip the queue");
-        var approved = rig.Requests.Approve(sent.AutoApprove, DecisionActor.Automatic, Sam.Name, automatic: true);
+        var approved = rig.Requests.ApproveAutomatic(sent.AutoApprove, Sam);
         Check.Equal(4, approved["approved"]!.GetValue<int>());
         rig.Settle();
 
@@ -317,7 +326,7 @@ public static partial class AccessControlTests
         // Exempt: a user with limit 0, a portal group with its own limit, and an auto-approved guest (unless switched off).
         rig.Now += 30 * 86400;
         var ana = new GuestRequester("authelia:ana", "Ana", ["users", "Family"]);
-        rig.Options = GuestRequestOptions.From(new Dictionary<string, string?> { ["GUEST_REQUEST_LIMIT"] = "2", ["GUEST_REQUEST_LIMITS"] = "kim=0, group:family=3", ["GUEST_REQUEST_AUTO_APPROVE"] = "lee" });
+        rig.Options = GuestRequestOptions.From(new Dictionary<string, string?> { ["GUEST_REQUEST_LIMIT"] = "2", ["GUEST_REQUEST_LIMITS"] = "guest:invite-kim=0, group:family=3", ["GUEST_REQUEST_AUTO_APPROVE"] = "guest:invite-lee" });
         Check.True(States(requests.Submit(Kim, Titles("Exempt", 30))).All(state => state == "requested"), "a user with limit 0 is not limited");
         Check.Equal("requested,requested,requested,over-limit", string.Join(',', States(requests.Submit(ana, Titles("Group", 4)))));
         Check.Equal("requested,requested,over-limit", string.Join(',', States(requests.Submit(Sam, Titles("General", 3)))));
@@ -362,7 +371,7 @@ public static partial class AccessControlTests
         var mine = rig.Requests.Mine(Sam)["requests"]!.AsArray().Single()!.AsObject();
         Check.True(mine["status"]!.GetValue<string>() == "declined" && mine["note"]!.GetValue<string>() == "Not  on any source we use", mine.ToJsonString());
         // Even an auto-approved guest does not get a declined title back into the import.
-        rig.Options = GuestRequestOptions.From(new Dictionary<string, string?> { ["GUEST_REQUEST_AUTO_APPROVE"] = "sam" });
+        rig.Options = GuestRequestOptions.From(new Dictionary<string, string?> { ["GUEST_REQUEST_AUTO_APPROVE"] = Sam.Key });
         Check.True(rig.Requests.Submit(Sam, [Wanted("Ember Atlas")]) is { AutoApprove.Count: 0 } stays && States(stays).Single() == "declined");
         rig.Options = GuestRequestOptions.Default;
 
@@ -410,6 +419,7 @@ public static partial class AccessControlTests
         Check.Equal(1, rig.Requests.Sync(importId));
         Check.True(rig.Request(ids[1]) is { } cleared && cleared.Text("status") == GuestRequests.Approved && cleared.Text("detail") == GuestRequests.DetailCleared);
         rig.Sources.TimesOut = false;
+        MatchingFixtures.Entry(rig.Database, "The Clockwork Orchard (Colored)", "Ansel Brightwater");
         var again = rig.Requests.Approve(ids, Admin, "owner");
         Check.True(again["approved"]!.GetValue<int>() == 1 && again["not_pending"]!.AsArray().Single()!.GetValue<long>() == ids[0], again.ToJsonString());
         rig.Settle();
@@ -433,12 +443,15 @@ public static partial class AccessControlTests
         Check.Equal(6, GuestRequestOptions.Keys.Count);
         foreach (var key in GuestRequestOptions.Keys) Check.True(AutoSourcarrSettings.Definitions.Any(definition => definition.Key == key) && SettingsSchema.ByKey.ContainsKey(key) && !SettingsSchema.OwnerOnly.Contains(key), key + " is a setting with an environment variable");
         // Values that cannot be read give nobody more than the defaults.
-        var broken = Read(("GUEST_REQUEST_LIMIT", "-5"), ("GUEST_REQUEST_LIMIT_DAYS", "0"), ("GUEST_REQUEST_LIMITS", "sam, kim=many, =4, group:=3, lee=7"), ("GUEST_REQUESTS", "maybe"));
-        Check.True(broken is { Limit: 20, LimitDays: 7, Enabled: true } && broken.Limits.Count == 1 && broken.Limits["lee"] == 7, "unreadable entries are ignored");
+        var broken = Read(("GUEST_REQUEST_LIMIT", "-5"), ("GUEST_REQUEST_LIMIT_DAYS", "0"), ("GUEST_REQUEST_LIMITS", "guest:a, guest:b=many, =4, group:=3, lee=7, guest:=9, guest:lee=7"), ("GUEST_REQUESTS", "maybe"), ("GUEST_REQUEST_AUTO_APPROVE", "lee, group:, authelia:"));
+        Check.True(broken is { Limit: 20, LimitDays: 7, Enabled: true } && broken.Limits.Count == 1 && broken.Limits["guest:lee"] == 7 && broken.AutoApprove.Count == 0, "unreadable entries and plain names are ignored");
 
-        var options = Read(("GUEST_REQUEST_LIMITS", "Sam's Tablet=50, group:Family=10, group:vip=0, account:7=5"), ("GUEST_REQUEST_AUTO_APPROVE", " SAM'S TABLET , group:trusted, authelia:ana, guest:abc"));
-        var tablet = new GuestRequester("guest:xyz", "sam's tablet", []);
-        Check.True(options.AutoApproved(tablet) && options.LimitFor(tablet) == 0, "named by the name shown, without case");
+        var options = Read(("GUEST_REQUEST_LIMITS", "Guest:XYZ=50, group:Family=10, group:vip=0, account:7=5, Pat=900"), ("GUEST_REQUEST_AUTO_APPROVE", " GUEST:xyz , group:trusted, authelia:ana, guest:abc, Pat, Sam's Tablet"));
+        var tablet = new GuestRequester("guest:xyz", "Sam's Tablet", []);
+        Check.True(options.AutoApproved(tablet) && options.LimitFor(tablet) == 0, "named by the identity, without case");
+        // A name grants nothing, whoever carries it: the invite labelled like a portal user is not that user (and the other way round).
+        Check.True(!options.AutoApproved(new GuestRequester("guest:other", "Sam's Tablet", [])) && !options.AutoApproved(new GuestRequester("guest:p", "Pat", [])) && !options.AutoApproved(new GuestRequester("authelia:pat", "Pat", []))
+            && options.LimitFor(new GuestRequester("guest:p", "Pat", [])) == 20 && !options.AutoApproved(new GuestRequester("guest:ana", "Ana", [])) && !options.AutoApproved(new GuestRequester("account:ana", "ana", [])), "a colliding name grants nothing");
         Check.True(options.LimitFor(new GuestRequester("authelia:pat", "Pat", ["FAMILY"])) == 10 && options.LimitFor(new GuestRequester("authelia:pat", "Pat", ["family", "VIP"])) == 0, "a group; the most generous of several");
         Check.True(options.LimitFor(new GuestRequester("authelia:pat", "Pat", [])) == 20 && !options.AutoApproved(new GuestRequester("authelia:pat", "Pat", ["family"])), "everyone else: the general limit, no auto-approval");
         Check.True(options.AutoApproved(new GuestRequester("authelia:ana", "Ana Maria", [])) && options.AutoApproved(new GuestRequester("guest:abc", "Someone", [])) && options.AutoApproved(new GuestRequester("authelia:x", "X", ["Trusted"])), "by identity and by group");
@@ -450,8 +463,9 @@ public static partial class AccessControlTests
         // What the settings page refuses.
         Check.True(GuestRequestOptions.NumberProblem("GUEST_REQUEST_LIMIT", -1) is not null && GuestRequestOptions.NumberProblem("GUEST_REQUEST_LIMIT", 0) is null && GuestRequestOptions.NumberProblem("GUEST_REQUEST_LIMIT_DAYS", 0) is not null
             && GuestRequestOptions.NumberProblem("GUEST_REQUEST_LIMIT_DAYS", 366) is not null && GuestRequestOptions.NumberProblem("OTHER", -1) is null);
-        Check.True(GuestRequestOptions.TextProblem("GUEST_REQUEST_LIMITS", "sam=5, kim") is { } problem && problem.Contains("kim", StringComparison.Ordinal) && GuestRequestOptions.TextProblem("GUEST_REQUEST_LIMITS", "sam=5,group:family=0") is null
-            && GuestRequestOptions.TextProblem("GUEST_REQUEST_AUTO_APPROVE", "sam, group:") is not null && GuestRequestOptions.TextProblem("GUEST_REQUEST_AUTO_APPROVE", "") is null && GuestRequestOptions.TextProblem("OTHER", "x") is null);
+        Check.True(GuestRequestOptions.TextProblem("GUEST_REQUEST_LIMITS", "guest:sam=5, kim") is { } problem && problem.Contains("kim", StringComparison.Ordinal) && GuestRequestOptions.TextProblem("GUEST_REQUEST_LIMITS", "authelia:sam=5,group:family=0") is null
+            && GuestRequestOptions.TextProblem("GUEST_REQUEST_LIMITS", "sam=5") is not null && GuestRequestOptions.TextProblem("GUEST_REQUEST_AUTO_APPROVE", "sam") is { } plain && plain.Contains("plain name", StringComparison.Ordinal)
+            && GuestRequestOptions.TextProblem("GUEST_REQUEST_AUTO_APPROVE", "guest:sam, group:") is not null && GuestRequestOptions.TextProblem("GUEST_REQUEST_AUTO_APPROVE", "guest:a, account:b, authelia:c, group:d") is null && GuestRequestOptions.TextProblem("GUEST_REQUEST_AUTO_APPROVE", "") is null && GuestRequestOptions.TextProblem("OTHER", "x") is null);
 
         // The file an approval hands to the import reads back, through the import's own reader, as the same rows in order.
         var rows = BackupRows().Where(row => row["favorite"]!.GetValue<bool>()).Select(row => GuestRequests.Clean(row)!).Append(GuestRequests.Clean(Wanted("Typed Title Ünïcode", "An Author"))!).ToList();
@@ -460,12 +474,12 @@ public static partial class AccessControlTests
         for (var index = 0; index < rows.Count; index++)
         {
             var manga = back.Manga[index].ToJson();
-            foreach (var key in new[] { "source", "sourceName", "url", "title", "author", "description", "status" })
+            foreach (var key in new[] { "title", "author", "description", "status" })
                 Check.True((rows[index][key]?.ToJsonString() ?? "\"\"") == (manga[key]?.ToJsonString() is { } text && text != "null" ? text : "\"\""), index + " " + key + ": " + rows[index][key]?.ToJsonString() + " / " + manga[key]?.ToJsonString());
             Check.Equal(rows[index]["genre"]!.ToJsonString(), manga["genre"]!.ToJsonString());
             Check.True(manga["thumbnailUrl"] is null, "no cover address");
         }
-        Check.Equal(long.Parse(RequestQuill, System.Globalization.CultureInfo.InvariantCulture), back.Manga[1].Source);
+        Check.True(back.Manga.All(manga => manga.Source == 0 && manga.Url.Length == 0 && manga.SourceName.Length == 0), "no source and no address in the file an approval imports");
     }
 
     private static void RequestsBackupAndReset()
@@ -496,6 +510,227 @@ public static partial class AccessControlTests
         rig.Database.Write(DatabaseFile.Catalog, c => c.Execute("DELETE FROM entries"));
         Check.True(rig.Requests.Mine(Sam)["requests"]!.AsArray().Select(row => row!.AsObject()).Single(row => row["id"]!.GetValue<long>() == done)["entry_id"] is null, "no link to an entry that is gone");
         Check.Equal("requested", States(rig.Requests.Submit(Kim, [Wanted("Glass Harbor Chronicle")])).Single());
+    }
+
+    private static void RequestsPayloadOwner()
+    {
+        using var rig = new RequestRig();
+        rig.Options = GuestRequestOptions.From(new Dictionary<string, string?> { ["GUEST_REQUEST_AUTO_APPROVE"] = Sam.Key });
+        var atlas = MatchingFixtures.Entry(rig.Database, "Ember Atlas", "Noor Halden");
+        // Kim (not auto-approved) asks first. Her row claims a creator of her own choosing.
+        var kim = rig.Requests.Submit(Kim, [new JsonObject { ["title"] = "Ember Atlas", ["author"] = "Somebody Else", ["description"] = "Kim's words" }]);
+        var id = kim.Outcomes.Single().RequestId!.Value;
+        Check.True(kim.AutoApprove.Count == 0 && rig.Request(id).Text("payload_by") == Kim.Key, "the row is Kim's");
+        // No automatic approval takes Kim's row: not in Kim's name, not in Sam's, not through the old call.
+        Check.Equal(0, rig.Requests.ApproveAutomatic([id], Kim)["approved"]!.GetValue<int>());
+        Check.Equal(0, rig.Requests.ApproveAutomatic([id], Sam)["approved"]!.GetValue<int>());
+        Check.Throws<ArgumentException>(() => rig.Requests.Approve([id], DecisionActor.Automatic, "Sam", automatic: true));
+        // Nor does a guest who only says it is somebody (the settings in force decide), or a row from before the column existed.
+        Check.Equal(0, rig.Requests.ApproveAutomatic([id], new GuestRequester("guest:other", "Sam", []))["approved"]!.GetValue<int>());
+        rig.Settle();
+        Check.True(rig.Request(id).Text("status") == GuestRequests.Pending && rig.Count("SELECT COUNT(*) FROM import_runs") == 0 && rig.Library.Adds == 0, "Kim's request still waits for an admin; nothing ran");
+
+        // Sam (auto-approved) joins with a row of his own: it replaces Kim's in the same write, and that is what is imported.
+        var sam = rig.Requests.Submit(Sam, [new JsonObject { ["title"] = "EMBER ATLAS", ["author"] = "Noor Halden" }]);
+        Check.True(States(sam).Single() == "joined" && sam.AutoApprove.Single() == id, "joined and to be approved");
+        var row = rig.Request(id);
+        Check.True(row.Text("payload_by") == Sam.Key && row.Text("title") == "EMBER ATLAS" && !row.Text("raw_json").Contains("Somebody Else", StringComparison.Ordinal) && !row.Text("raw_json").Contains("Kim's words", StringComparison.Ordinal), row.Text("raw_json"));
+        Check.Equal(1, rig.Requests.ApproveAutomatic(sam.AutoApprove, Sam)["approved"]!.GetValue<int>());
+        rig.Settle();
+        Check.True(rig.Request(id) is { } done && done.Text("status") == GuestRequests.Completed && done.Integer("entry_id") == atlas && done.Flag("auto_approved"), rig.Request(id).Text("status") + " " + rig.Request(id).Text("detail"));
+        Check.Equal("Kim,Sam", string.Join(',', rig.Requests.List("completed")["requests"]![0]!["requesters"]!.AsArray().Select(node => node!["name"]!.GetValue<string>())));
+
+        // A stored row without a supplier (made before the column) is never approved automatically; an admin approves it as always.
+        var old = rig.Requests.Submit(Sam, [Wanted("Salt Road Couriers")]).Outcomes.Single().RequestId!.Value;
+        rig.Database.Write(DatabaseFile.Catalog, c => c.Execute("UPDATE guest_requests SET payload_by='' WHERE id=$id", ("$id", old)));
+        Check.Equal(0, rig.Requests.ApproveAutomatic([old], Sam)["approved"]!.GetValue<int>());
+        // Sam taken off the list between his send and the approval: nothing is approved.
+        var late = rig.Requests.Submit(Sam, [Wanted("Glass Harbor Chronicle")]);
+        rig.Options = GuestRequestOptions.Default;
+        Check.Equal(0, rig.Requests.ApproveAutomatic(late.AutoApprove, Sam)["approved"]!.GetValue<int>());
+        Check.Equal(1, rig.Requests.Approve([old], Admin, "owner")["approved"]!.GetValue<int>());
+        // The admin list shows whose row a request holds and everything the approval hands to the import.
+        var listed = rig.Requests.List()["requests"]!.AsArray().Select(node => node!.AsObject()).Single(item => item["id"]!.GetValue<long>() == late.Outcomes[0].RequestId);
+        Check.True(listed["supplied_by"]!.GetValue<string>() == Sam.Key && GuestRequestBackup.RowKeys.All(key => key is "title" or "status" ? true : listed.ContainsKey(key)) && listed.ContainsKey("publication_status") && !listed.ContainsKey("source_name"), listed.ToJsonString());
+    }
+
+    private static void RequestsNoSourceAddress()
+    {
+        using var rig = new RequestRig();
+        // An entry with a record on the Harborlight source at a known address.
+        var victim = MatchingFixtures.Entry(rig.Database, "The Quiet Archivist", "Lena Voss");
+        rig.Database.Write(DatabaseFile.Catalog, c => c.Execute("""
+            INSERT INTO source_matches(entry_id,source_id,source_manga_id,source_manga_url,source_title,author,match_type,last_checked)
+            VALUES($entry,$source,777,'/series/quiet-archivist','The Quiet Archivist','Lena Voss','auto','2026-01-01')
+            """, ("$entry", victim), ("$source", RequestHarbor)));
+        // The import's exact-address shortcut is real: an ADMIN's own backup row with that address resolves the entry whatever its title says.
+        var admins = rig.Runs.AcceptUpload(Shortcut(), "admin.tachibk", null, Admin)["import_id"]!.GetValue<string>();
+        rig.Settle();
+        Check.True(rig.Runs.Items(admins)["items"]![0]!["entry_id"]!.GetValue<long>() == victim, "the shortcut the guest rows must not reach");
+        rig.Library.Added.Clear();
+
+        // A guest's backup row with the same source and address under another title: neither is kept, so nothing is picked.
+        var forged = new JsonObject { ["title"] = "Something Else Entirely", ["source"] = long.Parse(RequestHarbor, System.Globalization.CultureInfo.InvariantCulture), ["sourceName"] = "Harborlight (EN)", ["url"] = "/series/quiet-archivist", ["favorite"] = true };
+        rig.Options = GuestRequestOptions.From(new Dictionary<string, string?> { ["GUEST_REQUEST_AUTO_APPROVE"] = Sam.Key });
+        var sent = rig.Requests.Submit(Sam, [forged], "backup");
+        var id = sent.Outcomes.Single().RequestId!.Value;
+        Check.True(!rig.Request(id).Text("raw_json").Contains("quiet-archivist", StringComparison.Ordinal) && !rig.Request(id).Text("raw_json").Contains("9101", StringComparison.Ordinal), rig.Request(id).Text("raw_json"));
+        var run = rig.Requests.ApproveAutomatic(sent.AutoApprove, Sam)["import_id"]!.GetValue<string>();
+        rig.Settle();
+        var item = rig.Runs.Items(run)["items"]![0]!.AsObject();
+        Check.True(item["state"]!.GetValue<string>() == "unresolved" && item["entry_id"] is null && item["source_url"]!.GetValue<string>().Length == 0, item["state"] + " " + item["reason"]);
+        Check.True(rig.Library.Added.Count == 0 && rig.Request(id).Text("status") == GuestRequests.Approved && rig.Request(id)["entry_id"] is null, "the entry was not picked by the address; the request waits for an admin");
+        // Even a row stored by an earlier build with the address in it is cleaned on the way to the import.
+        var legacy = rig.Requests.Submit(Kim, [Wanted("Another Name")]).Outcomes.Single().RequestId!.Value;
+        rig.Database.Write(DatabaseFile.Catalog, c => c.Execute("UPDATE guest_requests SET raw_json=$raw WHERE id=$id", ("$raw", forged.ToJsonString()), ("$id", legacy)));
+        var second = rig.Requests.Approve([legacy], Admin, "owner")["import_id"]!.GetValue<string>();
+        rig.Settle();
+        Check.True(rig.Runs.Items(second)["items"]![0]!["entry_id"] is null && rig.Library.Added.Count == 0, "cleaned again at approval");
+
+        static byte[] Shortcut()
+        {
+            // field 1 manga { 1 source, 2 url, 3 title }, as Mihon writes it.
+            using var manga = new MemoryStream();
+            manga.Write([0x08, 0x8d, 0x47]); // source 9101
+            var url = Encoding.UTF8.GetBytes("/series/quiet-archivist"); manga.Write([0x12, (byte)url.Length]); manga.Write(url);
+            var title = Encoding.UTF8.GetBytes("Something Else Entirely"); manga.Write([0x1a, (byte)title.Length]); manga.Write(title);
+            using var body = new MemoryStream();
+            body.Write([0x0a, (byte)manga.Length]); manga.WriteTo(body);
+            return body.ToArray();
+        }
+    }
+
+    private static void RequestsBackupReduced()
+    {
+        var sample = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "backups", "mihon-0.21.tachibk"));
+        var whole = MihonBackupReader.Read(sample);
+        var reduced = MihonBackupReader.Read(GuestRequestBackup.Reduce(sample, 5000));
+        // The same titles, people and library flags; no chapters, tracking, source or address reach the decoder.
+        Check.Equal(string.Join('|', whole.Manga.Select(manga => manga.Title + "/" + manga.Author + "/" + manga.Favorite + "/" + string.Join(',', manga.Genre))),
+            string.Join('|', reduced.Manga.Select(manga => manga.Title + "/" + manga.Author + "/" + manga.Favorite + "/" + string.Join(',', manga.Genre))));
+        Check.True(whole.Manga[0].Chapters == 2 && whole.Manga[0].Source != 0 && whole.Manga[0].Url.Length > 0, "the sample carries chapters, a source and an address");
+        Check.True(reduced.Manga.All(manga => manga.Chapters == 0 && manga.Tracking == 0 && manga.Source == 0 && manga.Url.Length == 0 && manga.ThumbnailUrl is null && manga.SourceName.Length == 0) && reduced.Sources.Count == 0, "all skipped");
+        foreach (var file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Fixtures", "backups")).Where(path => path.EndsWith(".tachibk", StringComparison.Ordinal) || path.EndsWith(".gz", StringComparison.Ordinal)))
+            Check.Equal(MihonBackupReader.Read(File.ReadAllBytes(file)).Manga.Count, MihonBackupReader.Read(GuestRequestBackup.Reduce(File.ReadAllBytes(file), 5000)).Manga.Count);
+
+        // Too many titles: refused while scanning, at the first title over the count.
+        var six = GuestRequestBackup.Write(Enumerable.Range(1, 6).Select(index => Wanted("Title " + index)).ToList());
+        Check.True(Check.Throws<BackupDecodeException>(() => GuestRequestBackup.Reduce(six, 5)).Message.Contains("more than 5 titles", StringComparison.Ordinal));
+        Check.Equal(6, MihonBackupReader.Read(GuestRequestBackup.Reduce(six, 6)).Manga.Count);
+        // A small upload that unpacks to more than the guest limit: refused while unpacking (the admin reader would take it).
+        var bomb = GuestRequestBackup.Write([new JsonObject { ["title"] = "Big", ["description"] = new string('a', GuestRequestBackup.GuestDecodedBytes + 10) }]);
+        Check.True(bomb.Length < 1024 * 1024, "the upload itself is small: " + bomb.Length);
+        Check.True(Check.Throws<BackupDecodeException>(() => GuestRequestBackup.Reduce(bomb, 5000)).Message.Contains("too large", StringComparison.Ordinal));
+        Check.Equal(1, MihonBackupReader.Read(bomb).Manga.Count);
+        // One oversized text inside the limit is left out, the title stays.
+        var wide = MihonBackupReader.Read(GuestRequestBackup.Reduce(GuestRequestBackup.Write([new JsonObject { ["title"] = "Wide", ["description"] = new string('b', GuestRequestBackup.GuestTextBytes + 1) }]), 10));
+        Check.True(wide.Manga.Single() is { Title: "Wide", Description: null }, "a text over 64 KiB is skipped");
+        // What is not a backup is refused in plain words.
+        Check.Throws<BackupDecodeException>(() => GuestRequestBackup.Reduce([], 10));
+        Check.Throws<BackupDecodeException>(() => GuestRequestBackup.Reduce(Encoding.UTF8.GetBytes(" {\"backupManga\":[]}"), 10));
+        Check.Throws<BackupDecodeException>(() => GuestRequestBackup.Reduce([0x1f, 0x8b, 0x08, 0x00, 0x01, 0x02], 10));
+        Check.Throws<BackupDecodeException>(() => GuestRequestBackup.Reduce([0x0a, 0x7f, 0x01], 10));
+        Check.Throws<BackupDecodeException>(() => GuestRequestBackup.Reduce([0x12, 0x02, 0x0a, 0x00], 10));
+    }
+
+    private static void RequestsOwnItems()
+    {
+        using var rig = new RequestRig();
+        IGuestOwnItems source = rig.Requests;
+        Check.Equal("requests", source.Name);
+        // Sam asks for seven titles at different times; Kim joins one and has one of her own.
+        var ids = new List<long>();
+        for (var index = 1; index <= 7; index++) { rig.Now += 10; ids.Add(rig.Requests.Submit(Sam, [Wanted("Title " + index)]).Outcomes.Single().RequestId!.Value); }
+        rig.Requests.Submit(Kim, [Wanted("Title 3"), Wanted("Kim's Own")]);
+        var entry = MatchingFixtures.Entry(rig.Database, "Title 1");
+        rig.Requests.Decline([ids[1]], "owner", "not this one");
+        rig.Database.Write(DatabaseFile.Catalog, c => c.Execute("UPDATE guest_requests SET status='completed',entry_id=$entry,completed_at=$now WHERE id=$id", ("$entry", entry), ("$now", rig.Now), ("$id", ids[0])));
+        rig.Database.Write(DatabaseFile.Catalog, c => c.Execute("UPDATE guest_requests SET status='approved',detail=$detail WHERE id=$id", ("$detail", GuestRequests.DetailReview), ("$id", ids[2])));
+
+        // Open: pending and approved, newest first, paged with the cursor.
+        var first = source.Mine(Sam.Key, archived: false, 2, "");
+        Check.True(Items(first).Count == 2 && first["has_more"]!.GetValue<bool>() && Items(first)[0]!["title"]!.GetValue<string>() == "Title 7", first.ToJsonString());
+        var titles = new List<string>(); var cursor = ""; var pages = 0;
+        do
+        {
+            var page = source.Mine(Sam.Key, false, 2, cursor);
+            titles.AddRange(Items(page).Select(item => item!["title"]!.GetValue<string>()));
+            cursor = page["next_cursor"]?.GetValue<string>() ?? ""; pages++;
+        } while (cursor.Length > 0);
+        Check.True(pages == 3 && string.Join(',', titles) == "Title 7,Title 6,Title 5,Title 4,Title 3", string.Join(',', titles));
+        var approved = Items(source.Mine(Sam.Key, false, 50, "")).Single(item => item!["id"]!.GetValue<long>() == ids[2])!.AsObject();
+        Check.Equal("entry_id,finished,id,progress,reply,sent,status,title,type", string.Join(',', approved.Select(pair => pair.Key).Order(StringComparer.Ordinal)));
+        Check.True(approved["type"]!.GetValue<string>() == "request" && approved["status"]!.GetValue<string>() == "approved" && approved["progress"]!.GetValue<string>() == GuestRequests.DetailReview && approved["finished"] is null, approved.ToJsonString());
+        // Archived: completed and declined, with the entry and the admin's reply.
+        var archive = Items(source.Mine(Sam.Key, archived: true, 50, "")).Select(item => item!.AsObject()).ToArray();
+        Check.Equal("declined,completed", string.Join(',', archive.Select(item => item["status"]!.GetValue<string>())));
+        Check.True(archive[0]["reply"]!.GetValue<string>() == "not this one" && archive[0]["entry_id"] is null && archive[1]["entry_id"]!.GetValue<long>() == entry && archive[1]["finished"]!.GetValue<long>() == rig.Now, archive[1].ToJsonString());
+        // Only the own: Kim sees her two, nothing of Sam, and no name or count of anybody; a stranger sees nothing.
+        var kim = source.Mine(Kim.Key, false, 50, "");
+        Check.Equal("Kim's Own,Title 3", string.Join(',', Items(kim).Select(item => item!["title"]!.GetValue<string>()).Order(StringComparer.Ordinal)));
+        var everything = kim.ToJsonString() + source.Mine(Sam.Key, false, 50, "").ToJsonString() + source.Mine(Sam.Key, true, 50, "").ToJsonString();
+        Check.True(!everything.Contains("Sam", StringComparison.Ordinal) && !everything.Contains("Kim\"", StringComparison.Ordinal) && !everything.Contains("owner", StringComparison.Ordinal) && !everything.Contains("requesters", StringComparison.Ordinal) && !everything.Contains("guest:", StringComparison.Ordinal), "no name, no identity, no count, no admin");
+        Check.Equal(0, Items(source.Mine("guest:nobody", false, 50, "")).Count);
+        Check.Equal(0, Items(source.Mine(Kim.Key, true, 50, "")).Count);
+        // Bounds and bad cursors.
+        Check.Equal(5, Items(source.Mine(Sam.Key, false, 5000, "")).Count);
+        foreach (var bad in new[] { "abc", "5", "0-1", "5-0", "-1-2", new string('9', 50) }) Check.Throws<ArgumentException>(() => source.Mine(Sam.Key, false, 2, bad));
+        // The detailed view is unchanged (it is the one that says how many others asked).
+        Check.Equal(1L, rig.Requests.Mine(Sam)["requests"]!.AsArray().Single(item => item!["id"]!.GetValue<long>() == ids[2])!["other_requesters"]!.GetValue<long>());
+    }
+
+    private static void RequestsPruned()
+    {
+        using var rig = new RequestRig();
+        var requests = new GuestRequests(rig.Database, null, () => DateTimeOffset.FromUnixTimeSeconds(rig.Now)) { Options = () => rig.Options };
+        Check.True(GuestRequests.ArchiveItems == 2000 && GuestRequests.ArchiveDays == 180, "the bounds of the report archive");
+        long Rows() => rig.Count("SELECT COUNT(*) FROM guest_requests");
+        var declined = requests.Submit(Sam, [Wanted("Declined Long Ago")]).Outcomes.Single().RequestId!.Value;
+        var open = requests.Submit(Sam, [Wanted("Still Waiting")]).Outcomes.Single().RequestId!.Value;
+        requests.Decline([declined], "owner", "no");
+        // Inside the limit window (7 days) a finished request counts toward the limit and stays, whatever its age rule says.
+        rig.Now += 6 * 86400;
+        Check.True(requests.Prune() == 0 && Rows() == 2, "nothing to remove yet");
+        // 179 days after it was declined: still there, and still declined for Sam.
+        rig.Now += 173 * 86400;
+        Check.True(requests.Prune() == 0 && States(requests.Submit(Sam, [Wanted("Declined Long Ago")])).Single() == "declined", "kept for 180 days");
+        // Past 180 days: the declined request and its requester row are removed; the open one stays, however old.
+        rig.Now += 2 * 86400;
+        Check.Equal(1, requests.Prune());
+        Check.True(Rows() == 1 && rig.Request(open).Text("status") == GuestRequests.Pending && rig.Count("SELECT COUNT(*) FROM guest_request_requesters") == 1, "open requests are never removed");
+        rig.Now += 400 * 86400;
+        Check.True(requests.Prune() == 0 && Rows() == 1, "an open request of over a year ago is still there");
+        // What "archived away" means: the title can be asked for again, by the same guest; an admin decides again.
+        Check.Equal("requested", States(requests.Submit(Sam, [Wanted("Declined Long Ago")])).Single());
+
+        // The count bound: more than 2,000 finished requests. The oldest finished ones go, but never one that still counts toward a limit.
+        rig.Database.Write(DatabaseFile.Catalog, c =>
+        {
+            for (var index = 1; index <= GuestRequests.ArchiveItems + 50; index++)
+            {
+                c.Execute("INSERT INTO guest_requests(title_key,title,status,origin,raw_json,payload_by,created_at,updated_at,decided_at) VALUES($key,$key,'declined','title','{}','guest:bulk',$at,$at,$at)",
+                    ("$key", "bulk " + index), ("$at", rig.Now - 30 * 86400 + index));
+                c.Execute("INSERT INTO guest_request_requesters(request_id,requester_key,requester_name,requested_at,counted) VALUES(last_insert_rowid(),'guest:bulk','Bulk',$at,1)", ("$at", rig.Now - 30 * 86400 + index));
+            }
+            return 0;
+        });
+        var recent = requests.Submit(Kim, [Wanted("Recently Declined")]).Outcomes.Single().RequestId!.Value;
+        // Made the oldest finished one on purpose: its requester row is inside the limit window, so it must stay.
+        rig.Database.Write(DatabaseFile.Catalog, c => c.Execute("UPDATE guest_requests SET status='declined',decided_at=$at WHERE id=$id", ("$at", rig.Now - 100 * 86400), ("$id", recent)));
+        var before = requests.Allowance(Kim)["used"]!.GetValue<long>();
+        Check.Equal(50, requests.Prune());
+        Check.Equal(GuestRequests.ArchiveItems, (int)rig.Count("SELECT COUNT(*) FROM guest_requests WHERE status='declined' AND title_key LIKE 'bulk %'"));
+        Check.Equal(0L, rig.Count("SELECT COUNT(*) FROM guest_requests WHERE title_key IN ('bulk 1','bulk 50')"));
+        Check.Equal(0L, rig.Count("SELECT COUNT(*) FROM guest_request_requesters WHERE request_id NOT IN (SELECT id FROM guest_requests)"));
+        Check.True(rig.Request(recent).Text("status") == GuestRequests.Declined && requests.Allowance(Kim)["used"]!.GetValue<long>() == before && States(requests.Submit(Kim, [Wanted("Recently Declined")])).Single() == "declined",
+            "a finished request that counts toward a limit is kept, so pruning never gives back requests");
+        // Finishing a request prunes by itself (Decline here; the import's completion does the same), and the admin list has the archive.
+        rig.Now += 8 * 86400;
+        requests.Decline([open], "owner", "");
+        Check.True(rig.Count("SELECT COUNT(*) FROM guest_requests WHERE status IN ('completed','declined')") == GuestRequests.ArchiveItems, "bounded after a decline: " + rig.Count("SELECT COUNT(*) FROM guest_requests WHERE status IN ('completed','declined')"));
+        var archive = requests.List("archived", 3);
+        Check.True(archive["status"]!.GetValue<string>() == "archived" && archive["has_more"]!.GetValue<bool>() && archive["archive"]!["items"]!.GetValue<int>() == 2000 && archive["archive"]!["days"]!.GetValue<int>() == 180
+            && archive["requests"]!.AsArray().All(item => item!["status"]!.GetValue<string>() is "declined" or "completed"), archive["archive"]!.ToJsonString());
     }
 
     // ---- routes ---------------------------------------------------------------------------------------------------------
@@ -545,7 +780,7 @@ public static partial class AccessControlTests
         }
         Check.True(runs.ListRuns()["runs"]!.AsArray().Count == 0 && !Directory.Exists(Path.Combine(temp.Path, "data", "imports")), "a guest's send starts no import and keeps no file");
         var stored = app.Runtime.Database.Read(DatabaseFile.Catalog, c => c.QueryAs<string>("SELECT raw_json FROM guest_requests WHERE title='Ember Atlas'")).Single();
-        Check.True(!stored.Contains("10.0.0.1", StringComparison.Ordinal) && stored.Contains("\"url\":\"\"", StringComparison.Ordinal) && stored.Contains("\"source\":0", StringComparison.Ordinal), "a typed title carries no address or source of the guest's choosing: " + stored);
+        Check.True(!stored.Contains("10.0.0.1", StringComparison.Ordinal) && !stored.Contains("\"url\"", StringComparison.Ordinal) && !stored.Contains("\"source", StringComparison.Ordinal), "a typed title carries no address or source of the guest's choosing: " + stored);
 
         // Each guest reads its own requests only.
         var samList = await sam.GetStringAsync("/api/v1/guest/requests");
@@ -612,6 +847,107 @@ public static partial class AccessControlTests
         var log = app.Runtime.Access.Log;
         Check.True(log.Snapshot("guest-request-sent")["items"]!.AsArray().Any(row => row!["user"]!.GetValue<string>() == "Sam" && row["detail"]!.GetValue<string>() == "2 title(s) requested from a backup"), log.Snapshot("guest-request-sent").ToJsonString());
         Check.True(log.Snapshot("guest-request-decided")["items"]!.AsArray().Select(row => row!["detail"]!.GetValue<string>()).Order(StringComparer.Ordinal).SequenceEqual(["declined 1 request(s)", "reopened 1 request(s)"]), log.Snapshot("guest-request-decided").ToJsonString());
+    }
+
+    private static async Task RequestsMineRoute()
+    {
+        using var temp = new Sandbox();
+        await using var app = await Start(temp.Path, Settings(temp.Path) with { GuestAccess = "invite" });
+        var accounts = app.Runtime.Access!.Accounts;
+        accounts.CreateOwner("owner", "owner-password");
+        var (samToken, samInvite, _) = await Join(app, "Sam");
+        var (kimToken, _, _) = await Join(app, "Kim");
+        using var sam = app.Client(Site(GuestCookie(samToken)));
+        using var kim = app.Client(Site(GuestCookie(kimToken)));
+        using var admin = app.Client(Site(("X-Admin-Token", "configured-admin-token")));
+        var database = app.Runtime.Database;
+        // The request store is one of the sources of "My requests and reports", once, whatever was built first.
+        Check.Equal("reports,requests", string.Join(',', app.Runtime.ReportsForTests!.Own.Select(source => source.Name)));
+
+        // Sam: five requests and one report. Kim: one request of her own, one joined, one report.
+        Check.Equal(HttpStatusCode.Created, (await sam.PostAsync("/api/v1/guest/requests", Json(new() { ["titles"] = new JsonArray("Wish 1", "Wish 2", "Wish 3", "Wish 4", "Wish 5") }))).StatusCode);
+        Check.Equal(HttpStatusCode.Created, (await kim.PostAsync("/api/v1/guest/requests", Json(new() { ["titles"] = new JsonArray("Wish 2", "Kim's Wish") }))).StatusCode);
+        var entry = ReportEntry(database, "Reported Story", ("2001", 900));
+        Check.Equal(HttpStatusCode.Created, (await sam.PostAsync("/api/v1/guest/reports", Json(new() { ["entry_id"] = entry, ["note"] = "words of sam" }))).StatusCode);
+        Check.True((await kim.PostAsync("/api/v1/guest/reports", Json(new() { ["entry_id"] = entry, ["note"] = "words of kim" }))).IsSuccessStatusCode, "kim reports the same entry");
+        // An admin declines one of Sam's with a reply; another is finished by its import (set here: this host has no main library).
+        var all = (await admin.GetFromJsonAsync<JsonObject>("/api/v1/requests"))!["requests"]!.AsArray().Select(node => node!.AsObject()).ToArray();
+        long Id(string title) => all.Single(row => row["title"]!.GetValue<string>() == title)["id"]!.GetValue<long>();
+        Check.Equal(HttpStatusCode.OK, (await admin.PostAsync("/api/v1/requests/decline", Json(new() { ["ids"] = new JsonArray(Id("Wish 1")), ["note"] = "reply to sam" }))).StatusCode);
+        database.Write(DatabaseFile.Catalog, c => c.Execute("UPDATE guest_requests SET status='completed',entry_id=$entry,completed_at=1800000000 WHERE id=$id", ("$entry", entry), ("$id", Id("Wish 5"))));
+
+        // Both sections in one answer, the caller's own items only.
+        var mine = (await sam.GetFromJsonAsync<JsonObject>("/api/v1/guest/mine"))!;
+        var sections = mine["sections"]!.AsObject();
+        Check.Equal("reports,requests", string.Join(',', sections.Select(pair => pair.Key)));
+        Check.Equal("Wish 2,Wish 3,Wish 4", string.Join(',', Items(sections["requests"]!.AsObject()).Select(item => item!["title"]!.GetValue<string>()).Order(StringComparer.Ordinal)));
+        Check.True(Items(sections["reports"]!.AsObject()).Single()!["note"]!.GetValue<string>() == "words of sam" && Items(sections["requests"]!.AsObject()).All(item => item!["type"]!.GetValue<string>() == "request" && item["status"]!.GetValue<string>() == "pending" && item["sent"]!.GetValue<long>() > 0), mine.ToJsonString());
+        Check.True(mine["limits"]!["requests"]!["used"]!.GetValue<long>() == 5 && mine["limits"]!["requests"]!["limit"]!.GetValue<int>() == 20 && mine["limits"]!["reports_per_day"]!.GetValue<int>() > 0, mine["limits"]!.ToJsonString());
+        var text = mine.ToJsonString() + await sam.GetStringAsync("/api/v1/guest/mine?archived=true");
+        Check.True(!text.Contains("Kim", StringComparison.Ordinal) && !text.Contains("words of kim", StringComparison.Ordinal) && !text.Contains("guest:", StringComparison.Ordinal) && !text.Contains("admin-token", StringComparison.Ordinal) && !text.Contains("requesters", StringComparison.Ordinal),
+            "nothing that names another guest or the admin: " + text);
+        // The archive: the declined one with the admin's reply and the completed one with its entry.
+        var archived = Items((await sam.GetFromJsonAsync<JsonObject>("/api/v1/guest/mine?archived=true&only=requests"))!["sections"]!["requests"]!.AsObject()).Select(item => item!.AsObject()).ToArray();
+        Check.Equal("completed,declined", string.Join(',', archived.Select(item => item["status"]!.GetValue<string>()).Order(StringComparer.Ordinal)));
+        Check.True(archived.Single(item => item["status"]!.GetValue<string>() == "declined")["reply"]!.GetValue<string>() == "reply to sam"
+            && archived.Single(item => item["status"]!.GetValue<string>() == "completed")["entry_id"]!.GetValue<long>() == entry, archived[0].ToJsonString());
+        // Paging one section with its cursor: every open request once.
+        var seen = new List<string>(); var cursor = "";
+        for (var round = 0; round < 5; round++)
+        {
+            var page = (await sam.GetFromJsonAsync<JsonObject>("/api/v1/guest/mine?only=requests&limit=2" + (cursor.Length > 0 ? "&cursor=" + cursor : "")))!;
+            Check.Equal("requests", string.Join(',', page["sections"]!.AsObject().Select(pair => pair.Key)));
+            var section = page["sections"]!["requests"]!.AsObject();
+            seen.AddRange(Items(section).Select(item => item!["title"]!.GetValue<string>()));
+            if (!section["has_more"]!.GetValue<bool>()) break;
+            cursor = section["next_cursor"]!.GetValue<string>();
+        }
+        Check.Equal("Wish 2,Wish 3,Wish 4", string.Join(',', seen.Order(StringComparer.Ordinal)));
+        Check.Equal(HttpStatusCode.BadRequest, (await sam.GetAsync("/api/v1/guest/mine?only=requests&cursor=abc")).StatusCode);
+        Check.Equal(HttpStatusCode.BadRequest, (await sam.GetAsync("/api/v1/guest/mine?only=requests&cursor=7")).StatusCode); // a report cursor is not a request cursor
+        // Kim: her two requests and her report; nothing of Sam's, also when she names him.
+        foreach (var path in new[] { "/api/v1/guest/mine", "/api/v1/guest/mine?identity=guest:" + samInvite })
+        {
+            var hers = (await kim.GetFromJsonAsync<JsonObject>(path))!;
+            Check.Equal("Kim's Wish,Wish 2", string.Join(',', Items(hers["sections"]!["requests"]!.AsObject()).Select(item => item!["title"]!.GetValue<string>()).Order(StringComparer.Ordinal)));
+            Check.True(!hers.ToJsonString().Contains("Sam", StringComparison.Ordinal) && !hers.ToJsonString().Contains("Wish 3", StringComparison.Ordinal) && hers["limits"]!["requests"]!["used"]!.GetValue<long>() == 2, hers.ToJsonString());
+        }
+        // The same reach as GET /guest/requests: an admin has no items (empty sections), keys and anonymous callers are refused.
+        var asAdmin = (await admin.GetFromJsonAsync<JsonObject>("/api/v1/guest/mine"))!;
+        Check.True(Items(asAdmin["sections"]!["requests"]!.AsObject()).Count == 0 && asAdmin["limits"] is null, asAdmin.ToJsonString());
+        var (_, scriptViewer) = accounts.CreateKey("Viewer", "script", Role.Guest);
+        using (var keyed = app.Client(Site(("X-Api-Key", scriptViewer))))
+            Check.True((await keyed.GetAsync("/api/v1/guest/mine?only=requests")).StatusCode == HttpStatusCode.Forbidden && (await keyed.GetAsync("/api/v1/guest/requests")).StatusCode == HttpStatusCode.Forbidden);
+        using (var anonymous = app.Client(Site()))
+            Check.True((await anonymous.GetAsync("/api/v1/guest/mine?only=requests")).StatusCode == HttpStatusCode.Unauthorized && (await anonymous.GetAsync("/api/v1/guest/requests")).StatusCode == HttpStatusCode.Unauthorized);
+        // A revoked guest reads neither.
+        Check.Equal(HttpStatusCode.OK, (await admin.DeleteAsync("/api/v1/guests/invites/" + samInvite)).StatusCode);
+        Check.True((await sam.GetAsync("/api/v1/guest/mine")).StatusCode == HttpStatusCode.Unauthorized && (await sam.GetAsync("/api/v1/guest/requests")).StatusCode == HttpStatusCode.Unauthorized);
+
+        // The admins' archive: finished requests together, with what is kept of them.
+        var archive = await Sent(await admin.PostAsync("/api/v1/requests/list", Json(new() { ["status"] = "archived" })), HttpStatusCode.OK);
+        Check.True(archive["requests"]!.AsArray().Count == 2 && archive["archive"]!["items"]!.GetValue<int>() == 2000 && archive["archive"]!["days"]!.GetValue<int>() == 180, archive.ToJsonString());
+
+        // A guest's backup is cut down before it is decoded: one over the count is refused and nothing is stored.
+        long Stored() => database.Read(DatabaseFile.Catalog, c => Convert.ToInt64(c.Scalar("SELECT COUNT(*) FROM guest_requests"), System.Globalization.CultureInfo.InvariantCulture));
+        var before = Stored();
+        async Task<HttpResponseMessage> Upload(byte[] file)
+        {
+            var content = new ByteArrayContent(file);
+            content.Headers.Add("X-Filename", "library.tachibk");
+            return await kim.PostAsync("/api/v1/guest/requests/mihon-backup", content);
+        }
+        var many = await Upload(GuestRequestBackup.Write(Enumerable.Range(1, GuestRequests.MaxRowsPerSubmit + 1).Select(index => Wanted("Bulk " + index)).ToList()));
+        Check.True(many.StatusCode == HttpStatusCode.BadRequest && (await many.Content.ReadAsStringAsync()).Contains("more than 5000 titles", StringComparison.Ordinal), (int)many.StatusCode + "");
+        var bomb = await Upload(GuestRequestBackup.Write([new JsonObject { ["title"] = "Big", ["description"] = new string('a', GuestRequestBackup.GuestDecodedBytes + 10) }]));
+        Check.True(bomb.StatusCode == HttpStatusCode.BadRequest && (await bomb.Content.ReadAsStringAsync()).Contains("too large", StringComparison.Ordinal), (int)bomb.StatusCode + "");
+        Check.Equal(before, Stored());
+        // With GUEST_REQUESTS off the answer is 409 whatever the body is: it is not looked at.
+        var revision = (await admin.GetFromJsonAsync<JsonObject>("/api/v1/settings"))!["revision"]!.GetValue<string>();
+        Check.Equal(HttpStatusCode.OK, (await admin.PutAsync("/api/v1/settings", Json(new() { ["revision"] = revision, ["values"] = new JsonObject { ["GUEST_REQUESTS"] = false } }))).StatusCode);
+        Check.Equal(HttpStatusCode.Conflict, (await Upload(Encoding.UTF8.GetBytes("not a backup at all"))).StatusCode);
+        Check.Equal(HttpStatusCode.Conflict, (await kim.PostAsync("/api/v1/guest/requests", new StringContent("{not json", Encoding.UTF8, "application/json"))).StatusCode);
+        Check.Equal(before, Stored());
     }
 
     /// <summary>A request body that is sent only when the test says so (a slow upload).</summary>
@@ -708,10 +1044,13 @@ public static partial class AccessControlTests
 
         // The request rules are set by admins: a script key with admin rights reads the requests but does not change the rules.
         Check.Equal(HttpStatusCode.OK, (await script.GetAsync("/api/v1/requests")).StatusCode);
-        foreach (var (key, value) in new (string, JsonNode)[] { ("GUEST_REQUEST_AUTO_APPROVE", "pat"), ("GUEST_REQUEST_LIMIT", 500), ("GUEST_REQUEST_LIMITS", "pat=0"), ("GUEST_REQUESTS", false), ("GUEST_REQUEST_LIMIT_DAYS", 1), ("GUEST_REQUEST_AUTO_APPROVE_UNLIMITED", false) })
+        foreach (var (key, value) in new (string, JsonNode)[] { ("GUEST_REQUEST_AUTO_APPROVE", "authelia:pat"), ("GUEST_REQUEST_LIMIT", 500), ("GUEST_REQUEST_LIMITS", "authelia:pat=0"), ("GUEST_REQUESTS", false), ("GUEST_REQUEST_LIMIT_DAYS", 1), ("GUEST_REQUEST_AUTO_APPROVE_UNLIMITED", false) })
             Check.Equal(HttpStatusCode.Forbidden, (await Save(script, new JsonObject { [key] = value.DeepClone() })).StatusCode);
         // What cannot be understood is refused, not silently ignored.
         Check.Equal(HttpStatusCode.BadRequest, (await Save(boss, new JsonObject { ["GUEST_REQUEST_LIMITS"] = "family" })).StatusCode);
+        // A plain name is refused at save: "pat" could be the portal user, an invite labelled Pat or an account.
+        Check.Equal(HttpStatusCode.BadRequest, (await Save(boss, new JsonObject { ["GUEST_REQUEST_AUTO_APPROVE"] = "pat" })).StatusCode);
+        Check.Equal(HttpStatusCode.BadRequest, (await Save(boss, new JsonObject { ["GUEST_REQUEST_LIMITS"] = "pat=500" })).StatusCode);
         Check.Equal(HttpStatusCode.BadRequest, (await Save(boss, new JsonObject { ["GUEST_REQUEST_LIMIT_DAYS"] = 0 })).StatusCode);
         Check.Equal(HttpStatusCode.OK, (await Save(boss, new JsonObject { ["GUEST_REQUEST_LIMITS"] = "group:family=1, group:vip=0" })).StatusCode);
         var rules = (await boss.GetFromJsonAsync<JsonObject>("/api/v1/requests"))!["rules"]!.AsObject();

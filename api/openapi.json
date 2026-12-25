@@ -4881,7 +4881,7 @@
     "/api/v1/guest/mine": {
       "get": {
         "operationId": "listMyGuestItems",
-        "summary": "0.6.2, for guests: \u0022My requests and reports\u0022. sections.reports = {items, next_cursor, has_more}: the caller\u0027s own reports, newest first, the open ones or with archived=true the finished ones. An item has type, id, kind (chapter or entry), status (pending, fixed, declined), sent, entry {id, title}, chapter {id, label}, the caller\u0027s own note, finished, outcome and the admin\u0027s reply (plain text). Never another guest\u0027s items, names or counts. limit (default 50, at most 100); to continue one section pass only=\u003Csection\u003E and cursor=\u003Cits next_cursor\u003E. limits says how many reports a day are allowed and how many were sent in the last 24 hours. There is no live stream for guests: read it again to see a status change.",
+        "summary": "0.6.2, for guests: \u0022My requests and reports\u0022. sections.reports = {items, next_cursor, has_more}: the caller\u0027s own reports, newest first, the open ones or with archived=true the finished ones. An item has type, id, kind (chapter or entry), status (pending, fixed, declined), sent, entry {id, title}, chapter {id, label}, the caller\u0027s own note, finished, outcome and the admin\u0027s reply (plain text). sections.requests has the same shape: the caller\u0027s own requests (GST-3), open = pending or approved, archived = completed or declined; an item has type, id, status, sent, title, finished, the admin\u0027s reply to a decline, progress while approved and entry_id once the title is in the library. Never another guest\u0027s items, names or counts. limit (default 50, at most 100); to continue one section pass only=\u003Csection\u003E (reports or requests) and cursor=\u003Cits next_cursor\u003E. limits says how many reports a day are allowed and how many were sent in the last 24 hours, and limits.requests what is left of the request limit (as GET /guest/requests answers it). There is no live stream for guests: read it again to see a status change.",
         "responses": {
           "200": {
             "description": "Success",
@@ -10372,7 +10372,7 @@
     "/api/v1/requests": {
       "get": {
         "operationId": "listGuestRequests",
-        "summary": "0.6.2, for admins: the open guest requests (pending first, oldest first; at most 200), each with every requester (identity, name, requested_at), what the guest\u0027s file said (source_name, author, description), its import run once approved, counts per status, and rules: the request settings in force (GUEST_REQUESTS, GUEST_REQUEST_LIMIT, _LIMIT_DAYS, _LIMITS, _AUTO_APPROVE, _AUTO_APPROVE_UNLIMITED) and import_ready (false: MAIN_SUWAYOMI_URL is not set, so nothing can be approved).",
+        "summary": "0.6.2, for admins: the open guest requests (pending first, oldest first; at most 200), each with every requester (identity, name, requested_at), everything an approval hands to the import (title, author, artist, description, genre, publication_status; never a source or an address) and supplied_by (the identity whose row it is), its import run once approved, counts per status, and rules: the request settings in force (GUEST_REQUESTS, GUEST_REQUEST_LIMIT, _LIMIT_DAYS, _LIMITS, _AUTO_APPROVE, _AUTO_APPROVE_UNLIMITED) and import_ready (false: MAIN_SUWAYOMI_URL is not set, so nothing can be approved).",
         "responses": {
           "200": {
             "description": "Success",
@@ -10505,7 +10505,7 @@
     "/api/v1/requests/list": {
       "post": {
         "operationId": "pageGuestRequests",
-        "summary": "0.6.2, for admins: one page of guest requests ({status: open, pending, approved, completed or declined; limit up to 500; offset} in the body). Finished ones newest first.",
+        "summary": "0.6.2, for admins: one page of guest requests ({status: open, archived (completed and declined together), pending, approved, completed or declined; limit up to 500; offset} in the body). Finished ones newest first. archive says what is kept of them: the newest 2,000 finished requests of the last 180 days (open requests, and finished ones that still count toward a guest\u0027s limit, are never removed).",
         "requestBody": {
           "required": true,
           "content": {

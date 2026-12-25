@@ -108,11 +108,15 @@ or Tachiyomi backup. That only stores requests; nothing is searched or imported 
 (it then runs as a normal backup import with that admin as its actor) or declines it. Several guests asking for the
 same title share one request, and a declined title is not queued again for the same guest. `GUEST_REQUEST_LIMIT`
 (default 20) titles per `GUEST_REQUEST_LIMIT_DAYS` (default 7) per guest; `GUEST_REQUEST_LIMITS` sets other limits
-per user or group (`sam=50, group:family=10`, 0 = no limit); `GUEST_REQUEST_AUTO_APPROVE` names guests whose requests
+per guest identity or group (`authelia:sam=50, group:family=10`, 0 = no limit; identities are shown in the Guests
+and Requests lists, plain names are refused); `GUEST_REQUEST_AUTO_APPROVE` names guests whose requests
 skip the queue (the import still accepts a title only by its own automatic rules, never below the 0.94 title floor;
 the rest waits for an admin under Imports); `GUEST_REQUEST_AUTO_APPROVE_UNLIMITED` (default on) frees them from the
 limit; `GUEST_REQUESTS=false` switches requests off. Admins change these (not a script key), in Settings or as
 Compose variables. Requests are part of a backup (they are in the catalogue database) and are kept over a reset.
+A guest's request carries the title, people, description and genres only (never a source or an address from the
+guest's file); guests follow their requests under "My requests and reports" (`/api/v1/guest/mine`); finished requests
+are kept like finished reports, the newest 2,000 of the last 180 days, and open ones are never removed.
 The owner can also hand ownership to an admin on the same page (**Hand over ownership**): that admin confirms with
 their own password within 15 minutes, then they are the owner and the old owner is an admin. With external sign-in
 the owner is the account named in `AUTH_OWNER_EXTERNAL_USER` instead.

@@ -42,7 +42,7 @@ public sealed record GuestSubmitResult(IReadOnlyList<GuestRequestOutcome> Outcom
 /// </list>
 /// Nothing here writes a subscription, a match or an import decision itself (hard rule 1).
 /// </summary>
-public sealed class GuestRequests
+public sealed class GuestRequests : IGuestOwnItems
 {
     public const string Pending = "pending", Approved = "approved", Completed = "completed", Declined = "declined";
     public static readonly IReadOnlyList<string> Statuses = [Pending, Approved, Completed, Declined];
@@ -52,6 +52,11 @@ public sealed class GuestRequests
     public const int MaxOpen = 10_000;
     /// <summary>Requests one approval hands to one import run.</summary>
     public const int MaxBatch = 500;
+    /// <summary>0.6.2 (GST-8): finished (completed or declined) requests that are kept: the newest <see cref="ArchiveItems"/>
+    /// of the last <see cref="ArchiveDays"/> days, as for reports. See <see cref="Prune"/> for what is never removed.</summary>
+    public const int ArchiveItems = 2000, ArchiveDays = 180;
+    /// <summary>The largest page of <see cref="Mine(string, bool, int, string)"/>.</summary>
+    public const int MaxPage = 100;
     public const string DetailQueued = "Approved; the import is queued.", DetailRunning = "Approved; the import is working on it.",
         DetailReview = "Approved; it was not matched automatically, so an admin decides under Imports.",
         DetailCleared = "Approved, but its import run was cleared from the history before it finished; an admin can approve it again.",
@@ -108,11 +113,9 @@ public sealed class GuestRequests
         }
         var title = Text(row["title"], 300).ReplaceLineEndings(" ");
         if (title.Length == 0 || TextMatcher.NormalizeTitle(title).Length == 0) return null;
-        var source = row["source"] is JsonValue id && id.GetValueKind() == JsonValueKind.Number && id.TryGetValue<long>(out var number) ? number : 0;
         var genres = (row["genre"] as JsonArray ?? []).Select(genre => Text(genre, 100).ReplaceLineEndings(" ")).Where(genre => genre.Length > 0).Take(50).ToArray();
         return new JsonObject
         {
-            ["source"] = source, ["sourceName"] = Text(row["sourceName"], 200).ReplaceLineEndings(" "), ["url"] = Text(row["url"], 2000).ReplaceLineEndings(""),
             ["title"] = title, ["author"] = Text(row["author"], 300).ReplaceLineEndings(" "), ["artist"] = Text(row["artist"], 300).ReplaceLineEndings(" "),
             ["description"] = Text(row["description"], 4000), ["genre"] = new JsonArray(genres.Select(genre => (JsonNode?)JsonValue.Create(genre)).ToArray()),
             ["status"] = row["status"] is JsonValue status && status.GetValueKind() == JsonValueKind.Number && status.TryGetValue<int>(out var state) && state > 0 ? state : 0,
@@ -184,12 +187,20 @@ public sealed class GuestRequests
                         Join(c, active.Integer("id"), requester.Key, name, now, counted: true);
                         used++;
                         outcomes.Add(new(title, "joined", active.Integer("id"), Status: active.Text("status")));
-                        if (automatic && active.Text("status") == Pending) approve.Add(active.Integer("id"));
+                        if (automatic && active.Text("status") == Pending)
+                        {
+                            // The pending request holds the row of the guest who asked first, who is not trusted with an
+                            // automatic approval. What is approved automatically is the auto-approved guest's own row:
+                            // it replaces the stored one in this write (same normalized title), and is named as its supplier.
+                            c.Execute("UPDATE guest_requests SET title=$title,raw_json=$raw,payload_by=$who,updated_at=$now WHERE id=$id AND status='pending'",
+                                ("$title", title), ("$raw", row.ToJsonString()), ("$who", requester.Key), ("$now", now), ("$id", active.Integer("id")));
+                            approve.Add(active.Integer("id"));
+                        }
                         continue;
                     }
                     if (open >= MaxOpen) { outcomes.Add(new(title, "queue-full")); continue; }
-                    c.Execute("INSERT INTO guest_requests(title_key,title,status,origin,raw_json,created_at,updated_at) VALUES($key,$title,'pending',$origin,$raw,$now,$now)",
-                        ("$key", key), ("$title", title), ("$origin", origin == "backup" ? "backup" : "title"), ("$raw", row.ToJsonString()), ("$now", now));
+                    c.Execute("INSERT INTO guest_requests(title_key,title,status,origin,raw_json,payload_by,created_at,updated_at) VALUES($key,$title,'pending',$origin,$raw,$who,$now,$now)",
+                        ("$key", key), ("$title", title), ("$origin", origin == "backup" ? "backup" : "title"), ("$raw", row.ToJsonString()), ("$who", requester.Key), ("$now", now));
                     var id = Number(c.Scalar("SELECT last_insert_rowid()"));
                     Join(c, id, requester.Key, name, now, counted: true);
                     used++; open++;
@@ -232,6 +243,93 @@ public sealed class GuestRequests
 
     // ---- reads ----------------------------------------------------------------------------------------------------------
 
+    /// <summary>The section of "My requests and reports" (GET /api/v1/guest/mine) these items are answered in.</summary>
+    public string Name => "requests";
+
+    private const string BadCursor = "The page cursor is not valid; start again from the first page.";
+
+    /// <summary>The cursor of <see cref="Mine(string, bool, int, string)"/>: "asked-id" of the last item of the page before.</summary>
+    private static (long At, long Id) After(string cursor)
+    {
+        if (cursor.Length == 0) return (0, 0);
+        var parts = cursor.Split('-');
+        return cursor.Length <= 40 && parts.Length == 2 && long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var at) && at > 0
+            && long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0 ? (at, id) : throw new ArgumentException(BadCursor, nameof(cursor));
+    }
+
+    /// <summary>
+    /// GST-8: one page of the requests <paramref name="identity"/> sent, newest first: the open ones (pending or
+    /// approved), or with <paramref name="archived"/> the finished ones (completed or declined). An item has type
+    /// "request", id, status, sent, the title, finished, the admin's reply to a decline, progress while approved and the
+    /// entry once it is in the library; never who else asked or how many did, never which admin decided, never another
+    /// guest's request. The same rows and the same rule as the guest's own list (<see cref="Mine(GuestRequester)"/>,
+    /// the detailed view that also says how many others asked): only rows whose requester is this identity.
+    /// </summary>
+    /// <exception cref="ArgumentException">The cursor is not one of this source's.</exception>
+    public JsonObject Mine(string identity, bool archived, int limit, string cursor)
+    {
+        ArgumentNullException.ThrowIfNull(identity); ArgumentNullException.ThrowIfNull(cursor);
+        limit = Math.Clamp(limit, 1, MaxPage);
+        var (at, last) = After(cursor);
+        var rows = Read(c => c.Query("""
+            SELECT r.id,r.title,r.status,r.note,r.detail,r.completed_at,r.decided_at,q.requested_at,
+              (SELECT e.id FROM entries e WHERE e.id=r.entry_id) AS entry
+            FROM guest_request_requesters q JOIN guest_requests r ON r.id=q.request_id
+            WHERE q.requester_key=$who AND (($open=1 AND r.status IN ('pending','approved')) OR ($open=0 AND r.status IN ('completed','declined')))
+              AND ($at=0 OR q.requested_at<$at OR (q.requested_at=$at AND r.id<$last))
+            ORDER BY q.requested_at DESC, r.id DESC LIMIT $limit
+            """, ("$who", identity), ("$open", archived ? 0 : 1), ("$at", at), ("$last", last), ("$limit", limit + 1)));
+        var page = rows.Take(limit).ToArray();
+        var more = rows.Count > limit;
+        return new JsonObject
+        {
+            ["items"] = new JsonArray(page.Select(row => (JsonNode)new JsonObject
+            {
+                ["type"] = "request", ["id"] = row.Integer("id"), ["status"] = row.Text("status"), ["sent"] = row.Integer("requested_at"), ["title"] = row.Text("title"),
+                ["finished"] = row.Text("status") == Completed ? row.Integer("completed_at") : row.Text("status") == Declined ? row.Integer("decided_at") : null,
+                ["reply"] = row.Text("status") == Declined ? row.Text("note") : "", ["progress"] = row.Text("status") == Approved ? row.Text("detail") : "",
+                ["entry_id"] = row.Text("status") == Completed && row["entry"] is long entry ? entry : null,
+            }).ToArray()),
+            ["next_cursor"] = more ? page[^1].Integer("requested_at").ToString(CultureInfo.InvariantCulture) + "-" + page[^1].Integer("id").ToString(CultureInfo.InvariantCulture) : null,
+            ["has_more"] = more,
+        };
+    }
+
+    /// <summary>
+    /// Keeps the finished requests bounded, like the report archive: removes completed and declined requests that
+    /// finished more than <see cref="ArchiveDays"/> days ago, and those beyond the newest <see cref="ArchiveItems"/>
+    /// finished ones, with their requester rows. Never removed: an open (pending or approved) request, and a finished
+    /// one that still counts toward somebody's limit (a counted requester row inside the limit window in force), so
+    /// pruning never gives a guest more requests than the limit allows. What goes with a removed request: a declined
+    /// one no longer answers "declined" (the guest can ask again and an admin decides again), and a completed one no
+    /// longer answers "available" (a new request, which the import answers "existing"). Called after a request is
+    /// finished and at the start. Returns how many requests were removed.
+    /// </summary>
+    public int Prune()
+    {
+        var now = Now();
+        const string Finished = "CASE status WHEN 'completed' THEN completed_at ELSE decided_at END";
+        const string Old = " FROM guest_requests WHERE status IN ('completed','declined')"
+            + " AND NOT EXISTS (SELECT 1 FROM guest_request_requesters q WHERE q.request_id=guest_requests.id AND q.counted=1 AND q.requested_at>=$window)"
+            + " AND (" + Finished + "<$cutoff OR id IN (SELECT id FROM guest_requests WHERE status IN ('completed','declined') ORDER BY " + Finished + " DESC,id DESC LIMIT -1 OFFSET $keep))";
+        (string, object?)[] bounds = [("$window", now - Options().LimitDays * 86400L), ("$cutoff", now - ArchiveDays * 86400L), ("$keep", ArchiveItems)];
+        var removed = Write(c =>
+        {
+            var ids = Ids(c.Query("SELECT id" + Old, bounds).Select(row => row.Integer("id")));
+            c.Execute("DELETE FROM guest_request_requesters WHERE request_id IN (SELECT value FROM json_each($ids))", ("$ids", ids));
+            return c.Execute("DELETE FROM guest_requests WHERE id IN (SELECT value FROM json_each($ids)) AND status IN ('completed','declined')", ("$ids", ids));
+        });
+        if (removed > 0) Changed?.Invoke();
+        return removed;
+    }
+
+    /// <summary>As <see cref="Prune"/>, for the places where a failure of the clean-up must not fail what was just done.</summary>
+    private void PruneQuietly()
+    {
+        try { Prune(); }
+        catch (Exception error) when (error is not OutOfMemoryException) { try { Log?.Invoke("Old finished requests could not be removed (" + error.GetType().Name + "); the next finished request tries again."); } catch (Exception) { } }
+    }
+
     /// <summary>
     /// A guest's own requests, newest first (at most 500): the title, the status, when it was asked and decided, an
     /// admin's note on a decline, the entry when it is in the library, and how many other guests asked for the same
@@ -266,7 +364,7 @@ public sealed class GuestRequests
     public JsonObject List(string status = "", int limit = 200, int offset = 0)
     {
         status = (status ?? "").Trim().ToLowerInvariant();
-        if (status.Length > 0 && status != "open" && !Statuses.Contains(status)) throw new ArgumentException("Unknown request status; use pending, approved, completed, declined or open.");
+        if (status.Length > 0 && status is not ("open" or "archived") && !Statuses.Contains(status)) throw new ArgumentException("Unknown request status; use open, archived, pending, approved, completed or declined.");
         var size = Math.Clamp(limit, 1, 500); var skip = Math.Max(0, offset);
         var open = status.Length == 0 || status == "open";
         return Read(c =>
@@ -274,7 +372,8 @@ public sealed class GuestRequests
             const string Select = "SELECT r.*, (SELECT e.id FROM entries e WHERE e.id=r.entry_id) AS entry FROM guest_requests r WHERE ";
             var rows = open
                 ? c.Query(Select + "r.status IN ('pending','approved') ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END, r.id LIMIT $limit OFFSET $offset", ("$limit", size + 1), ("$offset", skip))
-                : c.Query(Select + "r.status=$status ORDER BY r.updated_at DESC, r.id DESC LIMIT $limit OFFSET $offset", ("$status", status), ("$limit", size + 1), ("$offset", skip));
+                // "archived": everything finished (completed and declined), newest first; what Prune keeps bounded.
+                : c.Query(Select + "(r.status=$status OR ($status='archived' AND r.status IN ('completed','declined'))) ORDER BY r.updated_at DESC, r.id DESC LIMIT $limit OFFSET $offset", ("$status", status), ("$limit", size + 1), ("$offset", skip));
             var page = rows.Take(size).ToArray();
             var who = c.Query("SELECT request_id,requester_key,requester_name,requested_at FROM guest_request_requesters WHERE request_id IN (SELECT value FROM json_each($ids)) ORDER BY requested_at,rowid",
                 ("$ids", Ids(page.Select(row => row.Integer("id"))))).ToLookup(row => row.Integer("request_id"));
@@ -295,7 +394,10 @@ public sealed class GuestRequests
                         ["decided_by"] = row.Text("decided_by"), ["note"] = row.Text("note"), ["auto_approved"] = row.Flag("auto_approved"),
                         ["import_id"] = row.Text("import_id"), ["import_position"] = row.Integer("import_position"), ["progress"] = row.Text("detail"),
                         ["entry_id"] = row["entry"] is long entry ? entry : null, ["completed_at"] = row.Integer("completed_at"),
-                        ["source_name"] = Raw("sourceName"), ["author"] = Raw("author").Length > 0 ? Raw("author") : Raw("artist"), ["description"] = Raw("description"),
+                        // Everything an approval hands to the import (GuestRequestBackup.RowKeys), as stored: nothing acts unseen.
+                        ["author"] = Raw("author"), ["artist"] = Raw("artist"), ["description"] = Raw("description"),
+                        ["genre"] = raw["genre"] is JsonArray genres ? genres.DeepClone() : new JsonArray(), ["publication_status"] = raw["status"] is JsonValue code && code.TryGetValue<int>(out var publication) ? publication : 0,
+                        ["supplied_by"] = row.Text("payload_by"),
                         ["requesters"] = new JsonArray(who[row.Integer("id")].Select(item => (JsonNode)new JsonObject
                         {
                             ["identity"] = item.Text("requester_key"), ["name"] = item.Text("requester_name"), ["requested_at"] = item.Integer("requested_at"),
@@ -303,6 +405,7 @@ public sealed class GuestRequests
                     };
                 }).ToArray()),
                 ["counts"] = counts, ["status"] = open ? "open" : status, ["offset"] = skip, ["limit"] = size, ["has_more"] = rows.Count > size,
+                ["archive"] = new JsonObject { ["items"] = ArchiveItems, ["days"] = ArchiveDays },
             };
         });
     }
@@ -319,6 +422,28 @@ public sealed class GuestRequests
     /// <exception cref="ImportUnavailableException">This host has no import, or the import cannot start now.</exception>
     public JsonObject Approve(IReadOnlyCollection<long> ids, DecisionActor actor, string decidedBy, bool automatic = false)
     {
+        // 0.6.2 (review of f86ee4b): an automatic approval has to say whose rows it approves (ApproveAutomatic).
+        if (automatic) throw new ArgumentException("An automatic approval names the auto-approved guest: use ApproveAutomatic.", nameof(automatic));
+        return Approve(ids, actor, decidedBy, null);
+    }
+
+    /// <summary>
+    /// GST-3: the approval without an admin, for a guest named in GUEST_REQUEST_AUTO_APPROVE. Takes only pending
+    /// requests whose stored row was supplied by this very guest (<c>payload_by</c>), and only while the guest is
+    /// auto-approved by the settings in force now; everything else stays pending for an admin. So a row that another,
+    /// not trusted guest wrote is never imported on the word of the trusted one. The actor of the import is "automatic".
+    /// </summary>
+    public JsonObject ApproveAutomatic(IReadOnlyCollection<long> ids, GuestRequester requester)
+    {
+        ArgumentNullException.ThrowIfNull(ids); ArgumentNullException.ThrowIfNull(requester);
+        if (requester.Key.Length == 0 || !Options().AutoApproved(requester))
+            return new JsonObject { ["approved"] = 0, ["import_id"] = null, ["ids"] = new JsonArray(), ["not_pending"] = new JsonArray(ids.Select(id => (JsonNode)id).ToArray()) };
+        return Approve(ids, DecisionActor.Automatic, requester.Name, requester.Key);
+    }
+
+    private JsonObject Approve(IReadOnlyCollection<long> ids, DecisionActor actor, string decidedBy, string? suppliedBy)
+    {
+        var automatic = suppliedBy is not null;
         ArgumentNullException.ThrowIfNull(ids); ArgumentNullException.ThrowIfNull(actor);
         if (_imports is not { } imports) throw new ImportUnavailableException("Imports are not available in this host.");
         var wanted = ids.Where(id => id > 0).Distinct().ToArray();
@@ -330,19 +455,22 @@ public sealed class GuestRequests
         var importId = Guid.NewGuid().ToString("N"); var now = Now();
         var claimed = Write(c =>
         {
-            var rows = c.Query("SELECT id,title,raw_json FROM guest_requests WHERE id IN (SELECT value FROM json_each($ids)) AND (status='pending' OR (status='approved' AND import_id IN (SELECT value FROM json_each($gone)))) ORDER BY id",
-                ("$ids", Ids(wanted)), ("$gone", JsonSerializer.Serialize(gone)));
+            // An automatic approval takes pending requests only, and only rows its guest supplied (asked in the claim itself).
+            var rows = c.Query("SELECT id,title,raw_json FROM guest_requests WHERE id IN (SELECT value FROM json_each($ids)) AND (status='pending' OR ($auto=0 AND status='approved' AND import_id IN (SELECT value FROM json_each($gone))))"
+                + " AND ($auto=0 OR payload_by=$who) ORDER BY id",
+                ("$ids", Ids(wanted)), ("$gone", JsonSerializer.Serialize(gone)), ("$auto", automatic ? 1 : 0), ("$who", suppliedBy ?? ""));
             var position = 0;
             foreach (var row in rows)
                 c.Execute("UPDATE guest_requests SET status='approved',decided_at=$now,decided_by=$by,auto_approved=$auto,import_id=$import,import_position=$position,updated_at=$now,detail=$detail,note='' WHERE id=$id",
                     ("$now", now), ("$by", UnicodeCaseFold.Truncate(decidedBy ?? "", 100)), ("$auto", automatic ? 1 : 0), ("$import", importId), ("$position", ++position), ("$detail", DetailQueued), ("$id", row.Integer("id")));
             return rows;
         });
-        if (claimed.Count == 0) return new JsonObject { ["approved"] = 0, ["import_id"] = null, ["not_pending"] = new JsonArray(wanted.Select(id => (JsonNode)id).ToArray()) };
+        if (claimed.Count == 0) return new JsonObject { ["approved"] = 0, ["import_id"] = null, ["ids"] = new JsonArray(), ["not_pending"] = new JsonArray(wanted.Select(id => (JsonNode)id).ToArray()) };
         JsonObject receipt;
         try
         {
-            var rows = claimed.Select(row => JsonNode.Parse(row.Text("raw_json")) as JsonObject ?? new JsonObject { ["title"] = row.Text("title") }).ToList();
+            // Cleaned again on the way out: a row stored by an earlier build may still hold a source id or an address.
+            var rows = claimed.Select(row => Clean(JsonNode.Parse(row.Text("raw_json")) as JsonObject ?? new JsonObject { ["title"] = row.Text("title") }) ?? new JsonObject { ["title"] = row.Text("title") }).ToList();
             _tracked[importId] = 0;
             receipt = imports.AcceptUpload(GuestRequestBackup.Write(rows), Filename(decidedBy ?? "", claimed.Count, automatic), importId, actor);
         }
@@ -392,7 +520,7 @@ public sealed class GuestRequests
                 ("$now", now), ("$by", UnicodeCaseFold.Truncate(decidedBy ?? "", 100)), ("$note", text), ("$ids", Ids(rows)));
             return rows;
         });
-        if (declined.Count > 0) Changed?.Invoke();
+        if (declined.Count > 0) { Changed?.Invoke(); PruneQuietly(); }
         return new JsonObject
         {
             ["declined"] = declined.Count, ["ids"] = new JsonArray(declined.Select(id => (JsonNode)id).ToArray()),
@@ -432,6 +560,7 @@ public sealed class GuestRequests
     /// <summary>The import runs approvals made that still have unfinished requests; called once at the start, then they are looked at once.</summary>
     public void Resume()
     {
+        PruneQuietly();
         foreach (var id in Read(c => c.QueryAs<string>("SELECT DISTINCT import_id FROM guest_requests WHERE status='approved' AND import_id<>''")))
         {
             _tracked[id] = 0;
@@ -544,6 +673,7 @@ public sealed class GuestRequests
             var names = Read(c => c.QueryAs<string>("SELECT requester_name FROM guest_request_requesters WHERE request_id=@id ORDER BY requested_at,rowid", new { id }));
             Notify?.Invoke(Notifications.NotificationKinds.RequestDone, "\"" + title + "\" is in the library. Requested by " + string.Join(", ", names.Take(8)) + (names.Count > 8 ? " and " + (names.Count - 8).ToString(CultureInfo.InvariantCulture) + " more" : "") + ".");
         }
+        if (changed > 0) PruneQuietly();
         return changed;
     }
 }

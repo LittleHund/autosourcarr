@@ -16,8 +16,10 @@ public interface IGuestOwnItems
     /// <summary>
     /// One page of the items <paramref name="identity"/> sent, newest first: open ones (still waiting), or with
     /// <paramref name="archived"/> the finished ones. The answer is <c>{items, next_cursor, has_more}</c>; every item
-    /// has at least <c>type</c> (singular of <see cref="Name"/>), <c>id</c>, <c>status</c> (pending, approved, declined,
-    /// fixed) and <c>sent</c> (Unix seconds). <paramref name="cursor"/> is empty for the first page, else the
+    /// has at least <c>type</c> (singular of <see cref="Name"/>), <c>id</c>, <c>status</c> and <c>sent</c> (Unix seconds).
+    /// The statuses: open items are <c>pending</c> or, for a request an admin approved and the import is working on,
+    /// <c>approved</c>; finished items are <c>declined</c>, or done: <c>fixed</c> for a report, <c>completed</c> for a
+    /// request (its title is in the library). <paramref name="cursor"/> is empty for the first page, else the
     /// <c>next_cursor</c> of the page before; a cursor that is not one of this source's throws <see cref="ArgumentException"/>.
     /// </summary>
     JsonObject Mine(string identity, bool archived, int limit, string cursor);
