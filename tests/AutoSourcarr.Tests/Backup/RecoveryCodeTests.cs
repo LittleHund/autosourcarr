@@ -45,6 +45,7 @@ public static class RecoveryCodeTests
         suite.Add("backup recovery codes: codes replaced again during the re-wrap pass keep every kept backup openable; replaced sets are forgotten only by id and only while the set wrapped for is current", RegenerateDuringRewrap);
         SecurityRead40.Register(suite);
         SecurityRead41.Register(suite);
+        SecurityRead42.Register(suite);
         suite.Add("backup recovery codes restore: a restore that brings only secret settings installs no codes; a re-wrapped backup restored with a new code does not bring the replaced codes back", CodesNotBroughtBack);
     }
 

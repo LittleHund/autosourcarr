@@ -249,12 +249,15 @@ public sealed partial class AccountStore
                 owner["session_epoch"] = Epoch(owner) + 1;
                 Clear(owner);
                 _data["setup_code"] = "";
-                _transfer = null;
                 // 0.6.1 (audit p5b): whoever took the account over loses every session, also one signed with a key they read,
                 // and the automatic admin token they could have read.
                 NewSessionKey();
-                adminToken = RotateAdminToken();
+                var token = RotateAdminToken();
+                // 0.6.1 (audit s42): a write that fails puts all of the above back (Save) and leaves a pending handover and
+                // the caller's token variable alone; the owner-changed hook below runs only when the change is live.
                 Save();
+                _transfer = null;
+                adminToken = token;
                 recovered = ToAccount(owner);
             }
             OwnerChanged?.Invoke("the owner sign-in was recovered with a backup recovery code");
@@ -338,9 +341,12 @@ public sealed partial class AccountStore
                 try { prepared = rotation(); }
                 catch (Exception error) when (error is not OutOfMemoryException) { throw new AccountException(CodesNotReplaced(error)); }
             }
-            var done = SwapOwner(confirmerId, password, code, out adminToken, knownAddress, prepared?.Commit);
+            var done = SwapOwner(confirmerId, password, code, out adminToken, knownAddress, prepared);
             try
             {
+                // 0.6.1 (audit s42): the roles are written; the codes file drops what it kept for taking the new codes back.
+                // When this fails the next start does it (the accounts file names this handover as made).
+                try { prepared?.Settle?.Invoke(); } catch (Exception error) when (error is not OutOfMemoryException) { _ = error; }
                 // The codes are saved; wrapping the kept backups again is retried by the backup store when this fails.
                 try { prepared?.After(); } catch (Exception error) when (error is not OutOfMemoryException) { _ = error; }
                 afterSwap?.Invoke();
@@ -354,8 +360,21 @@ public sealed partial class AccountStore
         + "the previous owner's codes would have stayed valid. Nothing changed. Check that the config folder is writable and confirm again"
         + (error.Message.Contains("recovery-codes.json", StringComparison.Ordinal) ? " (" + error.Message + ")" : "") + ".";
 
-    private OwnerTransfer SwapOwner(string confirmerId, string password, string code, out string adminToken, bool knownAddress, Action? commitCodes = null)
+    /// <summary>0.6.1 (audit s42): the handover whose role swap was written last (<see cref="RecoveryCodeRotation.Id"/>), or "".
+    /// The start compares it with what the codes file kept: equal, the handover was made and the new codes stay; not
+    /// equal, the process ended (or the write failed) between the two files and the previous codes come back.</summary>
+    public string LastHandover { get { lock (_gate) return Text(_data, "handover"); } }
+
+    // 0.6.1 (audit s42): the handover as one step over two files. Order: (1) the codes file gets the new codes and
+    // keeps the previous state inside itself under the handover's id; (2) the accounts file gets the roles, the new
+    // admin token, the new session key and that id, in one atomic write; (3) the codes file drops what it kept.
+    // A failure of (2) undoes (1) at once and changes nothing in memory (Save); the answer is 409. A process that ends
+    // between (1) and (2), or an undo that failed too, is undone at the next start; one that ends between (2) and
+    // (3) is finished there (RecoveryCodes.SettleHandover with LastHandover). So new roles never stand with the old
+    // codes, and old roles never stay with codes the owner was not shown.
+    private OwnerTransfer SwapOwner(string confirmerId, string password, string code, out string adminToken, bool knownAddress, RecoveryCodeRotation? rotation = null)
     {
+        var commitCodes = rotation?.Commit;
         lock (_gate)
         {
             var pending = PendingOwnerTransfer() ?? throw new AccountException("There is no handover to confirm: none was started, its 15 minutes are over, or the password or sign-in of one of the two accounts changed since. The owner starts it again.");
@@ -371,14 +390,33 @@ public sealed partial class AccountStore
             Check(target, password, code, allowRecoveryCode: true, knownAddress);
             // 0.6.1 (audit s41): the new backup recovery codes are saved first. A failure refuses the handover with nothing changed.
             try { commitCodes?.Invoke(); }
-            catch (Exception error) when (error is not OutOfMemoryException) { throw new AccountException(CodesNotReplaced(error)); }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                // 0.6.1 (audit s42): a write that reached the file before it failed is taken back (Undo does nothing otherwise).
+                try { rotation?.Undo?.Invoke(); } catch (Exception second) when (second is not OutOfMemoryException) { _ = second; }
+                throw new AccountException(CodesNotReplaced(error));
+            }
             owner["role"] = Roles.Name(Role.Admin); target["role"] = Roles.Name(Role.Owner);
             owner["session_epoch"] = Epoch(owner) + 1; target["session_epoch"] = Epoch(target) + 1;
-            _transfer = null;
-            adminToken = RotateAdminToken();
+            var token = RotateAdminToken();
             // 0.6.1 (audit p5b): the old owner could read the instance's secrets; no session signed before the handover stays.
             NewSessionKey();
-            Save();
+            if (rotation?.Id is { Length: > 0 } handover) _data["handover"] = handover;
+            try { Save(); }
+            catch (AccountException error) when (error.NotSaved)
+            {
+                // Memory is as it was (Save); the handover stays open for another try within its 15 minutes. The new codes
+                // are taken back; when that fails too the next start does it, and until then the owner (unchanged) sees
+                // the new codes under Backup & restore.
+                var undone = commitCodes is null;
+                try { if (rotation?.Undo is { } undo) { undo(); undone = true; } }
+                catch (Exception second) when (second is not OutOfMemoryException) { _ = second; }
+                throw new AccountException("The handover was not made: " + error.Message + (undone ? " The owner, the admin token, every sign-in and the backup recovery codes are as they were."
+                    : " The owner, the admin token and every sign-in are as they were. The backup recovery codes could not be put back just now: the previous ones return at the next start; "
+                        + "until then the owner sees the current ones under Backup & restore."), error) { NotSaved = true };
+            }
+            _transfer = null;
+            adminToken = token;
             return pending;
         }
     }

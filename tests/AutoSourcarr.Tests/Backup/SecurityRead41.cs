@@ -63,7 +63,7 @@ internal static class SecurityRead41
 
     private static Hold? _hold;
 
-    private static async Task<Phase11WiringTests.App> StartAsync(Sandbox temp)
+    internal static async Task<Phase11WiringTests.App> StartAsync(Sandbox temp)
     {
         var settings = BackupTests.Settings(temp) with { AuthMethod = "forms" };
         var runtime = await ApplicationRuntime.CreateExternalForTestsAsync(settings, settings.SettingsConfigDir);
@@ -83,7 +83,7 @@ internal static class SecurityRead41
     }
 
     /// <summary>Sends a request that is authenticated and then waits at its body; <paramref name="meanwhile"/> runs while it waits.</summary>
-    private static async Task<HttpResponseMessage> Held(HttpClient client, HttpMethod method, string path, JsonObject body, Action meanwhile)
+    internal static async Task<HttpResponseMessage> Held(HttpClient client, HttpMethod method, string path, JsonObject body, Action meanwhile)
     {
         var hold = new Hold(); _hold = hold;
         using var request = new HttpRequestMessage(method, path) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
@@ -95,10 +95,10 @@ internal static class SecurityRead41
         return await sent.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
-    private static async Task<string> Revision(HttpClient client, string path) =>
+    internal static async Task<string> Revision(HttpClient client, string path) =>
         (await BackupTests.Json(await client.GetAsync(path), HttpStatusCode.OK))["revision"]!.GetValue<string>();
 
-    private static HttpClient KeyClient(Phase11WiringTests.App app, string key)
+    internal static HttpClient KeyClient(Phase11WiringTests.App app, string key)
     {
         var client = app.Client();
         client.DefaultRequestHeaders.TryAddWithoutValidation("X-Api-Key", key);

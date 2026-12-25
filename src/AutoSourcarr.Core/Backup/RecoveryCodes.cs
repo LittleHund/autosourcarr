@@ -205,7 +205,7 @@ public sealed class RecoveryCodes : IInstanceRecoveryCodes
 
     // 0.6.1 (audit p5b): "no codes yet" is checked under the same lock that saves the new ones, so two generate calls at
     // once make one set (the second is refused), never a set that replaces the one just shown.
-    private IReadOnlyList<string> Replace(bool requireUnlocked, bool requireExisting, bool requireAbsent, (string[] Codes, RecoveryCodeSet Set)? made = null)
+    private IReadOnlyList<string> Replace(bool requireUnlocked, bool requireExisting, bool requireAbsent, (string[] Codes, RecoveryCodeSet Set)? made = null, string? handover = null)
     {
         string[] codes;
         lock (_gate)
@@ -228,7 +228,12 @@ public sealed class RecoveryCodes : IInstanceRecoveryCodes
                 ["codes"] = secrets.Protect(CodesName, new JsonObject { ["codes"] = new JsonArray(codes.Select(code => (JsonNode?)code).ToArray()) }.ToJsonString()),
                 ["locked"] = false,
             };
+            // 0.6.1 (audit s42): for an owner handover the file keeps its state from before these codes, under the handover's
+            // id, until the roles are written (UndoHandover, SettleHandover). Taken before "previous" moves to the new state.
+            var before = handover is null ? null : state.DeepClone().AsObject();
+            before?.Remove(PendingName);
             if (previous.Count > 0) { previous.Parent?.AsObject().Remove("previous"); next["previous"] = previous; }
+            if (before is not null) next[PendingName] = new JsonObject { ["id"] = handover, ["before"] = before };
             Save(next);
         }
         // Prepared codes are saved inside the handover's write; what follows runs after it (RecoveryCodeRotation.After).
@@ -250,7 +255,50 @@ public sealed class RecoveryCodes : IInstanceRecoveryCodes
         _ = Secrets(create: true);
         var codes = Enumerable.Range(0, BackupSecrets.CodeCount).Select(_ => BackupSecrets.NewCode()).ToArray();
         var made = (codes, BackupSecrets.NewSet(codes));
-        return new(() => Replace(requireUnlocked: false, requireExisting: false, requireAbsent: false, made), () => Replaced?.Invoke());
+        var id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+        return new(() => Replace(requireUnlocked: false, requireExisting: false, requireAbsent: false, made, id), () => Replaced?.Invoke(), id,
+            () => SettleHandover(null, id), () => SettleHandover(id, id));
+    }
+
+    private const string PendingName = "pending_handover";
+
+    /// <summary>
+    /// 0.6.1 (audit s42): an owner handover writes two files, this one first. While the roles are not written the new
+    /// state keeps the one before it (<c>pending_handover</c>: the handover's id and the previous state; both are
+    /// encrypted as the file is). <paramref name="completed"/> is the handover the accounts file names as made
+    /// (<c>AccountStore.LastHandover</c>): the same id, the kept state is dropped and the new codes stay; another, the
+    /// previous state comes back, so the owner who was not replaced keeps the codes they know. The set that is taken
+    /// back joins "previous": a backup made in between can still be wrapped again. New codes made by the owner meanwhile
+    /// carry nothing kept, so a late call never takes those back. Called at every start, and by the handover itself.
+    /// </summary>
+    /// <param name="only">Only a state kept under this id is touched (the handover's own call); null: whichever is there (the start).</param>
+    /// <returns>"finished", "undone" or "" when nothing was kept.</returns>
+    public string SettleHandover(string? completed, string? only = null)
+    {
+        lock (_gate)
+        {
+            var state = Load();
+            if (state?[PendingName] is not JsonObject pending) return "";
+            var id = Text(pending, "id");
+            if (only is not null && !string.Equals(id, only, StringComparison.Ordinal)) return "";
+            if (id.Length > 0 && string.Equals(id, completed, StringComparison.Ordinal))
+            {
+                state.Remove(PendingName);
+                Save(state);
+                return "finished";
+            }
+            var before = pending["before"]?.DeepClone() as JsonObject ?? new JsonObject();
+            if (Text(before, "set").Length > 0 && Text(state, "set").Length > 0 && Text(state, "set") != Text(before, "set"))
+            {
+                var previous = before["previous"] as JsonArray ?? [];
+                previous.Add(new JsonObject { ["set"] = Text(state, "set"), ["iterations"] = state["iterations"]?.DeepClone(), ["salt"] = Text(state, "salt"), ["keys"] = Text(state, "keys") });
+                if (previous.Parent is null) before["previous"] = previous;
+            }
+            // Not raised here: Replaced wraps the kept backups again, which is slow and this runs under the account locks.
+            // The backup store takes a waiting pass up at the next start and after the next backup.
+            Save(before);
+            return "undone";
+        }
     }
 
     private static BackupRefusedException Locked() => new("The recovery codes are locked. Unlock them first.", 409);

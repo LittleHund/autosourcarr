@@ -222,17 +222,20 @@ internal static class RecoveryCodesV1Endpoints
                     // it is not an error that hides the new codes, and not a rotation skipped without a word.
                     try { rotated = services.Access!.Accounts.RotateInstanceSecrets(account!.Id, account.SessionEpoch, bySession); }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException) { rotationFailed = error.GetType().Name; }
+                    // 0.6.1 (audit s42): a failed write of the accounts file arrives as this now, and nothing changed in memory either:
+                    // the old session key and the old admin token stay in force at once, not only after a restart.
+                    catch (AccountException error) when (error.NotSaved) { rotationFailed = (error.InnerException ?? error).GetType().Name; }
                 }).ConfigureAwait(false) is { } gone) return gone;
                 if (rotationFailed is not null)
                 {
                     const string Unsaved = "The new backup recovery codes were made, but the new session key and the new automatic admin token could not be saved";
-                    services.Access!.Log.Record("admin-token-regenerated", account!.Name, AccessControlMiddleware.Address(context), "NOT saved with the new backup recovery codes (" + rotationFailed + "): after a restart the old token and the old sessions work again");
+                    services.Access!.Log.Record("admin-token-regenerated", account!.Name, AccessControlMiddleware.Address(context), "NOT saved with the new backup recovery codes (" + rotationFailed + "): the old token and the old sessions still work");
                     Record(context, "regenerated", "new backup recovery codes; the session key and the admin token could not be saved (" + rotationFailed + ")");
-                    services.Access.Burst?.Invoke(Unsaved + " (" + rotationFailed + "). After a restart the old sessions and the old admin token work again. Check that the config folder is writable, then regenerate the admin token under Settings, Security.");
+                    services.Access.Burst?.Invoke(Unsaved + " (" + rotationFailed + "). The old sessions and the old admin token still work. Check that the config folder is writable, then regenerate the admin token under Settings, Security.");
                     services.Events?.Publish("backups", new JsonObject { ["change"] = "recovery-codes" });
                     var partial = Shown(list, Status(context, account));
                     partial["rotation_failed"] = true;
-                    partial["message"] = Unsaved + " (" + rotationFailed + "). Keep these codes. Until it is fixed a restart brings the old sessions and the old admin token back: check that the config folder is writable, "
+                    partial["message"] = Unsaved + " (" + rotationFailed + "). Keep these codes. The old sessions and the old admin token still work: check that the config folder is writable, "
                         + "then regenerate the admin token under Settings, Security, and sign out to end the other sessions. " + CarriedStaysValid;
                     return Answer(partial);
                 }

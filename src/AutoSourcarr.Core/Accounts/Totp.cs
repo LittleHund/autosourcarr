@@ -102,7 +102,12 @@ public static class Totp
 /// owner recovery by code answers "not available" and the server-side reset (AUTH_RESET_OWNER, AUTH-10) is the way back in.
 /// </summary>
 /// <summary>0.6.1 (audit s41): prepared new backup recovery codes, see <see cref="IInstanceRecoveryCodes.PrepareRotation"/>.</summary>
-public sealed record RecoveryCodeRotation(Action Commit, Action After);
+/// <param name="Id">0.6.1 (audit s42): names this replacement. Commit keeps the previous state of the codes under it; the
+/// handover writes it into the accounts file together with the roles, so a start can tell a finished handover from one
+/// that stopped between the two files.</param>
+/// <param name="Undo">Puts the codes back as they were before Commit (the roles could not be written).</param>
+/// <param name="Settle">Drops what Commit kept for Undo (the roles are written).</param>
+public sealed record RecoveryCodeRotation(Action Commit, Action After, string? Id = null, Action? Undo = null, Action? Settle = null);
 
 public interface IInstanceRecoveryCodes
 {

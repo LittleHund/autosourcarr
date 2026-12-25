@@ -386,9 +386,9 @@ internal static partial class AccountsV1Endpoints
             return Problem(403, "Keys are made and revoked by the owner or an admin who is signed in, or with the admin token: not with a key. Nothing was changed.");
         if (adminKey)
             return caller.Role != Role.Owner ? Problem(403, "Only the owner makes or revokes the permanent admin key: it has an admin's full reach and belongs to no account. Nothing was changed.")
-                : caller.KeyId is { } id && epoch is { } at && access.Accounts.AsOwnerNow(id, at, change) ? null : Problem(403, RecoveryCodesV1Endpoints.NoLongerOwner);
+                : MaintenanceV1Endpoints.AsOwner(context, access.Accounts, epoch, change) ? null : Problem(403, RecoveryCodesV1Endpoints.NoLongerOwner);
         return MaintenanceV1Endpoints.AsOwnerOrAdmin(context, access.Accounts, epoch, change) ? null
-            : Problem(403, "Your account is no longer an admin, or your sign-in changed while this request was waiting. Nothing was done. Sign in again.");
+            : Problem(MaintenanceV1Endpoints.RefusalStatus(context), MaintenanceV1Endpoints.RefusalText(context, MaintenanceV1Endpoints.NoLongerAdmin));
     }
 
     private static bool ExternalOwnerSetsPassword(Caller caller, AutoSourcarr.Core.Settings.AutoSourcarrSettings settings) =>

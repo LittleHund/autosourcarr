@@ -45,7 +45,10 @@ public static class Roles
 /// <param name="ScriptAdmin">A script key created with admin rights.</param>
 /// <param name="SessionEpoch">0.6.1 (audit p11c): for an account that signed in (session, basic), the account's session epoch as it
 /// was when this request was authenticated. What is tied to the sign-in (a push device) stores this value, not one read later.</param>
-public sealed record Caller(Role Role, string Name, string Via, string? KeyId = null, bool ScriptAdmin = false, long? SessionEpoch = null)
+/// <param name="Proof">0.6.1 (audit s42): for the admin token, which token matched when this request was authenticated, as
+/// <c>AccountStore.TokenProof</c> gives it (a keyed hash with a key this process made; never the token). A gated write
+/// compares it with the tokens in force under the account lock, so a token replaced meanwhile no longer writes.</param>
+public sealed record Caller(Role Role, string Name, string Via, string? KeyId = null, bool ScriptAdmin = false, long? SessionEpoch = null, string? Proof = null)
 {
     public static readonly Caller Anonymous = new(Role.None, "", "none");
     public bool AdminReach => Roles.IsAdmin(Role) || Role == Role.Script && ScriptAdmin;

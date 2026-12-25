@@ -69,15 +69,35 @@ internal static class MaintenanceV1Endpoints
     /// completely before it or after it. The admin token, an admin key and an admin named by the portal's groups have
     /// no account to check again. False: refused, nothing ran. Only for a short write.
     /// </summary>
-    internal static bool AsOwnerOrAdmin(HttpContext context, AutoSourcarr.Core.Accounts.AccountStore? accounts, long? epoch, Action write)
+    /// <remarks>0.6.1 (audit s42): no caller just writes any more. The admin token, an admin key and a user of the sign-in
+    /// portal are asked again under the same lock (<c>AccountStore.WhileValid</c>: the token by its proof, the key by its
+    /// row, the portal user by what this side decides); a token regenerated or a key revoked while the request waited
+    /// is refused (<see cref="RefusalStatus"/>, <see cref="CredentialGone"/>).</remarks>
+    internal static bool AsOwnerOrAdmin(HttpContext context, AutoSourcarr.Core.Accounts.AccountStore? accounts, long? epoch, Action write) =>
+        OwnerOrAdmin(context) && WhileValid(context, accounts, epoch, ownerOnly: false, write);
+
+    /// <summary>0.6.1 (audit s42): the same gate for what only the owner account does (owner-only settings, the permanent
+    /// admin key): the owner lock is held too. The caller's role was already compared by the route.</summary>
+    internal static bool AsOwner(HttpContext context, AutoSourcarr.Core.Accounts.AccountStore? accounts, long? epoch, Action write) =>
+        WhileValid(context, accounts, epoch, ownerOnly: true, write);
+
+    // The one place a gated write asks "does this caller's credential still stand" (every caller kind, one rule).
+    private static bool WhileValid(HttpContext context, AutoSourcarr.Core.Accounts.AccountStore? accounts, long? epoch, bool ownerOnly, Action write)
     {
-        if (!OwnerOrAdmin(context)) return false;
-        var caller = AccessControlMiddleware.CallerOf(context);
-        if (accounts is not null && caller is { Via: "session" or "basic" or "external", KeyId: { } id })
-            return epoch is { } at && accounts.AsAdminNow(id, at, write);
-        write();
-        return true;
+        // A host without accounts or without the access check (tests, tools): there is no credential of ours to ask again.
+        if (accounts is null || !context.Items.ContainsKey(AccessControlMiddleware.CallerItem)) { write(); return true; }
+        var recheck = context.Items.TryGetValue(AccessControlMiddleware.RecheckItem, out var value) ? value as CredentialRecheck : null;
+        return accounts.WhileValid(AccessControlMiddleware.CallerOf(context), epoch, ownerOnly, recheck?.ConfiguredAdminToken, recheck?.PortalStands, write);
     }
+
+    internal const string CredentialGone = "This credential is no longer valid: the admin token was regenerated, or the key was revoked, while this request was waiting. Nothing was done.";
+
+    /// <summary>0.6.1 (audit s42): how a refused gate is answered. A token or key that passed the role rule and was refused
+    /// has stopped being valid: 401 and <see cref="CredentialGone"/>. Everyone else: 403 and the route's own text.</summary>
+    internal static bool CredentialRefused(HttpContext context) =>
+        context.Items.ContainsKey(AccessControlMiddleware.CallerItem) && AccessControlMiddleware.CallerOf(context) is { Via: "admin-token" or "key", Role: Role.Admin };
+    internal static int RefusalStatus(HttpContext context) => CredentialRefused(context) ? 401 : 403;
+    internal static string RefusalText(HttpContext context, string otherwise) => CredentialRefused(context) ? CredentialGone : otherwise;
 
     /// <summary>0.6.1 (audit s41): the owner-or-admin rule asked again after a request body or another wait, immediately before the effect.</summary>
     internal static bool StillOwnerOrAdmin(HttpContext context, AutoSourcarr.Core.Accounts.AccountStore? accounts, long? epoch) => AsOwnerOrAdmin(context, accounts, epoch, () => { });
@@ -127,7 +147,7 @@ internal static class MaintenanceV1Endpoints
                     try { body = await Body(context).ConfigureAwait(false); }
                     catch (ApiProblem error) { return Problem(error.StatusCode, error.Message); }
                     // 0.6.1 (audit s41): the body came after the owner-or-admin check; asked again for the sign-in the request arrived with.
-                    if (!StillOwnerOrAdmin(context, services.Access?.Accounts, arrived)) return Problem(403, NoLongerAdmin);
+                    if (!StillOwnerOrAdmin(context, services.Access?.Accounts, arrived)) return Problem(RefusalStatus(context), RefusalText(context, NoLongerAdmin));
                     // Never automatic: an explicit confirm plus the token of the preview the user saw (0.4.5 sent it as revision).
                     var token = BodyText(body, "preview_token") is { Length: > 0 } given ? given : BodyText(body, "revision");
                     if (!BodyFlag(body, "confirm") || token.Length == 0)
@@ -177,7 +197,7 @@ internal static class MaintenanceV1Endpoints
                     try { body = await Body(context).ConfigureAwait(false); }
                     catch (ApiProblem error) { return Problem(error.StatusCode, error.Message); }
                     // 0.6.1 (audit s41): the body came after the owner-or-admin check; asked again for the sign-in the request arrived with.
-                    if (!StillOwnerOrAdmin(context, services.Access?.Accounts, arrived)) return Problem(403, NoLongerAdmin);
+                    if (!StillOwnerOrAdmin(context, services.Access?.Accounts, arrived)) return Problem(RefusalStatus(context), RefusalText(context, NoLongerAdmin));
                     var token = BodyText(body, "preview_token");
                     if (!BodyFlag(body, "confirm") || token.Length == 0)
                         return Problem(400, "Confirm the reset: send {\"confirm\": true, \"preview_token\": \"...\"} from its preview.");
@@ -256,7 +276,7 @@ internal static class MaintenanceV1Endpoints
                 try { body = await Body(context).ConfigureAwait(false); }
                 catch (ApiProblem error) { return Problem(error.StatusCode, error.Message); }
                 // 0.6.1 (audit s41): the body came after the owner-or-admin check; asked again for the sign-in the request arrived with.
-                if (!StillOwnerOrAdmin(context, services.Access?.Accounts, arrived)) return Problem(403, NoLongerAdmin);
+                if (!StillOwnerOrAdmin(context, services.Access?.Accounts, arrived)) return Problem(RefusalStatus(context), RefusalText(context, NoLongerAdmin));
                 if (!BodyFlag(body, "force"))
                 {
                     // Deleting must not walk main Suwayomi: use the completed snapshot, refresh it when stale and fail safely.
