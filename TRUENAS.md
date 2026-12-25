@@ -52,7 +52,7 @@
    **Settings → Security → Guests** (one per person or device, as a link or QR code; read-only; no open guest button).
    `GUEST_TOKEN_IDLE_DAYS: "30"` is how long a guest device stays valid without use. `GUEST_REPORTS_PER_DAY: "20"` is
    how many chapters or entries one guest may mark as incorrect in 24 hours (`"0"` switches guest reports off; a
-   report changes nothing until an admin confirms it). `GUEST_VOTES: "true"` lets guests vote on duplicate pairs (a
+   report changes nothing until an admin confirms it). `GUEST_VOTES: "true"` lets guests vote on duplicate pairs (no pages for it yet in 0.6.2, only the API; a
    vote never merges; an admin decides), `GUEST_VOTE_NOTIFY_SCORE: "5"` is the vote score at which admins are told
    (`"0"` = never), `GUEST_VOTE_DIFFERENT_SCORE: "3"` marks a pair at -3 or lower as "probably different", and
    `GUEST_LIVE_SEARCH: "true"` lets guests search one title on one source (a low-priority job that counts against

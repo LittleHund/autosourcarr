@@ -348,11 +348,10 @@ internal static class VotesV1Endpoints
                 else
                 {
                     if (services.Access is not { } access || services.Requests is not { } requests || RequestsV1Endpoints.Requester(context, services) is not { } requester) return Unavailable();
-                    // The limit in force and what the guest's requests used of it (GST-4), read before the write; the
-                    // guest's searches are counted inside the write that takes this one.
-                    var allowance = await Task.Run(() => requests.Requests.Allowance(requester), context.RequestAborted).ConfigureAwait(false);
-                    static long Count(JsonNode? node) => node is JsonValue value && long.TryParse(value.ToJsonString(), NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : 0;
-                    var limit = (int)Count(allowance["limit"]); var days = Math.Max(1, (int)Count(allowance["days"])); var used = Count(allowance["used"]);
+                    // 0.6.2 (audit g12): the limit in force and what the guest used of it, requests and searches (GST-4), are
+                    // read INSIDE the write that counts this search, not before it: a title request of the same guest
+                    // landing meanwhile is seen here, or sees this search.
+                    var limit = 0; var days = 1;
                     var taken = false; var over = false; var off = false;
                     if (await WhileGuest(context, votes, access, caller, wait =>
                         {
@@ -360,7 +359,15 @@ internal static class VotesV1Endpoints
                             if (off = !votes.Options().LiveSearch) return;
                             // Taken first, so two guests asking at the same moment start one search; then counted. A refusal gives it back.
                             if (!(taken = votes.Search.Reserve(id, sourceId, sourceName, title))) return;
-                            try { charge = votes.Search.Charge(key, caller.Name, sourceId, title, limit, days, used, wait); }
+                            try
+                            {
+                                charge = votes.Search.Charge(key, caller.Name, sourceId, title, catalog =>
+                                {
+                                    var now = requests.Requests.Used(catalog, requester);
+                                    limit = now.Limit; days = Math.Max(1, now.Days);
+                                    return (now.Limit, now.Used);
+                                }, wait);
+                            }
                             catch { votes.Search.Release(id); taken = false; throw; }
                             if (charge == 0) { votes.Search.Release(id); taken = false; over = true; }
                         }).ConfigureAwait(false) is { } ended) return ended;

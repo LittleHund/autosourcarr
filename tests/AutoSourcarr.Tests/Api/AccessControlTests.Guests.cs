@@ -945,5 +945,10 @@ public static partial class AccessControlTests
         Check.True(under <= budget, "an admin first page under 50 guest readers took " + under + " ms (budget " + budget + " ms): " + result.ToJsonString());
         Check.True(result["guest_reads"]!.GetValue<long>() > 1000 && result["guest_builds"]!.GetValue<long>() < result["guest_reads"]!.GetValue<long>() / 10, "the guests were answered from snapshots: " + result.ToJsonString());
         Check.Equal(1, result["guest_concurrent_builds_max"]!.GetValue<int>());
+        // 0.6.2 (audit g12): the guests also read their own list, voted, and sent a request and a report each, none of it
+        // failed, and the admin's search stayed inside its budget as well.
+        Check.True(result["guest_failures"]!.GetValue<long>() == 0 && result["guest_votes"]!.GetValue<long>() > 0 && result["guest_own_reads"]!.GetValue<long>() > 0
+            && result["guest_requests"]!.GetValue<long>() + result["guest_reports"]!.GetValue<long>() + result["guest_busy"]!.GetValue<long>() >= 100, "the guests' mix: " + result.ToJsonString());
+        Check.True(result["search_under_guests_p95_ms"]!.GetValue<double>() <= Benchmarks.PerformanceBenchmark.Budgets["search_under_guests_p95_ms"], "an admin search under 50 guests: " + result.ToJsonString());
     }
 }

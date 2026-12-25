@@ -830,7 +830,7 @@
     },
     "GUEST_REPORTS_PER_DAY": {
       "group": "Security",
-      "description": "Guest reports (new in 0.6.2): how many new reports one guest may send in 24 hours (0 to 500, default 20). A guest marks a chapter or a whole entry as incorrect; a report changes nothing until an admin confirms or dismisses it on the Reports page. Reporting something the same guest reported already does not count. 0 switches guest reports off. Besides this, one guest can try at most 5 reports a minute. Applies without a restart.",
+      "description": "Guest reports (new in 0.6.2): how many new reports one guest may send in 24 hours (0 to 500, default 20). A guest marks a chapter or a whole entry as incorrect; a report changes nothing until an admin confirms or dismisses it on the Reports page. Reporting something the same guest reported already does not count. 0 switches guest reports off. Besides this, one guest can try at most 5 reports a minute. Admins change this (an admin account or the admin token, not a script key). Applies without a restart.",
       "compose": "allowed"
     },
     "GUEST_VOTES": {
@@ -860,7 +860,7 @@
     },
     "GUEST_REQUEST_LIMIT": {
       "group": "Security",
-      "description": "How many titles one guest may request within GUEST_REQUEST_LIMIT_DAYS (default 20; 0 = no limit; at most 100000). Titles over the limit are refused, the rest of a backup is still taken. A title that is already in the library does not count. Other limits for single users or groups: GUEST_REQUEST_LIMITS. Admins change this. Applies without a restart.",
+      "description": "How many titles one guest may request within GUEST_REQUEST_LIMIT_DAYS (default 20; 0 = no limit; at most 100000). Titles over the limit are refused, the rest of a backup is still taken. A title that is already in the library does not count. A live source search a guest starts on the find-and-merge page (GUEST_LIVE_SEARCH) counts as one title, and the allowance a guest sees includes these searches. Other limits for single users or groups: GUEST_REQUEST_LIMITS. Admins change this. Applies without a restart.",
       "compose": "allowed"
     },
     "GUEST_REQUEST_LIMIT_DAYS": {

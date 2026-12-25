@@ -920,6 +920,7 @@ public static class ApiV1Endpoints
     private static string AccountSettingRefusal(string key) => key + (key == ReaderTokenKey ? " is a credential every reader device can use"
         : AutoSourcarr.Core.Guests.Requests.GuestRequestOptions.Keys.Contains(key, StringComparer.Ordinal) ? " decides what guests may request and whose requests skip the admin queue"
         : AutoSourcarr.Core.Guests.Votes.GuestVoteOptions.Keys.Contains(key, StringComparer.Ordinal) ? " decides whether guests may vote on duplicates and start live source searches" // 0.6.2 (GST-6, GST-7)
+        : key == AutoSourcarr.Core.Guests.Reports.GuestReports.DailyLimitKey ? " decides whether and how often guests may send reports to the admins" // 0.6.2 (GST-5)
         : NotificationSettingKeys.Contains(key, StringComparer.Ordinal)
         ? " decides whether and when the admins are told about failed sign-ins, failed backups and failed updates"
         : " decides which backups are made and removed") + ": only the owner or an admin account can change it, not a script key. Nothing was saved.";
@@ -980,7 +981,8 @@ public static class ApiV1Endpoints
         {
             if (!AutoSourcarr.Core.Backup.BackupScheduleOptions.Keys.Contains(key, StringComparer.Ordinal) && !NotificationSettingKeys.Contains(key, StringComparer.Ordinal) && key != ReaderTokenKey
                 && !AutoSourcarr.Core.Guests.Requests.GuestRequestOptions.Keys.Contains(key, StringComparer.Ordinal) // 0.6.2 (GST-4): request rules are set by admins
-                && !AutoSourcarr.Core.Guests.Votes.GuestVoteOptions.Keys.Contains(key, StringComparer.Ordinal)) continue; // 0.6.2 (GST-6, GST-7): as the request rules: they give guests a standing right
+                && !AutoSourcarr.Core.Guests.Votes.GuestVoteOptions.Keys.Contains(key, StringComparer.Ordinal) // 0.6.2 (GST-6, GST-7): as the request rules: they give guests a standing right
+                && key != AutoSourcarr.Core.Guests.Reports.GuestReports.DailyLimitKey) continue; // 0.6.2 (GST-5): the sibling of the two above; one rule for every guest allowance
             if (!SettingsSchema.ByKey.TryGetValue(key, out var field)) return key;
             string? normalized;
             try { normalized = SettingsEditor.Normalize(field, value); }

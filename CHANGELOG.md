@@ -1,6 +1,44 @@
 ## 0.6.2 - YYYY-MM-DD
 
-0.6.2 is in development.
+0.6.2 makes the navigation and the themes calmer and adds guests: people you invite can look at the catalogue, ask
+for titles and report mistakes, and you decide.
+
+**Before you update:** nothing to change. Guest access is off until you switch it on. Your theme is mapped to the
+nearest new one and your accent colour is kept.
+
+- **Navigation.** Library, Catalogue, Activity, Settings and System in the left bar are now pages themselves and
+  show the pages under them only while you are there, so there is nothing to fold open or closed. Settings lost its
+  rows of buttons: each section is its own page in the left bar with its own address, and backups, database sharing,
+  freshness and "Run setup again" are together under **Backup & tools**. Customization starts with a short index and
+  the app icon picker.
+- **Themes.** Pick a ready-made colour combination from small previews: Slate, Graphite, Black, Sepia, Violet,
+  Forest or Rose, each light or dark, with an optional other accent colour. The detailed colour controls are under
+  "Advanced". Pages are calmer: cards, headings and the top bar are neutral, and colour is kept for the current page,
+  main buttons, links and status.
+- **Guests (new, off by default).** Set Guest access to "invite", then make an invite per person or device under
+  Settings > Security > Guests and hand out its link or QR code. It works once, makes that device a read-only guest
+  and can be revoked at any time. A guest device that is not used for 30 days (adjustable) is removed, and switching
+  guest access off ends every invite and guest device at once. Behind Authelia the guests are the members of
+  `AUTH_GUEST_GROUPS`. There is no open guest button, and a guest never gets a reader key by themselves.
+- **Guest pages.** A guest gets pages of their own and never the admin pages: Catalogue, Request a title, Mark as
+  incorrect, My requests and reports, and This device. Guests read from cached copies and are rate limited, so many
+  guests do not slow down your own pages or background tasks.
+- **Requests.** A guest asks for titles by typing them or by sending a Mihon or Tachiyomi backup. That only stores
+  requests; nothing is searched or added. You approve or decline under Activity > Requests, and approving runs the
+  normal import in your name. Several guests asking for one title become one request. The default limit is 20 titles
+  in 7 days per guest (`GUEST_REQUEST_LIMIT`, `GUEST_REQUEST_LIMIT_DAYS`, per-guest or per-group limits with
+  `GUEST_REQUEST_LIMITS`). Guests you name in `GUEST_REQUEST_AUTO_APPROVE` skip your queue; the import still only
+  adds what passes its automatic rules. These lists name a guest by identity (`guest:…`, `account:…`,
+  `authelia:…`) or by `group:…`, never by a display name.
+- **Reports.** A guest can mark a chapter or an entry as incorrect with a short note. Repeated reports of one item
+  count as one. Nothing changes until you confirm it under Activity > Reports, which rejects that chapter copy or
+  splits the entry as one logged decision in your name; or you dismiss it with a reply.
+- **Votes on duplicates (server only).** Guests can vote on duplicate pairs and suggest pairs through the API; a vote
+  never merges anything, and your own merge or "different works" decision closes voting and records the tally. The
+  pages for voting, quick review and find-and-merge come in a later version.
+- **Release check.** Every release is now also tested with 50 simulated guests reading, voting, requesting and
+  reporting, and is stopped if an admin's first page or search gets slower meanwhile.
+- Guests can no longer start a source refresh by opening a refresh address.
 
 ## 0.6.1 - 2026-12-25
 

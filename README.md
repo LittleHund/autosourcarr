@@ -93,7 +93,7 @@ device or a whole invite at any time, and `GUEST_ACCESS=off` ends all of them at
 catalogue list, entries, chapter lists and covers from cached copies, so many guests do not slow the app down; they
 cannot start a refresh, change the queue or matches, or read settings. A guest never gets a reader key for Mihon by
 themselves: an admin makes one under **Keys**. A guest can mark a chapter or an entry as incorrect (at most
-`GUEST_REPORTS_PER_DAY` new reports in 24 hours, default 20, 0 = off); a report changes nothing until an admin
+`GUEST_REPORTS_PER_DAY` new reports in 24 hours, default 20, 0 = off; admins change it, not a script key); a report changes nothing until an admin
 confirms or dismisses it ([User guide: Reports from guests](docs/USER_GUIDE.md#reports-from-guests-062)). Invite links belong to the login page (`AUTH_METHOD=forms`, and the
 login page of `AUTH_FALLBACK_METHOD=forms`); with external sign-in the portal's guests are the members of
 `AUTH_GUEST_GROUPS`, and with `basic` there are no invites. Guest invites and devices are never in a backup: after a
@@ -103,7 +103,8 @@ chapters and sources), **Request a title**, **Mark as incorrect** on entries and
 and **This device** (sign out, or sign in with an account). Admins decide under **Activity → Requests** and
 **Activity → Reports**, each with a count in the sidebar ([User guide: What a guest sees](docs/USER_GUIDE.md#what-a-guest-sees-062)).
 
-Guest votes on duplicates (0.6.2): a guest sees the duplicates list and votes +1 (the same work) or -1 (different
+Guest votes on duplicates (0.6.2, server side only: the voting, quick-review and find-and-merge pages come in a
+later version, until then this works through the API): a guest sees the duplicates list and votes +1 (the same work) or -1 (different
 works) per pair, one vote per guest that they can change, and can suggest a pair on the find-and-merge page
 (`GUEST_VOTES`, default on). A vote never merges anything: an admin decides under **Duplicates**, which closes voting
 for that pair and writes the votes into the decision log. Admins are told once when a pair reaches

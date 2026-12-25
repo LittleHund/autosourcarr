@@ -149,8 +149,8 @@ public sealed class GuestRequests : IGuestOwnItems
         {
             _database.Write(DatabaseFile.Catalog, c =>
             {
-                used = (int)Math.Min(int.MaxValue, Number(c.Scalar("SELECT COALESCE(SUM(counted),0) FROM guest_request_requesters WHERE requester_key=$who AND requested_at>=$cutoff",
-                    ("$who", requester.Key), ("$cutoff", cutoff))));
+                // 0.6.2: requests and live searches are one count, read in this write (a search is refused at the same number).
+                used = (int)Math.Min(int.MaxValue, Counted(c, requester.Key, cutoff));
                 var open = Number(c.Scalar("SELECT COUNT(*) FROM guest_requests WHERE status IN ('pending','approved')"));
                 var seen = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var sent in rows)
@@ -226,14 +226,31 @@ public sealed class GuestRequests : IGuestOwnItems
         c.Execute("UPDATE guest_requests SET updated_at=$now WHERE id=$id", ("$now", now), ("$id", requestId));
     }
 
-    /// <summary>What a guest may still request: its limit in force (0 = none), the days it is counted over, what is used and whether its requests skip the queue.</summary>
+    /// <summary>0.6.2 (GST-4): what <paramref name="who"/> used of the request limit since <paramref name="cutoff"/>: the counted
+    /// requests and the live source searches the guest started (find and merge). The one count behind the submit, the
+    /// search and the allowance a guest is shown, so the three cannot disagree.</summary>
+    private static long Counted(DatabaseSession c, string who, long cutoff) =>
+        Number(c.Scalar("SELECT COALESCE(SUM(counted),0) FROM guest_request_requesters WHERE requester_key=$who AND requested_at>=$cutoff", ("$who", who), ("$cutoff", cutoff)))
+        + FindMerge.GuestLiveSearch.Used(c, who, cutoff);
+
+    /// <summary>0.6.2: the limit in force for <paramref name="requester"/> (0 = none), the days it is counted over and what is
+    /// used of it, read in <paramref name="catalog"/>: a write that is open on the catalogue decides with these numbers
+    /// and stores its row in the same step (the live search's count, <c>GuestLiveSearch.Charge</c>).</summary>
+    public (int Limit, int Days, long Used) Used(DatabaseSession catalog, GuestRequester requester)
+    {
+        ArgumentNullException.ThrowIfNull(catalog); ArgumentNullException.ThrowIfNull(requester);
+        var options = Options();
+        return (options.LimitFor(requester), options.LimitDays, Counted(catalog, requester.Key, Now() - options.LimitDays * 86400L));
+    }
+
+    /// <summary>What a guest may still request: its limit in force (0 = none), the days it is counted over, what is used
+    /// (requests and live searches) and whether its requests skip the queue.</summary>
     public JsonObject Allowance(GuestRequester requester)
     {
         ArgumentNullException.ThrowIfNull(requester);
         var options = Options();
         var limit = options.LimitFor(requester);
-        var used = Read(c => Number(c.Scalar("SELECT COALESCE(SUM(counted),0) FROM guest_request_requesters WHERE requester_key=$who AND requested_at>=$cutoff",
-            ("$who", requester.Key), ("$cutoff", Now() - options.LimitDays * 86400L))));
+        var used = Read(c => Counted(c, requester.Key, Now() - options.LimitDays * 86400L));
         return new JsonObject
         {
             ["enabled"] = options.Enabled, ["limit"] = limit, ["days"] = options.LimitDays, ["used"] = used,

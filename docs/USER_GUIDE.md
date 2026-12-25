@@ -414,7 +414,7 @@ Like Overseerr for Sonarr: a guest asks, an admin decides.
 | A request is finished | The notification "A guest request is finished" names everyone who asked. Guests have no notification channel: each guest sees the status in its own list. |
 | A declined request | Stays declined for the guests who asked: the same title is not queued for them again, and they read your note. Another guest may ask. **Reopen** takes a decline back. |
 | A title that is already in the library through an earlier request | Answered "available" at once; no request, not counted. |
-| Limits (`GUEST_REQUEST_LIMIT`, `GUEST_REQUEST_LIMIT_DAYS`) | 20 titles in 7 days per guest by default; 0 = no limit. Titles over the limit are refused, the rest of a backup is taken. |
+| Limits (`GUEST_REQUEST_LIMIT`, `GUEST_REQUEST_LIMIT_DAYS`) | 20 titles in 7 days per guest by default; 0 = no limit. Titles over the limit are refused, the rest of a backup is taken. A live source search a guest starts on find and merge counts as one title, and "used" in the guest's allowance includes it. |
 | Other limits per user or group (`GUEST_REQUEST_LIMITS`) | `authelia:sam=50, group:family=10, guest:4f2a9c=0`. A guest's own entry wins over groups; of several groups the most generous counts. |
 | No queue for trusted guests (`GUEST_REQUEST_AUTO_APPROVE`) | `authelia:sam, group:family`: their requests go straight to the import. The import still accepts a title only by its own rules (never below the 0.94 title floor, always with the edition and identity checks); the rest waits for you under Imports. These guests can start source searches, so name only people you trust. `GUEST_REQUEST_AUTO_APPROVE_UNLIMITED` (default on) also frees them from the limit. |
 | Switch requests off | `GUEST_REQUESTS=false`: guests only read. |
@@ -505,6 +505,7 @@ itself. It waits until an admin looks at it.
   reports off) and can try at most 5 reports a minute. Every guest has their own count: an invite with all its
   devices, a guest account, or a guest of the sign-in portal by the portal's name. The setting is under Settings →
   Application settings → Security, or the Compose variable of the same name; a change applies within a few seconds.
+  Like the request and vote settings it is changed by an admin account or the admin token, not by a script key.
 - Finished reports move to an archive, so the open list stays short. The archive keeps the newest 2,000 finished
   reports of the last 180 days. At most 2,000 reports wait at a time.
 - When the reported chapter or entry no longer exists, the report says so and can only be dismissed.

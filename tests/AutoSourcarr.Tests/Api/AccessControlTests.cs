@@ -80,6 +80,7 @@ public static partial class AccessControlTests
         RegisterReports(suite); // 0.6.2 (GST-5, GST-8): AccessControlTests.Reports.cs
         RegisterRequests(suite); // 0.6.2 (GST-3, GST-4): AccessControlTests.Requests.cs
         RegisterVotes(suite); // 0.6.2 (GST-6, GST-7): AccessControlTests.Votes.cs
+        RegisterGuestGate(suite); // 0.6.2 (PIPE-8, PERF-11; audit g12): AccessControlTests.GuestGate.cs
     }
 
     private static async Task ExternalOwner()

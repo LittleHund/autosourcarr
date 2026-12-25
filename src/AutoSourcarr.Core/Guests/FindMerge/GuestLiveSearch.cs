@@ -122,8 +122,15 @@ public sealed class GuestLiveSearch(SqliteDatabase database, Func<DateTimeOffset
     }
 
     /// <summary>Searches <paramref name="identity"/> started since <paramref name="since"/> (Unix seconds): what they count against the request limit.</summary>
-    public long Used(string identity, long since) => Number(database.Read(DatabaseFile.Catalog, catalog =>
-        catalog.Scalar("SELECT COUNT(*) FROM " + Table + " WHERE searcher_key=$who AND created_at>=$since", ("$who", identity), ("$since", since))));
+    public long Used(string identity, long since) => database.Read(DatabaseFile.Catalog, catalog => Used(catalog, identity, since));
+
+    /// <summary>0.6.2: the same count inside a read or write that is already open on the catalogue. The request store
+    /// adds it to a guest's requests, so a request and a search are refused at the same number (one counter, GST-4).</summary>
+    public static long Used(DatabaseSession catalog, string identity, long since)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        return Number(catalog.Scalar("SELECT COUNT(*) FROM " + Table + " WHERE searcher_key=$who AND created_at>=$since", ("$who", identity), ("$since", since)));
+    }
 
     /// <summary>
     /// Counts one started search of a guest, in one write with the check: refused (0) when the guest's requests
@@ -132,12 +139,23 @@ public sealed class GuestLiveSearch(SqliteDatabase database, Func<DateTimeOffset
     /// back when the search does not finish.
     /// </summary>
     /// <exception cref="OperationCanceledException">The catalogue was busy for longer than <paramref name="writerWait"/>; nothing was counted.</exception>
-    public long Charge(string identity, string name, string sourceId, string title, int limit, int days, long requestsUsed, CancellationToken writerWait)
+    public long Charge(string identity, string name, string sourceId, string title, int limit, int days, long requestsUsed, CancellationToken writerWait) =>
+        Charge(identity, name, sourceId, title, catalog => (limit, requestsUsed + Used(catalog, identity, Now() - Math.Max(1, days) * 86400L)), writerWait);
+
+    /// <summary>
+    /// 0.6.2: as above, with the limit in force and everything the guest used of it (requests and searches) asked
+    /// through <paramref name="allowance"/> INSIDE the write that counts this search
+    /// (<c>GuestRequests.Used(catalog, requester)</c>). A request the same guest sends at the same moment is therefore
+    /// either seen here or sees this search: together they never pass the limit.
+    /// </summary>
+    public long Charge(string identity, string name, string sourceId, string title, Func<DatabaseSession, (int Limit, long Used)> allowance, CancellationToken writerWait)
     {
+        ArgumentNullException.ThrowIfNull(allowance);
         var now = Now();
         return database.Write(DatabaseFile.Catalog, catalog =>
         {
-            if (limit > 0 && requestsUsed + Number(catalog.Scalar("SELECT COUNT(*) FROM " + Table + " WHERE searcher_key=$who AND created_at>=$since", ("$who", identity), ("$since", now - Math.Max(1, days) * 86400L))) >= limit) return 0L;
+            var (limit, used) = allowance(catalog);
+            if (limit > 0 && used >= limit) return 0L;
             catalog.Execute("INSERT INTO " + Table + "(searcher_key,searcher_name,source_id,query,created_at) VALUES($who,$name,$source,$query,$now)",
                 ("$who", identity), ("$name", name.Length > 64 ? name[..64] : name), ("$source", sourceId), ("$query", title), ("$now", now));
             // The count only looks back MaximumLimitDays; older rows are of no use.

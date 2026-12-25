@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AutoSourcarr.Core.Catalogue;
-using AutoSourcarr.Core.Guests;
 using AutoSourcarr.Core.Jobs;
 using AutoSourcarr.Core.Persistence;
 using AutoSourcarr.Core.Settings;
@@ -17,19 +16,36 @@ namespace AutoSourcarr.Tests.Benchmarks;
 /// keyset pages and a title search through <see cref="CatalogueQueries"/> (the code behind /api/v1/catalogue/entries).</item>
 /// <item>Job queue under load: 5,000 short jobs of five types (one with a minimum share) on the default three workers;
 /// throughput, how long a High job and a share-holding Low job wait while the flood runs.</item>
-/// <item>0.6.2 (PERF-11), reported only: the first page again while 50 simulated guests read the catalogue through the
-/// guest snapshot cache (<see cref="GuestLoad"/>). It has no budget key of its own yet; making it a gate is a later step.</item>
+/// <item>0.6.2 (PERF-11, PIPE-8), a gate: an admin's first page and title search again while 50 simulated guests read
+/// the catalogue through the guest snapshot cache, read their own list, vote, send a request and a report
+/// (<see cref="GuestLoad"/>, at the level of the stores), and once more over HTTP against the whole app in process, with
+/// the real access check, guest limits and routes (<see cref="GuestLoadHttp"/>). See PerformanceBenchmark.Guests.cs.</item>
 /// </list>
 /// Prints one JSON object (also written to the file when given). With <c>--gate</c> the exit code is 1 when a number is
-/// over its budget (<see cref="Budgets"/>), so the pipeline can stop a release that got slower.
+/// over its budget or a budgeted number was not measured (<see cref="Budgets"/>, <see cref="OverBudget"/>), so the
+/// pipeline can stop a release that got slower. A slow run is only ever that: a number over its budget in this
+/// report. Nothing here asks a source, and a guest answered "busy, retry" is counted as refused, never as an error
+/// of a source or as a missing title (hard rule 3).
 /// </summary>
-public static class PerformanceBenchmark
+public static partial class PerformanceBenchmark
 {
     /// <summary>Budgets the gate compares against (milliseconds, jobs per second). Generous for shared CI runners.</summary>
     public static readonly IReadOnlyDictionary<string, double> Budgets = new Dictionary<string, double>(StringComparer.Ordinal)
     {
         ["page_first_p95_ms"] = 250, ["page_deep_p95_ms"] = 250, ["search_p95_ms"] = 1500,
         ["queue_jobs_per_second_min"] = 500, ["queue_high_wait_ms"] = 2000, ["queue_share_wait_ms"] = 2000,
+        // 0.6.2 (PIPE-8 / PERF-11): under 50 guests an admin's first page and search stay inside the SAME budgets as
+        // without guests (the two lines above), at the level of the stores and over HTTP. The guests' own answers
+        // have budgets too, and nothing a guest did may fail. Measured on the development PC (32 logical cores,
+        // 2026-12-25, eight runs, p95): first page 2 to 4 ms, search 36 to 69 ms, guest reads 11 to 99 ms, guest
+        // writes 3 to 45 ms. A guest read can be a catalogue search waiting for its one build, so it has the search
+        // budget; a guest write waits at most one second for the writer turn before it answers "busy". The budgets
+        // are far above the measured numbers because shared CI runners have 2 to 4 cores; the first ci-probe run has
+        // to confirm them there.
+        ["page_first_under_guests_p95_ms"] = 250, ["search_under_guests_p95_ms"] = 1500,
+        ["guest_read_p95_ms"] = 1500, ["guest_write_p95_ms"] = 500, ["guest_failures"] = 0,
+        ["http_page_first_under_guests_p95_ms"] = 250, ["http_search_under_guests_p95_ms"] = 1500,
+        ["http_guest_read_p95_ms"] = 1500, ["http_guest_write_p95_ms"] = 500, ["http_failures"] = 0,
     };
 
     public static int Run(IReadOnlyList<string> args, TextWriter output)
@@ -50,100 +66,47 @@ public static class PerformanceBenchmark
         };
         Library(result, entries);
         Queue(result);
+        GuestLoadHttp(result, entries, guests: 50, seconds: 8);
+        return Finish(result, gate, output, file);
+    }
+
+    /// <summary>
+    /// The budgeted numbers of <paramref name="result"/> that are over their budget ("key measured vs budget N"), or were
+    /// not measured at all ("key not measured (budget N)": a gate that skips what it cannot find would pass a run that
+    /// lost a measurement). A key ending in _min is a lower bound; every other one an upper bound.
+    /// </summary>
+    public static JsonArray OverBudget(JsonObject result, IReadOnlyDictionary<string, double>? budgets = null)
+    {
+        ArgumentNullException.ThrowIfNull(result);
         var failed = new JsonArray();
-        foreach (var (name, budget) in Budgets)
+        foreach (var (name, budget) in budgets ?? Budgets)
         {
-            var key = name.EndsWith("_min", StringComparison.Ordinal) ? name[..^4] : name;
-            if (result[key] is not JsonValue value || !value.TryGetValue<double>(out var measured)) continue;
-            var over = name.EndsWith("_min", StringComparison.Ordinal) ? measured < budget : measured > budget;
-            if (over) failed.Add(key + " " + measured.ToString("0.###", CultureInfo.InvariantCulture) + " vs budget " + budget.ToString(CultureInfo.InvariantCulture));
+            var minimum = name.EndsWith("_min", StringComparison.Ordinal);
+            var key = minimum ? name[..^4] : name;
+            // Whole numbers (a count of failures) and fractions alike: read from the number's text.
+            if (result[key] is not JsonValue value || value.GetValueKind() != JsonValueKind.Number
+                || !double.TryParse(value.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var measured) || !double.IsFinite(measured))
+            {
+                failed.Add(key + " not measured (budget " + budget.ToString(CultureInfo.InvariantCulture) + ")");
+                continue;
+            }
+            if (minimum ? measured < budget : measured > budget)
+                failed.Add(key + " " + measured.ToString("0.###", CultureInfo.InvariantCulture) + " vs budget " + budget.ToString(CultureInfo.InvariantCulture));
         }
-        result["budgets"] = new JsonObject(Budgets.Select(pair => new KeyValuePair<string, JsonNode?>(pair.Key, pair.Value)));
+        return failed;
+    }
+
+    /// <summary>Adds the budgets and what is over them to <paramref name="result"/>, prints it (and writes the file), and
+    /// answers the exit code: 1 with <paramref name="gate"/> when anything is over budget, else 0.</summary>
+    internal static int Finish(JsonObject result, bool gate, TextWriter output, string? file = null, IReadOnlyDictionary<string, double>? budgets = null)
+    {
+        var failed = OverBudget(result, budgets);
+        result["budgets"] = new JsonObject((budgets ?? Budgets).Select(pair => new KeyValuePair<string, JsonNode?>(pair.Key, pair.Value)));
         result["over_budget"] = failed;
         var text = result.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
         output.WriteLine(text);
         if (file is not null) File.WriteAllText(file, text + "\n");
         return gate && failed.Count > 0 ? 1 : 0;
-    }
-
-    /// <summary>
-    /// 0.6.2 (PERF-11) guest load hook: <paramref name="guests"/> simulated guests read catalogue pages and entries through
-    /// a <see cref="GuestSnapshotCache"/> (about 60 reads a second each, more than the guest rate limit allows) while
-    /// change events keep arriving four times a second, and an admin's first page (the same query, read directly) is
-    /// timed during it. Writes page_first_under_guests_p95_ms (compare with the page_first_p95_ms budget), guest_reads,
-    /// guest_builds and guest_concurrent_builds_max into <paramref name="result"/>.
-    /// </summary>
-    public static void GuestLoad(JsonObject result, int entries = 50_000, int guests = 50, int seconds = 5)
-    {
-        using var sandbox = new Sandbox();
-        using var database = new SqliteDatabase(new AutoSourcarrSettings { DataDir = sandbox.Path });
-        new SchemaMigrator(database).Initialize();
-        Generate(database, entries);
-        GuestLoad(result, database, entries, guests, seconds);
-    }
-
-    private static void GuestLoad(JsonObject result, SqliteDatabase database, int entries, int guests, int seconds)
-    {
-        var queries = new CatalogueQueries(database, new object(), _ => false);
-        queries.ListPage(null, 50);
-        using var cache = new GuestSnapshotCache();
-        var running = 0; var most = 0; long reads = 0;
-        GuestSnapshot Built(Func<JsonObject> read)
-        {
-            var now = Interlocked.Increment(ref running);
-            int seen; while (now > (seen = Volatile.Read(ref most)) && Interlocked.CompareExchange(ref most, now, seen) != seen) { }
-            try { return new GuestSnapshot(200, System.Text.Encoding.UTF8.GetBytes(read().ToJsonString())); }
-            finally { Interlocked.Decrement(ref running); }
-        }
-        var cursors = new List<string?> { null };
-        for (var page = 0; page < 7 && queries.ListPage(cursors[^1], 50).NextCursor is { } next; page++) cursors.Add(next);
-        using var stop = new CancellationTokenSource();
-        var minute = TimeSpan.FromMinutes(1); var wait = TimeSpan.FromSeconds(10);
-        var readers = Enumerable.Range(0, guests).Select(guest => Task.Run(async () =>
-        {
-            for (var round = guest; !stop.IsCancellationRequested; round++)
-            {
-                if (round % 3 == 0)
-                {
-                    var cursor = cursors[round % cursors.Count];
-                    await cache.GetAsync("list|" + cursor, minute, _ => Task.FromResult(Built(() =>
-                    {
-                        var page = queries.ListPage(cursor, 50);
-                        return GuestProjection.List(new JsonObject { ["items"] = new JsonArray(page.Items.Select(row => (JsonNode)row).ToArray()), ["next_cursor"] = page.NextCursor, ["has_more"] = page.NextCursor is not null });
-                    })), wait, CancellationToken.None).ConfigureAwait(false);
-                }
-                else
-                {
-                    var id = 1 + (long)(round * 7919L % Math.Min(entries, 40));
-                    await cache.GetAsync("entry|" + id.ToString(CultureInfo.InvariantCulture), minute, _ => Task.FromResult(Built(() => GuestProjection.Entry(queries.Entry(id)))), wait, CancellationToken.None).ConfigureAwait(false);
-                }
-                Interlocked.Increment(ref reads);
-                try { await Task.Delay(15, stop.Token).ConfigureAwait(false); } catch (OperationCanceledException) { }
-            }
-        })).ToArray();
-        var changes = Task.Run(async () =>
-        {
-            while (!stop.IsCancellationRequested)
-            {
-                cache.Changed();
-                try { await Task.Delay(250, stop.Token).ConfigureAwait(false); } catch (OperationCanceledException) { }
-            }
-        });
-        var samples = new List<double>();
-        var total = Stopwatch.StartNew();
-        while (total.Elapsed.TotalSeconds < seconds)
-        {
-            var watch = Stopwatch.StartNew(); queries.ListPage(null, 50); samples.Add(watch.Elapsed.TotalMilliseconds);
-            Thread.Sleep(10);
-        }
-        stop.Cancel();
-        Task.WaitAll([.. readers, changes], TimeSpan.FromSeconds(30));
-        samples.Sort();
-        result["guests"] = guests;
-        result["page_first_under_guests_p95_ms"] = Math.Round(samples[Math.Min(samples.Count - 1, (int)Math.Ceiling(samples.Count * 0.95) - 1)], 2);
-        result["guest_reads"] = Interlocked.Read(ref reads);
-        result["guest_builds"] = cache.Builds;
-        result["guest_concurrent_builds_max"] = most;
     }
 
     private static void Generate(SqliteDatabase database, int entries) =>
