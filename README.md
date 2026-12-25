@@ -98,6 +98,11 @@ confirms or dismisses it ([User guide: Reports from guests](docs/USER_GUIDE.md#r
 login page of `AUTH_FALLBACK_METHOD=forms`); with external sign-in the portal's guests are the members of
 `AUTH_GUEST_GROUPS`, and with `basic` there are no invites. Guest invites and devices are never in a backup: after a
 restore with the accounts, make new invites.
+Guest pages (0.6.2): a guest never sees the admin pages. A guest gets a Catalogue (list, search, entry page with
+chapters and sources), **Request a title**, **Mark as incorrect** on entries and chapters, **My requests and reports**
+and **This device** (sign out, or sign in with an account). Admins decide under **Activity → Requests** and
+**Activity → Reports**, each with a count in the sidebar ([User guide: What a guest sees](docs/USER_GUIDE.md#what-a-guest-sees-062)).
+
 Guest requests (0.6.2, like Overseerr for Sonarr): a guest can ask for titles, by typing them or by sending a Mihon
 or Tachiyomi backup. That only stores requests; nothing is searched or imported until an admin approves a request
 (it then runs as a normal backup import with that admin as its actor) or declines it. Several guests asking for the

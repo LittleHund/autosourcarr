@@ -13,7 +13,7 @@
   let returnFocus=null,sidebarInert=null;
   const metric=value=>value===null||value===undefined?'—':Number(value).toLocaleString();
   const icon=name=>`<svg class="riIcon" aria-hidden="true"><use href="#ri-${name}"/></svg>`;
-  const routePaths={subbed:'/series',browse:'/add',matrix:'/matching',duplicates:'/duplicates','mixed-entries':'/mixed','manual-actions':'/decisions',tasks:'/activity',imports:'/imports',sources:'/sources',attention:'/attention',settings:'/settings',about:'/system',statistics:'/statistics'};
+  const routePaths={subbed:'/series',browse:'/add',matrix:'/matching',duplicates:'/duplicates','mixed-entries':'/mixed','manual-actions':'/decisions',tasks:'/activity',imports:'/imports',sources:'/sources',attention:'/attention',requests:'/requests',reports:'/reports',settings:'/settings',about:'/system',statistics:'/statistics'};
 
   function activePath(tab) {
     if(tab==='subbed')return ({missing:'/wanted',missing_downloads:'/wanted',source_gaps:'/wanted/sources',verification:'/wanted/verification',unmatched:'/unmatched',monitored:'/series/monitored',catalog:'/catalog'}[workbenchState.libraryScope]||'/series');
@@ -106,7 +106,7 @@
   // 0.6.0 count badges: a page's badge is filled by the code that already loads its data; the group badge is the sum of
   // its pages. Counts that need the owner (riNavWarn) win over neutral ones such as running tasks. Zero shows nothing.
   // A count can have two places: failed connection tests show on the Settings entry and on the Connections tab.
-  const navBadgeIds={duplicates:['duplicatesNavBadge'],mixed:['mixedNavBadge'],tasksFailed:['taskFailedNavBadge'],identities:['identityNavBadge'],connections:['connectionsNavBadge','connectionsTabBadge']};
+  const navBadgeIds={duplicates:['duplicatesNavBadge'],mixed:['mixedNavBadge'],tasksFailed:['taskFailedNavBadge'],identities:['identityNavBadge'],requests:['requestsNavBadge'],reports:['reportsNavBadge'],connections:['connectionsNavBadge','connectionsTabBadge']};
   function navCount(name,value) {
     const count=Math.max(0,Math.floor(Number(value)||0)),text=String(count);
     for(const id of navBadgeIds[name]||[]) {
@@ -280,6 +280,8 @@
     {label:'Download queue',group:'Activity',icon:'import',tool:'queue',words:'downloads chapters'},
     {label:'Source repairs',group:'Activity',icon:'tool',route:'/activity/repairs',words:'repair broken source fix'},
     {label:'Needs attention',group:'Activity',icon:'alert',route:'/attention',words:'captcha cloudflare paused verification'},
+    {label:'Requests',group:'Activity',icon:'plus',route:'/requests',words:'guest requests asked titles approve decline reopen waiting overseerr backup import request limit auto-approve guest_requests guest_request_limit guest_request_limit_days guest_request_limits guest_request_auto_approve guest_request_auto_approve_unlimited'},
+    {label:'Reports',group:'Activity',icon:'alert',route:'/reports',words:'guest reports marked incorrect wrong chapter entry confirm fix reject source copy split dismiss reply archive guest_reports_per_day'},
     {label:'Sources',group:'Sources',icon:'source',route:'/sources',words:'installed extensions'},
     {label:'Matching rules',group:'Sources',icon:'source',route:'/sources',open:'matchingPoliciesPanel',words:'automatic matching presets profile file export import share thresholds title check'},
     {label:'Source health',group:'Sources',icon:'source',route:'/sources/health',words:'status errors'},
@@ -292,7 +294,7 @@
     {label:'Source browser',group:'Settings',icon:'settings',settings:'browser',words:'captcha cloudflare user agent cookies webview'},
     {label:'Connections',group:'Settings',icon:'source',route:'/settings/connections',connections:true,words:'suwayomi kavita solver metadata provider providers anilist mangadex mangaupdates myanimelist kitsu mangabaka bangumi flaresolverr byparr komf libretranslate translation malwarebazaar discord webhook email smtp mail notification channels'},
     {label:'Notifications',group:'Settings',icon:'settings',route:'/settings/notifications',words:'notify alerts discord webhook email mail smtp quiet hours urgent failed task update restore backup sign-in burst test notification history push this device phone lock screen devices'},
-    {label:'Security',group:'Settings',icon:'settings',settings:'security',words:'keys admin token accounts users sign-in log password reader key device proxy two-factor 2fa authenticator app code recovery codes lost phone owner transfer hand over ownership guests guest access invite link qr code guest device revoke'},
+    {label:'Security',group:'Settings',icon:'settings',settings:'security',words:'keys admin token accounts users sign-in log password reader key device proxy two-factor 2fa authenticator app code recovery codes lost phone owner transfer hand over ownership guests guest access invite link qr code guest device revoke guest requests request limit auto-approve guest reports per day'},
     {label:'Run setup again',group:'Settings',icon:'settings',route:'/settings',press:'runSetup',words:'setup wizard first start owner address reader icon'},
     {label:'Backup & restore',group:'Settings',icon:'import',tool:'backups',words:'backups export restore scheduled schedule daily weekly monthly retention keep prune automatic nightly recovery codes secrets accounts keys encrypted move new machine server migrate lock unlock regenerate'},
     {label:'Database sharing',group:'Settings',icon:'copy',tool:'sharing',words:'share catalogue export'},

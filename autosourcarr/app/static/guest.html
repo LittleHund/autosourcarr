@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+
+<html data-ui="reimagined" lang="en">
+<head>
+<meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/>
+<meta name="referrer" content="no-referrer"/>
+<title>AutoSourcarr</title>
+<link href="/static/ui.css?v=0.6.2" rel="stylesheet"/>
+<link rel="icon" type="image/x-icon" href="/app-icon/favicon.ico"/>
+<link rel="icon" type="image/png" sizes="32x32" href="/app-icon/app-icon-32.png"/>
+<link rel="apple-touch-icon" sizes="192x192" href="/app-icon/app-icon-192.png"/>
+<meta name="theme-color" content="#12161D"/>
+<!-- 0.6.2 (GST-1, GST-3, GST-5, GST-8): the pages a guest gets instead of the admin pages. The server answers "/" with
+     this file for every caller with the guest role (guest device by invite, guest account, guest of the sign-in
+     portal). It loads one script, which only ever calls the routes a guest may use (see GUEST_ROUTES in guest-app.js):
+     no settings, tasks, events, preferences or any other admin read. Same header, sidebar and cards as the admin pages. -->
+<script src="/static/guest-app.js?v=0.6.2"></script>
+</head>
+<body class="guestShell">
+<svg class="riSymbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><symbol id="ri-book" viewBox="0 0 24 24"><path d="M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-2H3V4h1Zm9 3a3 3 0 0 1 3-3h5v15h-5a4 4 0 0 0-3 2"/></symbol><symbol id="ri-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="ri-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol><symbol id="ri-system" viewBox="0 0 24 24"><path d="M4 4h16v12H4zM8 21h8M12 16v5"/></symbol><symbol id="ri-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol><symbol id="ri-sun" viewBox="0 0 24 24"><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1M18 18l1 1M5 19l1-1M18 6l1-1M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></symbol></svg>
+<a class="riSkip" href="#mainContent">Skip to content</a>
+<header class="appHeader riHeader">
+  <div class="riBrand"><button id="riMenuToggle" data-testid="nav-menu-toggle" class="riIconButton" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="riSidebar"><svg class="riIcon" aria-hidden="true"><use href="#ri-menu"/></svg></button><a href="#/catalogue" class="riBrandLink"><img class="riAppIcon" src="/app-icon/app-icon-64.png" width="32" height="32" alt=""/><h1>AutoSourcarr</h1></a></div>
+  <div class="riHeaderRight"><button type="button" class="riIconButton" data-testid="color-mode-toggle" id="guestThemeToggle" aria-label="Switch light or dark appearance" title="Switch light or dark appearance"><svg class="riIcon" aria-hidden="true"><use href="#ri-sun"/></svg></button><a class="pill guestWho" id="guestWho" href="#/device" data-testid="guest-who">Guest</a></div>
+</header>
+<div id="riSidebarScrim" hidden></div>
+<aside id="riSidebar" data-testid="nav-sidebar" class="riSidebar" aria-label="Application navigation">
+<nav class="appNav" aria-label="Main navigation">
+<div class="navPrimary" id="guestNav">
+<button type="button" data-guest-route="/catalogue" class="riNavTop"><svg class="riIcon" aria-hidden="true"><use href="#ri-book"/></svg><span>Catalogue</span></button>
+<button type="button" data-guest-route="/request" class="riNavTop"><svg class="riIcon" aria-hidden="true"><use href="#ri-plus"/></svg><span>Request a title</span></button>
+<button type="button" data-guest-route="/mine" class="riNavTop"><svg class="riIcon" aria-hidden="true"><use href="#ri-list"/></svg><span>My requests and reports</span></button>
+<!-- Reserved for the next guest package: votes on merges, quick review, find and merge. Their navigation entries go
+     into this container; it stays empty and hidden until those pages exist, so nothing is shown that does not work. -->
+<div id="guestNavCommunity" data-guest-nav-slot="votes quick-review find-and-merge" hidden></div>
+<button type="button" data-guest-route="/device" class="riNavTop"><svg class="riIcon" aria-hidden="true"><use href="#ri-system"/></svg><span>This device</span></button>
+</div>
+</nav>
+<div class="riSidebarFoot"><span class="riInstanceDot"></span><div><strong>AutoSourcarr</strong><span id="guestFootNote">Guest pages</span></div></div>
+</aside>
+
+<main id="mainContent" data-testid="main-content" tabindex="-1">
+<section class="tab active" id="guestStart" aria-live="polite"><div class="pageHeading"><div><h2>AutoSourcarr</h2><p class="muted" id="guestStartText">Loading…</p></div></div><div class="toolbar wrap" id="guestStartActions"></div></section>
+
+<section class="tab" id="guestCatalogue">
+<div class="pageHeading"><div><h2>Catalogue</h2><p class="muted">Everything this server knows. Open a title for its chapters and sources.</p></div><div class="statusActions"><button id="guestCatalogueRefresh" type="button">Refresh</button></div></div>
+<form class="toolbar wrap filterToolbar" id="guestCatalogueForm" role="search" novalidate><input aria-label="Search titles" id="guestCatalogueSearch" type="search" maxlength="200" placeholder="Search titles" autocomplete="off"/><button type="submit" id="guestCatalogueApply">Search</button><button type="button" id="guestCatalogueClear" hidden>Show all</button></form>
+<div class="guestState" id="guestCatalogueState" role="status" aria-live="polite"></div>
+<div class="guestGrid" id="guestCatalogueGrid" data-testid="guest-catalogue"></div>
+<div class="toolbar wrap guestPager"><button id="guestCataloguePrevious" type="button" disabled>Previous</button><span class="muted" id="guestCataloguePage"></span><button id="guestCatalogueNext" type="button" disabled>Next</button></div>
+</section>
+
+<section class="tab" id="guestEntry">
+<div class="pageHeading"><div><h2 id="guestEntryTitle">Entry</h2><p class="muted" id="guestEntrySubtitle"></p></div><div class="statusActions"><a class="guestButton" href="#/catalogue" id="guestEntryBack">Back to the catalogue</a><button id="guestEntryRefresh" type="button">Refresh</button></div></div>
+<div class="guestState" id="guestEntryState" role="status" aria-live="polite"></div>
+<div id="guestEntryBody" data-testid="guest-entry"></div>
+</section>
+
+<section class="tab" id="guestRequest">
+<div class="pageHeading"><div><h2>Request a title</h2><p class="muted">Ask for manga that is missing here. An admin decides; nothing is searched or added before that.</p></div></div>
+<div class="guestState" id="guestRequestState" role="status" aria-live="polite"></div>
+<p class="notice" id="guestAllowance" data-testid="guest-allowance" hidden></p>
+<div class="guestForms" id="guestRequestForms" hidden>
+<form class="statusPanel guestForm" id="guestTitleForm" novalidate>
+<div class="statusPanelHeader"><h3>Type the titles</h3><p class="muted">One title per line, at most 50 at a time.</p></div>
+<label for="guestTitles" class="srOnly">Titles, one per line</label>
+<textarea id="guestTitles" rows="5" maxlength="16000" placeholder="One title per line" autocomplete="off"></textarea>
+<div class="toolbar wrap"><button type="submit" class="goodAction" id="guestTitlesSend">Send request</button></div>
+</form>
+<form class="statusPanel guestForm" id="guestBackupForm" novalidate>
+<div class="statusPanelHeader"><h3>Send a Mihon or Tachiyomi backup</h3><p class="muted">Every library title in the file becomes a request. The file itself is not kept. A .tachibk or .proto.gz file, at most 16 MiB.</p></div>
+<label for="guestBackupFile" class="srOnly">Backup file</label>
+<input id="guestBackupFile" type="file" accept=".tachibk,.gz,.proto.gz"/>
+<div class="toolbar wrap"><button type="submit" class="goodAction" id="guestBackupSend">Send backup</button></div>
+</form>
+</div>
+<div id="guestRequestResult" data-testid="guest-request-result" aria-live="polite"></div>
+</section>
+
+<section class="tab" id="guestMine">
+<div class="pageHeading"><div><h2>My requests and reports</h2><p class="muted">Only what this guest sent. Use Refresh to see a new status.</p></div><div class="statusActions"><button id="guestMineRefresh" type="button">Refresh</button></div></div>
+<div class="scopeChips" role="group" aria-label="Which items"><button type="button" class="active" aria-pressed="true" data-guest-mine="open">Open</button><button type="button" aria-pressed="false" data-guest-mine="archive">Archive</button></div>
+<div class="guestState" id="guestMineState" role="status" aria-live="polite"></div>
+<div id="guestMineBody" data-testid="guest-mine"></div>
+</section>
+
+<section class="tab" id="guestDevice">
+<div class="pageHeading"><div><h2>This device</h2><p class="muted" id="guestDeviceWho"></p></div></div>
+<div class="statusPanel"><p id="guestDeviceText"></p><div class="toolbar wrap" id="guestDeviceActions"></div><p class="muted" id="guestDeviceNote" role="status"></p></div>
+<div class="statusPanel"><div class="statusPanelHeader"><h3>Reading in Mihon</h3></div><p class="muted">Reading chapters in the Mihon app needs a reader key. A guest cannot make one: an admin of this server makes a reader key for you and gives you its link or QR code.</p></div>
+</section>
+</main>
+
+<dialog id="guestReportDialog" class="riToolDialog guestDialog" aria-labelledby="guestReportTitle">
+<form id="guestReportForm" novalidate>
+<header><h2 id="guestReportTitle">Mark as incorrect</h2><button id="guestReportClose" type="button">Close</button></header>
+<div class="guestDialogBody">
+<p id="guestReportTarget"></p>
+<p class="muted">An admin looks at it and fixes or dismisses it. Nothing changes before that.</p>
+<label for="guestReportNote">What is wrong? (optional)</label>
+<textarea id="guestReportNote" rows="4" maxlength="500" placeholder="For example: these are pages of another series"></textarea>
+<p class="muted" id="guestReportCount">0 of 500 characters</p>
+</div>
+<footer><p id="guestReportStatus" role="status" aria-live="polite"></p><button type="submit" class="goodAction" id="guestReportSend">Send report</button></footer>
+</form>
+</dialog>
+<div id="toast" role="status"></div>
+</body></html>

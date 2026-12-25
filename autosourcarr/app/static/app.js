@@ -684,6 +684,8 @@ async function loadActiveTab(tab){
   if(tab==='about'){health().catch(()=>{});loadApkDownload();window.loadInternalServices?.();}
   if(tab==='imports')await loadImports();
   if(tab==='attention')await loadAttention(true);
+  if(tab==='requests')await window.loadGuestRequestsPage?.();
+  if(tab==='reports')await window.loadGuestReportsPage?.();
   if(tab==='tasks')await loadTasks();
   if(tab==='settings')await ensureSettingsPane();
   if(tab==='sources'){

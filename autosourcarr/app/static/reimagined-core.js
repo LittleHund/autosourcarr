@@ -13,6 +13,7 @@
     '/imports':{tab:'imports'}, '/wanted':{tab:'subbed',scope:'missing_downloads'},
     '/wanted/sources':{tab:'subbed',scope:'source_gaps'}, '/wanted/verification':{tab:'subbed',scope:'verification'},
     '/unmatched':{tab:'subbed',scope:'unmatched'}, '/attention':{tab:'attention'},
+    '/requests':{tab:'requests'}, '/reports':{tab:'reports'},
     '/sources':{tab:'sources'}, '/sources/health':{tab:'sources',section:'health'},
     '/sources/manage':{tab:'sources',section:'manage'}, '/sources/repositories':{tab:'sources',section:'repositories'},
     '/sources/ai':{tab:'sources',section:'maintenance'},

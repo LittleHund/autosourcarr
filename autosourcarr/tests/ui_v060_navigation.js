@@ -26,13 +26,13 @@ for(const [,key,toggle,listId,items] of groups){
 }
 assert.deepEqual(pages.library.map(label),['Manga','Add new','Wanted','Import']);
 assert.deepEqual(pages.catalogue.map(label),['Match matrix','Duplicates','Mixed entries','Saved decisions','Identity review']);
-assert.deepEqual(pages.activity.map(label),['Tasks','History','Download queue','Source repairs','Needs attention']);
+assert.deepEqual(pages.activity.map(label),['Tasks','History','Download queue','Source repairs','Needs attention','Requests','Reports']);
 assert.deepEqual(pages.system.map(label),['Status','Statistics']);
 
 // 2. Routes and tools are the ones the app had before; only grouping, labels and order changed.
 assert.deepEqual(pages.library.map(b=>attr(b,'data-route')),['/series','/add','/wanted','/imports']);
 assert.deepEqual(pages.catalogue.map(b=>attr(b,'data-route')||'tool:'+attr(b,'data-instance-tool')),['/matching','/duplicates','/mixed','/decisions','tool:identities']);
-assert.deepEqual(pages.activity.map(b=>attr(b,'data-route')||'tool:'+attr(b,'data-instance-tool')),['/activity','tool:history','tool:queue','/activity/repairs','/attention']);
+assert.deepEqual(pages.activity.map(b=>attr(b,'data-route')||'tool:'+attr(b,'data-instance-tool')),['/activity','tool:history','tool:queue','/activity/repairs','/attention','/requests','/reports']);
 assert.deepEqual(pages.system.map(b=>attr(b,'data-route')),['/system','/statistics']);
 const routes=[...nav.matchAll(/data-route="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(new Set(routes).size,routes.length,'every sidebar address is listed once');

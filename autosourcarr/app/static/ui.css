@@ -1288,6 +1288,76 @@ button.connectionTypeChoice:hover,button.connectionTypeChoice:focus-visible{bord
 .connectionRow>.grow{min-width:0;overflow-wrap:anywhere}
 .connectionRow>.connectionState{flex:none}
 
+/* 0.6.2 guest pages (guest.html) and the admins' Requests and Reports pages. Colours come from the theme variables. */
+html[data-ui=reimagined] a.guestButton{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:6px 11px;border:1px solid var(--control-border);border-radius:6px;background:var(--control);color:var(--text);font-size:12px;font-weight:500;text-decoration:none}
+html[data-ui=reimagined] a.guestButton:hover{background:var(--control-hover);border-color:var(--accent-border);text-decoration:none}
+html[data-ui=reimagined] a.guestButton.goodAction{background:var(--control-hover)}
+html[data-ui=reimagined] .riHeader a.guestWho{display:inline-flex;align-items:center;min-height:32px;max-width:46vw;padding:4px 12px;overflow:hidden;border-color:var(--header-line);color:var(--header-text);font-size:12px;text-decoration:none;text-overflow:ellipsis;white-space:nowrap}
+.guestState:empty{display:none}
+.guestState{display:grid;gap:10px;justify-items:start;margin:0 0 16px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--ri-radius-control,8px);background:var(--panel2);color:var(--muted)}
+.guestState p{margin:0}
+.guestState[data-state=error]{color:var(--text)}
+.guestState>.emptyTaskState{width:100%}
+.guestGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:22px 18px;margin:0 0 20px}
+html[data-ui=reimagined] a.guestCard{display:flex;flex-direction:column;gap:8px;min-width:0;color:var(--text);text-decoration:none;border-radius:11px 11px 4px 4px}
+.guestCover{display:block;width:100%;aspect-ratio:2/3;overflow:hidden;border-radius:11px;background:var(--panel)}
+.guestCover img{display:block;width:100%;height:100%;object-fit:cover}
+.guestCardBody{display:grid;gap:2px;min-width:0}
+.guestCardBody strong{overflow:hidden;font-size:12.5px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.guestCardBody small{overflow:hidden;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.guestPager{justify-content:center;gap:14px;flex-wrap:wrap}
+.guestEntryTop{display:flex;gap:24px;align-items:flex-start;margin:0 0 8px}
+.guestEntryCover{flex:0 0 160px;width:160px}
+.guestEntryInfo{display:grid;gap:10px;min-width:0;flex:1}
+.guestEntryInfo p{margin:0}
+.guestDescription{max-width:95ch;white-space:pre-line;overflow-wrap:anywhere;line-height:1.7}
+:is(.guestSources,.guestChapters,.guestList,.guestAdminList){display:grid;gap:8px;margin:0;padding:0;list-style:none}
+:is(.guestSources,.guestChapters,.guestList)>li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);min-width:0}
+:is(.guestSources,.guestChapters,.guestList)>li>span:first-child,.guestItemText{display:grid;gap:2px;min-width:0;flex:1 1 220px;overflow-wrap:anywhere}
+:is(.guestSources,.guestChapters,.guestList) small{font-size:11.5px}
+html[data-ui=reimagined] #guestEntryBody h3,html[data-ui=reimagined] .guestForm h3{margin:0 0 10px;font-size:15px;font-weight:500}
+.guestForms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;align-items:start}
+html[data-ui=reimagined] .guestForms>.statusPanel{margin-top:0}
+.guestForm{display:grid;gap:12px;min-width:0}
+html[data-ui=reimagined] .guestForm textarea,html[data-ui=reimagined] .guestDialogBody textarea,html[data-ui=reimagined] .guestDecision textarea{width:100%;resize:vertical}
+html[data-ui=reimagined] .guestForm input[type=file]{width:100%}
+#guestRequestResult{margin-top:16px}
+.guestBadge{display:inline-flex;align-items:center;flex:none;padding:3px 10px;border:1px solid var(--line);border-radius:999px;font-size:11.5px;font-weight:600;color:var(--text);background:var(--panel)}
+.guestBadge[data-tone=pending]{border-color:color-mix(in srgb,var(--warn) 60%,var(--line))}
+.guestBadge[data-tone=approved]{border-color:var(--accent-border);background:var(--accent-soft)}
+.guestBadge[data-tone=completed]{border-color:color-mix(in srgb,var(--good) 60%,var(--line))}
+.guestBadge[data-tone=declined]{border-color:color-mix(in srgb,var(--bad) 55%,var(--line))}
+html[data-ui=reimagined] dialog.guestDialog{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;overflow:auto;background:var(--panel);color:var(--text)}
+html[data-ui=reimagined] dialog.guestDialog::backdrop{background:color-mix(in srgb,var(--bg) 70%,transparent)}
+.guestDialog header,.guestDialog footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px}
+.guestDialog header{border-bottom:1px solid var(--line)}
+.guestDialog footer{border-top:1px solid var(--line)}
+.guestDialog header h2,.guestDialog footer p{margin:0;min-width:0;flex:1 1 200px}
+.guestDialogBody{display:grid;gap:10px;padding:16px 18px}
+.guestDialogBody p{margin:0;overflow-wrap:anywhere}
+.guestAdminCard{display:grid;gap:8px;min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:var(--ri-radius-control,8px);background:var(--panel);overflow-wrap:anywhere}
+.guestAdminCard p{margin:0}
+.guestAdminHead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px}
+.guestAdminHead strong{min-width:0;font-size:14px;font-weight:600}
+.guestClamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;color:var(--muted)}
+.guestDecision{display:grid;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+.guestFix{display:grid;gap:10px;justify-items:start}
+html[data-ui=reimagined] .guestFix select{max-width:100%}
+.guestRecords{display:grid;gap:4px;margin:0;padding:8px 12px;border:1px solid var(--line);border-radius:8px;min-width:0}
+.guestRecords label{display:flex;align-items:center;gap:8px;min-width:0}
+.guestNote{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:767px){
+  .guestGrid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:18px 12px}
+  .guestEntryTop{flex-direction:column;gap:14px}
+  .guestEntryCover{flex-basis:auto;width:128px}
+  /* Phone: every control of these pages is a 44px target, also with a mouse-type pointer. */
+  html[data-ui=reimagined] :is(.guestShell,#requests,#reports) :is(button,select,summary,a.guestButton,a.guestWho){min-height:44px;min-width:44px}
+  html[data-ui=reimagined] :is(.guestShell,#requests,#reports) :is(input:not([type=checkbox]):not([type=radio]),textarea){min-height:44px;font-size:16px}
+  html[data-ui=reimagined] :is(.guestShell,#requests,#reports) .guestRecords label{min-height:44px}
+  html[data-ui=reimagined] a.guestCard{min-height:44px}
+}
+@media(pointer:coarse){html[data-ui=reimagined] a:is(.guestButton,.guestWho){min-height:44px;min-width:44px}html[data-ui=reimagined] .guestRecords label{min-height:44px}}
+
 
 /* library.css */
 /* Paged library and native instance-tool surfaces share the shell theme. */

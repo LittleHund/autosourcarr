@@ -57,7 +57,7 @@
     if (d.sign_in === 'external') parts.push(el('p', { class: 'muted', text: 'Sign-in goes through your portal: its guests are the members of ' + (d.portal_guest_groups ? 'the group ' + d.portal_guest_groups : 'AUTH_GUEST_GROUPS (not set)')
       + ', named by the portal. ' + (usable ? 'An invite link works only at the address that shows the AutoSourcarr login page (the direct address, AUTH_FALLBACK_METHOD=forms); enter that address below.' : 'Invite links need the AutoSourcarr login page (AUTH_FALLBACK_METHOD=forms).') }));
     else if (!usable) parts.push(el('p', { class: 'muted', text: 'Invite links need the AutoSourcarr login page (AUTH_METHOD=forms). With the browser sign-in window (basic) there are no guest invites.' }));
-    parts.push(el('p', { class: 'muted', text: 'Guests only read: the catalogue, entries and chapter lists. They change nothing, and a guest never gets a reader key for Mihon by themselves: make a reader key for them under Keys.' }));
+    parts.push(el('p', { class: 'muted', text: 'Guests get their own pages: the catalogue, entries and chapter lists, a page to ask for titles and one for what they sent. What they ask for or mark as incorrect waits for you under Activity → Requests and Activity → Reports; they change nothing themselves, and a guest never gets a reader key for Mihon by themselves: make a reader key for them under Keys.' }));
     if (on && usable) {
       const label = el('input', { id: 'securityGuestLabel', maxlength: '64', placeholder: 'Who it is for: Sam, Sam’s tablet…' });
       const base = el('input', { id: 'securityGuestBase', maxlength: '300', value: baseAddress(), spellcheck: 'false', autocomplete: 'off' });

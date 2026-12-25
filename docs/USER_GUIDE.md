@@ -369,8 +369,26 @@ reader key for Mihon by themselves; make one for them under **Keys** if you want
   `AUTH_FALLBACK_METHOD=forms`. With `AUTH_METHOD=basic` there are no invites.
 - Guest invites and guest devices are never part of a backup. After a restore that takes the accounts from the
   backup, make new invites.
-- Not in this version: the pages made for guests (a guest sees the normal pages, of which only the reads above
-  answer; requests and reports work through the API until those pages exist) and votes.
+- Not in this version: votes, quick review and "find and merge" for guests.
+
+### What a guest sees (0.6.2)
+
+A guest never sees the admin pages. Opening AutoSourcarr as a guest (a guest device, a guest account, or a guest of
+the sign-in portal) shows the guest pages, with the same header and sidebar:
+
+| Page | What it is for |
+| --- | --- |
+| **Catalogue** | The list of titles in pages, with a search box. A title opens its page: cover, description, other names, the sources that have it (with a link to its page at the source) and the chapter list. |
+| **Mark as incorrect** | A button on an entry and on every chapter. The guest can add a note of at most 500 characters. See "Reports from guests" below. |
+| **Request a title** | Type titles (one per line, at most 50 at a time) or send a Mihon `.tachibk` or Tachiyomi `.proto.gz` backup. The page shows how many titles the guest may still ask for, and for every title what became of it: requested, asked before, already in the library, declined before, or over the limit. |
+| **My requests and reports** | What this guest sent, with its status (waiting, approved, in the library, fixed, declined) and the admin's note or reply. **Open** and **Archive** separate waiting from finished items. A new status shows after **Refresh** or when the page is opened again; there is no live update for guests. |
+| **This device** | Who the guest is. A guest device can be forgotten here ("Forget this device") and has a link to the login page to sign in with an account instead. |
+
+- When a page is being prepared (right after a change in the catalogue) the guest reads "AutoSourcarr is preparing
+  this page" and it is tried again by itself; that is not an error.
+- A guest cannot make a reader key for Mihon. The guest pages say so; an admin makes the key under **Keys**.
+- An admin who wants to see the guest pages can open `/static/guest.html`: it only says that the pages are for
+  guests. To try them, make an invite and open its link in a private browser window.
 
 ### Guest requests (0.6.2)
 
@@ -403,8 +421,10 @@ Like Overseerr for Sonarr: a guest asks, an admin decides.
 - Requests are part of a backup (they are in the catalogue database) and are kept over a catalogue reset and a full
   reset. Guest invites are not in a backup: after a restore with the accounts a new invite is a new guest, and the
   requests of the old invite stay in the list under its name.
-- Not in this version: the Requests page and the guests' own page (the routes are `/api/v1/requests` for admins and
-  `/api/v1/guest/requests` for guests), and removing old finished requests.
+- Where: admins decide under **Activity → Requests** (Waiting, Approved, Finished, Declined; the sidebar shows how
+  many wait). When no main library is connected the page says so and Approve is switched off. Guests ask under
+  **Request a title** on their own pages.
+- Not in this version: removing old finished requests.
 
 ### Reports from guests (0.6.2)
 
@@ -417,7 +437,8 @@ itself. It waits until an admin looks at it.
 | Admins are told | Once per item, by the notification "A guest reported something as incorrect" (`guest-report`), for the admins who ticked it under **Settings → Notifications**. The note is never part of the message. |
 | An admin confirms | The admin chooses the fix: reject one source copy of the chapter, or split the chosen source records off the entry. This is the same action as on the entry page, made in the admin's name, with one entry in the decision log that names the report. |
 | An admin dismisses | Nothing in the library changes. The admin can say "declined" or "fixed another way" and add a reply for the guests. |
-| The guest follows it | Each guest sees their own reports and the status: pending, fixed or declined, with the admin's reply. A guest never sees who else reported something. |
+| Where | **Activity → Reports**: **Open** and **Archive**, with a count in the sidebar. **Review** on a report shows everyone who sent it with their notes, the fix to choose and the reply field; **Open entry** opens the entry. |
+| The guest follows it | Each guest sees their own reports under **My requests and reports** with the status: pending, fixed or declined, and the admin's reply. A guest never sees who else reported something. |
 
 - A note is plain text of at most 500 characters. It comes from a guest: it is shown as text only.
 - Limits: one guest can send `GUEST_REPORTS_PER_DAY` new reports in 24 hours (default 20, 0 to 500; 0 switches guest

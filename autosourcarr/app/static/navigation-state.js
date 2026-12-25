@@ -13,7 +13,7 @@
   // The server accepts library cursors up to 2048 characters (LibraryDownloadsV1Endpoints' cursor length check); a
   // cursor carries the sort key, which for title sorting is the whole lower-cased title.
   const MAX_CURSOR = 2048;
-  const TABS = new Set(['browse','subbed','matrix','duplicates','mixed-entries','manual-actions','sources','about','imports','attention','tasks','settings','statistics']);
+  const TABS = new Set(['browse','subbed','matrix','duplicates','mixed-entries','manual-actions','sources','about','imports','attention','tasks','settings','statistics','requests','reports']);
   const CONTROL_IDS = [
     'browseSearch','browseSource','browseConnectedSource','browseLanguage','browseMatchCount','browseSort',
     ...['matrix','subbed'].flatMap(kind => ['Search','Source','MinMatches','EntryMatches','TitleState','Status','PublicationStatus','Sort'].map(suffix => kind+suffix)),

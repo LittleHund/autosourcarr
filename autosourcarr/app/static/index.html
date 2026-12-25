@@ -48,6 +48,8 @@
 <button type="button" data-instance-tool="queue" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-import"/></svg><span>Download queue</span></button>
 <button type="button" data-tab="tasks" data-route="/activity/repairs" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-tool"/></svg><span>Source repairs</span></button>
 <button type="button" data-tab="attention" data-route="/attention" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-alert"/></svg><span>Needs attention</span><span class="taskNavBadge riNavWarn" hidden id="attentionNavBadge" title="Sources that need your help">0</span></button>
+<button type="button" data-tab="requests" data-route="/requests" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-plus"/></svg><span>Requests</span><span class="taskNavBadge riNavWarn" hidden id="requestsNavBadge" title="Guest requests waiting for you">0</span></button>
+<button type="button" data-tab="reports" data-route="/reports" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-alert"/></svg><span>Reports</span><span class="taskNavBadge riNavWarn" hidden id="reportsNavBadge" title="Guest reports waiting for you">0</span></button>
 </div>
 </div>
 <button type="button" data-tab="sources" data-route="/sources" class="riNavTop"><svg class="riIcon" aria-hidden="true"><use href="#ri-source"/></svg><span>Sources</span></button>
@@ -187,6 +189,14 @@
 <div class="toolbar wrap"><input id="mixedSearch" type="search" placeholder="Search entry or source title" aria-label="Search mixed entries"/><select id="mixedFilter" aria-label="Mixed entry review status"><option value="needs_review">Needs review</option><option value="reviewed">Reviewed</option><option value="all">All multi-record entries</option></select><button id="mixedApply" type="button">Apply</button><span id="mixedSummary" class="muted" role="status"></span></div>
 <div class="toolbar"><button id="mixedPrevious" type="button">Previous</button><span id="mixedPageLabel" class="muted"></span><button id="mixedNext" type="button">Next</button></div>
 <div class="compareDesk mixedDesk"><div id="mixedQueue" class="reviewQueue" aria-label="Entries to inspect"></div><div id="mixedDetail" class="compareContent" aria-live="polite"></div></div>
+</section>
+<section class="tab" id="requests">
+<div class="pageHeading"><div><h2>Requests</h2><p class="muted">Titles guests asked for. Approving hands them to the normal backup import in your name; nothing is searched before that.</p></div><div class="statusActions"><button id="requestsRefresh" type="button">Refresh</button></div></div>
+<div id="requestsBody" data-testid="guest-requests" aria-live="polite"></div>
+</section>
+<section class="tab" id="reports">
+<div class="pageHeading"><div><h2>Reports</h2><p class="muted">Chapters and entries guests marked as incorrect. Nothing changes until you confirm a fix or dismiss the report.</p></div><div class="statusActions"><button id="reportsRefresh" type="button">Refresh</button></div></div>
+<div id="reportsBody" data-testid="guest-reports" aria-live="polite"></div>
 </section>
 <section class="tab manualGroupsTab manualActionsTab" id="manual-actions">
 <div class="pageHeading">
@@ -789,6 +799,7 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 <script src="/static/reimagined.js?v=0.6.2"></script>
 <script src="/static/accounts.js?v=0.6.2"></script>
 <script src="/static/guests.js?v=0.6.2"></script>
+<script src="/static/requests-reports.js?v=0.6.2"></script>
 <script src="/static/vendor/qrcode-generator-1.4.4.js?v=0.6.2"></script><script src="/static/reader-connect.js?v=0.6.2"></script><script src="/static/reader-setup.js?v=0.6.2"></script>
 <script src="/static/connections.js?v=0.6.2"></script>
 <script src="/static/notifications.js?v=0.6.2"></script>

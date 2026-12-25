@@ -769,7 +769,10 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                 context.Response.Headers.CacheControl = "no-store";
                 return Results.Content(AutoSourcarr.Api.Http.AppIcons.Links(File.ReadAllText(Path.Combine(_static.Root, name)), IconSet()), "text/html; charset=utf-8");
             }
-            endpoints.MapGet("/", (HttpContext context) => Page(context, "index.html"));
+            // 0.6.2 (GST-1): a guest (device by invite, guest account, guest of the portal) gets the guest pages, which only
+            // call routes a guest may use; the admin pages would ask for settings, tasks and events and be refused each time.
+            endpoints.MapGet("/", (HttpContext context) => Page(context, AutoSourcarr.Api.Security.AccessControlMiddleware.CallerOf(context).Role == AutoSourcarr.Core.Accounts.Role.Guest
+                && File.Exists(Path.Combine(_static.Root, "guest.html")) ? "guest.html" : "index.html"));
             endpoints.MapMethods("/api/v1/live", ["GET", "HEAD"], (Func<HttpContext, Task<IResult>>)LivenessAsync);
             endpoints.MapGet("/login", (HttpContext context) => Page(context, "login.html"));
             // 0.6.0: the full-page first-boot setup. The page itself is public like /login (no owner exists yet on a
