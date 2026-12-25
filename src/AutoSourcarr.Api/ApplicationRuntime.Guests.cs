@@ -90,10 +90,23 @@ internal sealed partial class ApplicationRuntime
         return _guestRequests;
     }
 
+    /// <summary>0.6.2 (security read 58, finding 7): a snapshot key from its parts, each with its length in front. Joined
+    /// with "|" and "," two different queries that contain those characters had the same key, and one guest's query
+    /// answered another's.</summary>
+    internal static string GuestKey(params string?[] parts)
+    {
+        var key = new StringBuilder();
+        foreach (var part in parts) key.Append((part ?? "").Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(part);
+        return key.ToString();
+    }
+
     private static GuestSnapshot GuestJson(JsonObject value, int status = 200) => new(status, Encoding.UTF8.GetBytes(value.ToJsonString()));
     private static GuestSnapshot GuestProblem(int status, string detail) => GuestJson(new JsonObject { ["detail"] = detail }, status);
 
-    private static readonly Regex GuestEntryPath = new(@"^/api/v1/entries/([0-9]{1,18})(/chapters)?$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    // 0.6.2 (security read 58, finding 1): every path of this shape is a guest snapshot route, whatever stands in the id
+    // segment. The pattern used to take 1 to 18 digits only, and "+5", " 5" or a number with leading zeros went on to
+    // the handler, which parsed it and answered without the projection (and queued the chapter refresh).
+    private static readonly Regex GuestEntryPath = new(@"^/api/v1/entries/([^/]+)(/chapters)?\z", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>
     /// The guest reads that are answered from snapshots, by canonical path: the guest catalogue list, the source list,
@@ -101,7 +114,8 @@ internal sealed partial class ApplicationRuntime
     /// read through the same queries the admin routes use (never a source request, never a job: an entry read here does
     /// not queue the chapter refresh, a missing feed does not queue the crawl), reduced by <see cref="GuestProjection"/>
     /// or the counts-only status projection. A build holds catalogue admission like any catalogue read, so a database
-    /// reset waits for it and it waits for none. Null: not a snapshot route (the request goes on to its handler).
+    /// reset waits for it and it waits for none. Null: no snapshot answers this path now; the request goes on to its
+    /// handler only where the handler is made for guests (AccessPolicy.GuestHandlerRead), else it is refused.
     /// </summary>
     private GuestSnapshotRoute? GuestRoute(HttpRequest request, string path)
     {
@@ -123,7 +137,7 @@ internal sealed partial class ApplicationRuntime
                 var search = Last(request, "search").Trim(); var cursor = Last(request, "cursor");
                 if (search.Length > 200) throw new ApiProblem(422, "The search text is too long");
                 if (cursor.Length > 20) throw new ApiProblem(400, "The page cursor is not valid; start again from the first page.");
-                return Route(string.Create(CultureInfo.InvariantCulture, $"list|{limit}|{cursor}|{search}"), _ => Task.Run(() =>
+                return Route(GuestKey("list", limit.ToString(CultureInfo.InvariantCulture), cursor, search), _ => Task.Run(() =>
                 {
                     if (search.Length > 0)
                         return GuestJson(GuestProjection.List(new JsonObject { ["items"] = new JsonArray(queries.List(search, limit).Select(row => (JsonNode)row).ToArray()), ["next_cursor"] = null, ["has_more"] = false }));
@@ -136,11 +150,11 @@ internal sealed partial class ApplicationRuntime
                 }));
             }
             case "/api/v1/sources":
-                return Route("sources", async token => GuestJson(GuestProjection.Sources(await catalogue.ReaderRead.SourcesAsync(token).ConfigureAwait(false))));
+                return Route(GuestKey("sources"), async token => GuestJson(GuestProjection.Sources(await catalogue.ReaderRead.SourcesAsync(token).ConfigureAwait(false))));
             case "/api/v1/status/stats" when api.Status is { } status:
-                return Route("stats", async token => GuestJson(ApiV1Endpoints.GuestStats(await status.SnapshotAsync(token).ConfigureAwait(false))), TimeSpan.FromSeconds(15));
+                return Route(GuestKey("stats"), async token => GuestJson(ApiV1Endpoints.GuestStats(await status.SnapshotAsync(token).ConfigureAwait(false))), TimeSpan.FromSeconds(15));
             case "/api/v1/health" when api.Health is { } health:
-                return Route("health", async token => GuestJson(ApiV1Endpoints.GuestHealth(await health(token).ConfigureAwait(false))), TimeSpan.FromSeconds(15));
+                return Route(GuestKey("health"), async token => GuestJson(ApiV1Endpoints.GuestHealth(await health(token).ConfigureAwait(false))), TimeSpan.FromSeconds(15));
             case "/api/v1/browse/popular" or "/api/v1/browse/latest" or "/api/v1/search" when catalogue.Browse is { } browse:
             {
                 var mode = path.EndsWith("/popular", StringComparison.Ordinal) ? "POPULAR" : path.EndsWith("/latest", StringComparison.Ordinal) ? "LATEST" : "SEARCH";
@@ -151,20 +165,25 @@ internal sealed partial class ApplicationRuntime
                 var sources = request.Query.TryGetValue("sources", out var named) ? named.Select(item => item ?? "").Where(item => item.Length is > 0 and <= 64).Take(20).Order(StringComparer.Ordinal).ToArray() : null;
                 int? exact = request.Query.ContainsKey("match_count") ? ApiQuery.Integer(request, "match_count", 0, 0, 10_000) : null;
                 var specification = new ReaderBrowseRequest(mode, ApiQuery.Integer(request, "page", 1, 1, 1000), query, sources, ApiQuery.Integer(request, "min_matches", 1, 0, 10_000), exact, sort);
-                var key = string.Create(CultureInfo.InvariantCulture, $"browse|{mode}|{specification.Page}|{sort}|{specification.MinimumMatches}|{exact}|{string.Join(',', sources ?? [])}|{query}");
+                var key = GuestKey(["browse", mode, specification.Page.ToString(CultureInfo.InvariantCulture), sort, specification.MinimumMatches.ToString(CultureInfo.InvariantCulture),
+                    exact?.ToString(CultureInfo.InvariantCulture), query, sources is null ? "all" : "named", .. sources ?? []]);
                 // A feed that is not stored yet fails the build: the guest reads "preparing, retry" and nothing is queued.
                 return Route(key, async token => GuestJson(GuestProjection.List(await browse.BrowseStoredAsync(specification, token).ConfigureAwait(false))));
             }
         }
-        if (GuestEntryPath.Match(path) is { Success: true } entry && long.TryParse(entry.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+        if (GuestEntryPath.Match(path) is { Success: true } entry)
         {
+            // Only the one canonical spelling of an id (plain digits, no sign, space or leading zero) is an entry.
+            var text = entry.Groups[1].Value;
+            if (text.Length > 18 || !long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id.ToString(CultureInfo.InvariantCulture) != text)
+                throw new ApiProblem(404, "Entry not found");
             if (entry.Groups[2].Success)
-                return Route("chapters|" + entry.Groups[1].Value, async token =>
+                return Route(GuestKey("chapters", text), async token =>
                 {
                     try { return GuestJson(GuestProjection.Chapters(await Io.RunAsync(() => catalogue.Repository.ListChapters(id), token).ConfigureAwait(false))); }
                     catch (KeyNotFoundException) { return GuestProblem(404, "Entry not found"); }
                 });
-            return Route("entry|" + entry.Groups[1].Value, async token =>
+            return Route(GuestKey("entry", text), async token =>
             {
                 try { return GuestJson(GuestProjection.Entry(await catalogue.ReaderRead.EntryAsync(id, token).ConfigureAwait(false))); }
                 catch (KeyNotFoundException) { return GuestProblem(404, "Entry not found"); }

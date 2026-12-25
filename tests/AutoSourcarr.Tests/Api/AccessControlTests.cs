@@ -77,6 +77,7 @@ public static partial class AccessControlTests
         suite.Add("accounts: rebinding the owner ends its sessions; a forms password stays, a password set under another external name goes", Rebind);
         suite.Add("accounts: a damaged accounts.json never reopens owner setup; a missing config.key is not recreated over saved secrets", Damage);
         RegisterGuests(suite); // 0.6.2 (GST-1, GST-2, PERF-11): AccessControlTests.Guests.cs
+        RegisterSecurity58(suite); // 0.6.2: the security read of guest access (report 58): AccessControlTests.Security58.cs
         RegisterReports(suite); // 0.6.2 (GST-5, GST-8): AccessControlTests.Reports.cs
         RegisterRequests(suite); // 0.6.2 (GST-3, GST-4): AccessControlTests.Requests.cs
         RegisterVotes(suite); // 0.6.2 (GST-6, GST-7): AccessControlTests.Votes.cs
@@ -839,6 +840,13 @@ public static partial class AccessControlTests
             }
         }
         Check.True(checkedRoutes > routes.Length, "refusals checked: " + checkedRoutes);
+        // 0.6.2 (security read 58): the other spellings of every guest-readable route (trailing slash, case, encoded
+        // characters, doubled slashes, query tricks), as a guest account and as a guest device.
+        foreach (var (name, _, headers) in callers.Where(caller => caller.Caller.Role == Role.Guest))
+        {
+            using var spelled = app.Client(headers);
+            await GuestSpellings(spelled, name);
+        }
         // Owner-only routes refuse admins (token) too.
         using var adminClient = app.Client(("X-Admin-Token", "configured-admin-token"), ("Sec-Fetch-Site", "same-origin"));
         Check.Equal(HttpStatusCode.Forbidden, (await adminClient.GetAsync("/api/v1/accounts")).StatusCode);

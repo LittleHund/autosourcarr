@@ -21,6 +21,10 @@ public sealed class RequestsV1Services
     public required GuestRequests Requests { get; init; }
     /// <summary>Submits (a backup or a title list) of one guest identity, counted before the body is read.</summary>
     public GuestRateLimiter Submits { get; set; } = new(10, TimeSpan.FromMinutes(10));
+    /// <summary>0.6.2 (security read 58, finding 2): guest backups that are read and decoded at the same time: two for all
+    /// guests, one per guest identity. A backup is up to 16 MiB of body and 24 MiB unpacked, held in memory while it is
+    /// cut down; the ten sends in ten minutes of one guest could all be in flight at once before.</summary>
+    public GuestSlots Backups { get; set; } = new(2, 1);
     /// <summary>Drops the remembered request settings, so the next read takes the saved ones (called inside a settings save).</summary>
     public Action Refresh { get; init; } = () => { };
 }
@@ -153,7 +157,8 @@ internal static class RequestsV1Endpoints
             {
                 try
                 {
-                    var done = requests.Requests.ApproveAutomatic(batch, requester);
+                    // 0.6.2 (security read 58, finding 8): the guest is asked again directly before each batch is handed over.
+                    var done = requests.Requests.ApproveAutomatic(batch, requester, () => access.Accounts.WhileGuest(caller, caller.SessionEpoch, recheck?.PortalStands, () => { }));
                     foreach (var id in (done["ids"] as JsonArray ?? []).Select(node => node!.GetValue<long>())) approved.Add(id);
                 }
                 catch (Exception error) when (error is ImportUnavailableException or IOException or UnauthorizedAccessException) { break; }
@@ -199,6 +204,14 @@ internal static class RequestsV1Endpoints
         group.MapPost("/guest/requests/mihon-backup", (Func<HttpContext, Task<IResult>>)(context => Guard(context, requests => Send(context, requests, "backup", async () =>
             {
                 var request = context.Request;
+                // Before a byte of the body is read: one backup per guest and two in all at a time; the rest is told to retry.
+                using var turn = requests.Backups.TryEnter(Requester(context, services)?.Key ?? "", out var own);
+                if (turn is null)
+                {
+                    context.Response.Headers.RetryAfter = own ? "10" : "5";
+                    throw own ? new ApiProblem(429, "A backup of yours is still being read. Wait until it has finished, then send the next one.")
+                        : new ApiProblem(503, "AutoSourcarr is reading other guests' backups. Retry shortly.");
+                }
                 string? filename; byte[] data;
                 if (request.HasFormContentType)
                 {
@@ -240,6 +253,18 @@ internal static class RequestsV1Endpoints
 
         // ---- admins -----------------------------------------------------------------------------------------------------
 
+        // 0.6.2 (security read 58, finding 8): what the report routes ask (ReportsV1Endpoints.Ended): admin reach, asked
+        // again after the body and directly before the effect. A session, key or token that ended while the body was on
+        // its way approves, declines and reopens nothing. Null: the caller still stands.
+        IResult? AdminEnded(HttpContext context, long? epoch)
+        {
+            if (services.Access is not { } access || !context.Items.ContainsKey(AccessControlMiddleware.CallerItem)) return null; // a host without accounts: the admin token was checked
+            var caller = AccessControlMiddleware.CallerOf(context);
+            var recheck = context.Items.TryGetValue(AccessControlMiddleware.RecheckItem, out var value) ? value as CredentialRecheck : null;
+            return caller.AdminReach && access.Accounts.WhileValid(caller, epoch, ownerOnly: false, recheck?.ConfiguredAdminToken, recheck?.PortalStands, () => { }) ? null
+                : Problem(MaintenanceV1Endpoints.RefusalStatus(context), MaintenanceV1Endpoints.RefusalText(context, MaintenanceV1Endpoints.NoLongerAdmin));
+        }
+
         JsonObject Rules(RequestsV1Services requests)
         {
             var options = requests.Requests.Options();
@@ -278,9 +303,11 @@ internal static class RequestsV1Endpoints
 
         group.MapPost("/requests/approve", (Func<HttpContext, Task<IResult>>)(context => Guard(context, async requests =>
             {
+                var epoch = AccessControlMiddleware.CallerOf(context).SessionEpoch;
                 var body = await ManualDecisionsV1Endpoints.Body(context).ConfigureAwait(false);
                 var caller = AccessControlMiddleware.CallerOf(context);
                 var actor = ManualDecisionsV1Endpoints.Actor(context);
+                if (AdminEnded(context, epoch) is { } ended) return ended;
                 var result = requests.Requests.Approve(BodyIds(body), actor, actor.Name);
                 if (result["approved"]!.GetValue<int>() == 0) return Problem(409, "None of these requests is waiting for approval any more (somebody decided them already).");
                 services.Access?.Log.Record("guest-request-decided", caller.Name, AccessControlMiddleware.Address(context),
@@ -305,8 +332,10 @@ internal static class RequestsV1Endpoints
         {
             group.MapPost("/requests/" + path, (Func<HttpContext, Task<IResult>>)(context => Guard(context, async requests =>
                 {
+                    var epoch = AccessControlMiddleware.CallerOf(context).SessionEpoch;
                     var body = await ManualDecisionsV1Endpoints.Body(context).ConfigureAwait(false);
                     var caller = AccessControlMiddleware.CallerOf(context);
+                    if (AdminEnded(context, epoch) is { } ended) return ended;
                     var result = change(requests.Requests, body, ManualDecisionsV1Endpoints.Actor(context).Name);
                     var count = result[path == "decline" ? "declined" : "reopened"]!.GetValue<int>();
                     if (count > 0)

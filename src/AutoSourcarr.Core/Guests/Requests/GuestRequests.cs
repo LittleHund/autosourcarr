@@ -114,10 +114,17 @@ public sealed class GuestRequests : IGuestOwnItems
         var title = Text(row["title"], 300).ReplaceLineEndings(" ");
         if (title.Length == 0 || TextMatcher.NormalizeTitle(title).Length == 0) return null;
         var genres = (row["genre"] as JsonArray ?? []).Select(genre => Text(genre, 100).ReplaceLineEndings(" ")).Where(genre => genre.Length > 0).Take(50).ToArray();
+        // 0.6.2 (security read 58, hard rule 2): the import reads "Alternative titles: ..." in a description as titles of
+        // the row (ImportRuns.EvidenceTitles) and measures them against the title floor. In a request that text is the
+        // guest's: a request shown as "A" with the alias "B" and B's author was matched to B automatically, although
+        // its own title is nowhere near the floor. A description that names alternative titles is therefore not kept;
+        // the request is then matched by its own title (with the creator), or waits in the Imports review.
+        var description = Text(row["description"], 4000);
+        if (TextMatcher.ExtractAltTitles(description).Count > 0) description = "";
         return new JsonObject
         {
             ["title"] = title, ["author"] = Text(row["author"], 300).ReplaceLineEndings(" "), ["artist"] = Text(row["artist"], 300).ReplaceLineEndings(" "),
-            ["description"] = Text(row["description"], 4000), ["genre"] = new JsonArray(genres.Select(genre => (JsonNode?)JsonValue.Create(genre)).ToArray()),
+            ["description"] = description, ["genre"] = new JsonArray(genres.Select(genre => (JsonNode?)JsonValue.Create(genre)).ToArray()),
             ["status"] = row["status"] is JsonValue status && status.GetValueKind() == JsonValueKind.Number && status.TryGetValue<int>(out var state) && state > 0 ? state : 0,
         };
     }
@@ -214,7 +221,10 @@ public sealed class GuestRequests : IGuestOwnItems
         catch (OperationCanceledException) when (wait.IsCancellationRequested) { throw new GuestRequestsBusyException(); }
         if (outcomes.Any(outcome => outcome.State is "requested" or "joined" or "available")) Changed?.Invoke();
         if (created.Count > 0 && !automatic)
-            Notify?.Invoke(Notifications.NotificationKinds.RequestNew, name + " asked for " + (created.Count == 1 ? "\"" + created[0] + "\"" : created.Count.ToString(CultureInfo.InvariantCulture) + " titles (\"" + created[0] + "\" and others)")
+            // 0.6.2 (security read 58, finding 6): who and how many, never the titles. A title is free text a guest typed; in
+            // the notification it went to Discord, a webhook, mail and push, where a link or a sentence in it reads as the
+            // server's own words. The titles are on the Requests page. The same rule as the report notification.
+            Notify?.Invoke(Notifications.NotificationKinds.RequestNew, "\"" + name + "\" asked for " + created.Count.ToString(CultureInfo.InvariantCulture) + (created.Count == 1 ? " title" : " titles")
                 + ". Approve or decline under Requests.");
         return new(outcomes, limit, options.LimitDays, used, approve);
     }
@@ -450,10 +460,13 @@ public sealed class GuestRequests : IGuestOwnItems
     /// auto-approved by the settings in force now; everything else stays pending for an admin. So a row that another,
     /// not trusted guest wrote is never imported on the word of the trusted one. The actor of the import is "automatic".
     /// </summary>
-    public JsonObject ApproveAutomatic(IReadOnlyCollection<long> ids, GuestRequester requester)
+    /// <param name="stands">0.6.2 (security read 58, finding 8): asked last, directly before the import is handed the
+    /// rows: is the guest still a guest (<c>AccountStore.WhileGuest</c>)? The submit ran under the account lock, this
+    /// runs after it, and an invite revoked in between must not start the import. False: nothing is approved.</param>
+    public JsonObject ApproveAutomatic(IReadOnlyCollection<long> ids, GuestRequester requester, Func<bool>? stands = null)
     {
         ArgumentNullException.ThrowIfNull(ids); ArgumentNullException.ThrowIfNull(requester);
-        if (requester.Key.Length == 0 || !Options().AutoApproved(requester))
+        if (requester.Key.Length == 0 || !Options().AutoApproved(requester) || stands?.Invoke() == false)
             return new JsonObject { ["approved"] = 0, ["import_id"] = null, ["ids"] = new JsonArray(), ["not_pending"] = new JsonArray(ids.Select(id => (JsonNode)id).ToArray()) };
         return Approve(ids, DecisionActor.Automatic, requester.Name, requester.Key);
     }
@@ -654,7 +667,7 @@ public sealed class GuestRequests : IGuestOwnItems
         foreach (var item in (page["items"] as JsonArray ?? []).OfType<JsonObject>())
             if (item["position"] is JsonValue value && value.TryGetValue<long>(out var position)) items[position] = item;
         static string Text(JsonObject item, string key) => item[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : "";
-        var now = Now(); var changed = 0; var finished = new List<(long Id, string Title)>();
+        var now = Now(); var changed = 0; var finished = new List<(long Id, long Entry)>();
         foreach (var row in rows)
         {
             if (!items.TryGetValue(row.Integer("import_position"), out var item)) continue; // the import has not stored this row yet
@@ -669,7 +682,7 @@ public sealed class GuestRequests : IGuestOwnItems
                 if (Write(c => c.Execute("UPDATE guest_requests SET status='completed',entry_id=$entry,completed_at=CASE WHEN status='completed' THEN completed_at ELSE $now END,detail='',updated_at=$now WHERE id=$id AND import_id=$import AND status IN ('approved','completed')",
                         ("$entry", accepted), ("$now", now), ("$id", id), ("$import", importId))) == 0) continue;
                 changed++;
-                if (first) finished.Add((id, row.Text("title")));
+                if (first) finished.Add((id, accepted));
             }
             else if (state == "skipped")
             {
@@ -685,10 +698,12 @@ public sealed class GuestRequests : IGuestOwnItems
             }
         }
         if (changed > 0) Changed?.Invoke();
-        foreach (var (id, title) in finished)
+        foreach (var (id, entry) in finished)
         {
+            // 0.6.2 (security read 58, finding 6): the catalogue's title of the entry, not the spelling the guest typed.
+            var title = Read(c => c.Scalar("SELECT preferred_title FROM entries WHERE id=$id", ("$id", entry)) as string) is { Length: > 0 } stored ? stored : "A requested title";
             var names = Read(c => c.QueryAs<string>("SELECT requester_name FROM guest_request_requesters WHERE request_id=@id ORDER BY requested_at,rowid", new { id }));
-            Notify?.Invoke(Notifications.NotificationKinds.RequestDone, "\"" + title + "\" is in the library. Requested by " + string.Join(", ", names.Take(8)) + (names.Count > 8 ? " and " + (names.Count - 8).ToString(CultureInfo.InvariantCulture) + " more" : "") + ".");
+            Notify?.Invoke(Notifications.NotificationKinds.RequestDone, (title == "A requested title" ? title : "\"" + title + "\"") + " is in the library. Requested by " + string.Join(", ", names.Take(8)) + (names.Count > 8 ? " and " + (names.Count - 8).ToString(CultureInfo.InvariantCulture) + " more" : "") + ".");
         }
         if (changed > 0) PruneQuietly();
         return changed;

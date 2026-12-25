@@ -24,11 +24,18 @@ public sealed class GuestRequestServices
     public GuestRateLimiter Exchange { get; init; } = new(10, TimeSpan.FromMinutes(15));
     /// <summary>How long a guest waits for a snapshot that is being built before the answer is "preparing, retry".</summary>
     public TimeSpan SnapshotWait { get; init; } = TimeSpan.FromSeconds(10);
-    /// <summary>Guest requests that are not answered from a snapshot (covers, icons, chapter pages) running at the same time, all guests together.</summary>
+    /// <summary>Guest requests that are not answered from a snapshot (covers, own lists, writes) running at the same time, all guests together.</summary>
     public int Concurrent { get; init; } = 8;
+    /// <summary>0.6.2 (security read 58, finding 4): of those, one guest identity (all its devices) holds this many at most,
+    /// so one guest with slow uploads or many cover requests cannot keep every other guest out.</summary>
+    public int ConcurrentPerGuest { get; init; } = 3;
     /// <summary>Refusals of one guest that are written to the security log per minute (a guest must not be able to push
     /// the real events out of the log, which keeps the newest 5,000 lines).</summary>
     public GuestRateLimiter DeniedLog { get; init; } = new(5, TimeSpan.FromMinutes(1));
+    /// <summary>0.6.2 (security read 58, finding 5): "guest-join-failed" lines written to the security log per minute, from
+    /// all addresses together. Anybody can try an invite link without a credential; from many addresses the tries pushed
+    /// the real events out of the log before.</summary>
+    public GuestRateLimiter JoinFailedLog { get; init; } = new(5, TimeSpan.FromMinutes(1));
 
     /// <summary>The identity guest limits are counted on: the profile key of the request (<see cref="RequestProfile.Of"/>).</summary>
     internal static string Identity(HttpContext context, Caller caller) => RequestProfile.Of(context, null!)?.Key ?? "guest-name:" + caller.Name;
@@ -52,15 +59,17 @@ public sealed class GuestRequestServices
 /// <item>The catalogue reads a guest page needs are answered here from <see cref="GuestSnapshotCache"/>. The request
 /// ends in this middleware: it never enters catalogue admission, the interactive lane, routing or a handler, so it
 /// holds nothing an admin request or a background job waits for.</item>
-/// <item>Every other allowed guest read (covers, icons, chapter pages) goes on to its handler, at most
-/// <see cref="GuestRequestServices.Concurrent"/> at a time for all guests together; one more waits two seconds and is
-/// then answered "busy, retry". These requests do not take the interactive lane either (InteractiveRequestMiddleware).</item>
+/// <item>Every other allowed guest request (covers, the guest's own lists, its writes) goes on to its handler, at most
+/// <see cref="GuestRequestServices.Concurrent"/> at a time for all guests together and
+/// <see cref="GuestRequestServices.ConcurrentPerGuest"/> for one guest identity; one more waits two seconds and is
+/// then answered "busy, retry" (503), or 429 when it is the guest's own requests that are in its way. These requests
+/// do not take the interactive lane either (InteractiveRequestMiddleware).</item>
 /// </list>
 /// Requests of everyone else, and public routes, pass untouched.
 /// </summary>
 public sealed class GuestRequestMiddleware(RequestDelegate next, GuestRequestServices services)
 {
-    private readonly SemaphoreSlim _slots = new(Math.Max(1, services.Concurrent));
+    private readonly GuestSlots _slots = new(services.Concurrent, services.ConcurrentPerGuest);
 
     public async Task InvokeAsync(HttpContext context)
     {
@@ -78,7 +87,8 @@ public sealed class GuestRequestMiddleware(RequestDelegate next, GuestRequestSer
             catch (ApiProblem problem) { await ApiJson.ProblemAsync(context, problem.StatusCode, problem.Message).ConfigureAwait(false); return; }
             if (route is not null)
             {
-                var snapshot = await services.Snapshots.GetAsync(route.Key, route.MaximumAge, route.Build, services.SnapshotWait, context.RequestAborted).ConfigureAwait(false);
+                var snapshot = await services.Snapshots.GetAsync(route.Key, route.MaximumAge, route.Build, services.SnapshotWait, context.RequestAborted,
+                    GuestRequestServices.Identity(context, caller)).ConfigureAwait(false);
                 if (snapshot is null)
                 {
                     await RetryAsync(context, 503, TimeSpan.FromSeconds(2), "AutoSourcarr is preparing this page. Retry shortly.").ConfigureAwait(false);
@@ -91,15 +101,26 @@ public sealed class GuestRequestMiddleware(RequestDelegate next, GuestRequestSer
                 if (method == "GET") await context.Response.Body.WriteAsync(snapshot.Body, context.RequestAborted).ConfigureAwait(false);
                 return;
             }
+            // 0.6.2 (security read 58, finding 1): fail closed. A guest read under the read prefixes that no snapshot
+            // answers (safe mode, a part of the app that is not running) is never handed to the route's own handler,
+            // which answers for admins and reader devices without the guest projection and may queue work.
+            if (AccessPolicy.GuestSnapshotOnly(path))
+            {
+                await RetryAsync(context, 503, TimeSpan.FromSeconds(5), "This page is not available right now. Retry shortly.").ConfigureAwait(false);
+                return;
+            }
         }
 
-        if (!await _slots.WaitAsync(TimeSpan.FromSeconds(2), context.RequestAborted).ConfigureAwait(false))
+        var (place, own) = await _slots.EnterAsync(GuestRequestServices.Identity(context, caller), TimeSpan.FromSeconds(2), context.RequestAborted).ConfigureAwait(false);
+        if (place is null)
         {
-            await RetryAsync(context, 503, TimeSpan.FromSeconds(2), "AutoSourcarr is busy with other guest requests. Retry shortly.").ConfigureAwait(false);
+            // The guest's own requests fill its share: that is the guest's to wait for (429), not a busy app (503).
+            await (own ? RetryAsync(context, 429, TimeSpan.FromSeconds(2), "Too many requests from this guest at the same time; wait a moment.")
+                : RetryAsync(context, 503, TimeSpan.FromSeconds(2), "AutoSourcarr is busy with other guest requests. Retry shortly.")).ConfigureAwait(false);
             return;
         }
         try { await next(context).ConfigureAwait(false); }
-        finally { _slots.Release(); }
+        finally { place.Dispose(); }
     }
 
     internal static Task RetryAsync(HttpContext context, int status, TimeSpan retry, string detail)

@@ -44,9 +44,9 @@ public static partial class AccessControlTests
     private static readonly Regex[] GuestReads = new[]
     {
         "^/api/v1/auth/me$", "^/api/v1/sources$", "^/api/v1/browse/(popular|latest)$", "^/api/v1/search$",
-        "^/api/v1/entries/1$", "^/api/v1/entries/1/chapters$", "^/api/v1/entries/1/metadata$", "^/api/v1/entries/1/tags$",
-        "^/api/v1/chapters/1$", "^/api/v1/chapters/1/pages$", "^/api/v1/pages/1/1$",
-        "^/api/v1/covers/1$", "^/api/v1/source-covers/1$", "^/api/v1/source-icon/1$", "^/api/v1/source-extension-icon/1$",
+        // 0.6.2 (security read 58): not /entries/1/metadata, /entries/1/tags, /chapters/..., /pages/..., /source-covers/1 or
+        // the source icons: the guest pages call none of them, and the chapter and page routes fetch at the sources.
+        "^/api/v1/entries/1$", "^/api/v1/entries/1/chapters$", "^/api/v1/covers/1$",
         "^/api/v1/status/stats$", "^/api/v1/health$", "^/api/v1/guest/catalogue/entries$",
         "^/api/v1/guest/mine$", // 0.6.2 (GST-8): the caller's own requests and reports
         "^/api/v1/guest/requests$", // 0.6.2 (GST-3): a guest's own requests
@@ -60,7 +60,7 @@ public static partial class AccessControlTests
     /// GST-3); nothing else. A guest account also has what
     /// belongs to a person's own sign-in: the own password, two-factor sign-in, an owner handover addressed to it (the
     /// routes refuse a guest themselves) and its UI preferences. Neither may GET /entries/{id}/refresh (it starts work
-    /// at the sources), /history or /manual-search.
+    /// at the sources), /history or /manual-search, nor the reader's serving routes (/chapters/, /pages/), tags or metadata.
     /// </summary>
     private static bool GuestMay(string method, string path, bool device)
     {

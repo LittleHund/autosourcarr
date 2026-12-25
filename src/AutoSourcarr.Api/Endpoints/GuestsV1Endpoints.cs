@@ -39,10 +39,12 @@ internal static class GuestsV1Endpoints
         IResult Answer(JsonObject value, int status = 200) => Results.Json(value, json.JsonObject, statusCode: status);
         IResult Unavailable() => Problem(503, "Guest access is not available in this host.");
         static string Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : "";
+        // 0.6.2 (security read 58): at most 16 KiB of body (a label, a code and a device name), 413 past it. The exchange
+        // needs no sign-in, and the server's own limit is 30 MB. What is not a JSON object is an empty one, as before.
         static async Task<JsonObject> Body(HttpContext context)
         {
-            try { return await JsonNode.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted).ConfigureAwait(false) as JsonObject ?? new JsonObject(); }
-            catch (System.Text.Json.JsonException) { return new JsonObject(); }
+            try { return await AutoSourcarr.Api.Http.ApiJson.ReadObjectAsync(context.Request).ConfigureAwait(false); }
+            catch (AutoSourcarr.Api.Http.ApiProblem problem) when (problem.StatusCode == 400) { return new JsonObject(); }
         }
         // Where a device token can be used at all: the login page exists for somebody (forms sign-in, or the forms fallback).
         string Where()
@@ -191,6 +193,11 @@ internal static class GuestsV1Endpoints
                 if (guests.Requests.Exchange.Hit(address) is { } retry)
                 {
                     context.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(retry.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+                    // 0.6.2 (security read 58, finding 5): behind a proxy that is not trusted every visitor has the proxy's
+                    // address, so ten tries of anybody refuse every invite link. The admins are told, as for sign-ins.
+                    if (AccessControlMiddleware.SharedAddress(context))
+                        access.Burst?.Invoke("Guest invite links are opened through a reverse proxy at " + address + " that is not in AUTH_TRUSTED_PROXIES, so every visitor shares its address and "
+                            + "the tries of one refuse the others' invite links for 15 minutes. Set AUTH_TRUSTED_PROXIES to the proxy's address.");
                     return Problem(429, "Too many invite links were tried from this address; wait 15 minutes.");
                 }
                 var body = await Body(context).ConfigureAwait(false);
@@ -200,7 +207,9 @@ internal static class GuestsV1Endpoints
                 catch (AccountException error) { return Problem(503, error.Message); }
                 if (joined is not { } made)
                 {
-                    access.Log.Record("guest-join-failed", "", address, guests.Options().Enabled ? "an invite link that does not work (used, replaced, revoked or expired)" : "guest access is switched off");
+                    // A few lines a minute in all (finding 5): failed tries need no credential and must not fill the log.
+                    if (guests.Requests.JoinFailedLog.Hit("all") is null)
+                        access.Log.Record("guest-join-failed", "", address, guests.Options().Enabled ? "an invite link that does not work (used, replaced, revoked or expired)" : "guest access is switched off");
                     return Problem(400, InvalidLink);
                 }
                 AccessControlMiddleware.IssueGuestCookie(context, made.Token);

@@ -11,7 +11,8 @@ create one big, complete library.
 Use AutoSourcarr as its own source for Tachiyomi/Mihon, or use it as a downloader
 for your own Komga/Suwayomi servers.
 
-**Current release: 0.5.0** (C#/.NET 10) · [Install 0.5.0](#install-050) ·
+**Current release: 0.6.2** (C#/.NET 10; see the [changelog](CHANGELOG.md)) · [Install](#install-050) (the steps written
+for 0.5.0 apply to every later version; the published image is `ghcr.io/littlehund/autosourcarr`, tags `latest` and the version number) ·
 [Upgrade from 0.4.x](docs/upgrade-from-0.4.md) · [User guide](docs/USER_GUIDE.md) · [Changelog](CHANGELOG.md)
 
 ## Features

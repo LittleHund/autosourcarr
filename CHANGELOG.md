@@ -39,6 +39,11 @@ nearest new one and your accent colour is kept.
 - **Release check.** Every release is now also tested with 50 simulated guests reading, voting, requesting and
   reporting, and is stopped if an admin's first page or search gets slower meanwhile.
 - Guests can no longer start a source refresh by opening a refresh address.
+- **Guest safety.** Anything not explicitly made for guests is refused: guests cannot reach chapter, page, tag,
+  metadata or source-cover routes, and an entry address written in an unusual way no longer shows them more. A
+  crafted guest backup can no longer use hundreds of megabytes of memory, one guest can no longer block the others,
+  request notifications no longer carry text a guest typed, and a request's description can no longer steer the
+  import to a different title than the one shown.
 
 ## 0.6.1 - 2026-12-25
 

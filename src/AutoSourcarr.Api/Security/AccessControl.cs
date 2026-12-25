@@ -93,6 +93,29 @@ public static class AccessPolicy
         GuestReadPrefixes.Any(prefix => prefix.EndsWith('/') ? path.StartsWith(prefix, StringComparison.Ordinal) : path == prefix)
         && !AdminEntryReads.Any(suffix => path.StartsWith("/api/v1/entries/", StringComparison.Ordinal) && path.EndsWith(suffix, StringComparison.Ordinal));
 
+    /// <summary>
+    /// 0.6.2 (security read 58, findings 1 and 3): the read prefixes above are what a reader device and a script key
+    /// read. A GUEST (device token, guest account, guest of the sign-in portal) reads only the exact routes written
+    /// here, which are what the guest pages call: the source list, Popular / Latest / search, one entry and its chapter
+    /// list, an entry's cover, and the two status reads. Everything else under the prefixes is refused for a guest:
+    /// the reader's serving routes (/chapters/, /pages/: full chapter rows with rejected copies, and page and image
+    /// fetches at the sources on the caller's command), raw tags, metadata, source covers and icons, and any route
+    /// added under a prefix later (it is closed for guests until it is written here). An entry id is any one path
+    /// segment: the guest read rules answer 404 for an id that is not a plain number, so no spelling of an id reaches
+    /// the unprojected handler. \z, not $: a path that ends in a line break is not one of these.
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex GuestReadShape = new(
+        @"^/api/v1/(?:sources|browse/popular|browse/latest|search|status/stats|health|entries/[^/]+(?:/chapters)?|covers/[0-9]{1,18})\z",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>0.6.2 (security read 58): guest reads that reach their handler. The two status handlers reduce their answer
+    /// themselves for a caller without admin reach; a cover is looked up by a stored entry id only. Every other guest read
+    /// under the read prefixes is answered from a projected snapshot or not at all (<see cref="GuestRequestMiddleware"/>).</summary>
+    internal static bool GuestHandlerRead(string path) => path is "/api/v1/status/stats" or "/api/v1/health" || path.StartsWith("/api/v1/covers/", StringComparison.Ordinal);
+
+    /// <summary>A path under the guest read prefixes that only a projected snapshot may answer for a guest.</summary>
+    internal static bool GuestSnapshotOnly(string path) => GuestRead(path) && !GuestHandlerRead(path);
+
     /// <summary>Routing ignores case and a trailing slash, so the policy compares the same canonical form.</summary>
     public static string Canonical(string path)
     {
@@ -131,6 +154,8 @@ public static class AccessPolicy
     /// <list type="bullet">
     /// <item>The guest routes (<see cref="GuestPrefix"/>) are for guests and callers with admin reach, not for reader or script keys.</item>
     /// <item>No guest starts work at the sources with a read (<see cref="GuestQueueReads"/>).</item>
+    /// <item>Under the read prefixes a guest reads the routes of <see cref="GuestReadShape"/> only: not the reader's
+    /// serving routes (/chapters/, /pages/), tags, metadata, source covers or icons. Reader and script keys keep them.</item>
     /// <item>A guest device token only reads: GET and HEAD of pages, of /api/v1/auth/me, of the guest read prefixes and of
     /// the guest routes; its only writes are <see cref="GuestWrites"/> (sending requests and reports, voting on a duplicate
     /// pair, suggesting one, starting a live source search). Everything else under /api/
@@ -149,6 +174,8 @@ public static class AccessPolicy
         if (path.StartsWith(GuestPrefix, StringComparison.Ordinal)) return caller.Role == Role.Guest && (read || GuestWrite(method, path));
         if (caller.Role != Role.Guest) return true;
         if (path.StartsWith("/api/v1/entries/", StringComparison.Ordinal) && GuestQueueReads.Any(suffix => path.EndsWith(suffix, StringComparison.Ordinal))) return false;
+        // 0.6.2 (security read 58): under the read prefixes a guest has the written routes only (GuestReadShape).
+        if (read && GuestRead(path) && !GuestReadShape.IsMatch(path)) return false;
         if (caller.Via != AccountStore.GuestVia) return true;
         return read && (!path.StartsWith("/api/", StringComparison.Ordinal) || path == "/api/v1/auth/me" || GuestRead(path));
     }

@@ -21,7 +21,8 @@ public sealed record GuestSnapshot(int Status, byte[] Body);
 /// <item>A request waits for the build of its key at most <c>wait</c>; then it gets the stale snapshot when there is
 /// one, else nothing (the route answers "preparing, retry").</item>
 /// <item>Bounded: at most <see cref="MaximumEntries"/> snapshots and <see cref="MaximumBytes"/> bytes (least recently
-/// used go first), and at most <see cref="MaximumPending"/> builds waiting; past that a miss is answered "retry".</item>
+/// used go first), and at most <see cref="MaximumPending"/> builds waiting; past that a miss is answered "retry".
+/// Per guest identity: <see cref="MaximumPendingPerOwner"/> waiting builds and <see cref="MaximumEntriesPerOwner"/> snapshots.</item>
 /// </list>
 /// </summary>
 public sealed class GuestSnapshotCache : IDisposable
@@ -29,6 +30,11 @@ public sealed class GuestSnapshotCache : IDisposable
     public int MaximumEntries { get; init; } = 256;
     public long MaximumBytes { get; init; } = 16L * 1024 * 1024;
     public int MaximumPending { get; init; } = 64;
+    /// <summary>0.6.2 (security read 58, finding 4): of the waiting builds, and of the held snapshots, this many at most are
+    /// one guest identity's (the guest whose request started the build). A guest who asks for hundreds of different
+    /// pages or searches then waits for its own builds and pushes out its own snapshots, not the other guests'.</summary>
+    public int MaximumPendingPerOwner { get; init; } = 4;
+    public int MaximumEntriesPerOwner { get; init; } = 32;
     public TimeSpan MinimumFresh { get; init; } = TimeSpan.FromSeconds(2);
     public int Builders { get; }
 
@@ -39,9 +45,10 @@ public sealed class GuestSnapshotCache : IDisposable
         public long BuiltAt, Generation = -1;
         public Task<GuestSnapshot?>? Building;
         public LinkedListNode<Entry>? Node;
+        public string? Owner; // whose request built the held value
     }
 
-    private sealed record Work(Entry Entry, Func<CancellationToken, Task<GuestSnapshot>> Build, TaskCompletionSource<GuestSnapshot?> Done);
+    private sealed record Work(Entry Entry, Func<CancellationToken, Task<GuestSnapshot>> Build, TaskCompletionSource<GuestSnapshot?> Done, string? Owner);
 
     private readonly object _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
@@ -52,6 +59,7 @@ public sealed class GuestSnapshotCache : IDisposable
     private readonly List<Task> _workers = [];
     private long _generation, _bytes, _hits, _builds;
     private int _pending;
+    private readonly Dictionary<string, int> _pendingBy = new(StringComparer.Ordinal); // builds waiting or running, per owner
 
     public GuestSnapshotCache(int builders = 1, Func<long>? milliseconds = null)
     {
@@ -93,9 +101,10 @@ public sealed class GuestSnapshotCache : IDisposable
     /// The snapshot of <paramref name="key"/>: from memory when it is fresh (built since the last change, or less than
     /// <see cref="MinimumFresh"/> ago; and younger than <paramref name="maximumAge"/>). Otherwise a build is queued
     /// (<paramref name="build"/> must not use anything of the request: it runs on a builder) and awaited for at most
-    /// <paramref name="wait"/>. Null: nothing to answer yet.
+    /// <paramref name="wait"/>. Null: nothing to answer yet. <paramref name="owner"/>: the guest identity that asks, for
+    /// the per-guest bounds (null: not counted).
     /// </summary>
-    public async Task<GuestSnapshot?> GetAsync(string key, TimeSpan maximumAge, Func<CancellationToken, Task<GuestSnapshot>> build, TimeSpan wait, CancellationToken cancellationToken)
+    public async Task<GuestSnapshot?> GetAsync(string key, TimeSpan maximumAge, Func<CancellationToken, Task<GuestSnapshot>> build, TimeSpan wait, CancellationToken cancellationToken, string? owner = null)
     {
         Task<GuestSnapshot?> building; GuestSnapshot? stale;
         lock (_gate)
@@ -116,7 +125,8 @@ public sealed class GuestSnapshotCache : IDisposable
             }
             if (entry.Building is null)
             {
-                if (_pending >= MaximumPending)
+                var mine = owner is null ? 0 : _pendingBy.GetValueOrDefault(owner);
+                if (_pending >= MaximumPending || mine >= MaximumPendingPerOwner)
                 {
                     if (stale is null) _entries.Remove(key);
                     return stale;
@@ -124,7 +134,8 @@ public sealed class GuestSnapshotCache : IDisposable
                 var done = new TaskCompletionSource<GuestSnapshot?>(TaskCreationOptions.RunContinuationsAsynchronously);
                 entry.Building = done.Task;
                 _pending++;
-                _queue.Writer.TryWrite(new Work(entry, build, done));
+                if (owner is not null) _pendingBy[owner] = mine + 1;
+                _queue.Writer.TryWrite(new Work(entry, build, done, owner));
             }
             building = entry.Building;
         }
@@ -146,14 +157,15 @@ public sealed class GuestSnapshotCache : IDisposable
                 lock (_gate)
                 {
                     _pending--;
+                    if (work.Owner is { } by) { if (_pendingBy.GetValueOrDefault(by) is var left && left <= 1) _pendingBy.Remove(by); else _pendingBy[by] = left - 1; }
                     var entry = work.Entry;
                     entry.Building = null;
                     if (built is not null && _entries.TryGetValue(entry.Key, out var held) && ReferenceEquals(held, entry))
                     {
                         _bytes += built.Body.LongLength - (entry.Value?.Body.LongLength ?? 0);
-                        entry.Value = built; entry.BuiltAt = _milliseconds(); entry.Generation = generation;
+                        entry.Value = built; entry.BuiltAt = _milliseconds(); entry.Generation = generation; entry.Owner = work.Owner;
                         Touch(entry);
-                        Trim();
+                        Trim(work.Owner);
                     }
                     else if (entry.Value is null && _entries.TryGetValue(entry.Key, out var empty) && ReferenceEquals(empty, entry)) _entries.Remove(entry.Key);
                 }
@@ -171,16 +183,26 @@ public sealed class GuestSnapshotCache : IDisposable
     }
 
     // Under _gate: the least recently used snapshots go until the cache is inside its limits (never the one just stored alone).
-    private void Trim()
+    // First the owner's own least recently used ones, while the owner holds more than its share.
+    private void Trim(string? owner)
     {
-        while (_recent.Count > 1 && (_recent.Count > MaximumEntries || _bytes > MaximumBytes))
-        {
-            var last = _recent.Last!.Value;
-            _recent.RemoveLast(); last.Node = null;
-            _bytes -= last.Value?.Body.LongLength ?? 0;
-            last.Value = null;
-            if (last.Building is null) _entries.Remove(last.Key);
-        }
+        if (owner is not null)
+            for (var mine = _recent.Count(entry => entry.Owner == owner); mine > MaximumEntriesPerOwner && _recent.Count > 1; mine--)
+            {
+                var node = _recent.Last!;
+                while (node.Value.Owner != owner) node = node.Previous!;
+                Drop(node);
+            }
+        while (_recent.Count > 1 && (_recent.Count > MaximumEntries || _bytes > MaximumBytes)) Drop(_recent.Last!);
+    }
+
+    private void Drop(LinkedListNode<Entry> node)
+    {
+        var last = node.Value;
+        _recent.Remove(node); last.Node = null;
+        _bytes -= last.Value?.Body.LongLength ?? 0;
+        last.Value = null; last.Owner = null;
+        if (last.Building is null) _entries.Remove(last.Key);
     }
 
     public void Dispose()

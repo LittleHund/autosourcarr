@@ -338,7 +338,7 @@ Webhook body (format 1; fields are only ever added):
 `X-AutoSourcarr-Event` repeats `kind`. With a signing secret, `X-AutoSourcarr-Signature` is `sha256=` followed by the
 lower-case hex HMAC-SHA256 of the exact body bytes, keyed with the secret: compute the same on your side and compare.
 
-Not in this version: push to the installed app, and messages to guests.
+Not in this version: messages to guests.
 
 ## Guests (0.6.2)
 
@@ -366,6 +366,15 @@ status counts. These reads come from cached copies that are renewed after a chan
 slow down your own pages or background tasks. A guest can also send requests. What a guest cannot do: change anything else, start a refresh, see settings,
 keys, the security log, how something was matched, or the addresses of your sources' servers. A guest never gets a
 reader key for Mihon by themselves; make one for them under **Keys** if you want that.
+
+What a guest reaches, exactly (the same for a device by invite, a guest account and a guest of your sign-in portal):
+the guest pages and their own routes under `/api/v1/guest/`, the source list, Popular, Latest and search, one entry
+and its chapter list, an entry's cover, and the status counts. Everything else is refused. In particular a guest
+cannot open chapters or pages through the app (`/api/v1/chapters/...`, `/api/v1/pages/...`): reading goes through
+Mihon with a reader key, which only an admin makes. Tags, the metadata table, source covers and source icons are
+not served to guests either. An entry address in any other spelling than its plain number answers "not found".
+At most three requests of one guest that need more than the cached copies (covers, sending requests or reports)
+run at the same time; one guest sends one backup at a time, and the app reads two guest backups at a time.
 
 - Requests of one guest are limited (600 a minute), and so are tries of invite links from one address (10 in 15
   minutes). Invites, devices joining, failed links and revocations are in the security log.

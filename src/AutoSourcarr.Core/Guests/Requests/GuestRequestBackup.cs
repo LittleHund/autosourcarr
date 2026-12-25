@@ -46,6 +46,10 @@ public static class GuestRequestBackup
 
     /// <summary>A guest's backup may decode to this much (an admin's: 64 MiB) and hold this many titles.</summary>
     public const int GuestDecodedBytes = 24 * 1024 * 1024, GuestTextBytes = 64 * 1024;
+    /// <summary>0.6.2 (security read 58, finding 2): per title the genres a request keeps (<c>GuestRequests.Clean</c> takes 50
+    /// of 100 characters), what the cut-down backup may weigh in all, and how many fields the scan steps over before it
+    /// gives up. A real backup of 24 MiB holds well under a million fields; 5,000 titles with long descriptions are a few MiB.</summary>
+    public const int GuestGenres = 50, GuestGenreBytes = 400, GuestReducedBytes = 16 * 1024 * 1024, GuestFields = 4_000_000;
 
     /// <summary>
     /// 0.6.2 (review of f86ee4b): a guest's backup, cut down BEFORE it is decoded, so a small upload cannot become a large
@@ -53,7 +57,12 @@ public static class GuestRequestBackup
     /// building it; the scan stops with a refusal at title number <paramref name="maximumTitles"/> + 1; of each title
     /// only the fields a request keeps are copied (title, people, description, genres, status, favorite), each text up
     /// to <see cref="GuestTextBytes"/>. Chapters, history, tracking, categories, preferences, the source id, the
-    /// source address and the cover address are skipped where they stand. The answer is a plain protobuf backup that
+    /// source address and the cover address are skipped where they stand. 0.6.2 (security read 58, finding 2): a field
+    /// that occurs again is not copied again. Of title, artist, author, description, status and favorite only the LAST
+    /// occurrence is kept (the one a protobuf reader takes); of the genres the first <see cref="GuestGenres"/>. Before
+    /// that a 22 KB gzip with 7.5 million one-byte genres became 750 MiB of strings and JSON nodes in the decoder. The
+    /// scan also stops with a refusal past <see cref="GuestFields"/> fields or <see cref="GuestReducedBytes"/> of output.
+    /// The answer is a plain protobuf backup that
     /// the import's own reader (<c>MihonBackupReader.Read</c>) decodes. The admin import does not come through here.
     /// </summary>
     /// <exception cref="Imports.Backup.BackupDecodeException">Too large, too many titles, or not a readable backup.</exception>
@@ -85,24 +94,33 @@ public static class GuestRequestBackup
         var data = raw.AsSpan(0, length);
         var first = data.IndexOfAnyExcept(" \t\n\r"u8);
         if (first >= 0 && data[first] is (byte)'{' or (byte)'[') throw Refuse("JSON backups are not supported by current Mihon backup format");
+        const string TooMuch = "This backup holds more than can be sent as requests. Ask an admin to import it.";
         using var output = new MemoryStream();
-        var position = 0; var titles = 0;
+        using var manga = new MemoryStream();
+        var position = 0; var titles = 0; var fields = 0;
+        Span<(int Begin, int End)> single = stackalloc (int, int)[6]; // title, artist, author, description, status, favorite
         while (position < data.Length)
         {
             if (!Field(data, ref position, out var field, out var wire, out var start, out var size)) throw Refuse("Backup could not be decoded as a Mihon/Tachiyomi protobuf backup");
+            if (++fields > GuestFields) throw Refuse(TooMuch);
             if (field != 1 || wire != 2) continue; // categories, sources, preferences, extension stores: not needed
             if (++titles > maximumTitles)
                 throw Refuse("This backup has more than " + maximumTitles.ToString(System.Globalization.CultureInfo.InvariantCulture) + " titles. Ask an admin to import it.");
-            using var manga = new MemoryStream();
-            var inner = data.Slice(start, size); var at = 0;
+            manga.SetLength(0); single.Clear();
+            var inner = data.Slice(start, size); var at = 0; var genres = 0;
             while (at < inner.Length)
             {
                 var begin = at;
                 if (!Field(inner, ref at, out var number, out var kind, out _, out var bytes)) throw Refuse("Backup could not be decoded as a Mihon/Tachiyomi protobuf backup");
-                var kept = number is 3 or 4 or 5 or 6 or 7 ? kind == 2 && bytes <= GuestTextBytes : number is 8 or 100 && kind == 0;
-                if (kept) manga.Write(inner[begin..at]);
+                if (++fields > GuestFields) throw Refuse(TooMuch);
+                var slot = number switch { 3 => 0, 4 => 1, 5 => 2, 6 => 3, 8 => 4, 100 => 5, _ => -1 };
+                if (slot >= 0) { if (slot < 4 ? kind == 2 && bytes <= GuestTextBytes : kind == 0) single[slot] = (begin, at); }
+                else if (number == 7 && kind == 2 && bytes is > 0 and <= GuestGenreBytes && genres < GuestGenres) { manga.Write(inner[begin..at]); genres++; }
             }
+            foreach (var (begin, end) in single)
+                if (end > begin) manga.Write(inner[begin..end]);
             Bytes(output, 1, manga.ToArray());
+            if (output.Length > GuestReducedBytes) throw Refuse(TooMuch);
         }
         if (titles == 0) throw Refuse("No manga entries were found in the backup");
         return output.ToArray();

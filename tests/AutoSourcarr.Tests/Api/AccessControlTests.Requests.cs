@@ -182,7 +182,7 @@ public static partial class AccessControlTests
         Check.True(GuestRequests.Clean(new JsonObject { ["title"] = "Not in the library", ["favorite"] = false }) is null, "a backup row that is not a library entry is not asked for");
 
         // The admins are told once per submit; the guest sees only its own requests.
-        Check.True(rig.Notices.Count == 2 && rig.Notices.All(notice => notice.Kind == NotificationKinds.RequestNew) && rig.Notices[0].Text.StartsWith("Sam asked for 2 titles", StringComparison.Ordinal), string.Join(" | ", rig.Notices));
+        Check.True(rig.Notices.Count == 2 && rig.Notices.All(notice => notice.Kind == NotificationKinds.RequestNew) && rig.Notices[0].Text.StartsWith("\"Sam\" asked for 2 titles.", StringComparison.Ordinal), string.Join(" | ", rig.Notices));
         Check.Equal(3, rig.Requests.Mine(Sam)["requests"]!.AsArray().Count);
         Check.Equal(0, rig.Requests.Mine(Kim)["requests"]!.AsArray().Count);
         Check.Throws<ArgumentException>(() => rig.Requests.Submit(Sam, Enumerable.Range(0, GuestRequests.MaxRowsPerSubmit + 1).Select(index => Wanted("T" + index)).ToList()));

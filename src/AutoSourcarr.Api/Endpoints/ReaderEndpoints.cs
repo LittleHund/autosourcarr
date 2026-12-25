@@ -171,7 +171,8 @@ public static class ReaderEndpoints
         && (error is Microsoft.Data.Sqlite.SqliteException or IOException or InvalidOperationException
             || error.InnerException is { } inner && AppSide(inner));
 
-    private static long Identity(HttpContext context, string name) => long.TryParse(context.Request.RouteValues[name]?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : throw new ApiProblem(422, "Invalid " + name + " integer");
+    // 0.6.2 (security read 58): plain digits only, as CoverEndpoints.Identity: one spelling per id ("+5" and " 5" parsed before).
+    private static long Identity(HttpContext context, string name) => long.TryParse(context.Request.RouteValues[name]?.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : throw new ApiProblem(422, "Invalid " + name + " integer");
     private static IResult Json(JsonObject value, int status = 200) => new ReaderJsonResult(value, status);
     private sealed class ReaderJsonResult(JsonObject value, int status) : IResult
     {

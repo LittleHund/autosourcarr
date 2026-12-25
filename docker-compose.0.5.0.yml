@@ -50,7 +50,7 @@
 # are refused (fail closed) and everything else works.
 
 x-autosourcarr: &autosourcarr
-  # image: ghcr.io/littlehund/autosourcarr:0.5.0      # after the owner has published it
+  # image: ghcr.io/littlehund/autosourcarr:latest     # the published image (or a fixed version, for example :0.6.2)
   image: autosourcarr:0.5.0-local
   pull_policy: build
   build:

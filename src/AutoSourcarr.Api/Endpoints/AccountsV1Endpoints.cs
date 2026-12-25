@@ -419,10 +419,12 @@ internal static partial class AccountsV1Endpoints
         ["created"] = account.Created, ["has_password"] = account.HasPassword, ["two_factor"] = account.TwoFactor
     };
 
+    // 0.6.2 (security read 58): at most 64 KiB of body (names, passwords, codes), 413 past it. Sign-in, setup and owner
+    // recovery need no sign-in, and the server's own limit is 30 MB. What is not a JSON object is an empty one, as before.
     private static async Task<JsonObject> Body(HttpContext context)
     {
-        try { return await JsonNode.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted).ConfigureAwait(false) as JsonObject ?? new JsonObject(); }
-        catch (System.Text.Json.JsonException) { return new JsonObject(); }
+        try { return await AutoSourcarr.Api.Http.ApiJson.ReadObjectAsync(context.Request, 65536).ConfigureAwait(false); }
+        catch (AutoSourcarr.Api.Http.ApiProblem problem) when (problem.StatusCode == 400) { return new JsonObject(); }
     }
 
     private static string Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : "";
