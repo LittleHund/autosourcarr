@@ -35,7 +35,7 @@ internal static class NotificationsV1Endpoints
             {
                 context.Response.Headers.CacheControl = "no-store";
                 if (api.Notifications is not { } services) return Unavailable();
-                if (UiPreferencesV1Endpoints.Resolve(context, api.Settings()) is not { } profile) return Problem(403, NoProfile);
+                if (Security.RequestProfile.For(context, api.Settings()) is not { } profile) return Problem(403, NoProfile);
                 return Answer(Overview(services, profile.Key, profile.User));
             }))
             .WithName("getNotifications")
@@ -47,7 +47,7 @@ internal static class NotificationsV1Endpoints
         group.MapPut("/notifications/preferences", (Func<HttpContext, Task<IResult>>)(async context =>
             {
                 if (api.Notifications is not { } services) return Unavailable();
-                if (UiPreferencesV1Endpoints.Resolve(context, api.Settings()) is not { } profile) return Problem(403, NoProfile);
+                if (Security.RequestProfile.For(context, api.Settings()) is not { } profile) return Problem(403, NoProfile);
                 JsonObject body;
                 try { body = await ApiJson.ReadObjectAsync(context.Request, 65536).ConfigureAwait(false); }
                 catch (ApiProblem error) { return Problem(error.StatusCode, error.Message); }
@@ -67,7 +67,7 @@ internal static class NotificationsV1Endpoints
         group.MapPost("/notifications/test", (Func<HttpContext, Task<IResult>>)(async context =>
             {
                 if (api.Notifications is not { } services) return Unavailable();
-                if (UiPreferencesV1Endpoints.Resolve(context, api.Settings()) is not { } profile) return Problem(403, NoProfile);
+                if (Security.RequestProfile.For(context, api.Settings()) is not { } profile) return Problem(403, NoProfile);
                 JsonObject body;
                 try { body = await ApiJson.ReadObjectAsync(context.Request, 4096).ConfigureAwait(false); }
                 catch (ApiProblem error) { return Problem(error.StatusCode, error.Message); }
@@ -106,7 +106,7 @@ internal static class NotificationsV1Endpoints
                 context.Response.Headers.CacheControl = "no-store";
                 if (api.Notifications is not { } services) return Unavailable();
                 // A caller without a profile (a script key) sees the instance-wide channels only.
-                return Answer(new JsonObject { ["items"] = services.Hub.History(UiPreferencesV1Endpoints.Resolve(context, api.Settings())?.Key), ["status"] = services.Hub.Status() });
+                return Answer(new JsonObject { ["items"] = services.Hub.History(Security.RequestProfile.For(context, api.Settings())?.Key), ["status"] = services.Hub.Status() });
             }))
             .WithName("getNotificationHistory")
             .WithSummary("The last notification sends, newest first: at, status (sent, retry, failed), kind, title, channel label and type, attempts and a scrubbed error; plus the queue counts. Sends to push devices are listed for the caller's own devices only.")

@@ -36,6 +36,13 @@ public sealed class NotificationAccess
     private readonly Func<DateTimeOffset> _clock;
     private readonly object _gate = new();
     private readonly Dictionary<string, (DateTimeOffset Seen, DateTimeOffset Written)> _seen = new(StringComparer.Ordinal);
+    // 0.6.1 (audit p11d): the revocation generation. _revocations counts every request seen without admin reach;
+    // _revokedAt is the count at a profile's latest one; _floor stands in for the entries dropped at the cap.
+    // _swept: the profiles whose devices went at such a request and that had no sign-in standing since (the event is not raised again for them).
+    private readonly Dictionary<string, long> _revokedAt = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _swept = new(StringComparer.Ordinal);
+    private long _revocations, _floor;
+    public const int MaxRevoked = 2000;
 
     /// <param name="known">Profiles that already have saved choices or devices. When there is no access file yet (the
     /// first start with this rule) they count as seen now, so nobody loses notifications by the update itself; the
@@ -72,7 +79,40 @@ public sealed class NotificationAccess
     /// The admin token and keys are credentials that can be regenerated or revoked without any sign-in to end, so a
     /// device enabled under them would keep receiving; they cannot enable one, and one saved earlier is removed.
     /// </summary>
-    public static bool HoldsDevices(string user) => IsAccount(user) || user.StartsWith("authelia:", StringComparison.Ordinal);
+    public static bool HoldsDevices(string user) => IsAccount(user) || user.StartsWith(PortalPrefix, StringComparison.Ordinal);
+
+    public const string PortalPrefix = "authelia:";
+
+    /// <summary>0.6.1 (audit p11d): the profile key of a user of the sign-in portal, by the name the trusted proxy gave (the key 0.4.x used).</summary>
+    public static string Portal(string name) => PortalPrefix + Unicode.UnicodeCaseFold.Fold(name);
+
+    /// <summary>
+    /// 0.6.1 (audit p11d): taken for a request before it is authenticated. A profile without an account has no session
+    /// epoch, so this is what orders a request against a revocation: <see cref="Current"/> is false for a stamp taken
+    /// before the profile was last seen without admin reach. Kept in memory only: a request does not outlive the
+    /// process, and what a revocation removed (the profile's time, its devices) is in the files.
+    /// </summary>
+    public long Stamp() { lock (_gate) return _revocations; }
+
+    /// <summary>False when <paramref name="user"/> was seen without admin reach after <paramref name="stamp"/> was taken:
+    /// the request was authenticated before the rights ended and may not add a device or refresh the profile's time.</summary>
+    public bool Current(string user, long stamp) { lock (_gate) return CurrentLocked(user, stamp); }
+
+    private bool CurrentLocked(string user, long stamp) => stamp >= Math.Max(_floor, _revokedAt.GetValueOrDefault(user));
+
+    /// <summary>Asked inside the save lock of a new push device: the sign-in its request was authenticated with still
+    /// stands. An account: its session epoch is <paramref name="session"/>. Any other profile: <see cref="Current"/>.</summary>
+    public bool SignInStands(string user, long session, long stamp)
+    {
+        if (IsAccount(user)) return Session(user) == session;
+        lock (_gate)
+        {
+            if (!CurrentLocked(user, stamp)) return false;
+            // A device is about to be saved: the next request without admin reach removes it again.
+            _swept.Remove(user);
+            return true;
+        }
+    }
 
     /// <summary>True only for a current admin or owner (see the class text). Never throws.</summary>
     public bool MayReceive(string user)
@@ -94,7 +134,10 @@ public sealed class NotificationAccess
     /// dictionary look-up; the time moves at most once a minute and the file is written at most once an hour per
     /// profile (and when a profile is new or ends).
     /// </summary>
-    public void Seen(string user, bool admin)
+    /// <param name="stamp">0.6.1 (audit p11d): <see cref="Stamp"/> as taken before the request was authenticated. A request
+    /// with admin reach whose stamp is older than the profile's latest revocation is ignored: it was authenticated
+    /// before the rights ended and must not bring them back. Null (tests, the first start) counts as taken now.</param>
+    public void Seen(string user, bool admin, long? stamp = null)
     {
         if (string.IsNullOrEmpty(user) || user.Length > 300 || IsAccount(user)) return;
         var now = _clock(); var write = false; var revoked = false;
@@ -103,11 +146,19 @@ public sealed class NotificationAccess
             var known = _seen.TryGetValue(user, out var found);
             if (!admin)
             {
-                if (!known) return;
-                _seen.Remove(user); write = revoked = true;
+                // Every such request moves the generation, also for a profile that has no time saved (a request with
+                // admin reach may still be on its way); the first one since a sign-in stood removes whatever devices are left.
+                var at = ++_revocations;
+                if (!_revokedAt.ContainsKey(user) && _revokedAt.Count >= MaxRevoked) { _revokedAt.Clear(); _swept.Clear(); _floor = at; }
+                _revokedAt[user] = at;
+                if (!_swept.Add(user) && !known) return;
+                if (known) { _seen.Remove(user); write = true; }
+                revoked = true;
             }
+            else if (stamp is { } taken && !CurrentLocked(user, taken)) return;
             else if (!known || now - found.Seen >= RefreshEvery || now < found.Seen)
             {
+                _swept.Remove(user);
                 if (!known && _seen.Count >= MaxProfiles) _seen.Remove(_seen.MinBy(pair => pair.Value.Seen).Key);
                 write = !known || now - found.Written >= WriteEvery || now < found.Written;
                 _seen[user] = (now, write ? now : found.Written);

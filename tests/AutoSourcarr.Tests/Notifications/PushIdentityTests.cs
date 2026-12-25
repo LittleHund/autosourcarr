@@ -40,7 +40,7 @@ public static class PushIdentityTests
 
     public static void Register(TestSuite suite)
     {
-        suite.Add("push access identity: an admin token or key that sends Remote-User from outside the trusted proxy gets its own profile for ui preferences and notifications, never the named user's; through the proxy the header counts; neither has push devices",
+        suite.Add("push access identity: an admin token or key that sends Remote-User from outside the trusted proxy gets its own profile for ui preferences and notifications, never the named user's, through the trusted proxy too; neither has push devices",
             () => Identity().GetAwaiter().GetResult());
 
         suite.Add("push access keys: a revoked key's notification choices stop counting at once, and devices saved under the admin token's or a key's profile are removed and never sent to", () =>
@@ -96,9 +96,9 @@ public static class PushIdentityTests
             var first = Subscription("ada-phone");
             string Endpoint(JsonObject body) => body["endpoint"]!.GetValue<string>();
             string Key(JsonObject body, string name) => body["keys"]![name]!.GetValue<string>();
-            store.Add("account:ada", Endpoint(first), Key(first, "p256dh"), Key(first, "auth"), "Phone", now, 3, () => epoch);
+            store.Add("account:ada", Endpoint(first), Key(first, "p256dh"), Key(first, "auth"), "Phone", now, 3, () => epoch == 3);
             epoch = 4;
-            try { store.Add("account:ada", Endpoint(first), Key(first, "p256dh"), Key(first, "auth"), "Phone", now, 3, () => epoch); Check.True(false, "refused"); }
+            try { store.Add("account:ada", Endpoint(first), Key(first, "p256dh"), Key(first, "auth"), "Phone", now, 3, () => epoch == 3); Check.True(false, "refused"); }
             catch (PushSignInEndedException error) { Check.True(error.Message.Contains("Sign in again", StringComparison.Ordinal)); }
             Check.Equal(3L, store.Devices("account:ada").Single().Session);
             Check.Equal(1, store.RemoveStale(access.Session).Count);
@@ -216,14 +216,15 @@ public static class PushIdentityTests
             Check.Equal("key-red", Theme("key:" + key.Id));
             Check.True(Theme("authelia:olga") == "olga-violet" && Theme("local:default") == "shared-amber");
 
-            // Through the trusted proxy the header counts as before, for the token and for a key.
+            // 0.6.1 (audit p11d): through the trusted proxy too. A credential is never a person: the token stays in the
+            // shared profile and a key in its own, whatever the proxy names.
             var (proxyStatus, proxyView) = await Send(HttpMethod.Get, "/api/v1/ui-preferences", Proxy, AdminToken, null, null, "olga");
-            Check.True(proxyStatus == HttpStatusCode.OK && proxyView["values"]!["theme"]!.GetValue<string>() == "olga-violet" && proxyView["user"]!.GetValue<string>() == "olga" && proxyView["authelia"]!.GetValue<bool>(), proxyView.ToJsonString());
-            Check.Equal("olga@example.org", proxyView["identity_diagnostics"]!["remote_email"]!.GetValue<string>());
+            Check.True(proxyStatus == HttpStatusCode.OK && proxyView["values"]!["theme"]!.GetValue<string>() == "shared-amber" && proxyView["user"]!.GetValue<string>() == "Local user" && !proxyView["authelia"]!.GetValue<bool>(), proxyView.ToJsonString());
+            Check.Equal("", proxyView["identity_header"]!.GetValue<string>());
             (_, proxyView) = await Send(HttpMethod.Get, "/api/v1/ui-preferences", Proxy, null, keySecret, null, "olga");
-            Check.Equal("olga-violet", proxyView["values"]!["theme"]!.GetValue<string>());
+            Check.Equal("key-red", proxyView["values"]!["theme"]!.GetValue<string>());
             (_, proxyView) = await Send(HttpMethod.Get, "/api/admin/ui-preferences", Proxy, AdminToken, null, null, "olga");
-            Check.Equal("olga-violet", proxyView["values"]!["theme"]!.GetValue<string>());
+            Check.Equal("shared-amber", proxyView["values"]!["theme"]!.GetValue<string>());
 
             // Notification choices: the same rule (the overview names whose they are).
             var (noteStatus, note) = await Send(HttpMethod.Get, "/api/v1/notifications", Lan, AdminToken, null, null, "olga");
@@ -231,7 +232,7 @@ public static class PushIdentityTests
             (_, note) = await Send(HttpMethod.Get, "/api/v1/notifications", Lan, null, keySecret, null, "olga");
             Check.Equal("deploy script", note["user"]!.GetValue<string>());
             (_, note) = await Send(HttpMethod.Get, "/api/v1/notifications", Proxy, AdminToken, null, null, "olga");
-            Check.Equal("olga", note["user"]!.GetValue<string>());
+            Check.Equal("Local user", note["user"]!.GetValue<string>());
             // Saved from the LAN with the owner's name: the choices land in the caller's profile, the named user's stay untouched.
             var choices = note["preferences"]?.DeepClone() as JsonObject ?? new JsonObject();
             choices["quiet_hours"] = "22:00-07:00";

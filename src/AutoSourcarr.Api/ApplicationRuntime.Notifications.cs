@@ -24,6 +24,9 @@ internal sealed partial class ApplicationRuntime
     private (long At, NotificationOptions Options)? _notificationOptions;
     /// <summary>Set where the domain repair is built: the last repair report of a package (for "a repair proposal is waiting").</summary>
     private Func<string, JsonObject?>? _repairReport;
+    /// <summary>For the tests of the profile table (audit p11d): the hub and the push channel of the running app.</summary>
+    internal NotificationHub? NotificationHubForTests => _notifications;
+    internal Core.Notifications.Push.WebPushChannel? PushChannelForTests => _push;
 
     /// <summary>Called once at the start, after the data folder and the log exist and before the safe-mode decision is acted on.</summary>
     private void OpenNotifications(StartupConfigurationSnapshot startup)
@@ -114,31 +117,32 @@ internal sealed partial class ApplicationRuntime
         if (_access is not { } access) return null;
         var accounts = access.Accounts.Accounts();
         return new(accounts.Where(account => Roles.IsAdmin(account.Role) && !account.Disabled).ToDictionary(account => "account:" + account.Id, account => account.SessionEpoch, StringComparer.Ordinal),
-            accounts.FirstOrDefault(account => account is { Role: Role.Owner, Source: "external", Disabled: false }) is { } owner ? "authelia:" + Core.Unicode.UnicodeCaseFold.Fold(owner.Name) : null,
+            accounts.FirstOrDefault(account => account is { Role: Role.Owner, Source: "external", Disabled: false }) is { } owner ? NotificationAccess.Portal(owner.Name) : null,
             // 0.6.1 (audit p11c): the admin keys that exist now; a revoked key's saved choices stop counting at once.
             access.Accounts.Keys().Where(key => key is { Kind: "admin", Revoked: false }).Select(key => NotificationAccess.KeyPrefix + key.Id).ToHashSet(StringComparer.Ordinal));
     }
 
     /// <summary>
     /// 0.6.1 (audit p11b): notes, after each request, whether a profile without an account had admin reach: a user of
-    /// the sign-in portal (name and role come from the trusted proxy's headers), or the profile the admin token or an
-    /// admin key works under. Runs around the access check, so a request that was refused is seen too: the first one
+    /// the sign-in portal (name and role come from the trusted proxy's headers), or the profile of the admin token or
+    /// an admin key. Runs around the access check, so a request that was refused is seen too: the first one
     /// that arrives under a name without admin reach ends that name's notifications. Never fails a request.
+    /// 0.6.1 (audit p11d): which profile and what is noted is RequestProfile.Of (the one table): only external sign-in
+    /// names an "authelia:" profile. The revocation stamp is taken here, before the request is authenticated; a request
+    /// that was authenticated before its profile's rights ended neither saves a device nor refreshes the profile.
     /// </summary>
     private async Task NotificationSeenAsync(Microsoft.AspNetCore.Http.HttpContext context, Microsoft.AspNetCore.Http.RequestDelegate next)
     {
+        var access = _notificationAccess;
+        long stamp = 0;
+        try { if (access is not null) context.Items[Security.RequestProfile.StampItem] = stamp = access.Stamp(); }
+        catch (Exception error) when (error is not OutOfMemoryException) { }
         try { await next(context).ConfigureAwait(false); }
         finally
         {
             try
             {
-                if (_notificationAccess is { } access)
-                {
-                    var caller = Security.AccessControlMiddleware.CallerOf(context);
-                    if (caller.Via == "external" && caller.Name.Length > 0) access.Seen("authelia:" + Core.Unicode.UnicodeCaseFold.Fold(caller.Name), Roles.IsAdmin(caller.Role));
-                    // 0.6.1 (audit p11c): the same profile the routes use, so an identity header sent from outside the trusted proxy names nobody.
-                    else if (caller.Via is "admin-token" or "key" && Roles.IsAdmin(caller.Role) && UiPreferencesV1Endpoints.Resolve(context, Settings) is { } profile) access.Seen(profile.Key, true);
-                }
+                if (access is not null && Security.RequestProfile.Of(context, Settings) is { SeenAdmin: { } admin } profile) access.Seen(profile.Key, admin, stamp);
             }
             catch (Exception error) when (error is not OutOfMemoryException) { }
         }

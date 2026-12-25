@@ -120,11 +120,12 @@ public sealed class PushSubscriptions
     /// in that same browser the device moves to them, so nobody keeps receiving on a device someone else now uses.
     /// </summary>
     /// <param name="session">The sign-in generation the device is tied to: the one the request was authenticated with.</param>
-    /// <param name="current">0.6.1 (audit p11c): the user's sign-in generation now, asked inside the save lock. When it is not
-    /// <paramref name="session"/> the sign-in ended while the request was on its way (sign-out, new password): nothing is
-    /// saved and <see cref="PushSignInEndedException"/> is thrown. A sign-in that ends after this check leaves a device
-    /// with the old generation, which the next sweep removes.</param>
-    public PushDevice Add(string user, string endpoint, string p256dh, string auth, string name, DateTimeOffset now, long session = 0, Func<long>? current = null)
+    /// <param name="stands">0.6.1 (audit p11c, p11d): asked inside the save lock: the sign-in the request was authenticated with
+    /// still stands (an account: its session epoch is still <paramref name="session"/>; a user of the sign-in portal: not
+    /// seen without admin reach since). False: it ended while the request was on its way, nothing is saved and
+    /// <see cref="PushSignInEndedException"/> is thrown. A sign-in that ends after this check removes the device itself
+    /// (the revocation waits for this lock) or leaves one with the old generation, which the next sweep removes.</param>
+    public PushDevice Add(string user, string endpoint, string p256dh, string auth, string name, DateTimeOffset now, long session = 0, Func<bool>? stands = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(user);
         if (Problem(endpoint, p256dh, auth) is { } problem) throw new ArgumentException(problem);
@@ -132,7 +133,7 @@ public sealed class PushSubscriptions
         PushDevice device;
         lock (_gate)
         {
-            if (current is not null && current() != session) throw new PushSignInEndedException();
+            if (stands is not null && !stands()) throw new PushSignInEndedException();
             var own = Of(user);
             var before = own.Devices.FirstOrDefault(item => item.Id == id);
             if (before is null && own.Devices.Count >= MaxDevicesPerUser) throw new ArgumentException("You already have " + MaxDevicesPerUser.ToString(CultureInfo.InvariantCulture) + " devices. Remove one first.");

@@ -45,7 +45,8 @@
   changing your password ends it on that account's devices, and the owner can see and revoke every user's devices.
 - **Identity headers only through your proxy.** Headers such as `Remote-User` now count only when the request
   comes through your trusted proxy, also for per-user things such as your theme: the admin token and API keys can
-  no longer act in another user's profile. Push on a device needs a signed-in account, not the admin token or a key.
+  no longer act in another user's profile, also not through the proxy: a key always works in its own profile and
+  the admin token in the shared local one. Push on a device needs a signed-in account, not the admin token or a key.
 - **Safer restores and sign-in.** A restore that brings back accounts or secrets belongs to the owner who opened
   it: it is cancelled when ownership changes or the owner sign-in is recovered or reset, and a password, token or
   key you replaced since the backup only comes back if you tick it. Wrong two-factor codes are limited per account

@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using AutoSourcarr.Api.Http;
 using AutoSourcarr.Api.Security;
 using AutoSourcarr.Core.Settings;
@@ -10,6 +9,8 @@ using Microsoft.AspNetCore.Routing;
 
 namespace AutoSourcarr.Api.Endpoints;
 
+/// <summary>The 0.4.x path of the UI preferences. 0.6.1 (audit p11d): the same two methods as /api/v1/ui-preferences,
+/// so the profile is <see cref="RequestProfile.Of"/> here too and never the 0.4.x header rule.</summary>
 public static class UiPreferencesEndpoints
 {
     public static RouteGroupBuilder MapUiPreferences(this IEndpointRouteBuilder endpoints, SettingsRepository preferences,
@@ -17,21 +18,9 @@ public static class UiPreferencesEndpoints
     {
         var group = endpoints.MapGroup("/api/admin/ui-preferences").AddEndpointFilter(new AdminAuthorizationFilter(settings));
         group.MapGet("", (Func<HttpContext, Task<IResult>>)(async context =>
-        {
-            var identity = UiIdentity.Resolve(context, settings());
-            var values = await io.RunAsync(() => preferences.UserPreferences(identity.Key), context.RequestAborted).ConfigureAwait(false);
-            return Results.Json(identity.PreferenceResponse(values));
-        }));
+            Results.Json(await UiPreferencesV1Endpoints.ReadAsync(context, settings(), preferences, io).ConfigureAwait(false))));
         group.MapPut("", (Func<HttpContext, Task<IResult>>)(async context =>
-        {
-            var identity = UiIdentity.Resolve(context, settings());
-            var body = await ApiJson.ReadObjectAsync(context.Request, 512 * 1024).ConfigureAwait(false);
-            var incoming = !body.ContainsKey("values") ? new JsonObject() : body["values"] as JsonObject ?? throw new ApiProblem(422, "values must be an object");
-            JsonObject values;
-            try { values = await io.RunAsync(() => preferences.SetUserPreferences(identity.Key, incoming), context.RequestAborted).ConfigureAwait(false); }
-            catch (ArgumentException error) { throw new ApiProblem(400, error.Message); }
-            return Results.Json(identity.PreferenceResponse(values));
-        }));
+            Results.Json(await UiPreferencesV1Endpoints.SaveAsync(context, settings(), preferences, io).ConfigureAwait(false))));
         return group;
     }
 }
