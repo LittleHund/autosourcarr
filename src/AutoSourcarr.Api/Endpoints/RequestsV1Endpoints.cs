@@ -216,13 +216,24 @@ internal static class RequestsV1Endpoints
                 if (request.HasFormContentType)
                 {
                     if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = GuestBackupBytes + 1024 * 1024;
-                    var form = await request.ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = GuestBackupBytes + 1024 * 1024 }, context.RequestAborted).ConfigureAwait(false);
-                    var file = form.Files["file"] ?? form.Files.FirstOrDefault() ?? throw new ApiProblem(400, "Choose a .tachibk or .proto.gz backup file.");
-                    if (file.Length > GuestBackupBytes) throw new ApiProblem(413, "Backup file is larger than 16 MiB");
-                    filename = file.FileName;
-                    using var buffer = new MemoryStream();
-                    await using (var stream = file.OpenReadStream()) await stream.CopyToAsync(buffer, context.RequestAborted).ConfigureAwait(false);
-                    data = buffer.ToArray();
+                    // A slow form upload must not hold a backup turn (one per guest, two in all) for longer than the
+                    // raw upload may take: the same 45 seconds, then 408.
+                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+                    deadline.CancelAfter(TimeSpan.FromSeconds(45));
+                    try
+                    {
+                        var form = await request.ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = GuestBackupBytes + 1024 * 1024 }, deadline.Token).ConfigureAwait(false);
+                        var file = form.Files["file"] ?? form.Files.FirstOrDefault() ?? throw new ApiProblem(400, "Choose a .tachibk or .proto.gz backup file.");
+                        if (file.Length > GuestBackupBytes) throw new ApiProblem(413, "Backup file is larger than 16 MiB");
+                        filename = file.FileName;
+                        using var buffer = new MemoryStream();
+                        await using (var stream = file.OpenReadStream()) await stream.CopyToAsync(buffer, deadline.Token).ConfigureAwait(false);
+                        data = buffer.ToArray();
+                    }
+                    catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+                    {
+                        throw new ApiProblem(408, "The backup upload did not finish in time; choose the file again");
+                    }
                 }
                 else
                 {
