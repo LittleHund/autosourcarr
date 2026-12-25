@@ -148,7 +148,8 @@ public static class RecoveryCodeTests
             Check.True(accountsB.Accounts().Select(account => account.Name).Order(StringComparer.Ordinal).SequenceEqual(new[] { "helper", "owner", "visitor" }), "the accounts of the backup");
             Check.True(accountsB.VerifyPassword("owner", OwnerPassword) is { Role: Role.Owner, TwoFactor: true } && accountsB.VerifyPassword("local-owner", OtherPassword) is null, "the owner signs in with the old password");
             Check.Equal(SecondFactor.Code, accountsB.VerifySecondFactor(owner.Id, TotpNow(totp, 1)));
-            Check.True(accountsB.FindKey(reader) is { Kind: "reader" } && accountsB.FindKey(script) is { Kind: "script" } && accountsB.AutomaticAdminToken == adminToken, "keys and the admin token");
+            Check.True(accountsB.FindKey(reader) is { Kind: "reader" } && accountsB.FindKey(script) is { Kind: "script" } && accountsB.AutomaticAdminToken is { Length: > 0 } tokenB && tokenB != adminToken,
+                "the keys come; the automatic admin token stays this instance's own (one replaced after the backup must not return)");
             Check.True(!Text(AccountsFile(b.Config)).Contains(totp, StringComparison.Ordinal), "the authenticator secret is encrypted again");
             Check.Equal(SecretA, new ConfigStore(b.Config).Load().Settings["MAIN_SUWAYOMI_PASSWORD"]);
             var connection = new ConfigStore(b.Config).ReadDocument()!.Connections!.Single();
@@ -650,7 +651,7 @@ public static class RecoveryCodeTests
         try
         {
             var accounts = app.Runtime.Access!.Accounts;
-            Check.True(accounts.VerifyPassword("owner", OwnerPassword) is { Role: Role.Owner } && accounts.FindByName("local-owner") is null && accounts.AutomaticAdminToken == adminToken, "the backup's accounts on the new machine");
+            Check.True(accounts.VerifyPassword("owner", OwnerPassword) is { Role: Role.Owner } && accounts.FindByName("local-owner") is null && accounts.AutomaticAdminToken != adminToken, "the backup's accounts on the new machine, with this instance's own admin token");
             Check.True(app.Runtime.Access.RecoveryCodes!.Verify(codes[4]), "and its recovery codes");
             using var ownerClient = app.Client(session: accounts.IssueSession(accounts.FindByName("owner")!.Id));
             var list = await BackupTests.Json(await ownerClient.GetAsync("/api/v1/backups"), HttpStatusCode.OK);

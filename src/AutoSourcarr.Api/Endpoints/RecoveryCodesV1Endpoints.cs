@@ -192,8 +192,12 @@ internal static class RecoveryCodesV1Endpoints
                 // 0.6.1 (audit p5b): new codes are for the moment somebody else may hold the old ones, and with them what an
                 // earlier backup carried. The key that signs sessions is replaced too, so every session ends, everybody's;
                 // the owner who did this keeps theirs (a new one, signed with the new key).
-                services.Access!.Accounts.RotateSessionKey();
-                if (AccessControlMiddleware.CallerOf(context).Via == "session") AccessControlMiddleware.IssueCookie(context, services.Access.Accounts.IssueSession(account!.Id));
+                // The automatic admin token goes with it, in the same write. The owner's new session is bound to the account
+                // state their password was just checked under.
+                var rotated = services.Access!.Accounts.RotateInstanceSecrets(account!.Id, account.SessionEpoch, AccessControlMiddleware.CallerOf(context).Via == "session");
+                services.Access.RegisterSecret?.Invoke(rotated.AdminToken);
+                services.Access.Log.Record("admin-token-regenerated", account.Name, AccessControlMiddleware.Address(context), "replaced with the new backup recovery codes");
+                if (rotated.Session is { } renewed) AccessControlMiddleware.IssueCookie(context, renewed);
                 var status = Status(context, account!);
                 var waiting = status["backups"]!["with_older_codes"]!.GetValue<int>();
                 Record(context, "regenerated", "new backup recovery codes; " + status["backups"]!["with_these_codes"]!.GetValue<int>().ToString(CultureInfo.InvariantCulture)

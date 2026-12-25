@@ -171,6 +171,22 @@ public sealed partial class AccountStore
         }
     }
 
+    /// <summary>
+    /// 0.6.1: for new backup recovery codes. Whoever held the old codes may have read what a backup carried, so the
+    /// automatic admin token and the session key are both replaced in one write. The caller's own session is issued
+    /// again only when their account is still as it was when their password was checked (<paramref name="epoch"/>).
+    /// </summary>
+    public (string AdminToken, string? Session) RotateInstanceSecrets(string accountId, long epoch, bool issueSession)
+    {
+        lock (_gate)
+        {
+            var token = RotateAdminToken();
+            NewSessionKey();
+            Save();
+            return (token, issueSession ? IssueSession(accountId, epoch) : null);
+        }
+    }
+
     // Without Save: the caller writes it together with what else it changes.
     private void NewSessionKey() => _data["session_key"] = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
 

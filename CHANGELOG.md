@@ -32,7 +32,8 @@
   still need the old ones. A code also sets a new owner password from the login page. A backup that carries secrets
   cannot be restored by 0.6.0 or older. A backup never contains the key that signs sign-in sessions: restoring a
   backup's accounts signs everyone out, and making new recovery codes or recovering the owner does too (the owner
-  who makes new codes stays signed in).
+  who makes new codes stays signed in). The automatic admin token is never taken from a backup, and it is replaced
+  with new codes and with an owner recovery: scripts that use it need the new one from Settings > Security.
 - **Install as an app.** AutoSourcarr can be installed on a phone or tablet: it opens full-screen with your chosen
   icon, with no app store. Settings > Customization > "Install as an app" shows the button, or the two steps for
   iPhone and iPad. It needs your https address; setup and the Status page say whether that is in place.

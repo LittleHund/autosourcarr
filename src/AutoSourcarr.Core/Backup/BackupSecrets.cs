@@ -461,6 +461,10 @@ public static class BackupSecrets
             var revoked = (live?["keys"] as JsonArray ?? []).OfType<JsonObject>()
                 .Where(row => row["revoked"] is JsonValue value && value.TryGetValue<bool>(out var gone) && gone && Id(row).Length > 0).Select(Id).ToHashSet(StringComparer.Ordinal);
             foreach (var key in accounts["keys"]!.AsArray().OfType<JsonObject>().Where(row => revoked.Contains(Id(row)))) key["revoked"] = true;
+            // The automatic admin token of this instance stays: one the owner replaced after the backup was made must
+            // not come back. Without a live one the store makes a new token at its next start.
+            if (live?["admin_token"] is JsonValue liveToken && liveToken.TryGetValue<string>(out var keep) && keep.Length > 0) accounts["admin_token"] = keep;
+            else accounts.Remove("admin_token");
             document.Write(Encoding.UTF8.GetBytes(accounts.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
             return 0;
         });

@@ -156,7 +156,10 @@ public sealed partial class AccountStore
     /// AUTH-9: an instance backup recovery code (checked by the caller, SET-12) gives the owner a new password and
     /// switches the owner's two-factor off. The account, its role and its data stay; its sessions end.
     /// </summary>
-    public Account RecoverOwner(string password)
+    public Account RecoverOwner(string password) => RecoverOwner(password, out _);
+
+    /// <summary>As above; also gives the new automatic admin token (the old one stops working in the same write).</summary>
+    public Account RecoverOwner(string password, out string adminToken)
     {
         if (PasswordHashing.Problem(password) is { } problem) throw new AccountException(problem);
         lock (_gate)
@@ -168,8 +171,10 @@ public sealed partial class AccountStore
             Clear(owner);
             _data["setup_code"] = "";
             _transfer = null;
-            // 0.6.1 (audit p5b): whoever took the account over loses every session, also one signed with a key they read.
+            // 0.6.1 (audit p5b): whoever took the account over loses every session, also one signed with a key they read,
+            // and the automatic admin token they could have read.
             NewSessionKey();
+            adminToken = RotateAdminToken();
             Save();
             return ToAccount(owner);
         }

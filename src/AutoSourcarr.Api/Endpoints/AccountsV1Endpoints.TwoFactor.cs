@@ -326,11 +326,18 @@ internal static partial class AccountsV1Endpoints
                     return Problem(401, "That is not one of this instance's backup recovery codes.");
                 }
                 Account owner;
-                try { owner = access.Accounts.RecoverOwner(Text(body["password"])); }
+                string rotatedToken;
+                try { owner = access.Accounts.RecoverOwner(Text(body["password"]), out rotatedToken); }
                 catch (AccountException error) { return Problem(409, error.Message); }
+                access.RegisterSecret?.Invoke(rotatedToken);
                 access.Throttle.Succeeded(address, name);
                 access.Log.Record("owner-recovered", owner.Name, address, "a backup recovery code set a new owner password and switched the owner's two-factor sign-in off");
-                return Results.Json(new JsonObject { ["recovered"] = true, ["user"] = owner.Name }, json.JsonObject);
+                access.Log.Record("admin-token-regenerated", owner.Name, address, "replaced with the owner recovery");
+                return Results.Json(new JsonObject
+                {
+                    ["recovered"] = true, ["user"] = owner.Name,
+                    ["message"] = "Every account is signed out and the automatic admin token was replaced: scripts need the new one from Settings → Security. An ADMIN_TOKEN set in your Compose file or settings is not changed by this; replace it yourself.",
+                }, json.JsonObject);
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("recoverOwner")
