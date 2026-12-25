@@ -541,6 +541,18 @@ public sealed partial record AutoSourcarrSettings
     /// <summary>0.6.2 (GST-5, GST-2): new reports one guest may send in 24 hours (0 switches guest reports off; at most 500).</summary>
     [System.Text.Json.Serialization.JsonPropertyName("guest_reports_per_day")]
     public int GuestReportsPerDay { get; init; } = 20;
+    /// <summary>0.6.2 (GST-6): guests may vote on duplicate pairs (+1 the same work, -1 different works) and suggest pairs; a vote never merges.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("guest_votes")]
+    public bool GuestVotes { get; init; } = true;
+    /// <summary>0.6.2 (GST-6): admins are told once when a pair's vote score reaches this (0 = never; at most 1000).</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("guest_vote_notify_score")]
+    public int GuestVoteNotifyScore { get; init; } = 5;
+    /// <summary>0.6.2 (GST-6): a pair whose vote score is at or below minus this is marked "probably different" (0 = never; at most 1000).</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("guest_vote_different_score")]
+    public int GuestVoteDifferentScore { get; init; } = 3;
+    /// <summary>0.6.2 (GST-7): guests may search one title on one source live (a low-priority job, counted against the request limit).</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("guest_live_search")]
+    public bool GuestLiveSearch { get; init; } = true;
     /// <summary>0.6.2 (GST-3): guests may send requests (typed titles or a Mihon backup); an admin approves or declines them.</summary>
     [System.Text.Json.Serialization.JsonPropertyName("guest_requests")]
     public bool GuestRequests { get; init; } = true;
@@ -766,6 +778,10 @@ public sealed partial record AutoSourcarrSettings
         new("GUEST_ACCESS", nameof(GuestAccess), SettingKind.Text, false, ["off", "invite"]),
         new("GUEST_TOKEN_IDLE_DAYS", nameof(GuestTokenIdleDays), SettingKind.Integer, false, []),
         new("GUEST_REPORTS_PER_DAY", nameof(GuestReportsPerDay), SettingKind.Integer, false, []),
+        new("GUEST_VOTES", nameof(GuestVotes), SettingKind.Boolean, false, []),
+        new("GUEST_VOTE_NOTIFY_SCORE", nameof(GuestVoteNotifyScore), SettingKind.Integer, false, []),
+        new("GUEST_VOTE_DIFFERENT_SCORE", nameof(GuestVoteDifferentScore), SettingKind.Integer, false, []),
+        new("GUEST_LIVE_SEARCH", nameof(GuestLiveSearch), SettingKind.Boolean, false, []),
         new("GUEST_REQUESTS", nameof(GuestRequests), SettingKind.Boolean, false, []),
         new("GUEST_REQUEST_LIMIT", nameof(GuestRequestLimit), SettingKind.Integer, false, []),
         new("GUEST_REQUEST_LIMIT_DAYS", nameof(GuestRequestLimitDays), SettingKind.Integer, false, []),

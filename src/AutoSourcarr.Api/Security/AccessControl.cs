@@ -65,7 +65,12 @@ public static class AccessPolicy
     /// <summary>0.6.2 (GST-3, GST-5): the writes a guest has, each a POST of exactly this path: sending requests (typed titles,
     /// or a Mihon backup) and sending a report. They store a request or a report and start nothing; each route asks the
     /// guest's credential again with the write (<c>AccountStore.WhileGuest</c>). Also for a guest device token.</summary>
-    public static readonly IReadOnlyList<string> GuestWrites = [GuestPrefix + "requests", GuestPrefix + "requests/mihon-backup", GuestReportPath];
+    public static readonly IReadOnlyList<string> GuestWrites = [GuestPrefix + "requests", GuestPrefix + "requests/mihon-backup", GuestReportPath,
+        GuestVotePath, GuestSuggestPath, GuestLiveSearchPath];
+    /// <summary>0.6.2 (GST-6, GST-7): a guest's vote on a duplicate pair, a suggested pair, and the start of a live source
+    /// search (a low-priority job, counted against the request limit). A vote and a suggestion store a row and merge
+    /// nothing; an admin decides. Each asks the guest's credential again with its write (<c>AccountStore.WhileGuest</c>).</summary>
+    public const string GuestVotePath = GuestPrefix + "duplicates/vote", GuestSuggestPath = GuestPrefix + "duplicates/suggest", GuestLiveSearchPath = GuestPrefix + "find-merge/search";
     private static bool GuestWrite(string method, string path) => method == "POST" && GuestWrites.Contains(path);
     private static readonly string[] GuestReadPrefixes =
     [
@@ -127,7 +132,8 @@ public static class AccessPolicy
     /// <item>The guest routes (<see cref="GuestPrefix"/>) are for guests and callers with admin reach, not for reader or script keys.</item>
     /// <item>No guest starts work at the sources with a read (<see cref="GuestQueueReads"/>).</item>
     /// <item>A guest device token only reads: GET and HEAD of pages, of /api/v1/auth/me, of the guest read prefixes and of
-    /// the guest routes; its only writes are <see cref="GuestWrites"/> (sending requests and reports). Everything else under /api/
+    /// the guest routes; its only writes are <see cref="GuestWrites"/> (sending requests and reports, voting on a duplicate
+    /// pair, suggesting one, starting a live source search). Everything else under /api/
     /// is refused, also routes that are open to guest accounts (the own
     /// password, two-factor sign-in, UI preferences): a device token is not a person's sign-in. Public routes (sign-out,
     /// the invite exchange) stay public.</item>

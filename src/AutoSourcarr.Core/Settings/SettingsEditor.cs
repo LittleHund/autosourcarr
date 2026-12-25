@@ -356,6 +356,9 @@ public sealed partial class SettingsEditor
                 // 0.6.2: and for the guests' daily report limit.
                 if (Guests.Reports.GuestReports.DailyLimitProblem(key, number) is { } reports)
                     throw new SettingsValidationException(reports);
+                // 0.6.2 (GST-6): and for the two vote scores.
+                if (Guests.Votes.GuestVoteOptions.NumberProblem(key, number) is { } votes)
+                    throw new SettingsValidationException(votes);
                 // 0.6.2 (GST-4): and for the guest request limit and its days.
                 if (Guests.Requests.GuestRequestOptions.NumberProblem(key, number) is { } requests)
                     throw new SettingsValidationException(requests);

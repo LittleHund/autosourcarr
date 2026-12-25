@@ -260,6 +260,7 @@ AutoSourcarr can tell you when something needs you, without you opening the app 
 | A guest reported something as incorrect (once per reported chapter or entry, not per guest) | `guest-report` | no |
 | A guest request is waiting (0.6.2; not for auto-approved guests) | `request-new` | no |
 | A guest request is finished (0.6.2; the title is in the library, with everyone who asked) | `request-done` | no |
+| Guests voted a duplicate pair up (0.6.2; once per pair, at `GUEST_VOTE_NOTIFY_SCORE`) | `duplicate-votes` | no |
 
 How messages are sent:
 
@@ -439,6 +440,47 @@ Like Overseerr for Sonarr: a guest asks, an admin decides.
   under "archived"). Open requests are never removed, and a finished one is kept for as long as it still counts
   toward a guest's limit. Once a declined request has left the archive, its title can be asked for again and you
   decide again; once a completed one has left, the title is a new request that the import answers "existing".
+
+### Votes on duplicates and find and merge (0.6.2)
+
+Guests can say what they think of a duplicate pair. A vote changes nothing by itself: only an admin merges or
+rejects a pair.
+
+| Step | What happens |
+| --- | --- |
+| A guest votes | +1 means "the same work", -1 means "different works". Each guest has one vote per pair and can change it or take it back. |
+| A guest suggests a pair | On the find-and-merge page a guest picks two to six entries (or source copies that are in the catalogue). Every pair among them joins the duplicates list with that guest's +1. |
+| Admins are told | Once per pair, when its score (votes for minus votes against) first reaches `GUEST_VOTE_NOTIFY_SCORE` (default 5), by the notification "Guests voted a duplicate pair up" (`duplicate-votes`). No guest is named in it. |
+| An admin decides | Under **Duplicates**, as before: merge, or "different works". The decision is made in the admin's name. It closes voting for that pair, and its entry in the decision log names the votes ("guest votes: 4 for, 1 against, score +3"). |
+| After the decision | A rejected pair shows as rejected to guests and takes no more votes. Each guest sees whether their own vote matched. |
+
+- Guests see the score and the number of votes of a pair and their own vote. A guest never sees who voted, who
+  suggested a pair or which admin decided.
+- Admins see who voted what, can sort the pairs by score from high to low or low to high, and see a mark "probably
+  different" on a pair whose score is at or below minus `GUEST_VOTE_DIFFERENT_SCORE` (default 3).
+- Accuracy: for each guest, the share of their votes that matched the decision. Only decided pairs count; a vote on
+  an open pair never does. A pair that was merged automatically or on another page counts as decided "the same work".
+- Live search: with `GUEST_LIVE_SEARCH` on (the default) a guest can search one title on one chosen source, also a
+  title that is not in the catalogue. The search is a background job of the lowest priority and runs one at a time,
+  so it never runs ahead of admin work. The answer is kept for six hours and shared with everyone who asks for the
+  same title on the same source. Each search a guest starts counts as one title against `GUEST_REQUEST_LIMIT`; a kept
+  answer costs nothing. A search that timed out is shown as "unavailable, try again", is given back to the guest's
+  count and is never kept as "nothing found".
+- A source copy that is not in the catalogue cannot be suggested for a merge. The guest asks for the title as a
+  request instead.
+- Limits: 60 votes, 6 suggestions and 6 live searches a minute per guest; 30 new suggested pairs per guest in 24
+  hours; at most 5,000 open pairs. The newest 5,000 decided pairs are kept, so accuracy is over recent decisions.
+- Settings (Settings → Application settings → Security, or the Compose variables of the same names; a change applies
+  within a few seconds; an admin account or the admin token changes them, not a script key): `GUEST_VOTES` (on or
+  off), `GUEST_VOTE_NOTIFY_SCORE` (0 to 1000, 0 = never), `GUEST_VOTE_DIFFERENT_SCORE` (0 to 1000, 0 = never),
+  `GUEST_LIVE_SEARCH` (on or off).
+- Votes are stored in the catalogue database, so they are part of a backup and come back with a restore. A database
+  reset and a full reset keep them: a pair is attached again to the entries that hold its source records; when
+  that is not clear the pair is kept and shown to admins as gone. The kept answers of live searches are in memory
+  only and are not in a backup.
+- Not in this version: the voting page, quick review and the find-and-merge page themselves (the routes are
+  `/api/v1/guest/duplicates` and `/api/v1/guest/find-merge/search` for guests and `/api/v1/duplicates/votes` for
+  admins).
 
 ### Reports from guests (0.6.2)
 

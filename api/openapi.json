@@ -3133,6 +3133,88 @@
         }
       }
     },
+    "/api/v1/duplicates/votes": {
+      "get": {
+        "operationId": "listDuplicateVotes",
+        "summary": "0.6.2: the duplicate pairs guests voted on or suggested. state=open (default) or closed; sort=score-desc (default: high to low), score-asc (low to high) or recent; pages of limit (default 50, at most 100) from offset. An item: id, left and right {id, title, exists}, origin (list or suggested), suggested_by, target (ok, or gone when an entry no longer exists: it needs a look), score, up, down, passed (the score reached GUEST_VOTE_NOTIFY_SCORE), probably_different (at or below minus GUEST_VOTE_DIFFERENT_SCORE: a candidate for quick rejection), voters (identity, name, vote, at; the first 50), evidence (the pair\u0027s row of the duplicate review, null when it is not on that list) and for a closed pair closed {at, by, decision}. Votes change nothing: decide with POST /duplicates/review (left_entry_id, right_entry_id, decision), which closes voting for the pair and writes the tally into the decision log.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/duplicates/votes/voters": {
+      "get": {
+        "operationId": "listDuplicateVoters",
+        "summary": "0.6.2: every guest who voted, with their accuracy: identity, name, votes (all), closed (votes on pairs that were decided), matched (of those, how many agreed with the decision), accuracy (matched / closed; null without a decided pair) and last_vote. Open pairs never count. sort=accuracy-desc (default), accuracy-asc or votes; pages of limit (default 50, at most 100) from offset.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
     "/api/v1/engine/{target}/compatibility": {
       "post": {
         "operationId": "checkEngineCompatibility",
@@ -4858,6 +4940,452 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/guest/duplicates": {
+      "get": {
+        "operationId": "listGuestDuplicates",
+        "summary": "0.6.2, for guests: the duplicates list to vote on. state=open (default): the pairs of the duplicate review and the pairs guests suggested; state=rejected: pairs an admin called different works (they cannot be voted on); state=mine: the pairs the caller voted on, newest vote first, also closed ones. sort=similarity (default), score-desc or score-asc (state=open only); unvoted=true leaves out pairs the caller voted on (quick review: limit=1). Pages of limit (default 50, at most 100) from offset. An item: left and right {id, title, author, sources, cover_url}, status (open, rejected, merged), can_vote, suggested, similarity, score (votes for minus against), votes (how many), my_vote (1, -1, 0) and for a closed pair matched (whether the caller\u0027s vote matched the decision). my_accuracy = {closed, matched, share}. Never who voted, suggested or decided. voting says whether GUEST_VOTES is on; list_ready is false until the first duplicate scan finished. There is no live stream for guests: read it again.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/guest/duplicates/pair": {
+      "get": {
+        "operationId": "getGuestDuplicatePair",
+        "summary": "0.6.2, for the find-and-merge page: where the pair of entries ?left=\u0026right= stands. status: open (it can be voted on), rejected (an admin called them different works; no vote, no suggestion), merged (they are one entry already) or not-listed (it can be suggested); with can_vote, can_suggest, score, votes and my_vote. 404 when an entry does not exist.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/guest/duplicates/suggest": {
+      "post": {
+        "operationId": "suggestGuestMerge",
+        "summary": "0.6.2, for guests (find and merge): suggest that two or more entries are one work. Body {picks: [{entry_id} or {source_id, source_manga_id}, ...]} with 2 to 6 picks; a source copy is taken as the entry it belongs to. Every pair among them joins the duplicates list with the caller\u0027s \u002B1; nothing is merged. Answers pairs [{left_entry_id, right_entry_id, status, my_vote, score, votes}] with status suggested (new on the list), voted (it was on the list), rejected (an admin called them different works: shown as rejected, no vote), merged (one entry already), limit (30 new suggestions in 24 hours) or full. 403 for a caller who is not a guest or whose guest access ended meanwhile, 404 for a pick that is not in the catalogue, 409 when all picks are one entry or GUEST_VOTES is off, 429 over 6 tries a minute, 503 while the catalogue is busy.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonObject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/guest/duplicates/vote": {
+      "post": {
+        "operationId": "voteGuestDuplicate",
+        "summary": "0.6.2, for guests: vote on a duplicate pair. Body {left_entry_id, right_entry_id, vote}: 1 = the same work, -1 = different works, 0 = take the own vote back. One vote per guest and pair; voting again replaces it. A vote never merges or separates anything: an admin decides, and that decision closes voting for the pair. Answers the pair with my_vote, score and votes (never who voted). 403 for a caller who is not a guest or whose guest access ended meanwhile, 404 for an entry that does not exist or a pair that is not on the duplicates list, 409 for a rejected pair, a pair that is one entry already, or while GUEST_VOTES is off, 429 over 60 tries a minute, 503 with Retry-After while the catalogue is busy.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonObject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/guest/find-merge/search": {
+      "post": {
+        "operationId": "startFindMergeSearch",
+        "summary": "0.6.2 (find and merge): search one title on one chosen source, also a title that is not in the catalogue. Body {source_id, title}. The search never runs inside the request: it is a background job (for a guest of the lowest priority, one at a time, never ahead of admin work). 202 with {id, status: searching}: read GET /guest/find-merge/searches/{id} until status is done. 200 when the answer is kept already (six hours, shared by everyone who asks for the same title on the same source): {status: done, results: [{source_id, source_manga_id, title, author, artist, in_catalogue, entry_id, entry_title}], found}. status unavailable means the search did not finish here (a timeout or a busy source host): it says nothing about the title, is not kept, and can be asked again after retry_after_seconds. For a guest each search that starts counts as one title against GUEST_REQUEST_LIMIT (a kept answer, a search somebody else started and an unavailable one cost nothing): 429 when the limit is used up. 403 when guest access ended meanwhile, 404 for an unknown or switched-off source, 409 while GUEST_LIVE_SEARCH is off, 429 over 6 starts a minute, 503 when the queue is not running. Admins use it without a count.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonObject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/guest/find-merge/searches/{searchId}": {
+      "get": {
+        "operationId": "getFindMergeSearch",
+        "summary": "0.6.2 (find and merge): where a live search stands, as POST /guest/find-merge/search answers it: status searching (ask again in retry_after_seconds), done (results, found, searched_at) or unavailable (not finished here; never \u0022nothing found\u0022). 404 when the search is not known any more (answers are kept six hours).",
+        "parameters": [
+          {
+            "name": "searchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
                 }
               }
             }

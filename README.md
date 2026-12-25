@@ -103,6 +103,16 @@ chapters and sources), **Request a title**, **Mark as incorrect** on entries and
 and **This device** (sign out, or sign in with an account). Admins decide under **Activity → Requests** and
 **Activity → Reports**, each with a count in the sidebar ([User guide: What a guest sees](docs/USER_GUIDE.md#what-a-guest-sees-062)).
 
+Guest votes on duplicates (0.6.2): a guest sees the duplicates list and votes +1 (the same work) or -1 (different
+works) per pair, one vote per guest that they can change, and can suggest a pair on the find-and-merge page
+(`GUEST_VOTES`, default on). A vote never merges anything: an admin decides under **Duplicates**, which closes voting
+for that pair and writes the votes into the decision log. Admins are told once when a pair reaches
+`GUEST_VOTE_NOTIFY_SCORE` (default 5); a pair at minus `GUEST_VOTE_DIFFERENT_SCORE` (default 3) or lower is marked
+"probably different". With `GUEST_LIVE_SEARCH` (default on) a guest can search one title on one source; that runs as
+a background job of the lowest priority, its answer is shared for six hours, and each search counts as one title
+against `GUEST_REQUEST_LIMIT`. Votes are in the catalogue database: they are part of a backup and stay through a
+database reset ([User guide: Votes on duplicates](docs/USER_GUIDE.md#votes-on-duplicates-and-find-and-merge-062)).
+
 Guest requests (0.6.2, like Overseerr for Sonarr): a guest can ask for titles, by typing them or by sending a Mihon
 or Tachiyomi backup. That only stores requests; nothing is searched or imported until an admin approves a request
 (it then runs as a normal backup import with that admin as its actor) or declines it. Several guests asking for the

@@ -226,6 +226,8 @@ public sealed class ApiV1Services
     public ReportsV1Services? Reports { get; set; }
     /// <summary>0.6.2 guest requests and request limits (GST-3, GST-4); null answers 503. Settable for the same reason.</summary>
     public RequestsV1Services? Requests { get; set; }
+    /// <summary>0.6.2 guest votes on duplicates and find-and-merge (GST-6, GST-7); null answers 503. Settable for the same reason.</summary>
+    public VotesV1Services? Votes { get; set; }
     public JobQueue? Jobs { get; init; }
     public EventStream? Events { get; init; }
     public ErrorRegistry? Errors { get; init; }
@@ -689,6 +691,7 @@ public static class ApiV1Endpoints
         GuestsV1Endpoints.Map(group, services, json); // 0.6.2 (GST-1, GST-2, PERF-11)
         ReportsV1Endpoints.Map(group, services, json); // 0.6.2 (GST-5, GST-8)
         RequestsV1Endpoints.Map(group, services, json); // 0.6.2 (GST-3, GST-4)
+        VotesV1Endpoints.Map(group, services, json); // 0.6.2 (GST-6, GST-7)
 
         group.MapGet("/openapi.json", (Func<HttpContext, IResult>)(context =>
                 Results.Text(OpenApiDocumentBuilder.Build(context.RequestServices.GetRequiredService<EndpointDataSource>()).ToJsonString(),
@@ -916,6 +919,7 @@ public static class ApiV1Endpoints
 
     private static string AccountSettingRefusal(string key) => key + (key == ReaderTokenKey ? " is a credential every reader device can use"
         : AutoSourcarr.Core.Guests.Requests.GuestRequestOptions.Keys.Contains(key, StringComparer.Ordinal) ? " decides what guests may request and whose requests skip the admin queue"
+        : AutoSourcarr.Core.Guests.Votes.GuestVoteOptions.Keys.Contains(key, StringComparer.Ordinal) ? " decides whether guests may vote on duplicates and start live source searches" // 0.6.2 (GST-6, GST-7)
         : NotificationSettingKeys.Contains(key, StringComparer.Ordinal)
         ? " decides whether and when the admins are told about failed sign-ins, failed backups and failed updates"
         : " decides which backups are made and removed") + ": only the owner or an admin account can change it, not a script key. Nothing was saved.";
@@ -975,7 +979,8 @@ public static class ApiV1Endpoints
         foreach (var (key, value) in changes)
         {
             if (!AutoSourcarr.Core.Backup.BackupScheduleOptions.Keys.Contains(key, StringComparer.Ordinal) && !NotificationSettingKeys.Contains(key, StringComparer.Ordinal) && key != ReaderTokenKey
-                && !AutoSourcarr.Core.Guests.Requests.GuestRequestOptions.Keys.Contains(key, StringComparer.Ordinal)) continue; // 0.6.2 (GST-4): request rules are set by admins
+                && !AutoSourcarr.Core.Guests.Requests.GuestRequestOptions.Keys.Contains(key, StringComparer.Ordinal) // 0.6.2 (GST-4): request rules are set by admins
+                && !AutoSourcarr.Core.Guests.Votes.GuestVoteOptions.Keys.Contains(key, StringComparer.Ordinal)) continue; // 0.6.2 (GST-6, GST-7): as the request rules: they give guests a standing right
             if (!SettingsSchema.ByKey.TryGetValue(key, out var field)) return key;
             string? normalized;
             try { normalized = SettingsEditor.Normalize(field, value); }

@@ -556,6 +556,7 @@ public static class StorageTests
     private static readonly HashSet<string> AddedTables = new(StringComparer.Ordinal)
     {
         "guest_requests", "guest_request_requesters", // 0.6.2 (GST-3, GST-4): catalog migration 2026122611
+        "guest_vote_pairs", "guest_votes", "guest_live_searches", // 0.6.2 (GST-6, GST-7): catalog migration 2026122631
     };
 
     private sealed class FixtureFailure : Exception;

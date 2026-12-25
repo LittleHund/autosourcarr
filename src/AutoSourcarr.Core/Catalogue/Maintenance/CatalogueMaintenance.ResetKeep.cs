@@ -29,7 +29,8 @@ public sealed partial class CatalogueMaintenance
         + "so are library membership and monitoring (downloaded files stay). Those whose work is not back yet stay saved and are re-attached when its records return; "
         + "only decisions of works without any source record that are not subscribed are dropped and counted in the summary. "
         // 0.6.2 (GST-5): guest_reports is in neither reset list; an open report finds its entry again by its source records (GuestReports.Attach).
-        + "Guest reports stay: an open one is shown again at the entry that holds its source records, or as gone when that is not clear.";
+        + "Guest reports stay: an open one is shown again at the entry that holds its source records, or as gone when that is not clear. "
+        + "Guest votes on duplicate pairs stay too: an open pair is attached again to the entries that hold its source records, or shown as gone when that is not clear.";
 
     /// <summary>The entries the id-based kept decisions (and library membership / monitoring) name.</summary>
     private static SortedSet<long> KeptDecisionEntries(DatabaseSession c)

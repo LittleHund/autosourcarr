@@ -19,7 +19,8 @@ public static class ConfigurationTests
             // 0.6.1 added the six BACKUP_SCHEDULE_* settings (SET-10), three NOTIFICATION* settings (SET-11) and PUSH_ENABLED.
             // 0.6.2 added GUEST_ACCESS and GUEST_TOKEN_IDLE_DAYS (GST-2), and GUEST_REPORTS_PER_DAY (GST-5).
             // 0.6.2 (GST-3, GST-4) added GUEST_REQUESTS, GUEST_REQUEST_LIMIT, _LIMIT_DAYS, _LIMITS, _AUTO_APPROVE and _AUTO_APPROVE_UNLIMITED (+6).
-            Check.Equal(184, AutoSourcarrSettings.Definitions.Count);
+            // 0.6.2 (GST-6, GST-7) added GUEST_VOTES, GUEST_VOTE_NOTIFY_SCORE, GUEST_VOTE_DIFFERENT_SCORE and GUEST_LIVE_SEARCH (+4).
+            Check.Equal(188, AutoSourcarrSettings.Definitions.Count);
             foreach (var field in expected.RootElement.EnumerateObject())
             {
                 if (field.Value.ValueKind == JsonValueKind.Null)

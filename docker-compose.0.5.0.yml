@@ -113,6 +113,12 @@ services:
       # GUEST_TOKEN_IDLE_DAYS: "30"          # a guest device not used for this many days is removed (1 to 365)
       # GUEST_REPORTS_PER_DAY: "20"          # new "this is incorrect" reports one guest may send in 24 hours (0 = off, at most 500)
       # AUTH_GUEST_GROUPS: family            # external sign-in: members of these portal groups are guests (no invite needed)
+      # Guest votes on duplicates and find-and-merge (0.6.2; also in Settings → Application settings → Security). A vote
+      # never merges: an admin decides under Duplicates. Admins change these, not a script key.
+      # GUEST_VOTES: "true"                  # default true; false = guests neither vote on nor suggest duplicate pairs
+      # GUEST_VOTE_NOTIFY_SCORE: "5"         # admins are told once when a pair's score (for minus against) reaches this (0 = never, at most 1000)
+      # GUEST_VOTE_DIFFERENT_SCORE: "3"      # a pair at minus this or lower is marked "probably different" (0 = never, at most 1000)
+      # GUEST_LIVE_SEARCH: "true"            # default true: guests may search one title on one source (lowest-priority job; counts against GUEST_REQUEST_LIMIT)
       # Guest requests (0.6.2; also in Settings → Application settings → Security): a guest asks for titles (typed, or a
       # Mihon backup); nothing is searched or imported until an admin approves. Admins change these, not a script key.
       # GUEST_REQUESTS: "true"               # default true; false = guests only read

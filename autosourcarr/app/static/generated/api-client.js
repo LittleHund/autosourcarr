@@ -1062,6 +1062,14 @@
        */
       getErrors(options) { return call('GET', '/api/v1/errors', undefined, options); },
       /**
+       * 0.6.2 (find and merge): where a live search stands, as POST /guest/find-merge/search answers it: status searching (ask again in retry_after_seconds), done (results, found, searched_at) or unavailable (not finished here; never "nothing found"). 404 when the search is not known any more (answers are kept six hours).
+       * GET /api/v1/guest/find-merge/searches/{searchId}
+       * @param {string} searchId
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getFindMergeSearch(searchId, options) { return call('GET', `/api/v1/guest/find-merge/searches/${encodeURIComponent(searchId)}`, undefined, options); },
+      /**
        * A source's gallery policy (profile, combining, criteria, title minimum, tag thresholds), its revision, whether it looks like a gallery source, how many works combine its records and the last layout result.
        * GET /api/v1/gallery-policies/{sourceId}
        * @param {string} sourceId
@@ -1069,6 +1077,13 @@
        * @returns {Promise<JsonObject>}
        */
       getGalleryPolicy(sourceId, options) { return call('GET', `/api/v1/gallery-policies/${encodeURIComponent(sourceId)}`, undefined, options); },
+      /**
+       * 0.6.2, for the find-and-merge page: where the pair of entries ?left=&right= stands. status: open (it can be voted on), rejected (an admin called them different works; no vote, no suggestion), merged (they are one entry already) or not-listed (it can be suggested); with can_vote, can_suggest, score, votes and my_vote. 404 when an entry does not exist.
+       * GET /api/v1/guest/duplicates/pair
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getGuestDuplicatePair(options) { return call('GET', '/api/v1/guest/duplicates/pair', undefined, options); },
       /**
        * 0.6.2: one report as in the list, with reports (every guest who sent it: identity, name, note, sent; a note is plain text from a guest, show it as text only) and, for an open report whose target exists, what a confirmation can name: records (the source records of the entry: source_id, source_manga_id, source_name, title, match_type, locked) and for a chapter report candidates (the source copies of the chapter: id, source_name, name, scanlator, active, rejected, served).
        * GET /api/v1/reports/{reportId}
@@ -1634,12 +1649,33 @@
        */
       listDuplicates(options) { return call('GET', '/api/v1/duplicates', undefined, options); },
       /**
+       * 0.6.2: every guest who voted, with their accuracy: identity, name, votes (all), closed (votes on pairs that were decided), matched (of those, how many agreed with the decision), accuracy (matched / closed; null without a decided pair) and last_vote. Open pairs never count. sort=accuracy-desc (default), accuracy-asc or votes; pages of limit (default 50, at most 100) from offset.
+       * GET /api/v1/duplicates/votes/voters
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      listDuplicateVoters(options) { return call('GET', '/api/v1/duplicates/votes/voters', undefined, options); },
+      /**
+       * 0.6.2: the duplicate pairs guests voted on or suggested. state=open (default) or closed; sort=score-desc (default: high to low), score-asc (low to high) or recent; pages of limit (default 50, at most 100) from offset. An item: id, left and right {id, title, exists}, origin (list or suggested), suggested_by, target (ok, or gone when an entry no longer exists: it needs a look), score, up, down, passed (the score reached GUEST_VOTE_NOTIFY_SCORE), probably_different (at or below minus GUEST_VOTE_DIFFERENT_SCORE: a candidate for quick rejection), voters (identity, name, vote, at; the first 50), evidence (the pair's row of the duplicate review, null when it is not on that list) and for a closed pair closed {at, by, decision}. Votes change nothing: decide with POST /duplicates/review (left_entry_id, right_entry_id, decision), which closes voting for the pair and writes the tally into the decision log.
+       * GET /api/v1/duplicates/votes
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      listDuplicateVotes(options) { return call('GET', '/api/v1/duplicates/votes', undefined, options); },
+      /**
        * 0.6.2: the catalogue list as guests read it: cards (title, description, people, genre, status, kind, cover address, source names) newest first in pages of 'limit' (default 50, at most 100) continued with 'cursor', or matching 'search' (local titles, one page). Guests are answered from a cached snapshot that is rebuilt after a change; nothing about matching, source addresses or settings is in it. For guests and admins; not for reader or script keys.
        * GET /api/v1/guest/catalogue/entries
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
        */
       listGuestCatalogueEntries(options) { return call('GET', '/api/v1/guest/catalogue/entries', undefined, options); },
+      /**
+       * 0.6.2, for guests: the duplicates list to vote on. state=open (default): the pairs of the duplicate review and the pairs guests suggested; state=rejected: pairs an admin called different works (they cannot be voted on); state=mine: the pairs the caller voted on, newest vote first, also closed ones. sort=similarity (default), score-desc or score-asc (state=open only); unvoted=true leaves out pairs the caller voted on (quick review: limit=1). Pages of limit (default 50, at most 100) from offset. An item: left and right {id, title, author, sources, cover_url}, status (open, rejected, merged), can_vote, suggested, similarity, score (votes for minus against), votes (how many), my_vote (1, -1, 0) and for a closed pair matched (whether the caller's vote matched the decision). my_accuracy = {closed, matched, share}. Never who voted, suggested or decided. voting says whether GUEST_VOTES is on; list_ready is false until the first duplicate scan finished. There is no live stream for guests: read it again.
+       * GET /api/v1/guest/duplicates
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      listGuestDuplicates(options) { return call('GET', '/api/v1/guest/duplicates', undefined, options); },
       /**
        * 0.6.2: what guests marked as incorrect, newest first: state=open (waiting for an admin, the default) or state=archive (finished; the newest 2,000 of the last 180 days). An item: id, kind (chapter or entry), status, target (ok, or gone when the entry or chapter no longer exists: it can only be dismissed), entry {id, title}, chapter {id, label}, reporters (how many guests; repeated reports of one item are one item), reporter_names (the first ten), created, updated, declined_before (earlier reports of the same target that were declined) and finished {at, by, outcome, reply}. open and archived are the totals. Pages of limit (default 50, at most 100) continued with cursor.
        * GET /api/v1/reports
@@ -2684,6 +2720,14 @@
        */
       skipImportItem(importId, itemId, options) { return call('POST', `/api/v1/imports/${encodeURIComponent(importId)}/items/${encodeURIComponent(itemId)}/skip`, undefined, options); },
       /**
+       * 0.6.2 (find and merge): search one title on one chosen source, also a title that is not in the catalogue. Body {source_id, title}. The search never runs inside the request: it is a background job (for a guest of the lowest priority, one at a time, never ahead of admin work). 202 with {id, status: searching}: read GET /guest/find-merge/searches/{id} until status is done. 200 when the answer is kept already (six hours, shared by everyone who asks for the same title on the same source): {status: done, results: [{source_id, source_manga_id, title, author, artist, in_catalogue, entry_id, entry_title}], found}. status unavailable means the search did not finish here (a timeout or a busy source host): it says nothing about the title, is not kept, and can be asked again after retry_after_seconds. For a guest each search that starts counts as one title against GUEST_REQUEST_LIMIT (a kept answer, a search somebody else started and an unavailable one cost nothing): 429 when the limit is used up. 403 when guest access ended meanwhile, 404 for an unknown or switched-off source, 409 while GUEST_LIVE_SEARCH is off, 429 over 6 starts a minute, 503 when the queue is not running. Admins use it without a count.
+       * POST /api/v1/guest/find-merge/search
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      startFindMergeSearch(body, options) { return call('POST', '/api/v1/guest/find-merge/search', body, options); },
+      /**
        * 0.6.1, owner only: start handing ownership to an admin (account_id), with your password and, when you use two-factor sign-in, a code. Nothing changes until that admin confirms within 15 minutes. Refused with external sign-in.
        * POST /api/v1/auth/owner-transfer
        * @param {JsonObject} body
@@ -2705,6 +2749,14 @@
        * @returns {Promise<JsonObject>}
        */
       subbedSearchAll(options) { return call('POST', '/api/v1/subbed/search-all', undefined, options); },
+      /**
+       * 0.6.2, for guests (find and merge): suggest that two or more entries are one work. Body {picks: [{entry_id} or {source_id, source_manga_id}, ...]} with 2 to 6 picks; a source copy is taken as the entry it belongs to. Every pair among them joins the duplicates list with the caller's +1; nothing is merged. Answers pairs [{left_entry_id, right_entry_id, status, my_vote, score, votes}] with status suggested (new on the list), voted (it was on the list), rejected (an admin called them different works: shown as rejected, no vote), merged (one entry already), limit (30 new suggestions in 24 hours) or full. 403 for a caller who is not a guest or whose guest access ended meanwhile, 404 for a pick that is not in the catalogue, 409 when all picks are one entry or GUEST_VOTES is off, 429 over 6 tries a minute, 503 while the catalogue is busy.
+       * POST /api/v1/guest/duplicates/suggest
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      suggestGuestMerge(body, options) { return call('POST', '/api/v1/guest/duplicates/suggest', body, options); },
       /**
        * Read the installed sources from the engine and store them (new sources get the default choices; empty engine lists keep existing ones).
        * POST /api/v1/source-settings/sync
@@ -2857,6 +2909,14 @@
        * @returns {Promise<JsonObject>}
        */
       viewRecoveryCodes(body, options) { return call('POST', '/api/v1/recovery-codes/view', body, options); },
+      /**
+       * 0.6.2, for guests: vote on a duplicate pair. Body {left_entry_id, right_entry_id, vote}: 1 = the same work, -1 = different works, 0 = take the own vote back. One vote per guest and pair; voting again replaces it. A vote never merges or separates anything: an admin decides, and that decision closes voting for the pair. Answers the pair with my_vote, score and votes (never who voted). 403 for a caller who is not a guest or whose guest access ended meanwhile, 404 for an entry that does not exist or a pair that is not on the duplicates list, 409 for a rejected pair, a pair that is one entry already, or while GUEST_VOTES is off, 429 over 60 tries a minute, 503 with Retry-After while the catalogue is busy.
+       * POST /api/v1/guest/duplicates/vote
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      voteGuestDuplicate(body, options) { return call('POST', '/api/v1/guest/duplicates/vote', body, options); },
     };
   }
 

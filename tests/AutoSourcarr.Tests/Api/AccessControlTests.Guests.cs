@@ -50,6 +50,8 @@ public static partial class AccessControlTests
         "^/api/v1/status/stats$", "^/api/v1/health$", "^/api/v1/guest/catalogue/entries$",
         "^/api/v1/guest/mine$", // 0.6.2 (GST-8): the caller's own requests and reports
         "^/api/v1/guest/requests$", // 0.6.2 (GST-3): a guest's own requests
+        // 0.6.2 (GST-6, GST-7): the duplicates list to vote on, one pair, and where a live search stands
+        "^/api/v1/guest/duplicates$", "^/api/v1/guest/duplicates/pair$", "^/api/v1/guest/find-merge/searches/1$",
     }.Select(pattern => new Regex(pattern, RegexOptions.CultureInvariant)).ToArray();
 
     /// <summary>
@@ -68,6 +70,8 @@ public static partial class AccessControlTests
         if (method == "POST" && path == "/api/v1/guest/reports") return true; // 0.6.2 (GST-5): the one guest write, also for a device
         // 0.6.2 (GST-3): the only writes a guest has, with a device token too: sending requests (typed titles, a backup).
         if (method == "POST" && path is "/api/v1/guest/requests" or "/api/v1/guest/requests/mihon-backup") return true;
+        // 0.6.2 (GST-6, GST-7): a vote on a duplicate pair, a suggested pair, and the start of a live source search; also for a device.
+        if (method == "POST" && path is "/api/v1/guest/duplicates/vote" or "/api/v1/guest/duplicates/suggest" or "/api/v1/guest/find-merge/search") return true;
         if (device) return false;
         return path == "/api/v1/auth/password" || path.StartsWith("/api/v1/auth/two-factor", StringComparison.Ordinal) || path.StartsWith("/api/v1/auth/owner-transfer", StringComparison.Ordinal)
             || path == "/api/v1/ui-preferences" && method is "GET" or "HEAD" or "PUT";

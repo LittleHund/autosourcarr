@@ -751,6 +751,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         if (_apiV1 is { } v1) { v1.Notifications = NotificationServices(); v1.Push = PushServices(); } // 0.6.1 (SET-11)
         if (_apiV1 is { } reportsApi) reportsApi.Reports = ReportServices(); // 0.6.2 (GST-5, GST-8): guest reports
         if (_apiV1 is { } requestApi) requestApi.Requests = OpenRequests(); // 0.6.2 (GST-3, GST-4): ApplicationRuntime.Requests.cs
+        if (_apiV1 is { } votesApi) votesApi.Votes = VoteServices(); // 0.6.2 (GST-6, GST-7): ApplicationRuntime.Votes.cs
         app.Use(next => context => OwnRequestAsync(context, next));
         app.Use(next => context => NotificationSeenAsync(context, next)); // 0.6.1 (audit p11b): who still has admin reach, for notifications
         // Phase 12: in safe mode, and while a restore is armed for the next start, changes are refused.
