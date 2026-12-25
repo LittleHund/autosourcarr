@@ -23,8 +23,8 @@ namespace AutoSourcarr.Tests.Backup;
 /// </summary>
 public static class RecoveryCodeTests
 {
-    private const string SecretA = "instance-a-suwayomi-password-91c3", SecretB = "instance-b-suwayomi-password-4e7a", ConnectionSecret = "connection-key-a-77e0b1";
-    private const string OwnerPassword = "owner-a-password", OtherPassword = "owner-b-password";
+    internal const string SecretA = "instance-a-suwayomi-password-91c3", SecretB = "instance-b-suwayomi-password-4e7a", ConnectionSecret = "connection-key-a-77e0b1";
+    internal const string OwnerPassword = "owner-a-password", OtherPassword = "owner-b-password";
 
     public static void Register(TestSuite suite)
     {
@@ -43,17 +43,18 @@ public static class RecoveryCodeTests
         suite.Add("backup recovery codes: the key that signs sessions never travels in a backup and is dropped from one that holds it; restored accounts end every earlier session, a revoked key stays revoked; owner recovery, owner handover and a rotation end all sessions", SessionKeyStays);
         suite.Add("backup recovery codes restore: only the owner arms a restore whose secrets were opened, decided in the store; an unreadable stage is refused and counts as opened, never as no wrong codes", ArmOwnerOnly);
         suite.Add("backup recovery codes: codes replaced again during the re-wrap pass keep every kept backup openable; replaced sets are forgotten only by id and only while the set wrapped for is current", RegenerateDuringRewrap);
+        SecurityRead40.Register(suite);
         suite.Add("backup recovery codes restore: a restore that brings only secret settings installs no codes; a re-wrapped backup restored with a new code does not bring the replaced codes back", CodesNotBroughtBack);
     }
 
     // ---- fixtures --------------------------------------------------------------------------------------------
 
-    private sealed record Instance(string Data, string Config, SqliteDatabase Database, InstanceBackupStore Store) : IDisposable
+    internal sealed record Instance(string Data, string Config, SqliteDatabase Database, InstanceBackupStore Store) : IDisposable
     {
         public void Dispose() => Database.Dispose();
     }
 
-    private static Instance Make(Sandbox temp, string name, string secret, bool populated, bool connection = false)
+    internal static Instance Make(Sandbox temp, string name, string secret, bool populated, bool connection = false)
     {
         var data = Path.Combine(temp.Path, name + "-data"); var config = Path.Combine(temp.Path, name + "-config");
         var database = populated ? BackupTests.Populated(data) : BackupTests.Clean(data);
@@ -63,18 +64,21 @@ public static class RecoveryCodeTests
 
     private static string Text(byte[] raw) => Encoding.Latin1.GetString(raw);
 
-    private static byte[] AccountsFile(string config) => File.ReadAllBytes(Path.Combine(config, "accounts", "accounts.json"));
+    internal static byte[] AccountsFile(string config) => File.ReadAllBytes(Path.Combine(config, "accounts", "accounts.json"));
 
-    private static string TotpNow(string secret, int ahead = 0) =>
+    internal static string TotpNow(string secret, int ahead = 0) =>
         Totp.Code(Totp.FromBase32(secret)!, Totp.Step(DateTimeOffset.UtcNow.ToUnixTimeSeconds()) + ahead);
 
     /// <summary>Stages, optionally opens the secrets, arms and applies as the next start does.</summary>
-    private static JsonObject Restore(Instance target, byte[] backup, string? code, bool takeAccounts)
+    private static readonly string[] Ticked = ["settings.MAIN_SUWAYOMI_PASSWORD"];
+
+    /// <param name="tick">0.6.1 (audit s40): the owner ticked the secret that differs from this instance's (else it stays).</param>
+    private static JsonObject Restore(Instance target, byte[] backup, string? code, bool takeAccounts, bool tick = true)
     {
         var preview = target.Store.Stage(backup, null, "upload");
         var stage = preview["stage_id"]!.GetValue<string>(); var token = preview["preview_token"]!.GetValue<string>();
         if (code is not null) target.Store.UnlockSecrets(stage, token, code, takeAccounts);
-        target.Store.Arm(stage, token, callerIsOwner: true);
+        target.Store.Arm(stage, token, () => true, tick ? Ticked : []);
         SqliteConnection.ClearAllPools();
         return target.Store.ApplyAtStart()!;
     }
@@ -439,7 +443,7 @@ public static class RecoveryCodeTests
         return rows;
     }
 
-    private static string[] CodesOf(JsonObject answer) => answer["codes"]!.AsArray().Select(node => node!.GetValue<string>()).ToArray();
+    internal static string[] CodesOf(JsonObject answer) => answer["codes"]!.AsArray().Select(node => node!.GetValue<string>()).ToArray();
 
     private static async Task Routes()
     {
@@ -887,7 +891,7 @@ public static class RecoveryCodeTests
             var stage = preview["stage_id"]!.GetValue<string>(); var token = preview["preview_token"]!.GetValue<string>();
             var opened = d.Store.UnlockSecrets(stage, token, old[0], false);
             Check.True(opened["recovery_codes"]!.GetValue<bool>() && !opened["recovery_codes_taken"]!.GetValue<bool>() && !opened["take_accounts"]!.GetValue<bool>(), opened.ToJsonString());
-            d.Store.Arm(stage, token, callerIsOwner: true);
+            d.Store.Arm(stage, token, () => true, Ticked);
             SqliteConnection.ClearAllPools();
             var result = d.Store.ApplyAtStart()!;
             Check.True(result["status"]!.GetValue<string>() == "restored" && !result["secrets"]!["accounts"]!.GetValue<bool>() && !result["secrets"]!["recovery_codes_taken"]!.GetValue<bool>()

@@ -388,14 +388,44 @@ public static class BackupSecrets
     /// (owner-only, kept on restore): none of them is taken, except the admin token together with the accounts.
     /// A connection gets its secrets only when it is the backup's connection (same id and type).
     /// </summary>
-    public static IReadOnlyList<string> ApplySettings(JsonObject payload, ConfigDocument merged, ConfigDocument backup, SettingsSecrets secrets, bool takeAccounts)
+    public static IReadOnlyList<string> ApplySettings(JsonObject payload, ConfigDocument merged, ConfigDocument backup, SettingsSecrets secrets, bool takeAccounts) =>
+        ApplySettings(payload, merged, backup, secrets, takeAccounts, null, null);
+
+    /// <summary>The secret settings that open this instance to a caller: one that was removed here must not come back unasked either.</summary>
+    private static bool OpensThisInstance(string section, string key) => section == "settings" && key is "ADMIN_TOKEN" or "AUTOSOURCARR_READER_API_TOKEN";
+
+    /// <summary>
+    /// 0.6.1 (audit s40): a credential the owner replaced after the backup was made must not come back silently. A secret
+    /// of the backup that differs from the one this instance has now is named in <paramref name="differs"/> and only
+    /// written when <paramref name="chosen"/> holds its name (the owner ticked it in the restore preview; names are
+    /// "section.KEY" and "connections.id.field", as the preview lists them). ADMIN_TOKEN and the reader token count as
+    /// differing also when this instance has none: a token that was removed is a replaced credential too. Every other
+    /// secret this instance does not have is restored as before (a restore on a new machine), and so is one that is the
+    /// same. <paramref name="chosen"/> null keeps the old behaviour (everything is written) for callers that decide themselves.
+    /// </summary>
+    public static IReadOnlyList<string> ApplySettings(JsonObject payload, ConfigDocument merged, ConfigDocument backup, SettingsSecrets secrets, bool takeAccounts,
+        IReadOnlyCollection<string>? chosen, List<string>? differs)
     {
         var restored = new List<string>();
+        // True when the secret may be written. A current value that cannot be read counts as different.
+        bool Take(string label, string protectedName, string? currentCipher, string? currentPlain, string value, bool opens)
+        {
+            string? current = currentPlain;
+            if (currentCipher is not null)
+            {
+                try { current = secrets.Unprotect(protectedName, currentCipher); }
+                catch (ConfigurationException error) { _ = error; current = null; if (chosen is not null) { differs?.Add(label); return chosen.Contains(label); } }
+            }
+            if (current is not null ? string.Equals(current, value, StringComparison.Ordinal) : !opens) return true;
+            differs?.Add(label);
+            return chosen is null || chosen.Contains(label);
+        }
         foreach (var (name, section) in Sections(merged))
             foreach (var (key, node) in payload["settings"]?[name] as JsonObject ?? [])
             {
                 if (node is not JsonValue item || !item.TryGetValue<string>(out var value) || key.Length is 0 or > 128) continue;
                 if (name == "settings" && SettingsSchema.OwnerOnly.Contains(key) && !(key == "ADMIN_TOKEN" && takeAccounts)) continue;
+                if (!Take(name + "." + key, key, section.Secrets.GetValueOrDefault(key), section.Values.GetValueOrDefault(key), value, OpensThisInstance(name, key))) continue;
                 section.Values.Remove(key);
                 section.Secrets[key] = secrets.Protect(key, value);
                 restored.Add(name + "." + key);
@@ -407,12 +437,37 @@ public static class BackupSecrets
             foreach (var (field, node) in saved["fields"] as JsonObject ?? [])
             {
                 if (node is not JsonValue item || !item.TryGetValue<string>(out var value)) continue;
+                if (!Take("connections." + connection.Id + "." + field, ConnectionName(connection.Id, field), connection.Secrets.GetValueOrDefault(field), null, value, opens: false)) continue;
                 connection.Values.Remove(field);
                 connection.Secrets[field] = secrets.Protect(ConnectionName(connection.Id, field), value);
                 restored.Add("connections." + connection.Id + "." + field);
             }
         }
         return restored;
+    }
+
+    /// <summary>
+    /// 0.6.1 (audit s40): what "take the accounts of the backup" turns back, by account name (never a hash or a secret):
+    /// accounts that exist here and not in the backup (they are removed), accounts of the backup that do not exist
+    /// here (they come back, also ones that were removed here on purpose), accounts whose password differs (the
+    /// backup's password returns) and accounts that use two-factor sign-in here and not in the backup (it is off again).
+    /// </summary>
+    public static JsonObject AccountChanges(JsonObject payload, JsonObject? live)
+    {
+        static string T(JsonObject row, string key) => row[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : "";
+        static bool TwoFactor(JsonObject row) => row["two_factor"] is JsonObject factor && T(factor, "secret").Length > 0;
+        var theirs = (payload["accounts"]?["users"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+        var mine = (live?["users"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+        JsonArray List(IEnumerable<JsonObject> rows) => new(rows.Select(row => (JsonNode?)T(row, "name")).ToArray());
+        var pairs = mine.Select(row => (Mine: row, Theirs: theirs.FirstOrDefault(other => T(other, "id").Length > 0 && T(other, "id") == T(row, "id")))).ToList();
+        return new JsonObject
+        {
+            ["removed"] = List(pairs.Where(pair => pair.Theirs is null).Select(pair => pair.Mine)),
+            ["come_back"] = List(theirs.Where(row => !mine.Any(other => T(other, "id") == T(row, "id")))),
+            ["password_from_backup"] = List(pairs.Where(pair => pair.Theirs is not null && !string.Equals(T(pair.Mine, "password_hash"), T(pair.Theirs, "password_hash"), StringComparison.Ordinal)).Select(pair => pair.Mine)),
+            ["two_factor_off_again"] = List(pairs.Where(pair => pair.Theirs is not null && TwoFactor(pair.Mine) && !TwoFactor(pair.Theirs)).Select(pair => pair.Mine)),
+            ["two_factor_from_backup"] = List(pairs.Where(pair => pair.Theirs is not null && TwoFactor(pair.Theirs)).Select(pair => pair.Mine)),
+        };
     }
 
     /// <summary>Why the document's accounts cannot replace this instance's, or null: there must be an owner who can sign in.</summary>

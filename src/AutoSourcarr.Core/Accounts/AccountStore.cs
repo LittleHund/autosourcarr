@@ -20,6 +20,8 @@ public sealed class AccountException(string message) : Exception(message)
 {
     /// <summary>0.6.1: a wrong password or code (counted by the sign-in slow-down), not another refusal.</summary>
     public bool Credentials { get; init; }
+    /// <summary>0.6.1 (audit s40): the account's authenticator codes are paused after too many wrong ones; the code was not looked at.</summary>
+    public bool Paused { get; init; }
 }
 
 /// <summary>
@@ -180,15 +182,84 @@ public sealed partial class AccountStore
     {
         lock (_gate)
         {
+            // 0.6.1 (audit s40): the new key raises every account's epoch, so "still as it was" is decided before it.
+            var unchanged = Users().FirstOrDefault(row => Text(row, "id") == accountId) is { } user && Epoch(user) == epoch;
             var token = RotateAdminToken();
             NewSessionKey();
             Save();
-            return (token, issueSession ? IssueSession(accountId, epoch) : null);
+            return (token, issueSession && unchanged ? IssueSession(accountId, null) : null);
         }
     }
 
     // Without Save: the caller writes it together with what else it changes.
-    private void NewSessionKey() => _data["session_key"] = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+    // 0.6.1 (audit s40): a new key is for the moment somebody else may have held or forged sessions. Ending the sessions
+    // alone left everything else that hangs on an account's session epoch alive for the other accounts: push devices a
+    // forged session added, open two-factor login steps, a pending owner handover. Every account's epoch is raised in the
+    // same write, so all of it ends together with the sessions.
+    private void NewSessionKey()
+    {
+        _data["session_key"] = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        foreach (var user in Users()) user["session_epoch"] = Epoch(user) + 1;
+    }
+
+    // ---- 0.6.1 (audit s40): owner-only actions that wait ---------------------------------------------------------
+
+    // Taken (before _gate, never after it) by everything that changes who the owner is and by every owner-only action
+    // that was authorized before a wait. It is its own lock because such an action can be slow (new backup recovery
+    // codes derive eight keys); the account lock, which every request needs, is only held for the check itself.
+    private readonly object _ownerGate = new();
+
+    /// <summary>Called (under the owner lock, after the write) when the owner changed or the owner's sign-in was reset
+    /// from outside: an owner handover, owner recovery by backup code, AUTH_RESET_OWNER. The text says which.</summary>
+    public Action<string>? OwnerChanged { get; set; }
+
+    /// <summary>Told (not under a lock) when something happened the admins should hear about at once; never a secret.</summary>
+    public Action<string>? Alert { get; set; }
+
+    /// <summary>The account is the owner, enabled, and its sign-in is the one of <paramref name="epoch"/>.</summary>
+    public bool StillOwner(string accountId, long epoch)
+    {
+        lock (_gate)
+            return Users().FirstOrDefault(row => Text(row, "id") == accountId) is { } user && Roles.Parse(Text(user, "role")) == Role.Owner
+                && Epoch(user) == epoch && user["disabled"]?.GetValue<bool>() != true;
+    }
+
+    /// <summary>
+    /// Runs an owner-only action that was authorized earlier in the request (before the body was read, before the
+    /// sign-in slow-down made it wait up to 30 s). The owner role and the session epoch are checked again here, and an
+    /// owner handover, owner recovery and the owner reset wait for the same lock: the action runs either completely
+    /// before one of them or not at all. False: the account is no longer the owner, or its sign-in changed; nothing ran.
+    /// </summary>
+    public bool AsOwner(string accountId, long epoch, Action action)
+    {
+        lock (_ownerGate)
+        {
+            if (!StillOwner(accountId, epoch)) return false;
+            action();
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Runs an account's own action that was authorized earlier in the request, under the account lock, only while the
+    /// account's sign-in is still the one of <paramref name="epoch"/> (the session the request came with would no
+    /// longer be accepted otherwise). The action's own checks (password, code, role) follow under the same lock.
+    /// </summary>
+    public T Unchanged<T>(string accountId, long epoch, Func<T> action)
+    {
+        lock (_gate)
+        {
+            if (Users().FirstOrDefault(row => Text(row, "id") == accountId) is not { } user || Epoch(user) != epoch || user["disabled"]?.GetValue<bool>() == true)
+                throw new AccountException("Your sign-in changed while this request was waiting (password, two-factor sign-in, role or a sign-out). Nothing was done; sign in again.");
+            return action();
+        }
+    }
+
+    /// <summary>The session epoch of an account now, or null when it is gone (read right after the request was authenticated).</summary>
+    public long? EpochOf(string? accountId)
+    {
+        lock (_gate) return Users().FirstOrDefault(row => Text(row, "id") == accountId) is { } user ? Epoch(user) : null;
+    }
 
     // Without Save: the caller writes it together with what else it changes.
     private string RotateAdminToken()
@@ -278,18 +349,23 @@ public sealed partial class AccountStore
     /// <returns>The one-time setup code (for the server log), or null when there is no owner.</returns>
     public string? ResetOwnerLogin()
     {
-        lock (_gate)
+        lock (_ownerGate)
         {
-            var owner = Users().FirstOrDefault(user => Roles.Parse(Text(user, "role")) == Role.Owner);
-            if (owner is null) return null;
-            owner["password_hash"] = ""; owner["source"] = "local";
-            owner["session_epoch"] = Epoch(owner) + 1;
-            Clear(owner);
-            _transfer = null;
-            var code = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
-            _data["setup_code"] = code;
-            _data["reset_applied"] = true;
-            Save();
+            string code;
+            lock (_gate)
+            {
+                var owner = Users().FirstOrDefault(user => Roles.Parse(Text(user, "role")) == Role.Owner);
+                if (owner is null) return null;
+                owner["password_hash"] = ""; owner["source"] = "local";
+                owner["session_epoch"] = Epoch(owner) + 1;
+                Clear(owner);
+                _transfer = null;
+                code = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
+                _data["setup_code"] = code;
+                _data["reset_applied"] = true;
+                Save();
+            }
+            OwnerChanged?.Invoke("the owner sign-in was reset on the server (AUTH_RESET_OWNER)");
             return code;
         }
     }
@@ -327,16 +403,19 @@ public sealed partial class AccountStore
 
     /// <summary>0.6.1 (audit a8): with two-factor sign-in on, the current password alone does not change it: a code from
     /// the app or a recovery code is asked too (an open session plus a known password must not be enough to take the account).</summary>
-    public void ChangePassword(string id, string current, string replacement, string? code = null)
+    public void ChangePassword(string id, string current, string replacement, string? code = null, bool knownAddress = false)
     {
         if (PasswordHashing.Problem(replacement) is { } problem) throw new AccountException(problem);
         lock (_gate)
         {
             var user = Users().FirstOrDefault(row => Text(row, "id") == id) ?? throw new AccountException("Unknown account.");
-            if (Active(user) is not null && Text(user, "password_hash").Length > 0) Check(user, current, code ?? "", allowRecoveryCode: true);
+            if (Active(user) is not null && Text(user, "password_hash").Length > 0) Check(user, current, code ?? "", allowRecoveryCode: true, knownAddress);
             else if (!PasswordHashing.Verify(current ?? "", Text(user, "password_hash"))) throw new AccountException("The current password is wrong.") { Credentials = true };
             user["password_hash"] = PasswordHashing.Hash(replacement);
             user["session_epoch"] = Epoch(user) + 1;
+            // 0.6.1 (audit s40): a two-factor set-up that was started under the old password (by whoever knew it) and not
+            // confirmed yet does not outlive it.
+            user.Remove("two_factor_pending");
             Save();
         }
     }

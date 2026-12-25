@@ -40,6 +40,46 @@ internal sealed partial class ApplicationRuntime
         Decisions = () => _apiV1?.TagSynonyms?.Decisions,
     };
 
+    /// <summary>
+    /// 0.6.1 (audit s40): the owner changed, or the owner sign-in was reset from outside (handover, recovery by backup
+    /// code, AUTH_RESET_OWNER). A restore whose secrets were opened before could put the earlier accounts back at the
+    /// next start, so its opened secrets are dropped and an armed one is cancelled; Tasks, Status and a notification
+    /// say so. Never fails or holds up the caller: a running backup holds the backup store, so the work is finished in
+    /// the background then (the start-time check in the store refuses such a restore in any case).
+    /// </summary>
+    private void CancelOwnerRestores(string reason)
+    {
+        if (_backups is not { } store) return;
+        void Told((int Stages, bool Disarmed) done)
+        {
+            if (done.Stages == 0) return;
+            try
+            {
+                if (done.Disarmed) { _restoreArmed = false; Jobs.ResumeBackground(); }
+                var message = (done.Disarmed ? "The restore that was armed for the next start was cancelled" : "The secrets that were opened for a restore were closed again")
+                    + ": " + reason + ". Nothing was replaced. To restore, the owner opens the restore preview again.";
+                var task = Tasks.Create("Restore cancelled", origin: "automatic", kind: "instance-restore");
+                Tasks.Fail(task, reason, message);
+                Errors.Record("Backup", message, "restore-cancelled-owner", severity: "warning");
+                Events.Publish("backups", new JsonObject { ["change"] = "restore-cancelled", ["reason"] = "owner-changed" });
+            }
+            catch (Exception error) when (error is not OutOfMemoryException) { _ = error; }
+        }
+        try
+        {
+            if (store.CancelOwnerBound(reason, TimeSpan.FromSeconds(2)) is { } done) { Told(done); return; }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { _ = error; }
+        _ = Task.Run(() =>
+        {
+            for (var attempt = 0; attempt < 240 && !_healthStop.IsCancellationRequested; attempt++)
+            {
+                try { if (store.CancelOwnerBound(reason, TimeSpan.FromSeconds(30)) is { } later) { Told(later); return; } }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { _ = error; Thread.Sleep(1000); }
+            }
+        });
+    }
+
     private BackupSchedule? _schedule;
     /// <summary>For tests: one look of the schedule without waiting for the loop.</summary>
     internal BackupSchedule? ScheduledBackupsForTests => _schedule;

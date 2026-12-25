@@ -908,7 +908,12 @@ public sealed partial class InstanceBackupStore
     /// instance's; otherwise only the secret settings and connection secrets are restored.
     /// </summary>
     /// <returns>What will be restored, by name and count (no value).</returns>
-    public JsonObject UnlockSecrets(string stageId, string token, string? code, bool takeAccounts)
+    public JsonObject UnlockSecrets(string stageId, string token, string? code, bool takeAccounts) => UnlockSecrets(stageId, token, code, takeAccounts, null);
+
+    /// <param name="stillOwner">0.6.1 (audit s40): asked under the store's lock, after the slow code check and immediately
+    /// before the opened secrets are kept: the caller is still the owner, with the sign-in the request came with. The
+    /// stage also records who the owner was at that moment (<see cref="OwnerMark"/>); arming and the start compare it.</param>
+    public JsonObject UnlockSecrets(string stageId, string token, string? code, bool takeAccounts, Func<bool>? stillOwner)
     {
         lock (_gate)
         {
@@ -948,16 +953,42 @@ public sealed partial class InstanceBackupStore
                 SettingsSecrets secrets;
                 try { secrets = SettingsSecrets.Open(ConfigurationRoot, create: true); }
                 catch (ConfigurationException error) { throw new BackupRefusedException("The secrets cannot be restored: " + error.Message, 409, error); }
+                if (stillOwner is not null && !stillOwner())
+                    throw new BackupRefusedException("You are no longer the owner, or your sign-in changed while this request was waiting. Nothing was opened.", 403);
                 WriteAtomic(Path.Combine(target, SecretsOpenFile), Encoding.UTF8.GetBytes(secrets.Protect(OpenName(stageId), Convert.ToBase64String(plain))));
                 state["unlocked"] = true; state["take_accounts"] = takeAccounts;
+                // 0.6.1 (audit s40): who the owner is now, and when. A restore that can replace the accounts or bring secrets
+                // back is the choice of this owner with this sign-in; it is not applied for anybody else, and not days later.
+                state["owner"] = OwnerMark(LiveAccounts()); state["opened_at"] = Now();
+                state.Remove("restore_settings"); state.Remove("cancelled");
                 SaveStage();
                 var described = BackupSecrets.Describe(payload);
                 described["unlocked"] = true; described["take_accounts"] = takeAccounts;
+                // 0.6.1 (audit s40): a credential that was replaced after the backup must not come back silently. The secrets
+                // that differ from the current ones are listed by name (never a value); the restore leaves them as they are
+                // unless the owner names them when applying (restore_settings).
+                var differs = new List<string>();
+                var stagedConfig = Path.Combine(target, "settings", "config.json");
+                if (File.Exists(stagedConfig))
+                {
+                    ConfigDocument? live;
+                    lock (SettingsEditor.Gate(ConfigurationRoot)) live = new ConfigStore(ConfigurationRoot).ReadDocument();
+                    var staged = BackupSettings.Parse(File.ReadAllBytes(stagedConfig));
+                    BackupSecrets.ApplySettings(payload, BackupSettings.Merge(staged, live).Document, staged, secrets, takeAccounts, [], differs);
+                }
+                described["differs_from_current"] = Names(differs);
+                var made = (JsonNode.Parse(File.ReadAllBytes(Path.Combine(target, "manifest.json"))) as JsonObject)?["created_at"]?.GetValue<string>() ?? "the backup's date";
+                if (takeAccounts) described["accounts_changes"] = BackupSecrets.AccountChanges(payload, LiveAccounts());
+                described["expires_in_minutes"] = (int)OpenedLifetime.TotalMinutes;
                 // Codes come with the accounts only: that choice asked for the owner's password (and code) again.
                 described["recovery_codes_taken"] = takeAccounts && described["recovery_codes"]?.GetValue<bool>() == true && !Codes.Available;
-                described["message"] = takeAccounts
-                    ? "The recovery code opened the secrets. The restore replaces this instance's accounts and keys by the backup's and restores the secret settings; after the restart sign in with the account of the backup."
-                    : "The recovery code opened the secrets. The restore brings back the secret settings and connection secrets; the accounts and keys of this instance stay.";
+                described["message"] = (takeAccounts
+                    ? "The recovery code opened the secrets. The restore replaces this instance's accounts and keys by the backup's: this brings back the passwords and the two-factor state from " + made
+                      + " (a password changed since then is the old one again, two-factor sign-in switched on since then is off again, an account removed since then is back). After the restart sign in with the account of the backup."
+                    : "The recovery code opened the secrets. The restore brings back the secret settings and connection secrets; the accounts and keys of this instance stay.")
+                    + (differs.Count > 0 ? " " + differs.Count.ToString(CultureInfo.InvariantCulture) + " secret settings of the backup differ from the current ones (" + string.Join(", ", differs.Take(12)) + (differs.Count > 12 ? ", ..." : "")
+                        + "): they stay as they are now unless you tick them before you apply the restore." : "")
+                    + " Apply the restore within " + ((int)OpenedLifetime.TotalMinutes).ToString(CultureInfo.InvariantCulture) + " minutes; a change of the owner or of your sign-in cancels it.";
                 return described;
             }
             catch (JsonException error) { throw new BackupRefusedException("The secrets part of this backup is damaged.", 400, error); }
@@ -965,8 +996,98 @@ public sealed partial class InstanceBackupStore
         }
     }
 
+    // ---- 0.6.1 (audit s40): an opened restore belongs to the owner who opened it ------------------------------------
+
+    /// <summary>How long opened secrets wait for the restore to be applied (armed); afterwards the preview is opened again.</summary>
+    public static readonly TimeSpan OpenedLifetime = TimeSpan.FromMinutes(30);
+
+    /// <summary>accounts.json as it is on disk now (the account store writes every change at once), or null when there is none or it cannot be read.</summary>
+    private JsonObject? LiveAccounts()
+    {
+        try
+        {
+            if (!File.Exists(Path.Combine(ConfigurationRoot, "accounts", "accounts.json"))) return null;
+            return new PrivateDocumentStore(Path.Combine(ConfigurationRoot, "accounts")).Locked("accounts.json", document => document.Read(4 * 1024 * 1024)) is { Length: > 0 } raw
+                ? JsonNode.Parse(raw) as JsonObject : null;
+        }
+        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or InvalidDataException) { _ = error; return null; }
+    }
+
+    /// <summary>The owner account's id and session epoch; "none" when the instance has no owner (nothing to compare then).</summary>
+    private static JsonObject OwnerMark(JsonObject? accounts)
+    {
+        var owner = (accounts?["users"] as JsonArray ?? []).OfType<JsonObject>().FirstOrDefault(user => user["role"] is JsonValue role && role.TryGetValue<string>(out var name) && name == "owner");
+        if (owner is null) return new JsonObject { ["id"] = "", ["epoch"] = 0L };
+        return new JsonObject
+        {
+            ["id"] = owner["id"] is JsonValue id && id.TryGetValue<string>(out var text) ? text : "",
+            ["epoch"] = owner["session_epoch"] is JsonValue value && value.TryGetValue<long>(out var epoch) ? epoch : 0L,
+        };
+    }
+
+    /// <summary>
+    /// Why the opened secrets of a stage must not be used now, or null. The stage has to name the owner who opened it,
+    /// and that has to be the owner on disk now, with the same session epoch: an owner handover, owner recovery by
+    /// backup code, AUTH_RESET_OWNER (<paramref name="ownerReset"/>: it is about to be applied at this start), a new
+    /// password or a sign-out of the owner all change it. A stage without the record (opened by an older build) is
+    /// refused too.
+    /// </summary>
+    private string? OwnerProblem(JsonObject? state, bool ownerReset = false)
+    {
+        const string again = " Open the restore preview again and apply it as the owner.";
+        if (state?["cancelled"] is JsonValue cancelled && cancelled.TryGetValue<string>(out var why)) return "The opened secrets of this restore were cancelled: " + why + "." + again;
+        if (state?["owner"] is not JsonObject mark) return "This restore's secrets were opened without a record of the owner who opened them." + again;
+        var accounts = LiveAccounts();
+        if (ownerReset && accounts?["reset_applied"]?.GetValue<bool>() != true)
+            return "The owner sign-in is being reset at this start (AUTH_RESET_OWNER); a restore whose secrets were opened before that is not applied." + again;
+        var now = OwnerMark(accounts);
+        return JsonNode.DeepEquals(mark, now) ? null
+            : "The owner, or the owner's sign-in (password, two-factor sign-in, a sign-out, a handover or a recovery), changed after this restore's secrets were opened." + again;
+    }
+
+    /// <summary>
+    /// An owner handover, owner recovery by backup code or the owner reset happened: every staged restore whose secrets
+    /// were opened loses them, and an armed one among them is disarmed (the staged backup itself stays and can be
+    /// previewed again by the new owner). Never waits long for a running backup, which holds the store: null when the
+    /// store stayed busy for <paramref name="wait"/>; the caller then calls again later. The start-time check
+    /// (<see cref="OwnerProblem"/>) does not depend on this having run.
+    /// </summary>
+    /// <returns>How many opened stages were closed and whether an armed restore was cancelled.</returns>
+    public (int Stages, bool Disarmed)? CancelOwnerBound(string reason, TimeSpan wait)
+    {
+        if (!Monitor.TryEnter(_gate, wait)) return null;
+        try
+        {
+            var stages = 0; var disarmed = false;
+            var armed = UpgradeGuard.Text(PendingRestore(), "stage_id");
+            var applying = UpgradeGuard.Text(PendingRestore(), "state") == "applying";
+            if (!Directory.Exists(Staged)) return (0, false);
+            foreach (var target in Directory.EnumerateDirectories(Staged))
+            {
+                var stagePath = Path.Combine(target, "stage.json");
+                JsonObject? stage = null;
+                try { stage = File.Exists(stagePath) ? JsonNode.Parse(File.ReadAllText(stagePath)) as JsonObject : null; }
+                catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException) { _ = error; }
+                var opened = File.Exists(Path.Combine(target, SecretsOpenFile)) || stage is not null && Flag((stage["secrets"] as JsonObject)?["unlocked"]) != false;
+                if (!opened) continue;
+                var isArmed = string.Equals(Path.GetFileName(target), armed, StringComparison.Ordinal);
+                if (isArmed && applying) continue; // a start is applying it right now; that start decided
+                stages++;
+                TryDelete(Path.Combine(target, SecretsOpenFile));
+                if (stage is not null)
+                {
+                    stage["secrets"] = new JsonObject { ["unlocked"] = false, ["cancelled"] = reason, ["wrong"] = (stage["secrets"] as JsonObject)?["wrong"]?.DeepClone() };
+                    WriteAtomic(stagePath, Encoding.UTF8.GetBytes(stage.ToJsonString()));
+                }
+                if (isArmed) { TryDelete(Path.Combine(Root, PendingFile)); disarmed = true; }
+            }
+            return (stages, disarmed);
+        }
+        finally { Monitor.Exit(_gate); }
+    }
+
     /// <summary>The opened secrets document of a staged backup (decrypted with config.key), or null when none was opened.</summary>
-    private (JsonObject Payload, bool TakeAccounts, SettingsSecrets Secrets)? OpenedSecrets(string target)
+    private (JsonObject Payload, bool TakeAccounts, SettingsSecrets Secrets, IReadOnlyCollection<string> Chosen, JsonObject State)? OpenedSecrets(string target)
     {
         var file = Path.Combine(target, SecretsOpenFile);
         if (!File.Exists(file) || !File.Exists(Path.Combine(target, "stage.json"))) return null;
@@ -980,23 +1101,24 @@ public sealed partial class InstanceBackupStore
             var secrets = SettingsSecrets.Open(ConfigurationRoot, create: false);
             var payload = JsonNode.Parse(Convert.FromBase64String(secrets.Unprotect(OpenName(Path.GetFileName(target)), File.ReadAllText(file)))) as JsonObject
                 ?? throw new BackupRefusedException("The opened secrets of the staged backup are damaged; preview the restore again.", 409);
-            return (payload, Flag(state["take_accounts"]) == true, secrets);
+            var chosen = (state["restore_settings"] as JsonArray ?? []).Select(node => node is JsonValue item && item.TryGetValue<string>(out var name) ? name : "").Where(name => name.Length > 0).ToHashSet(StringComparer.Ordinal);
+            return (payload, Flag(state["take_accounts"]) == true, secrets, chosen, state);
         }
         catch (Exception error) when (error is ConfigurationException or JsonException or FormatException)
         { throw new BackupRefusedException("The opened secrets of the staged backup cannot be read; preview the restore again.", 409, error); }
     }
 
     /// <summary>The config.json a restore of the staged backup writes: <see cref="BackupSettings.Merge"/>, plus the opened secrets.</summary>
-    private (ConfigDocument Document, IReadOnlyList<string> Restored) MergedConfig(string target, string configFile)
+    private (ConfigDocument Document, IReadOnlyList<string> Restored, IReadOnlyList<string> Left) MergedConfig(string target, string configFile)
     {
         ConfigDocument? current;
         lock (SettingsEditor.Gate(ConfigurationRoot)) current = new ConfigStore(ConfigurationRoot).ReadDocument();
         var backup = BackupSettings.Parse(File.ReadAllBytes(configFile));
         var merged = BackupSettings.Merge(backup, current);
-        IReadOnlyList<string> restored = [];
-        if (OpenedSecrets(target) is { } opened) restored = BackupSecrets.ApplySettings(opened.Payload, merged.Document, backup, opened.Secrets, opened.TakeAccounts);
+        IReadOnlyList<string> restored = []; var differs = new List<string>();
+        if (OpenedSecrets(target) is { } opened) restored = BackupSecrets.ApplySettings(opened.Payload, merged.Document, backup, opened.Secrets, opened.TakeAccounts, opened.Chosen, differs);
         new ConfigStore(ConfigurationRoot).Load(merged.Document);
-        return (merged.Document, restored);
+        return (merged.Document, restored, differs.Except(restored, StringComparer.Ordinal).ToArray());
     }
 
     /// <summary>
@@ -1110,13 +1232,35 @@ public sealed partial class InstanceBackupStore
     /// this call can be overtaken by the owner opening them in between. <paramref name="callerIsOwner"/> is false
     /// unless the caller says otherwise.
     /// </summary>
-    public JsonObject Arm(string stageId, string token, bool callerIsOwner = false)
+    public JsonObject Arm(string stageId, string token, bool callerIsOwner = false) => Arm(stageId, token, () => callerIsOwner);
+
+    /// <param name="callerIsOwner">0.6.1 (audit s40): asked under the lock, at the moment of arming (the route waits for
+    /// background jobs to stop before it gets here; an owner handover in that time must count).</param>
+    /// <param name="restoreSettings">0.6.1 (audit s40): the secrets of the backup that differ from the current ones and that
+    /// the owner chose to bring back, by the names the unlock answer listed. All others stay as they are now.</param>
+    public JsonObject Arm(string stageId, string token, Func<bool> callerIsOwner, IReadOnlyCollection<string>? restoreSettings = null)
     {
         lock (_gate)
         {
             var stage = ReadStage(stageId, token, out var target);
-            if (!callerIsOwner && SecretsOpened(target, stage))
+            var secretsOpen = SecretsOpened(target, stage);
+            if (secretsOpen && !callerIsOwner())
                 throw new BackupRefusedException("The owner opened this backup's secrets with a recovery code; only the owner can apply this restore.", 403);
+            if (secretsOpen)
+            {
+                var state = stage["secrets"] as JsonObject;
+                var problem = OwnerProblem(state);
+                if (problem is null && !(DateTimeOffset.TryParse(UpgradeGuard.Text(state, "opened_at"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var openedAt)
+                    && _clock.GetUtcNow() - openedAt < OpenedLifetime && _clock.GetUtcNow() >= openedAt.AddMinutes(-1)))
+                    problem = "This backup's secrets were opened more than " + ((int)OpenedLifetime.TotalMinutes).ToString(CultureInfo.InvariantCulture) + " minutes ago. Open the restore preview again and apply it then.";
+                if (problem is not null)
+                {
+                    TryDelete(Path.Combine(target, SecretsOpenFile));
+                    throw new BackupRefusedException(problem, 409);
+                }
+                state!["restore_settings"] = Names((restoreSettings ?? []).Where(name => name.Length is > 0 and <= 200).Distinct(StringComparer.Ordinal).Take(500));
+                WriteAtomic(Path.Combine(target, "stage.json"), Encoding.UTF8.GetBytes(stage.ToJsonString()));
+            }
             var manifest = Verify(target);
             if (File.Exists(Path.Combine(target, "settings", "config.json"))) MergedConfig(target, Path.Combine(target, "settings", "config.json"));
             var opened = OpenedSecrets(target);
@@ -1125,7 +1269,7 @@ public sealed partial class InstanceBackupStore
                 ["stage_id"] = stageId, ["armed_at"] = Now(), ["backup_created_at"] = manifest["created_at"]?.DeepClone(),
                 ["backup_app_version"] = manifest["app_version"]?.DeepClone(), ["source"] = stage["source"]?.DeepClone(), ["backup_id"] = stage["backup_id"]?.DeepClone(),
                 // 0.6.1 (SET-12): what the owner chose with a recovery code (shown while the restore waits for the restart).
-                ["secrets"] = opened is null ? null : new JsonObject { ["take_accounts"] = opened.Value.TakeAccounts },
+                ["secrets"] = opened is null ? null : new JsonObject { ["take_accounts"] = opened.Value.TakeAccounts, ["restore_settings"] = Names(opened.Value.Chosen.Order(StringComparer.Ordinal)) },
             };
             WriteAtomic(Path.Combine(Root, PendingFile), Encoding.UTF8.GetBytes(pending.ToJsonString()));
             return pending;
@@ -1183,7 +1327,9 @@ public sealed partial class InstanceBackupStore
     /// stays and the update check starts the safe mode ("swap-pending").
     /// </summary>
     /// <param name="recoveredBefore">0.6.0: what <see cref="ResolvePaths"/> already recovered at this start, if anything.</param>
-    public JsonObject? ApplyAtStart(Action<string>? log = null, string? recoveredBefore = null)
+    /// <param name="ownerReset">0.6.1 (audit s40): AUTH_RESET_OWNER is set for this start. A restore whose secrets were opened
+    /// is not applied when that reset is still to come (it runs after this step and would hit the backup's accounts).</param>
+    public JsonObject? ApplyAtStart(Action<string>? log = null, string? recoveredBefore = null, bool ownerReset = false)
     {
         lock (_gate)
         {
@@ -1246,15 +1392,23 @@ public sealed partial class InstanceBackupStore
             try
             {
                 if (!ValidId(stageId) || !Directory.Exists(target)) throw new BackupRefusedException("The armed backup is no longer staged.", 409);
+                // 0.6.1 (audit s40): "this restore replaces the accounts" (or brings secrets back) was the choice of the owner
+                // who opened the secrets. An armed restore waits for a restart, whenever that is; when the owner or the
+                // owner's sign-in changed in between (a handover, a recovery, AUTH_RESET_OWNER), nothing of it is applied.
+                if (OpenedSecrets(target) is { } armedSecrets && OwnerProblem(armedSecrets.State, ownerReset) is { } notOwner)
+                {
+                    TryDelete(Path.Combine(target, SecretsOpenFile));
+                    throw new BackupRefusedException(notOwner, 409);
+                }
                 var manifest = Verify(target);
                 var facts = CheckDatabases(target, manifest);
                 byte[]? config = null;
                 var configFile = Path.Combine(target, "settings", "config.json");
-                IReadOnlyList<string> restoredSecrets = [];
+                IReadOnlyList<string> restoredSecrets = [], leftSecrets = [];
                 if (File.Exists(configFile))
                 {
                     var merged = MergedConfig(target, configFile);
-                    restoredSecrets = merged.Restored;
+                    restoredSecrets = merged.Restored; leftSecrets = merged.Left;
                     config = ConfigStore.Serialize(merged.Document);
                 }
                 // 0.6.0: the start loaded its settings before this step; the caller restarts when the restore changed them.
@@ -1302,8 +1456,10 @@ public sealed partial class InstanceBackupStore
                 UpgradeGuard.NoteRestored(this);
                 var secretsText = secretsError is not null ? " The accounts of the backup could not be written (" + secretsError + "); this instance's accounts stay."
                     : secrets is null ? " Accounts, keys and secret settings of this instance were kept (the backup's were not opened with a recovery code)."
-                    : secrets["accounts"]!.GetValue<bool>() ? " The accounts, keys and " + restoredSecrets.Count.ToString(CultureInfo.InvariantCulture) + " secret settings of the backup were restored with a recovery code."
-                    : " " + restoredSecrets.Count.ToString(CultureInfo.InvariantCulture) + " secret settings of the backup were restored with a recovery code; the accounts and keys of this instance were kept.";
+                    : (secrets["accounts"]!.GetValue<bool>() ? " The accounts, keys and " + restoredSecrets.Count.ToString(CultureInfo.InvariantCulture) + " secret settings of the backup were restored with a recovery code."
+                    : " " + restoredSecrets.Count.ToString(CultureInfo.InvariantCulture) + " secret settings of the backup were restored with a recovery code; the accounts and keys of this instance were kept.")
+                    + (leftSecrets.Count > 0 ? " " + leftSecrets.Count.ToString(CultureInfo.InvariantCulture) + " secrets that differ from the backup's were left as they are (not chosen): " + string.Join(", ", leftSecrets.Take(12)) + (leftSecrets.Count > 12 ? ", ..." : "") + "." : "");
+                if (secrets is not null) secrets["left_as_they_are"] = Names(leftSecrets);
                 result = new JsonObject
                 {
                     ["status"] = "restored", ["backup_created_at"] = created, ["pre_restore_backup"] = before, ["settings_restored"] = config is not null,

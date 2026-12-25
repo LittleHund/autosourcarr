@@ -51,8 +51,14 @@ internal static partial class AccountsV1Endpoints
                 // sent at once cannot all be checked before one of them is counted: a challenge takes 5 codes, then it is gone.
                 if (!access.Challenges.TryAttempt(token)) return Problem(410, "Too many codes for this sign-in step, or it is over. Enter your name and password again.");
                 SecondFactor? checkedCode;
-                try { checkedCode = access.Accounts.SecondStep(account.Id, challenge.Epoch, Text(body["code"])); }
-                catch (AccountException error) { return Problem(409, error.Message); }
+                // 0.6.1 (audit s40): wrong codes are bounded per account over all addresses (AccountStore.WrongCodeLimit); an
+                // address the account signed in from before is counted on its own.
+                try { checkedCode = access.Accounts.SecondStep(account.Id, challenge.Epoch, Text(body["code"]), access.Throttle.KnownGood(address, challenge.Name)); }
+                catch (AccountException error)
+                {
+                    if (error.Paused) access.Log.Record("login-failed", account.Name, address, "two-factor step refused: codes from the app are paused for this account after too many wrong ones");
+                    return Problem(error.Paused ? 429 : 409, error.Message);
+                }
                 // The password, two-factor or role changed after the password step: that password no longer signs in.
                 if (checkedCode is not { } used)
                 {
@@ -84,7 +90,7 @@ internal static partial class AccountsV1Endpoints
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("loginTwoFactor")
-            .WithSummary("0.6.1: the second sign-in step of an account with two-factor sign-in. Send the challenge the login answer gave and the code from the authenticator app (or a recovery code); the session starts only here. 401: wrong code. 410: the challenge is over (5 minutes, 5 codes tried, or the account's password or two-factor sign-in changed since the password step); sign in with the password again.")
+            .WithSummary("0.6.1: the second sign-in step of an account with two-factor sign-in. Send the challenge the login answer gave and the code from the authenticator app (or a recovery code); the session starts only here. 401: wrong code. 429: too many wrong codes for this account from all addresses together (10 in 15 minutes); codes from the app are paused, a recovery code still signs in. 410: the challenge is over (5 minutes, 5 codes tried, or the account's password or two-factor sign-in changed since the password step); sign in with the password again.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status401Unauthorized)
             .Produces<ProblemResponse>(StatusCodes.Status410Gone)
@@ -115,9 +121,10 @@ internal static partial class AccountsV1Endpoints
                 if (services.Access is not { } access) return Unavailable();
                 var caller = AccessControlMiddleware.CallerOf(context);
                 if (TwoFactorRefusal(caller) is { } reason) return Problem(409, reason);
+                var epoch = access.Accounts.EpochOf(caller.KeyId);
                 var body = await Body(context).ConfigureAwait(false);
                 (string Secret, string Uri) made = default;
-                if (await Guarded(access, context, caller.Name, "two-factor set-up", () => made = access.Accounts.BeginTwoFactor(caller.KeyId!, Text(body["password"]))).ConfigureAwait(false) is { } refused) return refused;
+                if (await Guarded(access, context, caller, epoch, "two-factor set-up", _ => made = access.Accounts.BeginTwoFactor(caller.KeyId!, Text(body["password"]))).ConfigureAwait(false) is { } refused) return refused;
                 return Results.Json(new JsonObject { ["secret"] = made.Secret, ["uri"] = made.Uri, ["account"] = caller.Name, ["valid_minutes"] = (int)AccountStore.PendingSecretLifetime.TotalMinutes }, json.JsonObject);
             }))
             .Accepts<JsonObject>("application/json")
@@ -133,12 +140,14 @@ internal static partial class AccountsV1Endpoints
                 if (services.Access is not { } access) return Unavailable();
                 var caller = AccessControlMiddleware.CallerOf(context);
                 if (TwoFactorRefusal(caller) is { } reason) return Problem(409, reason);
+                var epoch = access.Accounts.EpochOf(caller.KeyId);
                 var body = await Body(context).ConfigureAwait(false);
                 IReadOnlyList<string> codes = [];
-                if (await Guarded(access, context, caller.Name, "two-factor set-up: wrong code", () => codes = access.Accounts.ConfirmTwoFactor(caller.KeyId!, Text(body["code"]))).ConfigureAwait(false) is { } refused) return refused;
+                var session = "";
+                if (await Guarded(access, context, caller, epoch, "two-factor set-up: wrong code", _ => { codes = access.Accounts.ConfirmTwoFactor(caller.KeyId!, Text(body["code"])); session = access.Accounts.IssueSession(caller.KeyId!); }).ConfigureAwait(false) is { } refused) return refused;
                 access.Log.Record("two-factor-enabled", caller.Name, AccessControlMiddleware.Address(context));
-                // Sessions made before two-factor was on have ended; this one goes on.
-                AccessControlMiddleware.IssueCookie(context, access.Accounts.IssueSession(caller.KeyId!));
+                // Sessions made before two-factor was on have ended; this one goes on (made under the lock that switched it on).
+                AccessControlMiddleware.IssueCookie(context, session);
                 return Results.Json(new JsonObject { ["enabled"] = true, ["recovery_codes"] = new JsonArray(codes.Select(code => (JsonNode)JsonValue.Create(code)!).ToArray()) }, json.JsonObject);
             }))
             .Accepts<JsonObject>("application/json")
@@ -153,11 +162,13 @@ internal static partial class AccountsV1Endpoints
                 if (services.Access is not { } access) return Unavailable();
                 var caller = AccessControlMiddleware.CallerOf(context);
                 if (TwoFactorRefusal(caller) is { } reason) return Problem(409, reason);
+                var epoch = access.Accounts.EpochOf(caller.KeyId);
                 var body = await Body(context).ConfigureAwait(false);
-                if (await Guarded(access, context, caller.Name, "switching two-factor off", () => access.Accounts.DisableTwoFactor(caller.KeyId!, Text(body["password"]), Text(body["code"]))).ConfigureAwait(false) is { } refused) return refused;
+                var session = "";
+                if (await Guarded(access, context, caller, epoch, "switching two-factor off", known => { access.Accounts.DisableTwoFactor(caller.KeyId!, Text(body["password"]), Text(body["code"]), known); session = access.Accounts.IssueSession(caller.KeyId!); }).ConfigureAwait(false) is { } refused) return refused;
                 access.Log.Record("two-factor-disabled", caller.Name, AccessControlMiddleware.Address(context));
                 // 0.6.1 (audit a8): the change ended the account's sessions and open login steps; this session goes on.
-                if (caller.Via == "session") AccessControlMiddleware.IssueCookie(context, access.Accounts.IssueSession(caller.KeyId!));
+                if (caller.Via == "session") AccessControlMiddleware.IssueCookie(context, session);
                 return Results.Json(new JsonObject { ["enabled"] = false }, json.JsonObject);
             }))
             .Accepts<JsonObject>("application/json")
@@ -173,11 +184,13 @@ internal static partial class AccountsV1Endpoints
                 if (services.Access is not { } access) return Unavailable();
                 var caller = AccessControlMiddleware.CallerOf(context);
                 if (TwoFactorRefusal(caller) is { } reason) return Problem(409, reason);
+                var epoch = access.Accounts.EpochOf(caller.KeyId);
                 var body = await Body(context).ConfigureAwait(false);
                 IReadOnlyList<string> codes = [];
-                if (await Guarded(access, context, caller.Name, "new recovery codes", () => codes = access.Accounts.RegenerateRecoveryCodes(caller.KeyId!, Text(body["password"]), Text(body["code"]))).ConfigureAwait(false) is { } refused) return refused;
+                var session = "";
+                if (await Guarded(access, context, caller, epoch, "new recovery codes", known => { codes = access.Accounts.RegenerateRecoveryCodes(caller.KeyId!, Text(body["password"]), Text(body["code"]), known); session = access.Accounts.IssueSession(caller.KeyId!); }).ConfigureAwait(false) is { } refused) return refused;
                 access.Log.Record("recovery-codes-regenerated", caller.Name, AccessControlMiddleware.Address(context));
-                if (caller.Via == "session") AccessControlMiddleware.IssueCookie(context, access.Accounts.IssueSession(caller.KeyId!));
+                if (caller.Via == "session") AccessControlMiddleware.IssueCookie(context, session);
                 return Results.Json(new JsonObject { ["recovery_codes"] = new JsonArray(codes.Select(code => (JsonNode)JsonValue.Create(code)!).ToArray()) }, json.JsonObject);
             }))
             .Accepts<JsonObject>("application/json")
@@ -195,8 +208,9 @@ internal static partial class AccountsV1Endpoints
                 var id = context.Request.RouteValues["accountId"]?.ToString() ?? "";
                 var target = access.Accounts.Accounts().FirstOrDefault(account => account.Id == id);
                 if (target is null) return Problem(404, "No such account.");
-                bool had;
-                try { had = access.Accounts.ResetTwoFactor(id); }
+                var had = false;
+                // 0.6.1 (audit s40): the owner role is checked again under the lock an owner handover takes.
+                try { if (OwnerOnly(access, caller, access.Accounts.EpochOf(caller.KeyId), () => had = access.Accounts.ResetTwoFactor(id)) is { } gone) return gone; }
                 catch (AccountException error) { return Problem(409, error.Message); }
                 if (!had) return Problem(409, target.Name + " has no two-factor sign-in.");
                 access.Log.Record("two-factor-reset", caller.Name, AccessControlMiddleware.Address(context), "for " + target.Name + " (" + Roles.Name(target.Role) + "); its sessions ended");
@@ -237,10 +251,11 @@ internal static partial class AccountsV1Endpoints
                 var caller = AccessControlMiddleware.CallerOf(context);
                 if (TransferRefusal(caller, services.Settings()) is { } reason) return Problem(409, reason);
                 if (caller.Role != Role.Owner) return Problem(403, "Only the owner hands ownership over.");
+                var epoch = access.Accounts.EpochOf(caller.KeyId);
                 var body = await Body(context).ConfigureAwait(false);
                 OwnerTransfer? started = null;
-                if (await Guarded(access, context, caller.Name, "owner handover",
-                    () => started = access.Accounts.StartOwnerTransfer(caller.KeyId!, Text(body["account_id"]), Text(body["password"]), Text(body["code"]))).ConfigureAwait(false) is { } refused) return refused;
+                if (await Guarded(access, context, caller, epoch, "owner handover",
+                    known => started = access.Accounts.StartOwnerTransfer(caller.KeyId!, Text(body["account_id"]), Text(body["password"]), Text(body["code"]), known)).ConfigureAwait(false) is { } refused) return refused;
                 access.Log.Record("owner-transfer-started", caller.Name, AccessControlMiddleware.Address(context), "to " + started!.ToName + "; waits 15 minutes for their confirmation");
                 return Results.Json(new JsonObject { ["started"] = true, ["to"] = started.ToName, ["expires_in_seconds"] = (long)AccountStore.OwnerTransferLifetime.TotalSeconds }, json.JsonObject);
             }))
@@ -260,8 +275,15 @@ internal static partial class AccountsV1Endpoints
                 var body = await Body(context).ConfigureAwait(false);
                 OwnerTransfer? done = null;
                 var rotated = "";
-                if (await Guarded(access, context, caller.Name, "owner handover: confirmation",
-                    () => done = access.Accounts.CompleteOwnerTransfer(caller.KeyId!, Text(body["password"]), Text(body["code"]), out rotated)).ConfigureAwait(false) is { } refused) return refused;
+                // AUTH-9: the instance's backup recovery codes belonged to the old owner and are replaced with the handover.
+                // 0.6.1 (audit s40): inside the handover's own step (under the owner lock), not after it: a request of the old
+                // owner that was waiting, or an owner recovery with an old code, cannot run between the role swap and the new
+                // codes. The confirmation is not bound to this request's session epoch here: the handover itself is (it ends
+                // when the sign-in of either account changes), and it takes this account's current password.
+                var regenerated = false;
+                void NewCodes() { if (access.RecoveryCodes is { Available: true } recovery) { recovery.Regenerate("owner transfer"); regenerated = true; } }
+                if (await Guarded(access, context, caller, null, HandoverConfirmation,
+                    known => done = access.Accounts.CompleteOwnerTransfer(caller.KeyId!, Text(body["password"]), Text(body["code"]), out rotated, NewCodes, known)).ConfigureAwait(false) is { } refused) return refused;
                 var address = AccessControlMiddleware.Address(context);
                 access.Log.Record("owner-transfer-completed", caller.Name, address,
                     done!.ToName + " is the owner now; " + done.FromName + " is an admin. Both were signed out everywhere.");
@@ -271,15 +293,15 @@ internal static partial class AccountsV1Endpoints
                 var configured = services.Settings().AdminToken.Trim().Length > 0;
                 access.Log.Record("admin-token-regenerated", caller.Name, address, "owner handover: the old owner knew the automatic admin token; the old one stopped working"
                     + (configured ? ". ADMIN_TOKEN is set in the configuration and was not changed: the new owner replaces it there." : ""));
-                // AUTH-9: the instance's backup recovery codes belonged to the old owner. SET-12 replaces them here; until it
-                // exists there are none and nothing happens.
-                var regenerated = false;
-                if (access.RecoveryCodes is { Available: true } recovery) { recovery.Regenerate("owner transfer"); regenerated = true; }
+                // 0.6.1 (audit s40): the admins hear of it at once (urgent), through the channel the failed sign-in burst uses.
+                access.Burst?.Invoke("Ownership was handed over: " + done.ToName + " is the owner now, " + done.FromName + " is an admin (confirmed from " + address + "). Everyone was signed out; the automatic admin token"
+                    + (regenerated ? " and the backup recovery codes were" : " was") + " replaced. " + HandoverStaysValid);
                 AccessControlMiddleware.ClearCookie(context);
                 return Results.Json(new JsonObject { ["transferred"] = true, ["owner"] = done.ToName, ["admin"] = done.FromName, ["backup_recovery_codes_regenerated"] = regenerated,
                     ["admin_token_regenerated"] = true, ["configured_admin_token"] = configured,
                     ["note"] = "The automatic admin token was replaced; the old one stopped working. Scripts that use it need the new one from Settings > Keys. API keys keep working: none of them has owner rights."
-                        + (configured ? " ADMIN_TOKEN is set in the configuration (Compose or config.json) and was not changed: replace it there, the previous owner may know it." : "") }, json.JsonObject);
+                        + (configured ? " ADMIN_TOKEN is set in the configuration (Compose or config.json) and was not changed: replace it there, the previous owner may know it." : "")
+                        + " " + HandoverStaysValid }, json.JsonObject);
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("confirmOwnerTransfer")
@@ -319,29 +341,47 @@ internal static partial class AccountsV1Endpoints
                     return Problem(429, "Too many attempts; wait 15 minutes.");
                 }
                 if (wait > TimeSpan.Zero) await Task.Delay(wait.Value, context.RequestAborted).ConfigureAwait(false);
-                if (!recovery.Verify(Text(body["recovery_code"]).Trim()))
+                // 0.6.1 (audit s40): the code is checked under the lock an owner handover replaces the codes under, so a code of the
+                // old owner that was valid a moment ago cannot reset the new owner. Null: not (or no longer) a valid code.
+                Account? owner;
+                var rotatedToken = "";
+                var code = Text(body["recovery_code"]).Trim();
+                try { owner = await Task.Run(() => access.Accounts.RecoverOwner(Text(body["password"]), () => recovery.Verify(code), out rotatedToken)).ConfigureAwait(false); }
+                catch (AccountException error) { return Problem(409, error.Message); }
+                if (owner is null)
                 {
                     access.Log.Record("login-failed", name, address, "wrong backup recovery code");
                     if (access.Throttle.Failed()) access.Burst?.Invoke("Many failed sign-ins in the last minutes (latest from " + address + ").");
                     return Problem(401, "That is not one of this instance's backup recovery codes.");
                 }
-                Account owner;
-                string rotatedToken;
-                try { owner = access.Accounts.RecoverOwner(Text(body["password"]), out rotatedToken); }
-                catch (AccountException error) { return Problem(409, error.Message); }
                 access.RegisterSecret?.Invoke(rotatedToken);
                 access.Throttle.Succeeded(address, name);
-                access.Log.Record("owner-recovered", owner.Name, address, "a backup recovery code set a new owner password and switched the owner's two-factor sign-in off");
+                recovery.UsedForRecovery();
+                // 0.6.1 (audit s40): recovery is for "somebody took the owner account". What that person may have made or read
+                // is not ended by it, so the answer, the security log and an urgent notification name it (counts and names, no secret).
+                var keys = access.Accounts.Keys().Count(key => !key.Revoked);
+                var admins = access.Accounts.Accounts().Where(account => account.Role == Role.Admin && !account.Disabled).Select(account => account.Name).ToArray();
+                var configured = services.Settings().AdminToken.Trim().Length > 0;
+                var stays = keys.ToString(CultureInfo.InvariantCulture) + " API key" + (keys == 1 ? "" : "s") + ", " + admins.Length.ToString(CultureInfo.InvariantCulture) + " other admin account" + (admins.Length == 1 ? "" : "s")
+                    + (admins.Length > 0 ? " (" + string.Join(", ", admins.Take(10)) + ")" : "") + " and all 8 backup recovery codes (the one used too) still work"
+                    + (configured ? ", and so does the ADMIN_TOKEN set in the configuration" : "");
+                access.Log.Record("owner-recovered", owner.Name, address, "a backup recovery code set a new owner password and switched the owner's two-factor sign-in off. Not ended by this: " + stays + ".");
                 access.Log.Record("admin-token-regenerated", owner.Name, address, "replaced with the owner recovery");
+                access.Burst?.Invoke("The owner sign-in (" + owner.Name + ") was recovered with a backup recovery code from " + address + ": a new password was set and the owner's two-factor sign-in is off. "
+                    + "If this was not the owner, somebody holds a backup recovery code. " + stays + ": review them and make new recovery codes under Settings, Backup & restore.");
                 return Results.Json(new JsonObject
                 {
                     ["recovered"] = true, ["user"] = owner.Name,
-                    ["message"] = "Every account is signed out and the automatic admin token was replaced: scripts need the new one from Settings → Security. An ADMIN_TOKEN set in your Compose file or settings is not changed by this; replace it yourself.",
+                    ["still_valid"] = new JsonObject { ["api_keys"] = keys, ["admin_accounts"] = new JsonArray(admins.Select(item => (JsonNode?)item).ToArray()), ["backup_recovery_codes"] = 8, ["configured_admin_token"] = configured },
+                    ["next_steps"] = new JsonArray("Sign in with the new password.", "Settings > Security: remove API keys and admin accounts you do not know.",
+                        "Settings > Backup & restore: make new backup recovery codes (the old ones can repeat this recovery).", "Switch two-factor sign-in on again."),
+                    ["message"] = "Every account is signed out and the automatic admin token was replaced: scripts need the new one from Settings → Security. An ADMIN_TOKEN set in your Compose file or settings is not changed by this; replace it yourself. "
+                        + "Not ended by the recovery: " + stays + ". After signing in, remove the keys and admin accounts you do not know, and make new backup recovery codes: whoever holds one of the old codes can repeat this recovery.",
                 }, json.JsonObject);
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("recoverOwner")
-            .WithSummary("0.6.1: a backup recovery code of this instance (recovery_code) sets a new owner password and switches the owner's two-factor sign-in off; the owner then signs in on the login page. Answers 409 while the instance has no backup recovery codes (use AUTH_RESET_OWNER then) and with external sign-in.")
+            .WithSummary("0.6.1: a backup recovery code of this instance (recovery_code) sets a new owner password and switches the owner's two-factor sign-in off; the owner then signs in on the login page. The answer names what the recovery does not end (still_valid: API keys, other admin accounts, the 8 backup recovery codes, a configured ADMIN_TOKEN) and next_steps; the admins get an urgent notification. Answers 409 while the instance has no backup recovery codes (use AUTH_RESET_OWNER then) and with external sign-in.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status401Unauthorized)
@@ -358,6 +398,16 @@ internal static partial class AccountsV1Endpoints
         _ => "Two-factor sign-in belongs to an account that signs in with a password. Keys and tokens do not use it.",
     };
 
+    private const string HandoverConfirmation = "owner handover: confirmation";
+    /// <summary>0.6.1 (audit s40): what the previous owner could read and a handover does not replace.</summary>
+    private const string HandoverStaysValid = "Not replaced by the handover: what the previous owner could read in backups and settings stays valid, that is every account's password and authenticator secret, "
+        + "ADMIN_TOKEN, the reader token, API keys and connection secrets. Where the previous owner must not keep access, change the passwords, set two-factor sign-in up again and replace those tokens and keys.";
+
+    /// <summary>0.6.1 (audit s40): an owner-only action, decided again under the lock an owner handover, owner recovery and the
+    /// owner reset take (the first check was made when the request arrived). Null when it ran.</summary>
+    internal static IResult? OwnerOnly(AccessControlServices access, Caller caller, long? epoch, Action action) =>
+        caller.KeyId is { } id && epoch is { } at && access.Accounts.AsOwner(id, at, action) ? null : Problem(403, RecoveryCodesV1Endpoints.NoLongerOwner);
+
     private static string? TransferRefusal(Caller caller, AutoSourcarr.Core.Settings.AutoSourcarrSettings settings) =>
         settings.AuthMethod == "external" ? ExternalOwnerRule
         : caller is { Via: "session" or "basic", KeyId: not null } ? null
@@ -367,13 +417,25 @@ internal static partial class AccountsV1Endpoints
     /// Runs something that checks a password or a code under the sign-in slow-down (the same counts as the login page).
     /// Null when it went through; otherwise the refusal to answer.
     /// </summary>
-    private static async Task<IResult?> Guarded(AccessControlServices access, HttpContext context, string name, string what, Action action)
+    /// <param name="epoch">0.6.1 (audit s40): the caller's session epoch, read before the request body and before the wait.
+    /// The action runs under the account lock only while it is still the account's epoch: a request that was waiting (the
+    /// slow-down holds it up to 30 s) while the account's password or sign-in changed is refused, although its session
+    /// was valid when it arrived. Null only for the handover's confirmation, which is bound to the handover instead.</param>
+    /// <param name="action">Gets whether the address is one the account signed in from before (for the per-account bound on wrong codes).</param>
+    private static async Task<IResult?> Guarded(AccessControlServices access, HttpContext context, Caller caller, long? epoch, string what, Action<bool> action)
     {
         var address = AccessControlMiddleware.Address(context);
+        var name = caller.Name;
         var wait = access.Throttle.Before(address, name);
         if (wait is null) return Problem(429, "Too many attempts; wait 15 minutes.");
         if (wait > TimeSpan.Zero) await Task.Delay(wait.Value, context.RequestAborted).ConfigureAwait(false);
-        try { action(); }
+        try
+        {
+            var known = access.Throttle.KnownGood(address, name);
+            if (epoch is { } at && caller.KeyId is { } id) access.Accounts.Unchanged(id, at, () => { action(known); return 0; });
+            else if (what == HandoverConfirmation) action(known);
+            else throw new AccountException("Your account is gone or cannot be read. Sign in again.");
+        }
         catch (AccountException error) when (error.Credentials)
         {
             access.Log.Record("login-failed", name, address, what);

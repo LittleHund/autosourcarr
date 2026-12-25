@@ -149,7 +149,7 @@
     try {
       const answer = await post('/api/v1/auth/owner-recovery', { recovery_code, password });
       $('loginOwnerRecoveryCode').value = ''; $('loginOwnerRecoveryPassword').value = '';
-      note.textContent = 'Done. Sign in above as ' + (answer.user || 'the owner') + ' with the new password. Two-factor sign-in is off for that account.';
+      note.textContent = 'Done. Sign in above as ' + (answer.user || 'the owner') + ' with the new password. Two-factor sign-in is off for that account. ' + (answer.message || '');
       $('loginName').value = answer.user || ''; $('loginPassword').focus();
     }
     catch (error) { note.textContent = error.message; }

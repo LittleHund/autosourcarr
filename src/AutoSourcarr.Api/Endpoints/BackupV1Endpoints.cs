@@ -276,12 +276,20 @@ internal static class BackupV1Endpoints
                 // 0.6.1 (SET-12): a restore whose secrets were opened with a recovery code can replace the accounts: owner only.
                 // Refused here before any job is stopped; the store decides again under its lock (audit p5b), because the
                 // owner can open the secrets between this line and the arming.
-                var isOwner = AccessControlMiddleware.CallerOf(context).Role == Role.Owner;
+                // 0.6.1 (audit s40): "the caller is the owner" is not carried over the stop of the background jobs below (which
+                // can take long): the store asks again under its lock, with the session epoch the request came with, so a
+                // request that was waiting during an owner handover does not arm a restore that replaces the accounts.
+                var asked = AccessControlMiddleware.CallerOf(context);
+                var isOwner = asked.Role == Role.Owner;
+                var epoch = isOwner && asked.KeyId is not null ? services.Access?.Accounts.EpochOf(asked.KeyId) : null;
+                bool StillOwner() => isOwner && asked.KeyId is not null && epoch is { } at && services.Access is { } access && access.Accounts.StillOwner(asked.KeyId, at);
                 if (!isOwner && backups.Store.StagedSecretsOpen(stage))
                     return Problem(403, "The owner opened this backup's secrets with a recovery code; only the owner can apply this restore.");
                 if (services.Jobs is { } jobs) await jobs.StopBackgroundAsync("A restore is armed for the next start").ConfigureAwait(false);
                 JsonObject armed;
-                try { armed = await Task.Run(() => backups.Store.Arm(stage, token, isOwner)).ConfigureAwait(false); }
+                // 0.6.1 (audit s40): the secrets of the backup that differ from the current ones come back only when named here.
+                var chosen = (body["restore_settings"] as JsonArray)?.Select(node => node is JsonValue item && item.TryGetValue<string>(out var name) ? name : "").Where(name => name.Length is > 0 and <= 200).Take(500).ToArray() ?? [];
+                try { armed = await Task.Run(() => backups.Store.Arm(stage, token, StillOwner, chosen)).ConfigureAwait(false); }
                 catch { services.Jobs?.ResumeBackground(); throw; }
                 backups.RestoreArmed?.Invoke(true);
                 Publish("restore-armed");
@@ -294,7 +302,7 @@ internal static class BackupV1Endpoints
             })))
             .Accepts<JsonObject>("application/json")
             .WithName("applyBackupRestore")
-            .WithSummary("Arm a previewed restore for the next start (body {stage_id, preview_token, confirm: true}). It is applied before any database opens: a pre-restore backup, then both databases and the settings are swapped with a journal (this instance's secrets kept, unless the owner opened the backup's secrets with a recovery code first); a crash or failed check undoes it. Until the restart changes are refused; the integrated image restarts itself.")
+            .WithSummary("Arm a previewed restore for the next start (body {stage_id, preview_token, confirm: true, restore_settings?}). 0.6.1: after the owner opened the backup's secrets, restore_settings lists the names from differs_from_current that are to be brought back; every other secret that differs from the current one stays as it is. Such a restore is armed only by the owner who opened the secrets, within 30 minutes, and is cancelled by an owner handover, an owner recovery or AUTH_RESET_OWNER. It is applied before any database opens: a pre-restore backup, then both databases and the settings are swapped with a journal (this instance's secrets kept, unless the owner opened the backup's secrets with a recovery code first); a crash or failed check undoes it. Until the restart changes are refused; the integrated image restarts itself.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status409Conflict);

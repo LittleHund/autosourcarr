@@ -180,13 +180,24 @@ internal static partial class AccountsV1Endpoints
                     return Results.Json(new JsonObject { ["changed"] = true }, json.JsonObject);
                 }
                 if (caller.Via is not ("session" or "basic") || caller.KeyId is null) return Problem(409, "Only accounts with a password can change it here.");
+                // 0.6.1 (audit s40): the sign-in the request came with; checked again after the body and the wait, under the lock that changes the password.
+                var epoch = access.Accounts.EpochOf(caller.KeyId);
                 var body = await Body(context).ConfigureAwait(false);
                 var address = AccessControlMiddleware.Address(context);
                 var wait = access.Throttle.Before(address, caller.Name);
                 if (wait is null) return Problem(429, "Too many attempts; wait 15 minutes.");
                 if (wait > TimeSpan.Zero) await Task.Delay(wait.Value, context.RequestAborted).ConfigureAwait(false);
                 // 0.6.1 (audit a8): with two-factor on, code (from the app, or a recovery code) is needed too.
-                try { access.Accounts.ChangePassword(caller.KeyId, Text(body["current"]), Text(body["password"]), Text(body["code"])); }
+                string session;
+                try
+                {
+                    var known = access.Throttle.KnownGood(address, caller.Name);
+                    session = access.Accounts.Unchanged(caller.KeyId, epoch ?? -1, () =>
+                    {
+                        access.Accounts.ChangePassword(caller.KeyId, Text(body["current"]), Text(body["password"]), Text(body["code"]), known);
+                        return access.Accounts.IssueSession(caller.KeyId);
+                    });
+                }
                 catch (AccountException error)
                 {
                     if (error.Credentials) access.Log.Record("login-failed", caller.Name, address, "password change");
@@ -195,7 +206,7 @@ internal static partial class AccountsV1Endpoints
                 }
                 access.Throttle.Succeeded(address, caller.Name);
                 access.Log.Record("password-changed", caller.Name, AccessControlMiddleware.Address(context));
-                AccessControlMiddleware.IssueCookie(context, access.Accounts.IssueSession(caller.KeyId));
+                AccessControlMiddleware.IssueCookie(context, session);
                 return Results.Json(new JsonObject { ["changed"] = true }, json.JsonObject);
             }))
             .Accepts<JsonObject>("application/json")
@@ -262,7 +273,9 @@ internal static partial class AccountsV1Endpoints
             {
                 if (services.Access is not { } access) return Unavailable();
                 if (AccessControlMiddleware.CallerOf(context).Role != Role.Owner) return Problem(403, "Only the owner can regenerate the admin token.");
-                var token = access.Accounts.RegenerateAdminToken();
+                var token = "";
+                var asked = AccessControlMiddleware.CallerOf(context);
+                if (OwnerOnly(access, asked, access.Accounts.EpochOf(asked.KeyId), () => token = access.Accounts.RegenerateAdminToken()) is { } gone) return gone;
                 access.RegisterSecret?.Invoke(token);
                 access.Log.Record("admin-token-regenerated", AccessControlMiddleware.CallerOf(context).Name, AccessControlMiddleware.Address(context));
                 return Results.Json(new JsonObject { ["admin_token"] = token }, json.JsonObject);
@@ -288,10 +301,13 @@ internal static partial class AccountsV1Endpoints
                 if (services.Access is not { } access) return Unavailable();
                 var caller = AccessControlMiddleware.CallerOf(context);
                 if (caller.Role != Role.Owner) return Problem(403, "Only the owner manages accounts.");
+                // 0.6.1 (audit s40): a body can be sent slowly; the owner role is checked again when the account is made.
+                var epoch = access.Accounts.EpochOf(caller.KeyId);
                 var body = await Body(context).ConfigureAwait(false);
                 try
                 {
-                    var account = access.Accounts.CreateUser(Text(body["username"]), Text(body["password"]), Roles.Parse(Text(body["role"])));
+                    Account account = null!;
+                    if (OwnerOnly(access, caller, epoch, () => account = access.Accounts.CreateUser(Text(body["username"]), Text(body["password"]), Roles.Parse(Text(body["role"])))) is { } gone) return gone;
                     access.Log.Record("user-created", caller.Name, AccessControlMiddleware.Address(context), account.Name + " (" + Roles.Name(account.Role) + ")");
                     return Results.Json(AccountJson(account).AsObject(), json.JsonObject, statusCode: 201);
                 }
@@ -311,8 +327,9 @@ internal static partial class AccountsV1Endpoints
                 var id = context.Request.RouteValues["accountId"]?.ToString() ?? "";
                 try
                 {
-                    if (!access.Accounts.DeleteUser(id)) return Problem(404, "No such account.");
-                    access.Accounts.EndSessions(id);
+                    var deleted = false;
+                    if (OwnerOnly(access, caller, access.Accounts.EpochOf(caller.KeyId), () => { deleted = access.Accounts.DeleteUser(id); if (deleted) access.Accounts.EndSessions(id); }) is { } gone) return gone;
+                    if (!deleted) return Problem(404, "No such account.");
                 }
                 catch (AccountException error) { return Problem(409, error.Message); }
                 access.Log.Record("user-deleted", caller.Name, AccessControlMiddleware.Address(context), id);

@@ -20,7 +20,9 @@ public sealed class SecurityLog
         "owner-transfer-started", "owner-transfer-cancelled", "owner-transfer-completed", "owner-recovered",
         // 0.6.1 (SET-12): the backup recovery codes
         "backup-codes-generated", "backup-codes-viewed", "backup-codes-downloaded", "backup-codes-regenerated",
-        "backup-codes-locked", "backup-codes-unlocked", "backup-codes-used"
+        "backup-codes-locked", "backup-codes-unlocked", "backup-codes-used",
+        // 0.6.1 (audit s40): NOTIFICATIONS_ENABLED, PUSH_ENABLED, quiet hours or the grouping time were changed
+        "notifications-changed"
     ];
 
     private readonly string _path;
@@ -89,7 +91,8 @@ public sealed class SecurityLog
 /// attempts cannot skip the delay) and a successful sign-in clears it. From the 5th attempt in 15 minutes for one
 /// address or one name, each further attempt waits 2, 4, 8 … up to 30 s. Only the pair (name, address) is refused
 /// outright after 20 attempts, so nobody can lock the owner out from elsewhere. Names are trimmed and compared
-/// without case. A burst (10 failures within 5 minutes across all callers) is reported once per window.
+/// without case, by the same rule as the account lookup (see <see cref="NameKey"/>). 0.6.1 (audit s40): wrong two-factor
+/// codes have their own bound per account, over all addresses, in <see cref="AccountStore"/> (WrongCodeLimit). A burst (10 failures within 5 minutes across all callers) is reported once per window.
 /// Behind a reverse proxy that is not in AUTH_TRUSTED_PROXIES every caller shares the proxy's address; the refusal
 /// stays (it is the brute-force limit), and the sign-in code tells the admins to set AUTH_TRUSTED_PROXIES.
 /// 0.6.0: the table is bounded. It is at capacity for a new (name, address) pair when its address has already tried
@@ -133,7 +136,22 @@ public sealed class LoginThrottle(Func<DateTimeOffset>? clock = null)
     private DateTimeOffset _burstReported = DateTimeOffset.MinValue;
     private readonly object _gate = new();
 
-    public static string NameKey(string? name) => (name ?? "").Trim().ToLowerInvariant();
+    /// <summary>
+    /// 0.6.1 (audit s40): folded exactly as the account lookup compares names (<see cref="AccountStore.VerifyPassword"/>:
+    /// trimmed, ordinal without case, which compares the invariant upper-case form of each character). The lower-case
+    /// form used before kept spellings apart that the lookup takes for the same account: the micro sign and the Greek
+    /// mu, and 58 more such pairs up to U+052F (counted on .NET 10). Each such letter in a name doubled
+    /// the attempts an address had for it. With the upper-case form no two spellings of one account have two keys; the
+    /// long s shares a key with s although the lookup keeps them apart, which only makes two names share a count.
+    /// </summary>
+    public static string NameKey(string? name) => (name ?? "").Trim().ToUpperInvariant();
+
+    /// <summary>0.6.1 (audit s40): this name signed in from this address before (with the right password, and code where
+    /// the account asks for one). Wrong two-factor codes from such an address are counted on their own.</summary>
+    public bool KnownGood(string address, string name)
+    {
+        lock (_gate) return _goodAddresses.TryGetValue(NameKey(name), out var good) && good.Contains(address);
+    }
 
     /// <summary>Counts this attempt and returns the delay before checking it, or null when it is refused outright.</summary>
     public TimeSpan? Before(string address, string name)

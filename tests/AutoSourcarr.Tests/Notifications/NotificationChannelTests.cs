@@ -212,7 +212,7 @@ public static class NotificationChannelTests
             store.Delete(moved, store.Revision());
 
             var first = Wait(store.TestAsync(discord, CancellationToken.None));
-            Check.True(first.Ok && first.Message.Contains("Captain Hook", StringComparison.Ordinal), first.Message);
+            Check.True(first.Ok && !first.Message.Contains("Captain Hook", StringComparison.Ordinal) && first.Message.Contains("answers like a Discord webhook", StringComparison.Ordinal), first.Message); // 0.6.1 (audit s40): nothing the other side said is quoted
             Check.Equal("GET", seen.Single().Method); // reading the webhook posts nothing
             var second = Wait(store.TestAsync(webhook, CancellationToken.None));
             Check.True(second.Ok && second.Message.Contains("signed", StringComparison.Ordinal), second.Message);

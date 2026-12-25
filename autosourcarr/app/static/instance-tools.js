@@ -263,7 +263,7 @@
     }
     if(own!==generation)return;
     facts.innerHTML=line('Secrets in new backups',included?'Included, encrypted. One recovery code opens them.':'Left out (this instance has no recovery codes)')
-      +(state?line('Recovery codes',state.exists?'8 codes, made '+when(state.created_at)+(state.locked?' · locked':'')+(state.rewrap_pending?' · saved backups are still being updated for these codes':''):'None yet')
+      +(state?line('Recovery codes',state.exists?'8 codes, made '+when(state.created_at)+(state.locked?' · locked':'')+(state.rewrap_pending?' · saved backups are still being updated for these codes':'')+(state.regenerate_advised?' · one of them was used to recover the owner sign-in: regenerate them, whoever holds a code can do that again':''):'None yet')
         +(state.exists?line('Saved backups',Number(state.backups?.with_these_codes||0)+' open with these codes · '+Number(state.backups?.with_older_codes||0)+' need older codes · '+Number(state.backups?.without_secrets||0)+' without secrets'):''):'');
     if(!state){form.innerHTML='<p class="muted">'+esc(reason)+'</p>';return;}
     const secondField=state.two_factor?'<label>Code from your authenticator app<input id="riRecoveryCode" inputmode="numeric" autocomplete="one-time-code" maxlength="16"/></label>':'';
@@ -298,7 +298,7 @@
       actions.append(action('Download as a text file',()=>v1().viewRecoveryCodes(fresh({download:true})),{after:result=>{saveText(result.file_name||'autosourcarr-recovery-codes.txt',result.text);status('Downloaded. Move the file off this computer if it is the server.');}}));
     }
     actions.append(action('Regenerate the codes',()=>{
-      if(!confirm('Make 8 new recovery codes? The old codes stop working for new backups and for the backups kept here. Copies you downloaded earlier still need the old codes.'))return null;
+      if(!confirm('Make 8 new recovery codes? The old codes stop working for new backups and for the backups kept here. Copies you downloaded earlier still need the old codes. What those backups carried (passwords, authenticator secrets, tokens, connection secrets) stays valid and is not replaced by this.'))return null;
       return v1().regenerateBackupRecoveryCodes(fresh({confirm:true}));
     },{danger:true,after:async result=>{if(!result){status('Nothing was changed.');return;}await refreshBackups();showRecoveryCodes(result,'Your 8 new recovery codes');status(result.message||'New recovery codes made.');}}));
     actions.append(action('Lock the codes',()=>v1().lockRecoveryCodes(fresh()),{after:async()=>{showRecoveryCodes(null);await refreshBackups();status('Locked. The codes cannot be viewed, downloaded or regenerated until you unlock them; backups still carry the secrets.');}}));
@@ -356,7 +356,8 @@
     renderRestoreSecrets(result);
     byId('riRestoreApply').append(action('Restore at the next start',()=>{
       if(byId('riRestoreConfirmation').value!=='RESTORE THIS INSTANCE')throw Error('Type RESTORE THIS INSTANCE to confirm.');
-      return instanceId().then(before=>v1().applyBackupRestore({stage_id:staged.stage_id,preview_token:staged.preview_token,confirm:true}).then(result=>({...result,before})));
+      const ticked=[...document.querySelectorAll('.riRestoreDiffers:checked')].map(box=>box.value);
+      return instanceId().then(before=>v1().applyBackupRestore({stage_id:staged.stage_id,preview_token:staged.preview_token,confirm:true,...(ticked.length?{restore_settings:ticked}:{})}).then(result=>({...result,before})));
     },{danger:true,after:async result=>{status(result.message);if(result.restarting)await followRestart(result.message,result.before);return refreshBackups().catch(error=>status('The backup list could not be refreshed: '+error.message));}}));
   }
   /** 0.6.1 (SET-12): the code prompt of a restore. Without a code the restore leaves the secrets out, as before. */
@@ -365,10 +366,15 @@
     if(!secrets){root.innerHTML='';return;}
     if(!secrets.present){root.innerHTML='<p><strong>Secrets</strong>: '+esc(secrets.message||'This backup carries no secrets.')+'</p>';return;}
     if(secrets.opened){
-      const names=secrets.opened.secret_settings||[];
+      const names=secrets.opened.secret_settings||[],differs=secrets.opened.differs_from_current||[],turned=secrets.opened.accounts_changes||{};
+      // 0.6.1 (audit s40): what the restore turns back is named; a secret that differs from the current one comes back only when ticked.
+      const back=[['Removed (not in the backup)',turned.removed],['Come back (not on this instance now)',turned.come_back],['Get the backup\'s password again',turned.password_from_backup],['Two-factor sign-in is off again',turned.two_factor_off_again]]
+        .filter(row=>row[1]&&row[1].length).map(row=>'<p><strong>'+esc(row[0])+'</strong>: '+row[1].map(esc).join(', ')+'</p>').join('');
       root.innerHTML='<div class="notice"><strong>Secrets opened with a recovery code</strong><p>'+esc(secrets.opened.message)+'</p><p>'+Number(secrets.opened.accounts||0)+' accounts and '+Number(secrets.opened.keys||0)+' keys are in the backup'
-        +(secrets.opened.take_accounts?' and replace this instance\'s':'; this instance keeps its own')+'. '+names.length+' secret settings are restored'+(names.length?': '+names.map(esc).join(', '):'')+'.'
-        +(secrets.opened.recovery_codes_taken?' This instance has no recovery codes yet, so it takes over the codes of the backup.':'')+'</p></div>';
+        +(secrets.opened.take_accounts?' and replace this instance\'s':'; this instance keeps its own')+'. '+names.length+' secret settings are in the backup'+(names.length?': '+names.map(esc).join(', '):'')+'.'
+        +(secrets.opened.recovery_codes_taken?' This instance has no recovery codes yet, so it takes over the codes of the backup.':'')+'</p>'+back
+        +(differs.length?'<p><strong>These differ from the current ones and stay as they are now unless you tick them</strong> (a token or password you replaced since the backup would come back):</p>'
+          +differs.map(name=>'<label class="checkLabel"><input type="checkbox" class="riRestoreDiffers" value="'+esc(name)+'"/> Bring back '+esc(name)+'</label>').join(''):'')+'</div>';
       return;
     }
     root.innerHTML='<div class="notice"><strong>This backup carries secrets</strong><p>'+esc(secrets.message)+'</p>'

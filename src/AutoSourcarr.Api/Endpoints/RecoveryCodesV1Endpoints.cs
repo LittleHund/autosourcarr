@@ -26,6 +26,14 @@ internal static class RecoveryCodesV1Endpoints
     /// <summary>Security-log kinds of these actions (the fallback is used until SecurityLog.Kinds lists them).</summary>
     internal const string LogPrefix = "backup-codes-", FallbackKind = "recovery-codes-regenerated";
     private const string ThrottleName = "(backup recovery code)";
+    /// <summary>0.6.1 (audit s40): what a backup made with older codes carried and new codes do not replace, by name.</summary>
+    internal static readonly string[] CarriedSecrets =
+        ["account passwords (as hashes)", "authenticator secrets of accounts with two-factor sign-in", "API keys (as fingerprints)", "ADMIN_TOKEN", "the reader token", "other secret settings", "connection secrets"];
+    internal const string CarriedStaysValid = "New codes do not change what a backup made with the old codes carried: the passwords (as hashes) and authenticator secrets of every account, "
+        + "ADMIN_TOKEN, the reader token, the other secret settings and the connection secrets were in those backups and stay valid. If somebody else may hold an old code and a backup file: "
+        + "every account changes its password and sets two-factor sign-in up again (off, then on), and you replace ADMIN_TOKEN, the reader token and the connection secrets.";
+    /// <summary>0.6.1 (audit s40): the answer when the caller stopped being the owner (or their sign-in changed) while the request was waiting.</summary>
+    internal const string NoLongerOwner = "You are no longer the owner, or your sign-in changed while this request was waiting. Nothing was done. Sign in again.";
 
     internal static void Map(RouteGroupBuilder group, ApiV1Services services, ApiJsonContext json, BackupV1Services? backups)
     {
@@ -75,7 +83,7 @@ internal static class RecoveryCodesV1Endpoints
             // The code is spent only together with the right password; a recovery code of the account does not count here.
             if (right && account.TwoFactor)
             {
-                try { right = access.Accounts.VerifySecondFactor(account.Id, BodyText(body, "code"), allowRecoveryCode: false) == SecondFactor.Code; }
+                try { right = access.Accounts.VerifySecondFactor(account.Id, BodyText(body, "code"), allowRecoveryCode: false, access.Throttle.KnownGood(address, account.Name)) == SecondFactor.Code; }
                 catch (AccountException error) { return (Problem(409, error.Message), null); }
             }
             if (!right)
@@ -95,6 +103,15 @@ internal static class RecoveryCodesV1Endpoints
             catch (BackupRefusedException error) { return Problem(error.Status, error.Message); }
             catch (ApiProblem error) { return Problem(error.StatusCode, error.Message); }
         }
+
+        // 0.6.1 (audit s40): "the caller is the owner" was decided before the body was read and before the fresh check
+        // waited in the sign-in slow-down (up to 30 s). A request that was waiting while ownership was handed over woke
+        // up as the old owner and was answered the new owner's codes. Every action therefore runs through here: the
+        // owner role and the session epoch of the account the request came with are checked again immediately before
+        // the action, under the lock a handover, owner recovery and the owner reset take (AccountStore.AsOwner), so the
+        // action runs completely before one of them or not at all. Null when it ran; otherwise the refusal.
+        async Task<IResult?> AsOwner(Account account, Action action) =>
+            await Task.Run(() => services.Access!.Accounts.AsOwner(account.Id, account.SessionEpoch, action)).ConfigureAwait(false) ? null : Problem(403, NoLongerOwner);
 
         JsonObject Status(HttpContext context, Account account)
         {
@@ -145,7 +162,8 @@ internal static class RecoveryCodesV1Endpoints
                 if (Owner(context, out var account) is { } refused) return refused;
                 var body = await Body(context).ConfigureAwait(false);
                 if ((await Fresh(context, account!, body, "backup recovery codes: generate").ConfigureAwait(false)).Refused is { } wrong) return wrong;
-                var list = await Task.Run(backups!.Store.Codes.Generate).ConfigureAwait(false);
+                IReadOnlyList<string> list = [];
+                if (await AsOwner(account!, () => list = backups!.Store.Codes.Generate()).ConfigureAwait(false) is { } gone) return gone;
                 Record(context, "generated", "8 backup recovery codes were made; backups carry the secrets from now on");
                 services.Events?.Publish("backups", new JsonObject { ["change"] = "recovery-codes" });
                 return Answer(Shown(list, Status(context, account!)));
@@ -165,7 +183,8 @@ internal static class RecoveryCodesV1Endpoints
                 if (Owner(context, out var account) is { } refused) return refused;
                 var body = await Body(context).ConfigureAwait(false);
                 if ((await Fresh(context, account!, body, "backup recovery codes: view").ConfigureAwait(false)).Refused is { } wrong) return wrong;
-                var list = backups!.Store.Codes.View();
+                IReadOnlyList<string> list = [];
+                if (await AsOwner(account!, () => list = backups!.Store.Codes.View()).ConfigureAwait(false) is { } gone) return gone;
                 var download = BodyFlag(body, "download");
                 Record(context, download ? "downloaded" : "viewed", download ? "the backup recovery codes were downloaded as a text file" : "the backup recovery codes were shown");
                 return Answer(Shown(list, Status(context, account!)));
@@ -188,15 +207,21 @@ internal static class RecoveryCodesV1Endpoints
                 if ((await Fresh(context, account!, body, "backup recovery codes: regenerate").ConfigureAwait(false)).Refused is { } wrong) return wrong;
                 var store = backups!.Store;
                 // New codes wrap the kept backups again at once (only their key slots); a busy store finishes it after its backup.
-                var list = await Task.Run(store.Codes.RegenerateCodes).ConfigureAwait(false);
+                IReadOnlyList<string> list = [];
+                (string AdminToken, string? Session) rotated = ("", null);
+                var bySession = AccessControlMiddleware.CallerOf(context).Via == "session";
+                if (await AsOwner(account!, () =>
+                {
+                    list = store.Codes.RegenerateCodes();
+                    rotated = services.Access!.Accounts.RotateInstanceSecrets(account!.Id, account.SessionEpoch, bySession);
+                }).ConfigureAwait(false) is { } gone) return gone;
                 // 0.6.1 (audit p5b): new codes are for the moment somebody else may hold the old ones, and with them what an
                 // earlier backup carried. The key that signs sessions is replaced too, so every session ends, everybody's;
                 // the owner who did this keeps theirs (a new one, signed with the new key).
                 // The automatic admin token goes with it, in the same write. The owner's new session is bound to the account
                 // state their password was just checked under.
-                var rotated = services.Access!.Accounts.RotateInstanceSecrets(account!.Id, account.SessionEpoch, AccessControlMiddleware.CallerOf(context).Via == "session");
-                services.Access.RegisterSecret?.Invoke(rotated.AdminToken);
-                services.Access.Log.Record("admin-token-regenerated", account.Name, AccessControlMiddleware.Address(context), "replaced with the new backup recovery codes");
+                services.Access!.RegisterSecret?.Invoke(rotated.AdminToken);
+                services.Access.Log.Record("admin-token-regenerated", account!.Name, AccessControlMiddleware.Address(context), "replaced with the new backup recovery codes");
                 if (rotated.Session is { } renewed) AccessControlMiddleware.IssueCookie(context, renewed);
                 var status = Status(context, account!);
                 var waiting = status["backups"]!["with_older_codes"]!.GetValue<int>();
@@ -206,12 +231,16 @@ internal static class RecoveryCodesV1Endpoints
                 var answer = Shown(list, status);
                 answer["message"] = "New codes were made. The backups kept by AutoSourcarr open with the new codes" + (waiting > 0 ? " (" + waiting.ToString(CultureInfo.InvariantCulture) + " are finished after the running backup)" : "")
                     + ". Copies you downloaded earlier still need the old codes: keep those with the old copies, or download the backups again."
-                    + " Everyone else was signed out and signs in again.";
+                    + " Everyone else was signed out and signs in again."
+                    // 0.6.1 (audit s40): new codes are for "somebody may hold an old code and a backup". What that backup carried is not replaced by this.
+                    + " " + CarriedStaysValid;
+                answer["still_valid"] = new JsonArray(CarriedSecrets.Select(name => (JsonNode?)name).ToArray());
+                services.Access.Burst?.Invoke("New backup recovery codes were made by " + account.Name + " (from " + AccessControlMiddleware.Address(context) + "). Everyone was signed out and the automatic admin token was replaced. " + CarriedStaysValid);
                 return Answer(answer);
             })))
             .Accepts<JsonObject>("application/json")
             .WithName("regenerateBackupRecoveryCodes")
-            .WithSummary("0.6.1, owner only: replace the 8 backup recovery codes (body {password, code?, confirm: true}). The backups kept by AutoSourcarr are wrapped for the new codes (only their key slots are rewritten; an interrupted pass is finished later); copies downloaded earlier still need the old codes. 409 while locked.")
+            .WithSummary("0.6.1, owner only: replace the 8 backup recovery codes (body {password, code?, confirm: true}). The backups kept by AutoSourcarr are wrapped for the new codes (only their key slots are rewritten; an interrupted pass is finished later); copies downloaded earlier still need the old codes. Everyone is signed out and the automatic admin token is replaced; still_valid names what a backup made with the old codes carried and this does not replace (passwords, authenticator secrets, tokens, connection secrets). 403 when the caller stopped being the owner while the request waited. 409 while locked.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status403Forbidden)
@@ -224,7 +253,7 @@ internal static class RecoveryCodesV1Endpoints
                 var body = await Body(context).ConfigureAwait(false);
                 var fresh = await Fresh(context, account!, body, "backup recovery codes: lock").ConfigureAwait(false);
                 if (fresh.Refused is { } wrong) return wrong;
-                backups!.Store.Codes.Lock(fresh.Password);
+                if (await AsOwner(account!, () => backups!.Store.Codes.Lock(fresh.Password)).ConfigureAwait(false) is { } gone) return gone;
                 Record(context, "locked", "the backup recovery codes were locked: no view, download or regenerate until the owner unlocks them; backups are still made");
                 services.Events?.Publish("backups", new JsonObject { ["change"] = "recovery-codes" });
                 return Answer(Status(context, account!));
@@ -244,7 +273,8 @@ internal static class RecoveryCodesV1Endpoints
                 var body = await Body(context).ConfigureAwait(false);
                 var fresh = await Fresh(context, account!, body, "backup recovery codes: unlock").ConfigureAwait(false);
                 if (fresh.Refused is { } wrong) return wrong;
-                var shown = backups!.Store.Codes.Unlock(fresh.Password);
+                var shown = false;
+                if (await AsOwner(account!, () => shown = backups!.Store.Codes.Unlock(fresh.Password)).ConfigureAwait(false) is { } gone) return gone;
                 Record(context, "unlocked", shown ? "the backup recovery codes were unlocked" : "the backup recovery codes were unlocked; they can no longer be shown (the owner's password changed while they were locked)");
                 services.Events?.Publish("backups", new JsonObject { ["change"] = "recovery-codes" });
                 var status = Status(context, account!);
@@ -276,7 +306,9 @@ internal static class RecoveryCodesV1Endpoints
                 if (wait is null) return Problem(429, "Too many attempts; wait 15 minutes.");
                 if (wait > TimeSpan.Zero) await Task.Delay(wait.Value, context.RequestAborted).ConfigureAwait(false);
                 JsonObject opened;
-                try { opened = await Task.Run(() => backups!.Store.UnlockSecrets(stage, token, BodyText(body, "recovery_code"), take)).ConfigureAwait(false); }
+                // 0.6.1 (audit s40): decided again by the store after the wait and the slow code check, under its lock, immediately
+                // before the opened secrets are kept: the caller is still the owner, with the sign-in the request came with.
+                try { opened = await Task.Run(() => backups!.Store.UnlockSecrets(stage, token, BodyText(body, "recovery_code"), take, () => access.Accounts.StillOwner(account!.Id, account.SessionEpoch))).ConfigureAwait(false); }
                 catch (BackupRefusedException error) when (error.Status is 400 or 429)
                 {
                     access.Log.Record("login-failed", account!.Name, address, "wrong backup recovery code for a restore");
@@ -289,7 +321,7 @@ internal static class RecoveryCodesV1Endpoints
             })))
             .Accepts<JsonObject>("application/json")
             .WithName("unlockBackupRestoreSecrets")
-            .WithSummary("0.6.1, owner only: open the secrets part of a previewed backup with one recovery code (body {stage_id, preview_token, recovery_code, take_accounts?, password?, code?}). The restore then also brings back the secret settings; with take_accounts (needs the owner's password again) the backup's accounts and keys replace this instance's. A wrong code changes nothing (400); after 5 the preview must be opened again (429). Without this call a restore leaves the secrets out, as before.")
+            .WithSummary("0.6.1, owner only: open the secrets part of a previewed backup with one recovery code (body {stage_id, preview_token, recovery_code, take_accounts?, password?, code?}). The restore then also brings back the secret settings; with take_accounts (needs the owner's password again) the backup's accounts and keys replace this instance's, with the passwords and two-factor state of the backup's date (accounts_changes names the accounts this turns back). differs_from_current names the secrets of the backup that differ from the current ones (never a value): they stay as they are unless POST /backups/restore/apply names them in restore_settings. The opened secrets wait 30 minutes for the apply and are dropped when the owner or the owner's sign-in changes. A wrong code changes nothing (400); after 5 the preview must be opened again (429). Without this call a restore leaves the secrets out, as before.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status403Forbidden)

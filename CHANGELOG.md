@@ -46,6 +46,11 @@
 - **Identity headers only through your proxy.** Headers such as `Remote-User` now count only when the request
   comes through your trusted proxy, also for per-user things such as your theme: the admin token and API keys can
   no longer act in another user's profile. Push on a device needs a signed-in account, not the admin token or a key.
+- **Safer restores and sign-in.** A restore that brings back accounts or secrets belongs to the owner who opened
+  it: it is cancelled when ownership changes or the owner sign-in is recovered or reset, and a password, token or
+  key you replaced since the backup only comes back if you tick it. Wrong two-factor codes are limited per account
+  across all addresses. Webhook addresses are stored as secrets. You get an urgent notification when the owner
+  sign-in is recovered, ownership is handed over or new backup recovery codes are made.
 - **Current extensions open titles and chapters again.** Extensions rebuilt upstream on 22 December use new parts
   of the extension API; with 0.6.0 they listed titles but failed on details with "needs a newer AutoSourcarr". The
   source host now has those parts. It also records whether a source marks a chapter as locked or scheduled; the

@@ -157,6 +157,23 @@ public sealed class RecoveryCodes : IInstanceRecoveryCodes
     /// <summary>AUTH-9: ownership changed hands. New codes, unlocked (a lock was the previous owner's); the new owner reads them in Backup &amp; restore.</summary>
     public void Regenerate(string reason) => Replace(requireUnlocked: false, requireExisting: false, requireAbsent: false);
 
+    /// <summary>0.6.1 (audit s40): a code set a new owner password on the login page. Whoever holds a code can do that again,
+    /// so the status says "regenerate" until new codes are made (new codes start without the mark).</summary>
+    public void UsedForRecovery()
+    {
+        try
+        {
+            lock (_gate)
+            {
+                var state = Load();
+                if (Text(state, "set").Length == 0) return;
+                state!["used_for_recovery_at"] = Now();
+                Save(state);
+            }
+        }
+        catch (Exception error) when (error is BackupRefusedException or IOException or UnauthorizedAccessException) { _ = error; }
+    }
+
     // ---- the owner's actions (the routes check who asks and the fresh password) ----------------------------------
 
     public JsonObject Status()
@@ -173,6 +190,9 @@ public sealed class RecoveryCodes : IInstanceRecoveryCodes
                 ["viewable"] = Text(state, "codes").Length > 0 && state["locked"]?.GetValue<bool>() != true,
                 ["readable"] = SetOf(state) is not null,
                 ["rewrap_pending"] = state["previous"] is JsonArray { Count: > 0 },
+                // 0.6.1 (audit s40): set by an owner recovery with one of these codes; gone with new codes.
+                ["used_for_recovery_at"] = state["used_for_recovery_at"]?.DeepClone(),
+                ["regenerate_advised"] = state["used_for_recovery_at"] is not null,
             };
         }
     }

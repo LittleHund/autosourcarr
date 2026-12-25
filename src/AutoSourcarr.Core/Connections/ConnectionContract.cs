@@ -8,7 +8,11 @@ public enum ConnectionFieldKind { Text, Url, Secret, Integer, Boolean }
 /// <summary>One setting of a connection type (shown in the Connections menu, CON-1).</summary>
 /// <param name="Destination">0.6.1: this field decides where the saved secrets are sent although it is not a Url (a mail
 /// server's host, port and security mode). Changing it drops every saved secret the request did not send again.</param>
-public sealed record ConnectionField(string Key, string Label, ConnectionFieldKind Kind, bool Required, string? Default = null, string? Help = null, bool Destination = false);
+/// <param name="Address">0.6.1 (audit s40): a Secret field whose value is an address that is itself the credential (a webhook
+/// of ntfy, Gotify or Home Assistant carries its topic, token or id in the address). It is stored, listed, exported and
+/// redacted as a secret, checked like a Url, and any change of it (scheme, host, port, path or query) drops every other
+/// saved secret the request did not send again.</param>
+public sealed record ConnectionField(string Key, string Label, ConnectionFieldKind Kind, bool Required, string? Default = null, string? Help = null, bool Destination = false, bool Address = false);
 
 /// <summary>A saved connection: its type, id, label, enabled switch and setting values (secrets already decrypted).</summary>
 public sealed record ConnectionConfig(string Id, string Type, string Label, bool Enabled, IReadOnlyDictionary<string, string> Values)

@@ -371,7 +371,8 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                     Upgrade(step + " failed at start (" + message + "); starting in safe mode.");
                     return new(AutoSourcarr.Core.Backup.UpgradeGuard.StartFailed, null, Version, null, message);
                 }
-                try { owner._restoreResult = owner._backups.ApplyAtStart(Upgrade, recoveredSwap); }
+                // 0.6.1 (audit s40): with AUTH_RESET_OWNER set, a restore whose secrets were opened before is not applied.
+                try { owner._restoreResult = owner._backups.ApplyAtStart(Upgrade, recoveredSwap, startup.Settings.AuthResetOwner); }
                 catch (Exception error) when (error is not OutOfMemoryException) { owner._upgrade = StartFailed("The restore step", error); }
                 // 0.6.0: the settings of this process were loaded before the restore replaced config.json. The image restarts
                 // (exit 75, like the setup restart) so everything runs on the restored settings, not only the Settings page.
@@ -1040,6 +1041,8 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         else if (!accounts.ResetApplied && accounts.ResetOwnerLogin() is { } code)
         {
             log.Record("owner-reset", "server", "", "AUTH_RESET_OWNER: the owner's password, two-factor sign-in and recovery codes were cleared.");
+            // 0.6.1 (audit s40): secrets somebody opened for a restore before the reset do not wait for the new owner sign-in.
+            owner.CancelOwnerRestores("the owner sign-in was reset on the server (AUTH_RESET_OWNER)");
             Console.WriteLine("AutoSourcarr: owner sign-in reset by AUTH_RESET_OWNER. Open the login page and enter setup code " + code
                 + " with a new password, then remove AUTH_RESET_OWNER.");
         }
@@ -1071,6 +1074,11 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                 }
             }
         }
+        // 0.6.1 (audit s40): an owner handover, an owner recovery and the owner reset cancel a restore whose secrets were
+        // opened (it could put the previous accounts back at the next start); and what the admins must hear at once
+        // (wrong two-factor codes with a right password) goes where the failed sign-in burst goes: an urgent notification.
+        accounts.OwnerChanged = owner.CancelOwnerRestores;
+        accounts.Alert = message => owner.Errors.Record("Security", message, "failed-login-burst", severity: "warning");
         return new AutoSourcarr.Api.Security.AccessControlServices
         {
             Accounts = accounts, Log = log, Settings = () => owner.Settings,

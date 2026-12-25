@@ -110,4 +110,7 @@ public interface IInstanceRecoveryCodes
     bool Verify(string code);
     /// <summary>The codes are replaced after ownership changed hands (AUTH-9); the new owner reads the new ones where SET-12 shows them.</summary>
     void Regenerate(string reason);
+    /// <summary>0.6.1 (audit s40): a code was used to recover the owner sign-in. The codes are not spent by that, so the
+    /// owner is told to replace them until they do.</summary>
+    void UsedForRecovery() { }
 }

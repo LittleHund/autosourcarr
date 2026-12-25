@@ -276,7 +276,7 @@
        */
       allowSourceRecordMatch(entryId, sourceId, sourceMangaId, options) { return call('DELETE', `/api/v1/entries/${encodeURIComponent(entryId)}/separate-source/${encodeURIComponent(sourceId)}/${encodeURIComponent(sourceMangaId)}`, undefined, options); },
       /**
-       * Arm a previewed restore for the next start (body {stage_id, preview_token, confirm: true}). It is applied before any database opens: a pre-restore backup, then both databases and the settings are swapped with a journal (this instance's secrets kept, unless the owner opened the backup's secrets with a recovery code first); a crash or failed check undoes it. Until the restart changes are refused; the integrated image restarts itself.
+       * Arm a previewed restore for the next start (body {stage_id, preview_token, confirm: true, restore_settings?}). 0.6.1: after the owner opened the backup's secrets, restore_settings lists the names from differs_from_current that are to be brought back; every other secret that differs from the current one stays as it is. Such a restore is armed only by the owner who opened the secrets, within 30 minutes, and is cancelled by an owner handover, an owner recovery or AUTH_RESET_OWNER. It is applied before any database opens: a pre-restore backup, then both databases and the settings are swapped with a journal (this instance's secrets kept, unless the owner opened the backup's secrets with a recovery code first); a crash or failed check undoes it. Until the restart changes are refused; the integrated image restarts itself.
        * POST /api/v1/backups/restore/apply
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1650,7 +1650,7 @@
        */
       login(body, options) { return call('POST', '/api/v1/auth/login', body, options); },
       /**
-       * 0.6.1: the second sign-in step of an account with two-factor sign-in. Send the challenge the login answer gave and the code from the authenticator app (or a recovery code); the session starts only here. 401: wrong code. 410: the challenge is over (5 minutes, 5 codes tried, or the account's password or two-factor sign-in changed since the password step); sign in with the password again.
+       * 0.6.1: the second sign-in step of an account with two-factor sign-in. Send the challenge the login answer gave and the code from the authenticator app (or a recovery code); the session starts only here. 401: wrong code. 429: too many wrong codes for this account from all addresses together (10 in 15 minutes); codes from the app are paused, a recovery code still signs in. 410: the challenge is over (5 minutes, 5 codes tried, or the account's password or two-factor sign-in changed since the password step); sign in with the password again.
        * POST /api/v1/auth/login/two-factor
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1896,7 +1896,7 @@
        */
       reconstructSourceRaw(package_, body, options) { return call('POST', `/api/v1/source-maintenance/raws/${encodeURIComponent(package_)}/unavailable`, body, options); },
       /**
-       * 0.6.1: a backup recovery code of this instance (recovery_code) sets a new owner password and switches the owner's two-factor sign-in off; the owner then signs in on the login page. Answers 409 while the instance has no backup recovery codes (use AUTH_RESET_OWNER then) and with external sign-in.
+       * 0.6.1: a backup recovery code of this instance (recovery_code) sets a new owner password and switches the owner's two-factor sign-in off; the owner then signs in on the login page. The answer names what the recovery does not end (still_valid: API keys, other admin accounts, the 8 backup recovery codes, a configured ADMIN_TOKEN) and next_steps; the admins get an urgent notification. Answers 409 while the instance has no backup recovery codes (use AUTH_RESET_OWNER then) and with external sign-in.
        * POST /api/v1/auth/owner-recovery
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1965,7 +1965,7 @@
        */
       regenerateAdminToken(options) { return call('POST', '/api/v1/keys/admin-token/regenerate', undefined, options); },
       /**
-       * 0.6.1, owner only: replace the 8 backup recovery codes (body {password, code?, confirm: true}). The backups kept by AutoSourcarr are wrapped for the new codes (only their key slots are rewritten; an interrupted pass is finished later); copies downloaded earlier still need the old codes. 409 while locked.
+       * 0.6.1, owner only: replace the 8 backup recovery codes (body {password, code?, confirm: true}). The backups kept by AutoSourcarr are wrapped for the new codes (only their key slots are rewritten; an interrupted pass is finished later); copies downloaded earlier still need the old codes. Everyone is signed out and the automatic admin token is replaced; still_valid names what a backup made with the old codes carried and this does not replace (passwords, authenticator secrets, tokens, connection secrets). 403 when the caller stopped being the owner while the request waited. 409 while locked.
        * POST /api/v1/recovery-codes/regenerate
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -2589,7 +2589,7 @@
        */
       undoReviewWorkbench(identifier, options) { return call('POST', `/api/v1/review-workbench/${encodeURIComponent(identifier)}/undo`, undefined, options); },
       /**
-       * 0.6.1, owner only: open the secrets part of a previewed backup with one recovery code (body {stage_id, preview_token, recovery_code, take_accounts?, password?, code?}). The restore then also brings back the secret settings; with take_accounts (needs the owner's password again) the backup's accounts and keys replace this instance's. A wrong code changes nothing (400); after 5 the preview must be opened again (429). Without this call a restore leaves the secrets out, as before.
+       * 0.6.1, owner only: open the secrets part of a previewed backup with one recovery code (body {stage_id, preview_token, recovery_code, take_accounts?, password?, code?}). The restore then also brings back the secret settings; with take_accounts (needs the owner's password again) the backup's accounts and keys replace this instance's, with the passwords and two-factor state of the backup's date (accounts_changes names the accounts this turns back). differs_from_current names the secrets of the backup that differ from the current ones (never a value): they stay as they are unless POST /backups/restore/apply names them in restore_settings. The opened secrets wait 30 minutes for the apply and are dropped when the owner or the owner's sign-in changes. A wrong code changes nothing (400); after 5 the preview must be opened again (429). Without this call a restore leaves the secrets out, as before.
        * POST /api/v1/recovery-codes/restore-unlock
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
