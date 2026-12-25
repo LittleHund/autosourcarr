@@ -1,4 +1,4 @@
-## 0.6.2 - YYYY-MM-DD
+## 0.6.2 - 2026-12-26
 
 0.6.2 makes the navigation and the themes calmer and adds guests: people you invite can look at the catalogue, ask
 for titles and report mistakes, and you decide.
