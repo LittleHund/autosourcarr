@@ -1,3 +1,7 @@
+## 0.6.2 - YYYY-MM-DD
+
+0.6.2 is in development.
+
 ## 0.6.1 - 2026-12-25
 
 0.6.1 makes current extensions work again, adds two-factor sign-in, notifications, scheduled backups, backups that

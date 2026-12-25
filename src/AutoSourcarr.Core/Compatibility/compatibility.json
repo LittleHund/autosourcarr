@@ -1,7 +1,7 @@
 {
   "list": "autosourcarr-compatibility",
   "list_version": 1,
-  "app_version": "0.6.1",
+  "app_version": "0.6.2",
   "share_format": {
     "version": 2,
     "min_reader_version": 2,
@@ -19,7 +19,7 @@
     "readers": [
       { "version": 2, "app_version": "0.4.0", "note": "0.4.x encrypted instance snapshot (ASCBK2); restore only with the same 0.4.x version." },
       { "version": 3, "app_version": "0.5.0", "note": "Zip with manifest (versions, compatibility, sha256 contents), settings without secrets, profiles, both databases, catalogue share export; optional ASCBK3 passphrase." },
-      { "version": 4, "app_version": "0.6.1", "note": "Format 3 followed by an encrypted secrets part (accounts, keys, secret settings; AES-256-GCM, opened by any one of the instance's 8 recovery codes). Written only when the instance has recovery codes; without them a backup is still format 3. Readers up to 0.6.0 refuse format 4." }
+      { "version": 4, "app_version": "0.6.2", "note": "Format 3 followed by an encrypted secrets part (accounts, keys, secret settings; AES-256-GCM, opened by any one of the instance's 8 recovery codes). Written only when the instance has recovery codes; without them a backup is still format 3. Readers up to 0.6.0 refuse format 4." }
     ]
   },
   "profile_format": {
@@ -27,7 +27,7 @@
     "readers": [
       { "version": 1, "app_version": "0.4.0", "note": "matching_presets rule {enabled, checks}." },
       { "version": 2, "app_version": "0.5.0", "note": "Rule plus simple/advanced profile settings (phase 8); the rule stays readable by 0.4.5." },
-      { "version": 3, "app_version": "0.6.1", "note": "Shareable matching profile file (format autosourcarr-match-profile): header, saved profiles and per-source / per-group rules by portable source id or group name; versions 1 and 2 are upgraded on import." }
+      { "version": 3, "app_version": "0.6.2", "note": "Shareable matching profile file (format autosourcarr-match-profile): header, saved profiles and per-source / per-group rules by portable source id or group name; versions 1 and 2 are upgraded on import." }
     ]
   }
 }
