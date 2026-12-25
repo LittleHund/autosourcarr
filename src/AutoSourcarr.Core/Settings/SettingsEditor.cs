@@ -353,6 +353,9 @@ public sealed partial class SettingsEditor
                 // 0.6.2: the same for the guest device expiry.
                 if (Accounts.GuestOptions.IdleDaysProblem(key, number) is { } idle)
                     throw new SettingsValidationException(idle);
+                // 0.6.2: and for the guests' daily report limit.
+                if (Guests.Reports.GuestReports.DailyLimitProblem(key, number) is { } reports)
+                    throw new SettingsValidationException(reports);
                 return field.Type == "integer"
                     ? ((long)number).ToString(CultureInfo.InvariantCulture)
                     : number.ToString("R", CultureInfo.InvariantCulture);

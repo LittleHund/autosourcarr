@@ -257,6 +257,7 @@ AutoSourcarr can tell you when something needs you, without you opening the app 
 | A source needs attention (paused after real failures; a local timeout or a locked chapter never counts) | `source-attention` | no |
 | An extension needs a newer AutoSourcarr | `extension-incompatible` | no |
 | A repair proposal is waiting | `repair-proposal` | no |
+| A guest reported something as incorrect (once per reported chapter or entry, not per guest) | `guest-report` | no |
 
 How messages are sent:
 
@@ -366,7 +367,34 @@ reader key for Mihon by themselves; make one for them under **Keys** if you want
 - Guest invites and guest devices are never part of a backup. After a restore that takes the accounts from the
   backup, make new invites.
 - Not in this version: the pages made for guests (a guest sees the normal pages, of which only the reads above
-  answer), requests, reports and votes.
+  answer), requests and votes.
+
+### Reports from guests (0.6.2)
+
+A guest can mark one chapter, or a whole entry, as incorrect and add a short note. A report changes nothing by
+itself. It waits until an admin looks at it.
+
+| Step | What happens |
+| --- | --- |
+| A guest reports a chapter or an entry | One item is made. When more guests report the same chapter or entry, it stays one item and lists everyone who reported it. The same guest reporting it again is counted once. |
+| Admins are told | Once per item, by the notification "A guest reported something as incorrect" (`guest-report`), for the admins who ticked it under **Settings → Notifications**. The note is never part of the message. |
+| An admin confirms | The admin chooses the fix: reject one source copy of the chapter, or split the chosen source records off the entry. This is the same action as on the entry page, made in the admin's name, with one entry in the decision log that names the report. |
+| An admin dismisses | Nothing in the library changes. The admin can say "declined" or "fixed another way" and add a reply for the guests. |
+| The guest follows it | Each guest sees their own reports and the status: pending, fixed or declined, with the admin's reply. A guest never sees who else reported something. |
+
+- A note is plain text of at most 500 characters. It comes from a guest: it is shown as text only.
+- Limits: one guest can send `GUEST_REPORTS_PER_DAY` new reports in 24 hours (default 20, 0 to 500; 0 switches guest
+  reports off) and can try at most 5 reports a minute. Every guest has their own count: an invite with all its
+  devices, a guest account, or a guest of the sign-in portal by the portal's name. The setting is under Settings →
+  Application settings → Security, or the Compose variable of the same name; a change applies within a few seconds.
+- Finished reports move to an archive, so the open list stays short. The archive keeps the newest 2,000 finished
+  reports of the last 180 days. At most 2,000 reports wait at a time.
+- When the reported chapter or entry no longer exists, the report says so and can only be dismissed.
+- Reports are stored in the catalogue database, so they are part of a backup and come back with a restore. Who sent
+  them comes back as the name shown then; the invites themselves are not in a backup, so after a restore on another
+  instance those guests no longer see their old reports.
+- A database reset and a full reset keep the reports. After a reset an open report is shown again at the entry that
+  holds its source records; when that is not clear it is shown as gone, and an admin decides.
 
 ## Diagnostics and recovery
 

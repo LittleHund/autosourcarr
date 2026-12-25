@@ -59,6 +59,12 @@ public static class AccessPolicy
     /// Only a guest (a person: device token, guest account, guest of the sign-in portal) or a caller with admin reach
     /// gets them; a reader or script key does not (<see cref="Allows(Caller, string, string)"/>).</summary>
     public const string GuestPrefix = "/api/v1/guest/";
+    /// <summary>0.6.2 (GST-5): the one write a guest has: sending a report that something is incorrect. It changes nothing in
+    /// the catalogue (an admin confirms or dismisses it), is counted against the guest's report limits, and the route
+    /// asks again inside the write whether the guest still stands (<c>AccountStore.WhileGuest</c>). Also for a guest
+    /// device token, which otherwise only reads.</summary>
+    public const string GuestReportPath = GuestPrefix + "reports";
+    private static bool GuestWrite(string method, string path) => method == "POST" && path == GuestReportPath;
     private static readonly string[] GuestReadPrefixes =
     [
         "/api/v1/sources", "/api/v1/browse/", "/api/v1/search", "/api/v1/entries/", "/api/v1/chapters/", "/api/v1/pages/",
@@ -106,7 +112,7 @@ public static class AccessPolicy
         // 0.6.1 (SET-12, AUTH-2): the backup recovery codes are the owner's alone.
         if (path == "/api/v1/recovery-codes" || path.StartsWith("/api/v1/recovery-codes/", StringComparison.Ordinal)) return AccessLevel.Owner;
         if (!path.StartsWith("/api/", StringComparison.Ordinal)) return AccessLevel.Guest;
-        if (method is "GET" or "HEAD" && (GuestRead(path) || path.StartsWith(GuestPrefix, StringComparison.Ordinal))) return AccessLevel.Guest;
+        if (method is "GET" or "HEAD" && (GuestRead(path) || path.StartsWith(GuestPrefix, StringComparison.Ordinal)) || GuestWrite(method, path)) return AccessLevel.Guest;
         return AccessLevel.Admin;
     }
 
@@ -118,7 +124,7 @@ public static class AccessPolicy
     /// <item>The guest routes (<see cref="GuestPrefix"/>) are for guests and callers with admin reach, not for reader or script keys.</item>
     /// <item>No guest starts work at the sources with a read (<see cref="GuestQueueReads"/>).</item>
     /// <item>A guest device token only reads: GET and HEAD of pages, of /api/v1/auth/me, of the guest read prefixes and of
-    /// the guest routes. Everything else under /api/ is refused, also routes that are open to guest accounts (the own
+    /// the guest routes, and the one guest write (<see cref="GuestReportPath"/>). Everything else under /api/ is refused, also routes that are open to guest accounts (the own
     /// password, two-factor sign-in, UI preferences): a device token is not a person's sign-in. Public routes (sign-out,
     /// the invite exchange) stay public.</item>
     /// </list>
@@ -130,7 +136,7 @@ public static class AccessPolicy
         if (!Allows(caller, level)) return false;
         if (level == AccessLevel.Public || caller.AdminReach) return true;
         var read = method is "GET" or "HEAD";
-        if (path.StartsWith(GuestPrefix, StringComparison.Ordinal)) return read && caller.Role == Role.Guest;
+        if (path.StartsWith(GuestPrefix, StringComparison.Ordinal)) return (read || GuestWrite(method, path)) && caller.Role == Role.Guest;
         if (caller.Role != Role.Guest) return true;
         if (path.StartsWith("/api/v1/entries/", StringComparison.Ordinal) && GuestQueueReads.Any(suffix => path.EndsWith(suffix, StringComparison.Ordinal))) return false;
         if (caller.Via != AccountStore.GuestVia) return true;

@@ -27,7 +27,9 @@ public sealed partial class CatalogueMaintenance
         + "Kept: manual matches and groups (restored), deleted-record suppression, mixed-entry reviews, import history and configuration. "
         + "Different-works reviews, separate-entry rules, manual titles, title scopes and manual aliases are re-attached to the entry that holds their records after the restore; "
         + "so are library membership and monitoring (downloaded files stay). Those whose work is not back yet stay saved and are re-attached when its records return; "
-        + "only decisions of works without any source record that are not subscribed are dropped and counted in the summary.";
+        + "only decisions of works without any source record that are not subscribed are dropped and counted in the summary. "
+        // 0.6.2 (GST-5): guest_reports is in neither reset list; an open report finds its entry again by its source records (GuestReports.Attach).
+        + "Guest reports stay: an open one is shown again at the entry that holds its source records, or as gone when that is not clear.";
 
     /// <summary>The entries the id-based kept decisions (and library membership / monitoring) name.</summary>
     private static SortedSet<long> KeptDecisionEntries(DatabaseSession c)

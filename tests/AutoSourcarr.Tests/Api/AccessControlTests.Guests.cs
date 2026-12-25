@@ -48,6 +48,7 @@ public static partial class AccessControlTests
         "^/api/v1/chapters/1$", "^/api/v1/chapters/1/pages$", "^/api/v1/pages/1/1$",
         "^/api/v1/covers/1$", "^/api/v1/source-covers/1$", "^/api/v1/source-icon/1$", "^/api/v1/source-extension-icon/1$",
         "^/api/v1/status/stats$", "^/api/v1/health$", "^/api/v1/guest/catalogue/entries$",
+        "^/api/v1/guest/mine$", // 0.6.2 (GST-8): the caller's own requests and reports
     }.Select(pattern => new Regex(pattern, RegexOptions.CultureInvariant)).ToArray();
 
     /// <summary>
@@ -62,6 +63,7 @@ public static partial class AccessControlTests
         var read = method is "GET" or "HEAD";
         if (!path.StartsWith("/api/", StringComparison.Ordinal)) return true; // pages (the policy has no stricter page level)
         if (read && GuestReads.Any(pattern => pattern.IsMatch(path))) return true;
+        if (method == "POST" && path == "/api/v1/guest/reports") return true; // 0.6.2 (GST-5): the one guest write, also for a device
         if (device) return false;
         return path == "/api/v1/auth/password" || path.StartsWith("/api/v1/auth/two-factor", StringComparison.Ordinal) || path.StartsWith("/api/v1/auth/owner-transfer", StringComparison.Ordinal)
             || path == "/api/v1/ui-preferences" && method is "GET" or "HEAD" or "PUT";

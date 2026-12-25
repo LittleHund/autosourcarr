@@ -50,7 +50,9 @@
    push services. The push keys are in `push-keys.json` in the config dataset. `PUSH_ENABLED: "false"` switches push off.
    Guests (0.6.2, optional, default off): `GUEST_ACCESS: invite` lets an admin make invite links under
    **Settings → Security → Guests** (one per person or device, as a link or QR code; read-only; no open guest button).
-   `GUEST_TOKEN_IDLE_DAYS: "30"` is how long a guest device stays valid without use. Behind Authelia the guests are the
+   `GUEST_TOKEN_IDLE_DAYS: "30"` is how long a guest device stays valid without use. `GUEST_REPORTS_PER_DAY: "20"` is
+   how many chapters or entries one guest may mark as incorrect in 24 hours (`"0"` switches guest reports off; a
+   report changes nothing until an admin confirms it). Behind Authelia the guests are the
    members of `AUTH_GUEST_GROUPS`, and invite links work only at `http://NAS:8282` with `AUTH_FALLBACK_METHOD=forms`.
    No new proxy rule; never bypass `/guest/join` or `/api/v1/guests/`.
 6. Readers: a new reader key (**Settings → Security**) comes with two cards, each a QR code plus a link to tap on

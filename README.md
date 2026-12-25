@@ -92,7 +92,9 @@ button. A guest device that is not used for `GUEST_TOKEN_IDLE_DAYS` (default 30)
 device or a whole invite at any time, and `GUEST_ACCESS=off` ends all of them at once, for good. Guests read the
 catalogue list, entries, chapter lists and covers from cached copies, so many guests do not slow the app down; they
 cannot start a refresh, change the queue or matches, or read settings. A guest never gets a reader key for Mihon by
-themselves: an admin makes one under **Keys**. Invite links belong to the login page (`AUTH_METHOD=forms`, and the
+themselves: an admin makes one under **Keys**. A guest can mark a chapter or an entry as incorrect (at most
+`GUEST_REPORTS_PER_DAY` new reports in 24 hours, default 20, 0 = off); a report changes nothing until an admin
+confirms or dismisses it ([User guide: Reports from guests](docs/USER_GUIDE.md#reports-from-guests-062)). Invite links belong to the login page (`AUTH_METHOD=forms`, and the
 login page of `AUTH_FALLBACK_METHOD=forms`); with external sign-in the portal's guests are the members of
 `AUTH_GUEST_GROUPS`, and with `basic` there are no invites. Guest invites and devices are never in a backup: after a
 restore with the accounts, make new invites.

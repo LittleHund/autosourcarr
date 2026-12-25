@@ -828,6 +828,11 @@
       "description": "How many days a guest device stays valid without being used (1 to 365, default 30). Every use starts the time again. After it the device is removed and needs a new link from its invite. A shorter value applies at once to devices that are already past it. Only the owner changes this. Applies without a restart.",
       "compose": "allowed"
     },
+    "GUEST_REPORTS_PER_DAY": {
+      "group": "Security",
+      "description": "Guest reports (new in 0.6.2): how many new reports one guest may send in 24 hours (0 to 500, default 20). A guest marks a chapter or a whole entry as incorrect; a report changes nothing until an admin confirms or dismisses it on the Reports page. Reporting something the same guest reported already does not count. 0 switches guest reports off. Besides this, one guest can try at most 5 reports a minute. Applies without a restart.",
+      "compose": "allowed"
+    },
     "AUTH_OWNER_EXTERNAL_USER": {
       "group": "Security",
       "description": "External sign-in: the provider user name that is the owner. It is bound at start, also when an owner account exists already or the name changed (the security log records it). Only this account can become owner; group mappings never can.",

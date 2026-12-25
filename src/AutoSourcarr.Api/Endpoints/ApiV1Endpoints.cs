@@ -222,6 +222,8 @@ public sealed class ApiV1Services
     public PushV1Services? Push { get; set; }
     /// <summary>0.6.2 guest access by invite and the cached guest reads (GST-1, GST-2, PERF-11); null answers 503. Settable for the same reason.</summary>
     public GuestsV1Services? Guests { get; set; }
+    /// <summary>0.6.2 guest reports and "my requests and reports" (GST-5, GST-8); null answers 503. Settable for the same reason.</summary>
+    public ReportsV1Services? Reports { get; set; }
     public JobQueue? Jobs { get; init; }
     public EventStream? Events { get; init; }
     public ErrorRegistry? Errors { get; init; }
@@ -682,6 +684,7 @@ public static class ApiV1Endpoints
         RecoveryCodesV1Endpoints.Map(group, services, json, services.Backups); // 0.6.1 (SET-12)
         PushV1Endpoints.Map(group, services, json);
         GuestsV1Endpoints.Map(group, services, json); // 0.6.2 (GST-1, GST-2, PERF-11)
+        ReportsV1Endpoints.Map(group, services, json); // 0.6.2 (GST-5, GST-8)
 
         group.MapGet("/openapi.json", (Func<HttpContext, IResult>)(context =>
                 Results.Text(OpenApiDocumentBuilder.Build(context.RequestServices.GetRequiredService<EndpointDataSource>()).ToJsonString(),

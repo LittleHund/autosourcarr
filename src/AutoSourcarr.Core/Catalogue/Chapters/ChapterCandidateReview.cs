@@ -15,10 +15,11 @@ public sealed class ChapterCandidateReview(SqliteDatabase database, object sourc
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
-    public JsonObject Reject(long candidateId, DecisionActor actor) => Change(candidateId, actor, reject: true);
+    /// <param name="evidence">0.6.2 (GST-5): what the rejection answers (a confirmed guest report); added to the reason of its one decision-log entry.</param>
+    public JsonObject Reject(long candidateId, DecisionActor actor, string? evidence = null) => Change(candidateId, actor, reject: true, evidence);
     public JsonObject Restore(long candidateId, DecisionActor actor) => Change(candidateId, actor, reject: false);
 
-    private JsonObject Change(long candidateId, DecisionActor actor, bool reject)
+    private JsonObject Change(long candidateId, DecisionActor actor, bool reject, string? evidence = null)
     {
         ArgumentNullException.ThrowIfNull(actor);
         lock (sourceWriteGate)
@@ -53,7 +54,7 @@ public sealed class ChapterCandidateReview(SqliteDatabase database, object sourc
             reconcileVisibility(candidate.Integer("entry_id"));
             decisions.Record(new DecisionEvent(reject ? "chapter.candidate.reject" : "chapter.candidate.restore", actor, [candidate.Integer("entry_id")],
                 [candidate.Text("source_id") + ":" + candidate.Integer("source_manga_id").ToString(CultureInfo.InvariantCulture)],
-                (reject ? "Rejected" : "Restored") + " source chapter " + candidate.Integer("source_chapter_id").ToString(CultureInfo.InvariantCulture) + " for chapter " + chapterId.ToString(CultureInfo.InvariantCulture),
+                (reject ? "Rejected" : "Restored") + " source chapter " + candidate.Integer("source_chapter_id").ToString(CultureInfo.InvariantCulture) + " for chapter " + chapterId.ToString(CultureInfo.InvariantCulture) + (evidence is { Length: > 0 } ? " (" + evidence + ")" : ""),
                 new JsonObject { ["candidate_id"] = candidateId, ["active"] = candidate.Flag("active") },
                 new JsonObject { ["candidate_id"] = candidateId, ["active"] = !reject }));
             return chapterDetails(chapterId);

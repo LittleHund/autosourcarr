@@ -538,6 +538,10 @@ public sealed partial record AutoSourcarrSettings
     [System.Text.Json.Serialization.JsonPropertyName("guest_token_idle_days")]
     public int GuestTokenIdleDays { get; init; } = 30;
 
+    /// <summary>0.6.2 (GST-5, GST-2): new reports one guest may send in 24 hours (0 switches guest reports off; at most 500).</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("guest_reports_per_day")]
+    public int GuestReportsPerDay { get; init; } = 20;
+
     [System.Text.Json.Serialization.JsonPropertyName("auth_owner_external_user")]
     public string AuthOwnerExternalUser { get; init; } = "";
 
@@ -740,6 +744,7 @@ public sealed partial record AutoSourcarrSettings
         new("AUTH_GUEST_GROUPS", nameof(AuthGuestGroups), SettingKind.Text, false, []),
         new("GUEST_ACCESS", nameof(GuestAccess), SettingKind.Text, false, ["off", "invite"]),
         new("GUEST_TOKEN_IDLE_DAYS", nameof(GuestTokenIdleDays), SettingKind.Integer, false, []),
+        new("GUEST_REPORTS_PER_DAY", nameof(GuestReportsPerDay), SettingKind.Integer, false, []),
         new("AUTH_OWNER_EXTERNAL_USER", nameof(AuthOwnerExternalUser), SettingKind.Text, false, []),
         new("AUTH_TRUSTED_PROXIES", nameof(AuthTrustedProxies), SettingKind.Text, false, []),
         new("AUTH_FALLBACK_METHOD", nameof(AuthFallbackMethod), SettingKind.Text, false, ["none", "forms"]),

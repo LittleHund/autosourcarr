@@ -749,6 +749,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         _static = new(Path.GetFullPath(staticRoot));
         _appRoot = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(_static.Root));
         if (_apiV1 is { } v1) { v1.Notifications = NotificationServices(); v1.Push = PushServices(); } // 0.6.1 (SET-11)
+        if (_apiV1 is { } reportsApi) reportsApi.Reports = ReportServices(); // 0.6.2 (GST-5, GST-8): guest reports
         app.Use(next => context => OwnRequestAsync(context, next));
         app.Use(next => context => NotificationSeenAsync(context, next)); // 0.6.1 (audit p11b): who still has admin reach, for notifications
         // Phase 12: in safe mode, and while a restore is armed for the next start, changes are refused.

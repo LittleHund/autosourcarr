@@ -540,6 +540,15 @@
        */
       clearTaskHistory(options) { return call('POST', '/api/v1/tasks/clear-history', undefined, options); },
       /**
+       * 0.6.2: confirm a guest report by making its fix, as the caller and through the existing operation, which writes its one decision-log entry (the reason names the report). Body {fix: "reject-chapter-source", candidate_id}: reject one source copy of the reported chapter, exactly POST /candidates/{id}/reject (for an entry report: a copy of one of the entry's chapters). Body {fix: "split-entry", records: [{source_id, source_manga_id}]}: split those source records off the reported entry into a new entry, exactly POST /entries/{id}/unmatch-duplicates. Optional reply (plain text, at most 500 characters) is shown to the guests who reported it. The report becomes fixed and moves to the archive. 409 when the report was handled already, its target is gone, or the fix does not belong to it; nothing is changed then. Same callers as the two operations.
+       * POST /api/v1/reports/{reportId}/confirm
+       * @param {string} reportId
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      confirmGuestReport(reportId, body, options) { return call('POST', `/api/v1/reports/${encodeURIComponent(reportId)}/confirm`, body, options); },
+      /**
        * 0.6.1: the admin the owner chose confirms the handover with their own password (and code, with two-factor sign-in). They become owner, the old owner becomes an admin, and every account is signed out everywhere. The automatic admin token is replaced in the same step (admin_token_regenerated; the new owner reads the new one under Keys); a token set as ADMIN_TOKEN in the configuration is not (configured_admin_token). The backup recovery codes are replaced inside the same step: when they cannot be saved the handover is refused (409) and nothing changed.
        * POST /api/v1/auth/owner-transfer/confirm
        * @param {JsonObject} body
@@ -732,6 +741,15 @@
        * @returns {Promise<JsonObject>}
        */
       dismissBackupUpdateNotice(options) { return call('POST', '/api/v1/backups/update-notice/dismiss', undefined, options); },
+      /**
+       * 0.6.2: close a guest report without changing anything in the library. Body {outcome: "declined"} (nothing is wrong; the default) or {outcome: "fixed"} (you corrected it another way), and an optional reply (plain text, at most 500 characters) that the guests who reported it can read. The report moves to the archive; the same item can be reported anew later. 409 when it was handled already. Same callers as confirming.
+       * POST /api/v1/reports/{reportId}/dismiss
+       * @param {string} reportId
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      dismissGuestReport(reportId, body, options) { return call('POST', `/api/v1/reports/${encodeURIComponent(reportId)}/dismiss`, body, options); },
       /**
        * 0.5.4: hide the update notice until a later version is published.
        * POST /api/v1/system/update/dismiss
@@ -1035,6 +1053,14 @@
        * @returns {Promise<JsonObject>}
        */
       getGalleryPolicy(sourceId, options) { return call('GET', `/api/v1/gallery-policies/${encodeURIComponent(sourceId)}`, undefined, options); },
+      /**
+       * 0.6.2: one report as in the list, with reports (every guest who sent it: identity, name, note, sent; a note is plain text from a guest, show it as text only) and, for an open report whose target exists, what a confirmation can name: records (the source records of the entry: source_id, source_manga_id, source_name, title, match_type, locked) and for a chapter report candidates (the source copies of the chapter: id, source_name, name, scanlator, active, rejected, served).
+       * GET /api/v1/reports/{reportId}
+       * @param {string} reportId
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getGuestReport(reportId, options) { return call('GET', `/api/v1/reports/${encodeURIComponent(reportId)}`, undefined, options); },
       /**
        * 0.6.2: guest access by invite. mode (off or invite: GUEST_ACCESS), idle_days (GUEST_TOKEN_IDLE_DAYS), invites_work (login-page, fallback-login-page or none: where an invite link can be used with the sign-in in force), portal_guest_groups (external sign-in: AUTH_GUEST_GROUPS), the invites (id, label, identity guest:<id>, created, created_by, link_pending, link_expires, devices) and the guest devices (id, invite_id, label, name, created, last_used, expires). Never a link code or a device token.
        * GET /api/v1/guests
@@ -1599,6 +1625,13 @@
        */
       listGuestCatalogueEntries(options) { return call('GET', '/api/v1/guest/catalogue/entries', undefined, options); },
       /**
+       * 0.6.2: what guests marked as incorrect, newest first: state=open (waiting for an admin, the default) or state=archive (finished; the newest 2,000 of the last 180 days). An item: id, kind (chapter or entry), status, target (ok, or gone when the entry or chapter no longer exists: it can only be dismissed), entry {id, title}, chapter {id, label}, reporters (how many guests; repeated reports of one item are one item), reporter_names (the first ten), created, updated, declined_before (earlier reports of the same target that were declined) and finished {at, by, outcome, reply}. open and archived are the totals. Pages of limit (default 50, at most 100) continued with cursor.
+       * GET /api/v1/reports
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      listGuestReports(options) { return call('GET', '/api/v1/reports', undefined, options); },
+      /**
        * Saved entries with their provider link and saved identity review counts. Optional query for the UI: search, offset, limit (1-50).
        * GET /api/v1/identity-review
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1635,6 +1668,13 @@
        * @returns {Promise<JsonObject>}
        */
       listMixedEntries(options) { return call('GET', '/api/v1/mixed-entries', undefined, options); },
+      /**
+       * 0.6.2, for guests: "My requests and reports". sections.reports = {items, next_cursor, has_more}: the caller's own reports, newest first, the open ones or with archived=true the finished ones. An item has type, id, kind (chapter or entry), status (pending, fixed, declined), sent, entry {id, title}, chapter {id, label}, the caller's own note, finished, outcome and the admin's reply (plain text). Never another guest's items, names or counts. limit (default 50, at most 100); to continue one section pass only=<section> and cursor=<its next_cursor>. limits says how many reports a day are allowed and how many were sent in the last 24 hours. There is no live stream for guests: read it again to see a status change.
+       * GET /api/v1/guest/mine
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      listMyGuestItems(options) { return call('GET', '/api/v1/guest/mine', undefined, options); },
       /**
        * Every reviewed tag pair (same or separate), newest first.
        * GET /api/v1/tags/reviews
@@ -2463,6 +2503,14 @@
        * @returns {Promise<JsonObject>}
        */
       searchManualGroupCandidates(groupId, body, options) { return call('POST', `/api/v1/manual-groups/${encodeURIComponent(groupId)}/candidates`, body, options); },
+      /**
+       * 0.6.2, for guests: mark a chapter or a whole entry as incorrect. Body {chapter_id} for one chapter or {entry_id} for the entry, and an optional note (plain text, at most 500 characters; it is shown to admins as text and never trusted). A report changes nothing by itself: an admin confirms or dismisses it. Reports of the same item by several guests are one item; reporting it again yourself answers 200 with already_reported_by_you. 201 when the report was added. 403 for a caller who is not a guest or whose guest access ended meanwhile, 404 for an entry or chapter that does not exist, 409 while GUEST_REPORTS_PER_DAY is 0, 429 over the limits (5 tries a minute; GUEST_REPORTS_PER_DAY new reports in 24 hours), 503 with Retry-After while the catalogue is busy.
+       * POST /api/v1/guest/reports
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      sendGuestReport(body, options) { return call('POST', '/api/v1/guest/reports', body, options); },
       /**
        * Feedback on the current installed repair (action fixed, retry or revert; installed_sha256 must match). Fixed (user-confirmed working, hard rule 6) and retry (not working) are kept per package for that jar across restarts; revert queues a rollback. Also kept in feedback.jsonl (bounded).
        * POST /api/v1/source-maintenance/jobs/{jobId}/feedback
