@@ -135,7 +135,7 @@ mounts and files, rebuild/redeploy the existing image, and refresh the browser.
 Rebuild the reader extension when the release requires it. Restarting an older
 image alone does not load changed source files.
 
-AutoSourcarr keeps its own backups under **Settings → Backup & restore**, in
+AutoSourcarr keeps its own backups under **Settings → Backup & tools → Backup & restore**, in
 `instance-backups/` of the data folder. A backup is of one of four kinds:
 
 - **Manual**: created there by you, optionally with a passphrase; up to 10, kept
@@ -158,7 +158,7 @@ data they protect: keep a copy elsewhere as well.
 
 Accounts, keys and secret settings (passwords and API keys of connections) are
 left out of a backup unless the instance has **recovery codes** (0.6.1). The
-owner makes them under **Settings → Backup & restore → Recovery codes**: 8 codes,
+owner makes them under **Settings → Backup & tools → Backup & restore → Recovery codes**: 8 codes,
 shown to the owner only. From then on every backup, of every kind, carries those
 secrets in encrypted form, and any one code opens them at a restore; without a
 code the restore leaves them out, exactly as before.

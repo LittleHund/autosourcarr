@@ -41,14 +41,16 @@ public static class Roles
 }
 
 /// <summary>Who is calling, worked out once per request (Api/Security/AccessControl).</summary>
-/// <param name="Via">How the caller proved who it is: session, basic, external, admin-token, key.</param>
+/// <param name="Via">How the caller proved who it is: session, basic, external, admin-token, key, guest (a guest device token, 0.6.2).</param>
 /// <param name="ScriptAdmin">A script key created with admin rights.</param>
 /// <param name="SessionEpoch">0.6.1 (audit p11c): for an account that signed in (session, basic), the account's session epoch as it
 /// was when this request was authenticated. What is tied to the sign-in (a push device) stores this value, not one read later.</param>
 /// <param name="Proof">0.6.1 (audit s42): for the admin token, which token matched when this request was authenticated, as
 /// <c>AccountStore.TokenProof</c> gives it (a keyed hash with a key this process made; never the token). A gated write
 /// compares it with the tokens in force under the account lock, so a token replaced meanwhile no longer writes.</param>
-public sealed record Caller(Role Role, string Name, string Via, string? KeyId = null, bool ScriptAdmin = false, long? SessionEpoch = null, string? Proof = null)
+/// <param name="DeviceId">0.6.2 (GST-2): for a guest device token (<c>Via</c> "guest"), the device the token belongs to. <c>KeyId</c> is
+/// then the invite, which is the guest's identity (<c>guest:&lt;invite id&gt;</c>), and <c>Name</c> the invite's label.</param>
+public sealed record Caller(Role Role, string Name, string Via, string? KeyId = null, bool ScriptAdmin = false, long? SessionEpoch = null, string? Proof = null, string? DeviceId = null)
 {
     public static readonly Caller Anonymous = new(Role.None, "", "none");
     public bool AdminReach => Roles.IsAdmin(Role) || Role == Role.Script && ScriptAdmin;

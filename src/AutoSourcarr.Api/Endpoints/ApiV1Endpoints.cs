@@ -220,6 +220,14 @@ public sealed class ApiV1Services
     public NotificationsV1Services? Notifications { get; set; }
     /// <summary>0.6.1 web push (SET-11 part 2, UI-15); null answers 503. Settable for the same reason.</summary>
     public PushV1Services? Push { get; set; }
+    /// <summary>0.6.2 guest access by invite and the cached guest reads (GST-1, GST-2, PERF-11); null answers 503. Settable for the same reason.</summary>
+    public GuestsV1Services? Guests { get; set; }
+    /// <summary>0.6.2 guest reports and "my requests and reports" (GST-5, GST-8); null answers 503. Settable for the same reason.</summary>
+    public ReportsV1Services? Reports { get; set; }
+    /// <summary>0.6.2 guest requests and request limits (GST-3, GST-4); null answers 503. Settable for the same reason.</summary>
+    public RequestsV1Services? Requests { get; set; }
+    /// <summary>0.6.2 guest votes on duplicates and find-and-merge (GST-6, GST-7); null answers 503. Settable for the same reason.</summary>
+    public VotesV1Services? Votes { get; set; }
     public JobQueue? Jobs { get; init; }
     public EventStream? Events { get; init; }
     public ErrorRegistry? Errors { get; init; }
@@ -398,6 +406,7 @@ public static class ApiV1Endpoints
                 {
                     var result = services.Editor.Save(body.Values, body.Revision);
                     NotificationSwitchLog(context, services, result.ChangedKeys);
+                    RequestsV1Endpoints.SettingsLog(context, services, result.ChangedKeys); // 0.6.2 (GST-3, GST-4)
                     var message = result.ChangedKeys.Count == 0 ? "Nothing changed."
                         : "Saved to config.json. Restart AutoSourcarr to apply the changes."
                           + (result.OverriddenByEnvironment.Count > 0 ? " Some of them are overridden by Compose variables and stay without effect until those are removed: " + string.Join(", ", result.OverriddenByEnvironment) + "." : "");
@@ -679,6 +688,10 @@ public static class ApiV1Endpoints
         NotificationsV1Endpoints.Map(group, services, json);
         RecoveryCodesV1Endpoints.Map(group, services, json, services.Backups); // 0.6.1 (SET-12)
         PushV1Endpoints.Map(group, services, json);
+        GuestsV1Endpoints.Map(group, services, json); // 0.6.2 (GST-1, GST-2, PERF-11)
+        ReportsV1Endpoints.Map(group, services, json); // 0.6.2 (GST-5, GST-8)
+        RequestsV1Endpoints.Map(group, services, json); // 0.6.2 (GST-3, GST-4)
+        VotesV1Endpoints.Map(group, services, json); // 0.6.2 (GST-6, GST-7)
 
         group.MapGet("/openapi.json", (Func<HttpContext, IResult>)(context =>
                 Results.Text(OpenApiDocumentBuilder.Build(context.RequestServices.GetRequiredService<EndpointDataSource>()).ToJsonString(),
@@ -905,6 +918,9 @@ public static class ApiV1Endpoints
     internal const string ReaderTokenKey = "AUTOSOURCARR_READER_API_TOKEN";
 
     private static string AccountSettingRefusal(string key) => key + (key == ReaderTokenKey ? " is a credential every reader device can use"
+        : AutoSourcarr.Core.Guests.Requests.GuestRequestOptions.Keys.Contains(key, StringComparer.Ordinal) ? " decides what guests may request and whose requests skip the admin queue"
+        : AutoSourcarr.Core.Guests.Votes.GuestVoteOptions.Keys.Contains(key, StringComparer.Ordinal) ? " decides whether guests may vote on duplicates and start live source searches" // 0.6.2 (GST-6, GST-7)
+        : key == AutoSourcarr.Core.Guests.Reports.GuestReports.DailyLimitKey ? " decides whether and how often guests may send reports to the admins" // 0.6.2 (GST-5)
         : NotificationSettingKeys.Contains(key, StringComparer.Ordinal)
         ? " decides whether and when the admins are told about failed sign-ins, failed backups and failed updates"
         : " decides which backups are made and removed") + ": only the owner or an admin account can change it, not a script key. Nothing was saved.";
@@ -941,8 +957,15 @@ public static class ApiV1Endpoints
             if (caller.Role != AutoSourcarr.Core.Accounts.Role.Owner)
                 return Problem(403, ownerKey + " decides who signs in and who is the owner: only the owner can change it. Nothing was saved.");
             if (accounts is null) return save();
-            return MaintenanceV1Endpoints.AsOwner(context, accounts, epoch, () => saved = save()) ? saved!
-                : Problem(403, ownerKey + " decides who signs in and who is the owner. " + RecoveryCodesV1Endpoints.NoLongerOwner + " Nothing was saved.");
+            // 0.6.2 (GST-2): the two guest settings are owner-only. What the save means for the invites and device tokens
+            // (off ends them all; a shorter idle time ends the ones past it) happens inside the same locked step as the
+            // save, so no guest request runs between "switched off" and "tokens gone".
+            var guestsBefore = services.Guests?.Options();
+            string? guestLine = null;
+            if (!MaintenanceV1Endpoints.AsOwner(context, accounts, epoch, () => { saved = save(); if (guestsBefore is not null) guestLine = GuestsV1Endpoints.SettingsSaved(services, guestsBefore); }))
+                return Problem(403, ownerKey + " decides who signs in and who is the owner. " + RecoveryCodesV1Endpoints.NoLongerOwner + " Nothing was saved.");
+            if (guestLine is not null) services.Access?.Log.Record("guest-access-changed", caller.Name, AccessControlMiddleware.Address(context), guestLine);
+            return saved!;
         }
         if (AccountSettingChanged(services.Editor, changes) is { } accountKey)
             return MaintenanceV1Endpoints.AsOwnerOrAdmin(context, accounts, epoch, () => saved = save()) ? saved!
@@ -956,7 +979,10 @@ public static class ApiV1Endpoints
         var effective = editor.Effective();
         foreach (var (key, value) in changes)
         {
-            if (!AutoSourcarr.Core.Backup.BackupScheduleOptions.Keys.Contains(key, StringComparer.Ordinal) && !NotificationSettingKeys.Contains(key, StringComparer.Ordinal) && key != ReaderTokenKey) continue;
+            if (!AutoSourcarr.Core.Backup.BackupScheduleOptions.Keys.Contains(key, StringComparer.Ordinal) && !NotificationSettingKeys.Contains(key, StringComparer.Ordinal) && key != ReaderTokenKey
+                && !AutoSourcarr.Core.Guests.Requests.GuestRequestOptions.Keys.Contains(key, StringComparer.Ordinal) // 0.6.2 (GST-4): request rules are set by admins
+                && !AutoSourcarr.Core.Guests.Votes.GuestVoteOptions.Keys.Contains(key, StringComparer.Ordinal) // 0.6.2 (GST-6, GST-7): as the request rules: they give guests a standing right
+                && key != AutoSourcarr.Core.Guests.Reports.GuestReports.DailyLimitKey) continue; // 0.6.2 (GST-5): the sibling of the two above; one rule for every guest allowance
             if (!SettingsSchema.ByKey.TryGetValue(key, out var field)) return key;
             string? normalized;
             try { normalized = SettingsEditor.Normalize(field, value); }

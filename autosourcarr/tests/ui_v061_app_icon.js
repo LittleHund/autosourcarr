@@ -93,9 +93,9 @@ function world({value='classic',overridden=false,admin=true,failSave=false}={}){
   // Not an admin: no picker.
   const guest=world({admin:false});await guest.icon.load();assert.equal(guest.ids.appIconPanel.hidden,true);assert.equal(guest.ids.appIconPicker.children.length,0);
 
-  // The page: the panel sits in Customization after the theme, the script is loaded, and the settings form leaves APP_ICON out.
+  // The page: the panel is the first one in Customization (0.6.2; it was below the long theme panel) with an entry in the index above it, the script is loaded, and the settings form leaves APP_ICON out.
   const pane=html.slice(html.indexOf('id="settingsCustomizationPane"'),html.indexOf('id="settingsConfigurationPane"'));
-  assert(pane.indexOf('data-customization-section="theme"')<pane.indexOf('id="appIconPanel"')&&pane.indexOf('id="appIconPanel"')<pane.indexOf('data-customization-section="covers"'));
+  assert(pane.indexOf('data-customization-jump="icon"')<pane.indexOf('id="appIconPanel"')&&pane.indexOf('id="appIconPanel"')<pane.indexOf('data-customization-section="theme"'));
   for(const id of ['appIconPicker','appIconNote','appIconStatus'])assert(pane.includes(`id="${id}"`),id);
   assert(/<fieldset class="appIconPicker"><legend class="srOnly">App icon<\/legend>/.test(pane),'the group has a name');
   assert(/id="appIconStatus" role="status"/.test(pane));

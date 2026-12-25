@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/>
 <title>Sign in · AutoSourcarr</title>
-<link href="/static/ui.css?v=0.6.1" rel="stylesheet"/>
+<link href="/static/ui.css?v=0.6.2" rel="stylesheet"/>
+<!-- 0.6.2: paints the theme chosen in this browser before the page is drawn (theme.js needs no other script). -->
+<script src="/static/theme.js?v=0.6.2"></script>
 <link rel="icon" type="image/x-icon" href="/app-icon/favicon.ico"/>
 <style>
   body{min-height:100vh;display:grid;place-items:center;margin:0;padding:16px;box-sizing:border-box}
@@ -73,7 +75,9 @@
   async function start() {
     try {
       const status = await (await fetch('/api/v1/auth/status', { credentials: 'same-origin', cache: 'no-store' })).json();
-      if (status.signed_in) { location.replace(next); return; }
+      // 0.6.2: a guest device (by invite) still gets the form, so an account can sign in on it; a "continue" link is offered.
+      if (status.signed_in && !status.guest_device) { location.replace(next); return; }
+      if (status.guest_device) $('loginIntro').textContent = 'This device is a guest (' + (status.user || 'invited') + '). Sign in with an account, or go back to the app as a guest.';
       if (status.method === 'external') { $('loginIntro').textContent = status.notice || 'This instance uses your sign-in portal. Open AutoSourcarr through it.'; $('loginForm').hidden = true; return; }
       // 0.6.0: no owner yet means a first start; the setup page creates the owner account as its second step.
       if (status.setup_required) { location.replace('/setup'); return; }

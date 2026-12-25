@@ -11,7 +11,8 @@ create one big, complete library.
 Use AutoSourcarr as its own source for Tachiyomi/Mihon, or use it as a downloader
 for your own Komga/Suwayomi servers.
 
-**Current release: 0.5.0** (C#/.NET 10) · [Install 0.5.0](#install-050) ·
+**Current release: 0.6.2** (C#/.NET 10; see the [changelog](CHANGELOG.md)) · [Install](#install-050) (the steps written
+for 0.5.0 apply to every later version; the published image is `ghcr.io/littlehund/autosourcarr`, tags `latest` and the version number) ·
 [Upgrade from 0.4.x](docs/upgrade-from-0.4.md) · [User guide](docs/USER_GUIDE.md) · [Changelog](CHANGELOG.md)
 
 ## Features
@@ -71,6 +72,9 @@ Behind a reverse proxy ([Authelia](docs/reverse-proxy/authelia.md), [Nginx Proxy
   `/manifest.webmanifest`, `/app-icon/...` and `/service-worker.js` through your normal rule. They need the https
   address in `AUTOSOURCARR_PUBLIC_URL` and, for push, outbound HTTPS from the container to the browser makers' push
   services. `PUSH_ENABLED=false` switches push off.
+- guests (0.6.2) need no new proxy rule and no bypass: with external sign-in the guests are the members of
+  `AUTH_GUEST_GROUPS`, signed in at the portal like everyone else. Never bypass `/guest/join` or
+  `/api/v1/guests/`: invite links are for the address that shows AutoSourcarr's own login page.
 
 Two-factor sign-in (0.6.1, optional, per account): **Settings → Security → Two-factor sign-in**. Scan the code with an
 authenticator app, enter the first 6-digit code, and keep the 8 recovery codes that are shown once. From then on the
@@ -80,11 +84,56 @@ refused, and with external sign-in the sign-in portal's own two-factor applies. 
 not affected. Lost phone and codes: the owner switches it off for another account under **Accounts**; for the owner's
 own account use one of the instance's backup recovery codes on the login page ("Owner recovery", see below), or start
 once with `AUTH_RESET_OWNER=true` (clears the owner's password and two-factor, keeps all data).
+
+Guests (0.6.2, optional, off by default): people who may look at the catalogue and ask for titles. The owner sets
+`GUEST_ACCESS=invite` (Settings → Application settings → Security); then an admin makes an invite per person or
+device under **Settings → Security → Guests** and gives out its link or QR code. The link works once, for 7 days;
+opening it makes that device a guest (a cookie on the device, no account, no password). There is no open "guest"
+button. A guest device that is not used for `GUEST_TOKEN_IDLE_DAYS` (default 30) is removed; an admin can revoke a
+device or a whole invite at any time, and `GUEST_ACCESS=off` ends all of them at once, for good. Guests read the
+catalogue list, entries, chapter lists and covers from cached copies, so many guests do not slow the app down; they
+cannot start a refresh, change the queue or matches, or read settings. A guest never gets a reader key for Mihon by
+themselves: an admin makes one under **Keys**. A guest can mark a chapter or an entry as incorrect (at most
+`GUEST_REPORTS_PER_DAY` new reports in 24 hours, default 20, 0 = off; admins change it, not a script key); a report changes nothing until an admin
+confirms or dismisses it ([User guide: Reports from guests](docs/USER_GUIDE.md#reports-from-guests-062)). Invite links belong to the login page (`AUTH_METHOD=forms`, and the
+login page of `AUTH_FALLBACK_METHOD=forms`); with external sign-in the portal's guests are the members of
+`AUTH_GUEST_GROUPS`, and with `basic` there are no invites. Guest invites and devices are never in a backup: after a
+restore with the accounts, make new invites.
+Guest pages (0.6.2): a guest never sees the admin pages. A guest gets a Catalogue (list, search, entry page with
+chapters and sources), **Request a title**, **Mark as incorrect** on entries and chapters, **My requests and reports**
+and **This device** (sign out, or sign in with an account). Admins decide under **Activity → Requests** and
+**Activity → Reports**, each with a count in the sidebar ([User guide: What a guest sees](docs/USER_GUIDE.md#what-a-guest-sees-062)).
+
+Guest votes on duplicates (0.6.2, server side only: the voting, quick-review and find-and-merge pages come in a
+later version, until then this works through the API): a guest sees the duplicates list and votes +1 (the same work) or -1 (different
+works) per pair, one vote per guest that they can change, and can suggest a pair on the find-and-merge page
+(`GUEST_VOTES`, default on). A vote never merges anything: an admin decides under **Duplicates**, which closes voting
+for that pair and writes the votes into the decision log. Admins are told once when a pair reaches
+`GUEST_VOTE_NOTIFY_SCORE` (default 5); a pair at minus `GUEST_VOTE_DIFFERENT_SCORE` (default 3) or lower is marked
+"probably different". With `GUEST_LIVE_SEARCH` (default on) a guest can search one title on one source; that runs as
+a background job of the lowest priority, its answer is shared for six hours, and each search counts as one title
+against `GUEST_REQUEST_LIMIT`. Votes are in the catalogue database: they are part of a backup and stay through a
+database reset ([User guide: Votes on duplicates](docs/USER_GUIDE.md#votes-on-duplicates-and-find-and-merge-062)).
+
+Guest requests (0.6.2, like Overseerr for Sonarr): a guest can ask for titles, by typing them or by sending a Mihon
+or Tachiyomi backup. That only stores requests; nothing is searched or imported until an admin approves a request
+(it then runs as a normal backup import with that admin as its actor) or declines it. Several guests asking for the
+same title share one request, and a declined title is not queued again for the same guest. `GUEST_REQUEST_LIMIT`
+(default 20) titles per `GUEST_REQUEST_LIMIT_DAYS` (default 7) per guest; `GUEST_REQUEST_LIMITS` sets other limits
+per guest identity or group (`authelia:sam=50, group:family=10`, 0 = no limit; identities are shown in the Guests
+and Requests lists, plain names are refused); `GUEST_REQUEST_AUTO_APPROVE` names guests whose requests
+skip the queue (the import still accepts a title only by its own automatic rules, never below the 0.94 title floor;
+the rest waits for an admin under Imports); `GUEST_REQUEST_AUTO_APPROVE_UNLIMITED` (default on) frees them from the
+limit; `GUEST_REQUESTS=false` switches requests off. Admins change these (not a script key), in Settings or as
+Compose variables. Requests are part of a backup (they are in the catalogue database) and are kept over a reset.
+A guest's request carries the title, people, description and genres only (never a source or an address from the
+guest's file); guests follow their requests under "My requests and reports" (`/api/v1/guest/mine`); finished requests
+are kept like finished reports, the newest 2,000 of the last 180 days, and open ones are never removed.
 The owner can also hand ownership to an admin on the same page (**Hand over ownership**): that admin confirms with
 their own password within 15 minutes, then they are the owner and the old owner is an admin. With external sign-in
 the owner is the account named in `AUTH_OWNER_EXTERNAL_USER` instead.
 
-Backup recovery codes (0.6.1, optional, owner only): **Settings → Backup & restore → Recovery codes**. The owner
+Backup recovery codes (0.6.1, optional, owner only): **Settings → Backup & tools → Backup & restore → Recovery codes**. The owner
 generates 8 codes; from then on every backup also carries the accounts, keys and secret settings in encrypted form, and
 any one code opens them at a restore, so a move to a new machine keeps them (install, create the first owner, restore
 the backup, enter a code). Without codes, and without entering one, a backup and a restore leave the secrets out as

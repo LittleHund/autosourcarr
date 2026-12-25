@@ -51,7 +51,7 @@ assert.match(logic.testSummary({results:[]}),/no channel/);
 // 5. The page: the tab between Connections and Security, its pane with every element the script uses, and the script tag.
 const tabs=[...html.matchAll(/data-settings-subtab="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(tabs[tabs.indexOf('connections')+1],'notifications');
-assert(html.includes('<div class="settingsSubpane" hidden id="settingsNotificationsPane">'),'the pane exists and starts hidden');
+assert(html.includes('<div class="settingsSubpane" hidden id="settingsNotificationsPane" data-settings-pane="notifications">'),'the pane exists and starts hidden');
 for(const id of new Set([...script.matchAll(/\$\('([A-Za-z]+)'\)/g)].map(m=>m[1])))assert(html.includes('id="'+id+'"'),'index.html has #'+id);
 assert(/<script src="\/static\/notifications\.js\?v=[0-9.]+"><\/script>/.test(html),'the script is loaded');
 assert(html.indexOf('/static/notifications.js')>html.indexOf('/static/app.js'),'after app.js, which has api() and toast()');
@@ -60,7 +60,7 @@ assert(html.indexOf('/static/notifications.js')>html.indexOf('/static/app.js'),'
 assert(app.includes("'connections','notifications','security'].includes(value)")&&app.includes("['notifications','settingsNotificationsPane']")&&app.includes("loadNotificationsPane(true)"),'app.js shows and loads the pane');
 assert(state.includes("'connections','notifications','security']"),'a saved "notifications" tab is restored');
 assert(core.includes("'/settings/notifications':{tab:'settings',section:'notifications'}"),'the route');
-assert(nav.includes("return '/settings/notifications'")&&nav.includes("{label:'Notifications',group:'Settings',icon:'settings',route:'/settings/notifications'"),'address and search entry');
+assert(nav.includes("'/settings/'+section")&&html.includes('data-route="/settings/notifications" data-settings-subtab="notifications"')&&nav.includes("{label:'Notifications',group:'Settings',icon:'settings',route:'/settings/notifications'"),'address and search entry');
 assert(/label:'Connections'[^}]*discord webhook email/.test(nav),'the Connections search entry finds the three channel types');
 
 // 7. Connections: the three channel types are one group "Notifications"; a later channel type is placed by its purpose.

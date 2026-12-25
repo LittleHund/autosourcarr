@@ -348,6 +348,9 @@ public sealed partial class AccountStore
                     ("script", var role) => caller.Role == Role.Script && caller.ScriptAdmin == (role == Role.Admin),
                     _ => caller.Role == Role.Reader,
                 };
+            // 0.6.2: a guest device token is never an admin or the owner, whatever else the caller record says.
+            case GuestVia:
+                return false;
             default:
                 return false;
         }
@@ -708,9 +711,11 @@ public sealed partial class AccountStore
     // and only what follows it failed (the folder's flush); then the file holds the change and so does memory.
     // References into the old document that a caller still holds are detached after a failure; every caller lets
     // the exception pass.
-    private void Save()
+    // 0.6.2: credentials false is for a guest device's last-use time only. The version tells callers to drop remembered
+    // sign-ins (Basic); a guest reading the catalogue must not make every admin's next Basic request hash a password again.
+    private void Save(bool credentials = true)
     {
-        _version++;
+        if (credentials) _version++;
         var bytes = Serialized();
         try
         {

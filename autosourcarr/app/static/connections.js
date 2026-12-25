@@ -154,7 +154,7 @@ if (typeof document !== 'undefined') (() => {
     target.innerHTML = resultHtml(result);
   }
 
-  /* Count of enabled connections whose last test failed, on the Settings entry of the sidebar and on the Connections tab. */
+  /* Count of enabled connections whose last test failed, on the Connections entry of the sidebar (and its Settings group while closed). */
   function updateBadge() {
     globalThis.AutoSourcarrReimagined?.navCount?.('connections', logic.warningCount(state.data));
   }
@@ -180,7 +180,7 @@ if (typeof document !== 'undefined') (() => {
       `<div class="connectionCardHead"><h4>${text(item.label)}</h4>${warnMark(item)}${switchHtml('data-enable', item.id, item.label, item.enabled, !item.editable)}</div>` +
       `<p class="connectionCardType">${text(type?.label || item.type)} · ${text(logic.groupLabel(logic.groupOf(type || item)))}` +
       `${item.type_known ? '' : ' <small class="muted">(not available in this version)</small>'}</p>` +
-      (settings ? '<p class="muted connectionCardNote">From Settings; change it on the Application settings tab.</p>' : '') +
+      (settings ? '<p class="muted connectionCardNote">From Settings; change it under Settings → Application settings.</p>' : '') +
       (item.source === 'default' ? '<p class="muted connectionCardNote">On by default. Switch it off here if you do not want it asked.</p>' : '') +
       `<p class="connectionCardTest">Last test: ${lastTestHtml(item.last_test)}</p>` +
       `<div class="connectionCardActions">${actions}</div>${keptResult(item.id)}</article>`;

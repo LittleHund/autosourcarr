@@ -4,11 +4,13 @@
 <head>
 <meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/>
 <title>AutoSourcarr</title>
-<link href="/static/ui.css?v=0.6.1" rel="stylesheet"/>
+<link href="/static/ui.css?v=0.6.2" rel="stylesheet"/>
 <link rel="icon" type="image/x-icon" href="/app-icon/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="32x32" href="/app-icon/app-icon-32.png"/>
 <link rel="apple-touch-icon" sizes="192x192" href="/app-icon/app-icon-192.png"/>
-<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"/><meta name="theme-color" content="#12161D"/></head>
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"/><meta name="theme-color" content="#12161D"/>
+<!-- 0.6.2: theme.js is loaded here, before the page is drawn, so the chosen theme is painted from the first frame. -->
+<script src="/static/theme.js?v=0.6.2"></script></head>
 <body>
 <svg class="riSymbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><symbol id="ri-book" viewBox="0 0 24 24"><path d="M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-2H3V4h1Zm9 3a3 3 0 0 1 3-3h5v15h-5a4 4 0 0 0-3 2"/></symbol><symbol id="ri-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="ri-import" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 15v5h16v-5"/></symbol><symbol id="ri-grid" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol><symbol id="ri-copy" viewBox="0 0 24 24"><path d="M8 8h12v12H8zM4 16V4h12"/></symbol><symbol id="ri-split" viewBox="0 0 24 24"><path d="M5 3v4a5 5 0 0 0 5 5h4a5 5 0 0 1 5 5v4M5 21v-4a5 5 0 0 1 5-5M15 17l4 4 4-4M1 17l4 4 4-4"/></symbol><symbol id="ri-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6M4 3h16v18H4z"/></symbol><symbol id="ri-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol><symbol id="ri-tool" viewBox="0 0 24 24"><path d="m14 6 4 4M5 20l-1-1a2 2 0 0 1 0-3l9-9a6 6 0 0 1 7-4l-4 4 3 3 4-4a6 6 0 0 1-7 7l-8 8a2 2 0 0 1-3-1Z"/></symbol><symbol id="ri-wanted" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"/></symbol><symbol id="ri-source" viewBox="0 0 24 24"><path d="M4 4h16v6H4zM4 14h16v6H4zM7 7h.01M7 17h.01M11 7h6M11 17h6"/></symbol><symbol id="ri-alert" viewBox="0 0 24 24"><path d="m12 3 10 18H2L12 3ZM12 9v4M12 17h.01"/></symbol><symbol id="ri-stats" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></symbol><symbol id="ri-settings" viewBox="0 0 24 24"><path d="m9 3-1 3-3 1-2 3 2 3 1 3 3 1 3 3 3-3 3-1 1-3 2-3-2-3-3-1-1-3Zm6 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></symbol><symbol id="ri-system" viewBox="0 0 24 24"><path d="M4 4h16v12H4zM8 21h8M12 16v5"/></symbol><symbol id="ri-search" viewBox="0 0 24 24"><path d="m21 21-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/></symbol><symbol id="ri-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol><symbol id="ri-sun" viewBox="0 0 24 24"><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1M18 18l1 1M5 19l1-1M18 6l1-1M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></symbol><symbol id="ri-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5M19 12a7 7 0 0 0-12-5L4 10M5 12a7 7 0 0 0 12 5l3-3"/></symbol><symbol id="ri-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol><symbol id="ri-arrow" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol></svg>
 <a class="riSkip" href="#mainContent">Skip to content</a>
@@ -22,18 +24,16 @@
 <nav class="appNav" aria-label="Main navigation">
 <div class="navPrimary">
 <div class="riNavGroup" data-nav-group="library">
-<button type="button" class="riNavGroupToggle" data-nav-toggle="library" aria-expanded="false" aria-controls="riNavGroupLibrary"><svg class="riIcon" aria-hidden="true"><use href="#ri-book"/></svg><span>Library</span><span class="taskNavBadge riNavGroupBadge" data-nav-group-badge="library" hidden></span><svg class="riIcon riNavChevron" aria-hidden="true"><use href="#ri-arrow"/></svg></button>
+<button type="button" data-tab="subbed" data-route="/series" class="riNavGroupToggle" data-nav-parent="library" data-nav-page="Manga" title="Library: Manga" aria-expanded="false" aria-controls="riNavGroupLibrary"><svg class="riIcon" aria-hidden="true"><use href="#ri-book"/></svg><span>Library</span><span class="taskNavBadge riNavGroupBadge" data-nav-group-badge="library" hidden></span><svg class="riIcon riNavChevron" aria-hidden="true"><use href="#ri-arrow"/></svg></button>
 <div class="riNavGroupItems" id="riNavGroupLibrary" role="group" aria-label="Library" hidden>
-<button type="button" data-tab="subbed" data-route="/series" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-book"/></svg><span>Manga</span></button>
 <button type="button" data-tab="browse" data-route="/add" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-plus"/></svg><span>Add new</span></button>
 <button type="button" data-tab="subbed" data-route="/wanted" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-wanted"/></svg><span>Wanted</span></button>
 <button type="button" data-tab="imports" data-route="/imports" title="Import a Mihon or Tachiyomi backup" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-import"/></svg><span>Import</span></button>
 </div>
 </div>
 <div class="riNavGroup" data-nav-group="catalogue">
-<button type="button" class="riNavGroupToggle" data-nav-toggle="catalogue" aria-expanded="false" aria-controls="riNavGroupCatalogue"><svg class="riIcon" aria-hidden="true"><use href="#ri-grid"/></svg><span>Catalogue</span><span class="taskNavBadge riNavGroupBadge" data-nav-group-badge="catalogue" hidden></span><svg class="riIcon riNavChevron" aria-hidden="true"><use href="#ri-arrow"/></svg></button>
+<button type="button" data-tab="matrix" data-route="/matching" class="riNavGroupToggle" data-nav-parent="catalogue" data-nav-page="Match matrix" title="Catalogue: Match matrix" aria-expanded="false" aria-controls="riNavGroupCatalogue"><svg class="riIcon" aria-hidden="true"><use href="#ri-grid"/></svg><span>Catalogue</span><span class="taskNavBadge riNavGroupBadge" data-nav-group-badge="catalogue" hidden></span><svg class="riIcon riNavChevron" aria-hidden="true"><use href="#ri-arrow"/></svg></button>
 <div class="riNavGroupItems" id="riNavGroupCatalogue" role="group" aria-label="Catalogue" hidden>
-<button type="button" data-tab="matrix" data-route="/matching" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-grid"/></svg><span>Match matrix</span></button>
 <button type="button" data-tab="duplicates" data-route="/duplicates" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-copy"/></svg><span>Duplicates</span><span class="taskNavBadge" hidden id="duplicatesNavBadge" title="Duplicate groups waiting for a decision">0</span></button>
 <button type="button" data-tab="mixed-entries" data-route="/mixed" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-split"/></svg><span>Mixed entries</span><span class="taskNavBadge" hidden id="mixedNavBadge" title="Mixed entries to review">0</span></button>
 <button type="button" data-tab="manual-actions" data-route="/decisions" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-check"/></svg><span>Saved decisions</span></button>
@@ -41,21 +41,32 @@
 </div>
 </div>
 <div class="riNavGroup" data-nav-group="activity">
-<button type="button" class="riNavGroupToggle" data-nav-toggle="activity" aria-expanded="false" aria-controls="riNavGroupActivity"><svg class="riIcon" aria-hidden="true"><use href="#ri-activity"/></svg><span>Activity</span><span class="taskNavBadge riNavGroupBadge" data-nav-group-badge="activity" hidden></span><svg class="riIcon riNavChevron" aria-hidden="true"><use href="#ri-arrow"/></svg></button>
+<button type="button" data-tab="tasks" data-route="/activity" class="riNavGroupToggle tasksNavButton" data-nav-parent="activity" data-nav-page="Tasks" title="Activity: Tasks" aria-expanded="false" aria-controls="riNavGroupActivity"><svg class="riIcon" aria-hidden="true"><use href="#ri-activity"/></svg><span>Activity</span><span class="taskNavBadge" hidden id="taskNavBadge" title="Tasks running or waiting">0</span><span class="taskNavBadge riNavWarn" hidden id="taskFailedNavBadge" title="Failed tasks">0</span><span class="taskNavBadge riNavGroupBadge" data-nav-group-badge="activity" hidden></span><svg class="riIcon riNavChevron" aria-hidden="true"><use href="#ri-arrow"/></svg></button>
 <div class="riNavGroupItems" id="riNavGroupActivity" role="group" aria-label="Activity" hidden>
-<button type="button" data-tab="tasks" data-route="/activity" class="riChildNav tasksNavButton"><svg class="riIcon" aria-hidden="true"><use href="#ri-activity"/></svg><span>Tasks</span><span class="taskNavBadge" hidden id="taskNavBadge" title="Tasks running or waiting">0</span><span class="taskNavBadge riNavWarn" hidden id="taskFailedNavBadge" title="Failed tasks">0</span></button>
 <button type="button" data-instance-tool="history" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-list"/></svg><span>History</span></button>
 <button type="button" data-instance-tool="queue" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-import"/></svg><span>Download queue</span></button>
 <button type="button" data-tab="tasks" data-route="/activity/repairs" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-tool"/></svg><span>Source repairs</span></button>
 <button type="button" data-tab="attention" data-route="/attention" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-alert"/></svg><span>Needs attention</span><span class="taskNavBadge riNavWarn" hidden id="attentionNavBadge" title="Sources that need your help">0</span></button>
+<button type="button" data-tab="requests" data-route="/requests" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-plus"/></svg><span>Requests</span><span class="taskNavBadge riNavWarn" hidden id="requestsNavBadge" title="Guest requests waiting for you">0</span></button>
+<button type="button" data-tab="reports" data-route="/reports" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-alert"/></svg><span>Reports</span><span class="taskNavBadge riNavWarn" hidden id="reportsNavBadge" title="Guest reports waiting for you">0</span></button>
 </div>
 </div>
 <button type="button" data-tab="sources" data-route="/sources" class="riNavTop"><svg class="riIcon" aria-hidden="true"><use href="#ri-source"/></svg><span>Sources</span></button>
-<button type="button" data-tab="settings" data-route="/settings" class="settingsNavButton" aria-label="Settings"><svg class="riIcon" aria-hidden="true"><use href="#ri-settings"/></svg><span>Settings</span><span class="taskNavBadge riNavWarn" hidden id="connectionsNavBadge" title="Connections whose last test failed">0</span><span class="taskNavBadge updateNavBadge riNavWarn" hidden id="updateNavBadge" title="A newer AutoSourcarr version is available">1</span></button>
+<div class="riNavGroup" data-nav-group="settings">
+<button type="button" data-tab="settings" data-route="/settings" class="riNavGroupToggle" data-nav-parent="settings" data-nav-page="Customization" title="Settings: Customization" aria-expanded="false" aria-controls="riNavGroupSettings"><svg class="riIcon" aria-hidden="true"><use href="#ri-settings"/></svg><span>Settings</span><span class="taskNavBadge riNavGroupBadge" data-nav-group-badge="settings" hidden></span><svg class="riIcon riNavChevron" aria-hidden="true"><use href="#ri-arrow"/></svg></button>
+<div class="riNavGroupItems" id="riNavGroupSettings" role="group" aria-label="Settings" hidden>
+<button type="button" data-tab="settings" data-route="/settings/configuration" data-settings-subtab="configuration" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-settings"/></svg><span>Application settings</span><span class="taskNavBadge updateNavBadge riNavWarn" hidden id="updateNavBadge" title="A newer AutoSourcarr version is available">1</span></button>
+<button type="button" data-tab="settings" data-route="/settings/services" data-settings-subtab="services" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-system"/></svg><span>Services</span></button>
+<button type="button" data-tab="settings" data-route="/settings/browser" data-settings-subtab="browser" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-search"/></svg><span>Source browser</span></button>
+<button type="button" data-tab="settings" data-route="/settings/connections" data-settings-subtab="connections" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-source"/></svg><span>Connections</span><span class="taskNavBadge riNavWarn" hidden id="connectionsNavBadge" title="Connections whose last test failed">0</span></button>
+<button type="button" data-tab="settings" data-route="/settings/notifications" data-settings-subtab="notifications" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-alert"/></svg><span>Notifications</span></button>
+<button type="button" data-tab="settings" data-route="/settings/security" data-settings-subtab="security" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-check"/></svg><span>Security</span></button>
+<button type="button" data-tab="settings" data-route="/settings/tools" data-settings-subtab="tools" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-tool"/></svg><span>Backup &amp; tools</span></button>
+</div>
+</div>
 <div class="riNavGroup" data-nav-group="system">
-<button type="button" class="riNavGroupToggle" data-nav-toggle="system" aria-expanded="false" aria-controls="riNavGroupSystem"><svg class="riIcon" aria-hidden="true"><use href="#ri-system"/></svg><span>System</span><span class="taskNavBadge riNavGroupBadge" data-nav-group-badge="system" hidden></span><svg class="riIcon riNavChevron" aria-hidden="true"><use href="#ri-arrow"/></svg></button>
+<button type="button" data-tab="about" data-route="/system" class="riNavGroupToggle" data-nav-parent="system" data-nav-page="Status" title="System: Status" aria-expanded="false" aria-controls="riNavGroupSystem"><svg class="riIcon" aria-hidden="true"><use href="#ri-system"/></svg><span>System</span><span class="taskNavBadge riNavGroupBadge" data-nav-group-badge="system" hidden></span><svg class="riIcon riNavChevron" aria-hidden="true"><use href="#ri-arrow"/></svg></button>
 <div class="riNavGroupItems" id="riNavGroupSystem" role="group" aria-label="System" hidden>
-<button type="button" data-tab="about" data-route="/system" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-system"/></svg><span>Status</span></button>
 <button type="button" data-tab="statistics" data-route="/statistics" class="riChildNav"><svg class="riIcon" aria-hidden="true"><use href="#ri-stats"/></svg><span>Statistics</span></button>
 </div>
 </div>
@@ -187,6 +198,14 @@
 <div class="toolbar wrap"><input id="mixedSearch" type="search" placeholder="Search entry or source title" aria-label="Search mixed entries"/><select id="mixedFilter" aria-label="Mixed entry review status"><option value="needs_review">Needs review</option><option value="reviewed">Reviewed</option><option value="all">All multi-record entries</option></select><button id="mixedApply" type="button">Apply</button><span id="mixedSummary" class="muted" role="status"></span></div>
 <div class="toolbar"><button id="mixedPrevious" type="button">Previous</button><span id="mixedPageLabel" class="muted"></span><button id="mixedNext" type="button">Next</button></div>
 <div class="compareDesk mixedDesk"><div id="mixedQueue" class="reviewQueue" aria-label="Entries to inspect"></div><div id="mixedDetail" class="compareContent" aria-live="polite"></div></div>
+</section>
+<section class="tab" id="requests">
+<div class="pageHeading"><div><h2>Requests</h2><p class="muted">Titles guests asked for. Approving hands them to the normal backup import in your name; nothing is searched before that.</p></div><div class="statusActions"><button id="requestsRefresh" type="button">Refresh</button></div></div>
+<div id="requestsBody" data-testid="guest-requests" aria-live="polite"></div>
+</section>
+<section class="tab" id="reports">
+<div class="pageHeading"><div><h2>Reports</h2><p class="muted">Chapters and entries guests marked as incorrect. Nothing changes until you confirm a fix or dismiss the report.</p></div><div class="statusActions"><button id="reportsRefresh" type="button">Refresh</button></div></div>
+<div id="reportsBody" data-testid="guest-reports" aria-live="polite"></div>
 </section>
 <section class="tab manualGroupsTab manualActionsTab" id="manual-actions">
 <div class="pageHeading">
@@ -539,36 +558,41 @@
 <section class="tab settingsTab" id="settings">
 <div class="pageHeading">
 <div>
-<h2>Settings</h2>
-<p class="muted">Personal appearance and persistent application configuration.</p>
+<h2 id="settingsHeading">Customization</h2>
+<p class="muted" id="settingsIntro">How AutoSourcarr looks for you: theme, app icon, installing it as an app, cover sizes and density.</p>
 </div>
-<button id="runSetup" type="button">Run setup again</button>
-<p class="muted">Opens the setup again: owner account, address, sources, reader app, library, metadata providers and app icon. What is already set stays and can simply be continued.</p>
 <div class="statusActions settingsConfigAction">
 <button id="reloadSettings">Reload from files</button>
 <button class="goodAction" id="saveSettings">Save current file</button>
 </div>
 </div>
-<div class="settingsTabRow"><div aria-label="Settings sections" class="settingsSubtabs" role="tablist">
-<button class="settingsSubtab active" data-settings-subtab="customization" type="button">Customization</button>
-<button class="settingsSubtab" data-settings-subtab="configuration" type="button">Application settings</button>
-<button class="settingsSubtab" data-settings-subtab="services" type="button">Services</button>
-<button class="settingsSubtab" data-settings-subtab="browser" type="button">Source browser</button>
-<button class="settingsSubtab" data-settings-subtab="connections" type="button">Connections<span class="riTabBadge riNavWarn" hidden id="connectionsTabBadge" title="Connections whose last test failed">0</span></button>
-<button class="settingsSubtab" data-settings-subtab="notifications" type="button">Notifications</button>
-<button class="settingsSubtab" data-settings-subtab="security" type="button">Security</button>
-</div>
-<div aria-label="Settings tools" class="settingsToolTabs" role="group">
-<button class="settingsToolTab" data-instance-tool="backups" type="button" aria-haspopup="dialog">Backup &amp; restore</button>
-<button class="settingsToolTab" data-instance-tool="sharing" type="button" aria-haspopup="dialog">Database sharing</button>
-<button class="settingsToolTab" data-instance-tool="research" type="button" aria-haspopup="dialog">Freshness &amp; performance</button>
-</div></div>
-<div class="settingsSubpane active" id="settingsCustomizationPane"><div class="browserStatus muted" id="preferenceSaveState" role="status">Preferences load from your user profile.</div>
-<button hidden="" id="retryPreferenceSave" type="button">Retry saving preferences</button><div class="appearanceWorkspace"><div class="appearanceControls"><details class="statusPanel appearanceSettingsPanel" data-customization-section="theme" data-default-open="true" open="">
+<div class="settingsSubpane active" id="settingsCustomizationPane" data-settings-pane="customization"><nav class="settingsSectionIndex" aria-label="On this page" data-testid="customization-index">
+<button type="button" data-customization-jump="icon" hidden>App icon</button>
+<button type="button" data-customization-jump="theme">Theme</button>
+<button type="button" data-customization-jump="install" hidden>Install as an app</button>
+<button type="button" data-customization-jump="covers">Covers</button>
+<button type="button" data-customization-jump="density">Density</button>
+<button type="button" data-customization-jump="identity">Identity</button>
+</nav><div class="browserStatus muted" id="preferenceSaveState" role="status">Preferences load from your user profile.</div>
+<button hidden="" id="retryPreferenceSave" type="button">Retry saving preferences</button><div class="appearanceWorkspace"><div class="appearanceControls"><details class="statusPanel appearanceSettingsPanel" data-customization-section="icon" data-default-open="true" data-testid="app-icon-panel" hidden="" id="appIconPanel" open="">
+<summary class="statusPanelHeader"><h3>App icon</h3><span class="muted">For the whole app</span></summary>
+<p class="muted">The icon in the browser tab, on a phone's home screen and next to the name in the app.</p>
+<fieldset class="appIconPicker"><legend class="srOnly">App icon</legend><div class="appIconChoices" id="appIconPicker"></div></fieldset>
+<p class="muted" id="appIconNote"></p><p class="muted" id="appIconStatus" role="status" aria-live="polite"></p>
+</details><details class="statusPanel appearanceSettingsPanel" data-customization-section="theme" data-default-open="true" open="">
 <summary class="statusPanelHeader"><h3>Theme</h3><span class="muted" id="uiPreferenceUser">Loading user preferences…</span></summary>
-<p class="muted">Choose light or dark, a style, then its accent colors. Your choices apply across every tab and every color is checked for WCAG AA contrast.</p>
-<h4>Mode</h4><div aria-label="Light or dark mode" class="themeStylePicker colorModePicker" data-testid="color-mode-picker" role="radiogroup"><button aria-checked="false" class="styleChoice colorModeChoice" data-color-mode="auto" data-testid="color-mode-auto" role="radio" type="button"><strong>Device</strong><small>Follow this device's light or dark setting</small></button><button aria-checked="false" class="styleChoice colorModeChoice" data-color-mode="dark" data-testid="color-mode-dark" role="radio" type="button"><strong>Dark</strong><small>Always dark</small></button><button aria-checked="false" class="styleChoice colorModeChoice" data-color-mode="light" data-testid="color-mode-light" role="radio" type="button"><strong>Light</strong><small>Always light</small></button></div><p class="muted" id="colorModeDeviceNote" role="status">Following this device.</p>
-<h4>Color placement</h4><div aria-label="Theme style" class="themeStylePicker" data-testid="theme-style-picker" role="radiogroup"><button aria-checked="false" class="styleChoice" data-theme-style="neutral" role="radio" type="button"><strong>Neutral</strong><small>Neutral chrome with colored selections</small></button><button aria-checked="false" class="styleChoice" data-theme-style="tonal" role="radio" type="button"><strong>Tonal panels</strong><small>Secondary-colored panels with primary outlines</small></button><button aria-checked="false" class="styleChoice" data-theme-style="dual" role="radio" type="button"><strong>Dual accents</strong><small>Separate border, card and evidence colors</small></button><button aria-checked="false" class="styleChoice" data-theme-style="graphite" role="radio" type="button"><strong>Graphite</strong><small>Almost black chrome in dark mode</small></button><button aria-checked="false" class="styleChoice" data-theme-style="aurora" role="radio" type="button"><strong>Aurora</strong><small>Two-color chrome and subtly tinted blocks</small></button></div><label class="cardFillControl" for="cardFill">Card backgrounds <select id="cardFill"><option value="accent">Secondary color</option><option value="neutral">Neutral</option></select></label><label class="accentStrengthControl">Color strength <input id="accentStrength" max="50" min="10" type="range" value="25"/><output for="accentStrength" id="accentStrengthValue">25%</output></label><h4>Primary · borders and actions</h4><div aria-label="AutoSourcarr color theme" class="themePicker" data-testid="theme-accent-picker" id="themePicker" role="radiogroup">
+<p class="muted">Pick a ready-made theme. Surfaces stay neutral; one accent color marks the current page, main buttons, links and focus. Every color is checked for WCAG AA contrast.</p>
+<div aria-label="Ready-made theme" class="themePresetPicker" data-testid="theme-preset-picker" id="themePresetPicker" role="radiogroup">
+<button aria-checked="false" class="themePresetChoice" data-testid="theme-preset-slate" data-theme-preset="slate" role="radio" title="Blue-grey surfaces, blue accent" type="button"><span aria-hidden="true" class="themeTile"><span class="themeTileBar"></span><span class="themeTileSide"><i></i><i class="on"></i><i></i></span><span class="themeTileCard"><b></b><i></i><i></i><em></em></span></span><strong>Slate</strong><span class="srOnly">Blue-grey surfaces, blue accent</span></button>
+<button aria-checked="false" class="themePresetChoice" data-testid="theme-preset-graphite" data-theme-preset="graphite" role="radio" title="Neutral grey surfaces, cyan accent" type="button"><span aria-hidden="true" class="themeTile"><span class="themeTileBar"></span><span class="themeTileSide"><i></i><i class="on"></i><i></i></span><span class="themeTileCard"><b></b><i></i><i></i><em></em></span></span><strong>Graphite</strong><span class="srOnly">Neutral grey surfaces, cyan accent</span></button>
+<button aria-checked="false" class="themePresetChoice" data-testid="theme-preset-black" data-theme-preset="black" role="radio" title="True black for OLED screens, plain white in light mode; blue accent" type="button"><span aria-hidden="true" class="themeTile"><span class="themeTileBar"></span><span class="themeTileSide"><i></i><i class="on"></i><i></i></span><span class="themeTileCard"><b></b><i></i><i></i><em></em></span></span><strong>Black</strong><span class="srOnly">True black for OLED screens, plain white in light mode; blue accent</span></button>
+<button aria-checked="false" class="themePresetChoice" data-testid="theme-preset-sepia" data-theme-preset="sepia" role="radio" title="Warm brown surfaces, paper in light mode; amber accent" type="button"><span aria-hidden="true" class="themeTile"><span class="themeTileBar"></span><span class="themeTileSide"><i></i><i class="on"></i><i></i></span><span class="themeTileCard"><b></b><i></i><i></i><em></em></span></span><strong>Sepia</strong><span class="srOnly">Warm brown surfaces, paper in light mode; amber accent</span></button>
+<button aria-checked="false" class="themePresetChoice" data-testid="theme-preset-violet" data-theme-preset="violet" role="radio" title="Indigo-grey surfaces, violet accent" type="button"><span aria-hidden="true" class="themeTile"><span class="themeTileBar"></span><span class="themeTileSide"><i></i><i class="on"></i><i></i></span><span class="themeTileCard"><b></b><i></i><i></i><em></em></span></span><strong>Violet</strong><span class="srOnly">Indigo-grey surfaces, violet accent</span></button>
+<button aria-checked="false" class="themePresetChoice" data-testid="theme-preset-forest" data-theme-preset="forest" role="radio" title="Green-grey surfaces, emerald accent" type="button"><span aria-hidden="true" class="themeTile"><span class="themeTileBar"></span><span class="themeTileSide"><i></i><i class="on"></i><i></i></span><span class="themeTileCard"><b></b><i></i><i></i><em></em></span></span><strong>Forest</strong><span class="srOnly">Green-grey surfaces, emerald accent</span></button>
+<button aria-checked="false" class="themePresetChoice" data-testid="theme-preset-rose" data-theme-preset="rose" role="radio" title="Warm grey surfaces, rose accent" type="button"><span aria-hidden="true" class="themeTile"><span class="themeTileBar"></span><span class="themeTileSide"><i></i><i class="on"></i><i></i></span><span class="themeTileCard"><b></b><i></i><i></i><em></em></span></span><strong>Rose</strong><span class="srOnly">Warm grey surfaces, rose accent</span></button>
+</div>
+<div class="themeRow"><h4 id="colorModeLabel">Mode</h4><div aria-labelledby="colorModeLabel" class="themeStylePicker colorModePicker" data-testid="color-mode-picker" role="radiogroup"><button aria-checked="false" class="styleChoice colorModeChoice" data-color-mode="auto" data-testid="color-mode-auto" role="radio" title="Follow this device's light or dark setting" type="button"><strong>Device</strong></button><button aria-checked="false" class="styleChoice colorModeChoice" data-color-mode="dark" data-testid="color-mode-dark" role="radio" title="Always dark" type="button"><strong>Dark</strong></button><button aria-checked="false" class="styleChoice colorModeChoice" data-color-mode="light" data-testid="color-mode-light" role="radio" title="Always light" type="button"><strong>Light</strong></button></div><p class="muted" id="colorModeDeviceNote" role="status">Following this device.</p></div>
+<div class="themeRow"><h4 id="themeAccentLabel">Accent</h4><div aria-labelledby="themeAccentLabel" class="themePicker" data-testid="theme-accent-picker" id="themePicker" role="radiogroup">
 <button aria-checked="false" class="themeChoice" data-testid="theme-blue" data-theme="blue" role="radio" type="button"><span class="themeSwatch themeSwatchBlue"></span>Blue</button>
 <button aria-checked="false" class="themeChoice" data-testid="theme-amber" data-theme="amber" role="radio" type="button"><span class="themeSwatch themeSwatchAmber"></span>Amber</button>
 <button aria-checked="false" class="themeChoice" data-testid="theme-emerald" data-theme="emerald" role="radio" type="button"><span class="themeSwatch themeSwatchEmerald"></span>Emerald</button>
@@ -576,20 +600,20 @@
 <button aria-checked="false" class="themeChoice" data-testid="theme-rose" data-theme="rose" role="radio" type="button"><span class="themeSwatch themeSwatchRose"></span>Rose</button>
 <button aria-checked="false" class="themeChoice" data-testid="theme-cyan" data-theme="cyan" role="radio" type="button"><span class="themeSwatch themeSwatchCyan"></span>Cyan</button>
 <button aria-checked="false" class="themeChoice" data-testid="theme-custom" data-theme="custom" role="radio" type="button"><span class="themeSwatch themeSwatchCustom" id="customThemePreview"></span>Custom</button>
-</div>
-<div class="customThemeControls" id="customThemeControls"><label>Color picker<input aria-label="Custom primary color" id="customThemePicker" type="color" value="#ff2d78"/></label>
+</div><label class="accentCustomPick" title="Choose the custom accent color"><span class="srOnly">Custom accent color</span><input aria-label="Custom accent color" id="customThemePicker" type="color" value="#ff2d78"/></label></div>
+<p class="muted themeContrastNote" data-testid="theme-contrast-note" id="themeContrastNote" role="status" aria-live="polite">All colours meet WCAG AA contrast.</p>
+<details class="themeAdvanced" data-testid="theme-advanced" id="themeAdvanced"><summary>Advanced</summary>
+<p class="muted customThemeHint">More color, for those who want it: colored outlines, headings and top bar, and tinted cards. Picking a ready-made theme sets these back to neutral.</p>
+<h4>Color placement</h4><div aria-label="Color placement" class="themeStylePicker" data-testid="theme-style-picker" role="radiogroup"><button aria-checked="false" class="styleChoice" data-theme-style="neutral" role="radio" type="button"><strong>Neutral</strong><small>Neutral cards, headings and top bar</small></button><button aria-checked="false" class="styleChoice" data-theme-style="tonal" role="radio" type="button"><strong>Tonal panels</strong><small>Secondary-colored panels with accent outlines</small></button><button aria-checked="false" class="styleChoice" data-theme-style="dual" role="radio" type="button"><strong>Dual accents</strong><small>Separate outline, card and evidence colors</small></button><button aria-checked="false" class="styleChoice" data-theme-style="aurora" role="radio" type="button"><strong>Tinted chrome</strong><small>Accent-tinted bars and subtly tinted blocks</small></button></div><label class="cardFillControl" for="cardFill">Card backgrounds <select id="cardFill"><option value="neutral">Neutral</option><option value="accent">Secondary color</option></select></label><label class="accentStrengthControl">Color strength <input id="accentStrength" max="50" min="10" type="range" value="25"/><output for="accentStrength" id="accentStrengthValue">25%</output></label>
+<h4>Custom accent</h4><div class="customThemeControls" id="customThemeControls">
 <label>HEX<input autocomplete="off" id="customThemeHex" maxlength="7" spellcheck="false" type="text" value="#FF2D78"/></label>
 <label>R<input id="customThemeR" max="255" min="0" step="1" type="number" value="255"/></label>
 <label>G<input id="customThemeG" max="255" min="0" step="1" type="number" value="45"/></label>
 <label>B<input id="customThemeB" max="255" min="0" step="1" type="number" value="120"/></label>
 <button class="goodAction" id="applyCustomTheme" type="button">Apply custom color</button>
 </div>
-<p class="muted themeContrastNote" data-testid="theme-contrast-note" id="themeContrastNote" role="status" aria-live="polite">All colours meet WCAG AA contrast.</p><p class="muted customThemeHint">Primary colors card borders and actions. Secondary colors card backgrounds. Dual accents adds a third color for evidence.</p><div class="secondaryThemeControls" id="secondaryThemeControls"><label>Secondary · card color<input aria-label="Secondary accent color" id="secondaryThemePicker" type="color" value="#eeb392"/></label><label>HEX<input autocomplete="off" id="secondaryThemeHex" maxlength="7" spellcheck="false" value="#EEB392"/></label><span class="muted">Colors card backgrounds across every tab. Color strength adjusts the tint.</span></div><div class="secondaryThemeControls" hidden="" id="tertiaryThemeControls"><label>Tertiary · evidence panels<input aria-label="Tertiary evidence color" id="tertiaryThemePicker" type="color" value="#eeb392"/></label><label>HEX<input autocomplete="off" id="tertiaryThemeHex" maxlength="7" spellcheck="false" value="#EEB392"/></label><span class="muted">Dual accents adds this third color to evidence panels only.</span></div>
-</details><details class="statusPanel appearanceSettingsPanel" data-customization-section="icon" data-default-open="true" data-testid="app-icon-panel" hidden="" id="appIconPanel" open="">
-<summary class="statusPanelHeader"><h3>App icon</h3><span class="muted">For the whole app</span></summary>
-<p class="muted">The icon in the browser tab, on a phone's home screen and next to the name in the app.</p>
-<fieldset class="appIconPicker"><legend class="srOnly">App icon</legend><div class="appIconChoices" id="appIconPicker"></div></fieldset>
-<p class="muted" id="appIconNote"></p><p class="muted" id="appIconStatus" role="status" aria-live="polite"></p>
+<div class="secondaryThemeControls" id="secondaryThemeControls"><label>Secondary · card color<input aria-label="Secondary accent color" id="secondaryThemePicker" type="color" value="#eeb392"/></label><label>HEX<input autocomplete="off" id="secondaryThemeHex" maxlength="7" spellcheck="false" value="#EEB392"/></label><span class="muted">Colors card backgrounds when they are set to the secondary color. Color strength adjusts the tint.</span></div><div class="secondaryThemeControls" hidden="" id="tertiaryThemeControls"><label>Tertiary · evidence panels<input aria-label="Tertiary evidence color" id="tertiaryThemePicker" type="color" value="#eeb392"/></label><label>HEX<input autocomplete="off" id="tertiaryThemeHex" maxlength="7" spellcheck="false" value="#EEB392"/></label><span class="muted">Dual accents adds this third color to evidence panels only.</span></div>
+</details>
 </details><details class="statusPanel appearanceSettingsPanel" data-customization-section="install" data-default-open="true" data-testid="app-install-panel" hidden="" id="appInstallPanel" open="">
 <summary class="statusPanelHeader"><h3>Install as an app</h3><span class="muted">This device</span></summary>
 <p class="muted" id="appInstallState" role="status" aria-live="polite"></p>
@@ -621,11 +645,11 @@ proxy_set_header Remote-Email $email;
 proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are the exact variables/headers used by the existing AutoSourcarr Authelia/Nginx Proxy Manager block. Access AutoSourcarr through that proxied hostname; opening the backend IP/port directly bypasses Authelia, so no <code>Remote-User</code> header can exist.</p></details>
 </details>
 </div>
-<div class="settingsSubpane" hidden id="settingsServicesPane">
+<div class="settingsSubpane" hidden id="settingsServicesPane" data-settings-pane="services">
 <p class="muted">Tools run inside this AutoSourcarr instance. Browsing remains available while a build, repair or language-model preparation runs.</p>
 <div id="internalServices" class="serviceGrid" aria-live="polite"></div><button id="refreshInternalServices" type="button">Refresh services</button>
 </div>
-<div class="settingsSubpane" hidden id="settingsBrowserPane">
+<div class="settingsSubpane" hidden id="settingsBrowserPane" data-settings-pane="browser">
 <div class="toolbar wrap"><p class="muted grow">Shared source browser settings. Changes apply to the integrated source process.</p><button id="refreshSourceBrowser" type="button">Refresh status</button><button id="openSettingsWebview" type="button">Open WebView</button></div>
 <p id="sourceBrowserOperation" class="notice" role="status" aria-live="polite">Loading source browser…</p>
 <div class="sourceBrowserGrid">
@@ -633,12 +657,12 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 <section class="statusPanel"><h3>User agent</h3><p class="muted">Choose the browser identity sent to sources. Applying or resetting it briefly restarts the source process.</p><label for="sourceUserAgentPreset">Browser identity</label><select id="sourceUserAgentPreset" disabled><option value="default">Engine default (reset)</option></select><label for="sourceUserAgentValue">User-agent string</label><textarea id="sourceUserAgentValue" rows="3" maxlength="1024" spellcheck="false" readonly></textarea><p class="muted" id="sourceUserAgentRuntime">Current runtime identity is being checked.</p><p class="muted">An extension with its own headers may override this value. Cloudflare solvers may use their own matching user agent and cookies.</p><div class="toolbar wrap"><button id="applySourceUserAgent" class="goodAction" type="button" disabled>Apply and restart sources</button><button id="resetSourceUserAgent" type="button" disabled>Reset to engine default</button></div></section>
 <section class="statusPanel"><h3>Cookies and WebView data</h3><p>Clear source website cookies, sign-ins, local storage and WebView cache. This also resets the configured solver session if reachable.</p><p class="muted">Source extensions, library databases, downloads and application settings are retained. Open source WebViews will close and sources will restart.</p><button class="dangerAction" id="clearSourceBrowserData" type="button" disabled>Clear source cookies and WebView data</button></section>
 </div></div>
-<div class="settingsSubpane" hidden id="settingsConnectionsPane">
+<div class="settingsSubpane" hidden id="settingsConnectionsPane" data-settings-pane="connections">
 <div class="toolbar wrap"><p class="muted grow" id="connectionsState" role="status">Add, test and switch external services.</p><button id="connectionsRefresh" type="button">Refresh</button></div>
 <div class="connectionGrid muted" id="connectionsList" data-testid="connections-grid">Loading…</div>
 <section class="statusPanel" id="connectionProvidersPanel" hidden><h3>Metadata providers</h3><p class="muted">Public catalogues used to identify manga. They need no account: switch on the ones you want.</p><div class="connectionGrid" id="connectionProviders"></div></section>
 </div>
-<div class="settingsSubpane" hidden id="settingsNotificationsPane">
+<div class="settingsSubpane" hidden id="settingsNotificationsPane" data-settings-pane="notifications">
 <div class="toolbar wrap"><p class="muted grow" id="notificationsState" role="status">Choose which events you are told about, and where.</p><button id="notificationsRefresh" type="button">Refresh</button><button id="notificationsTest" type="button" disabled>Send a test notification</button></div>
 <p class="notice" id="notificationsTestResult" role="status" aria-live="polite" hidden></p>
 <section class="statusPanel" aria-labelledby="notificationsChoicesTitle"><h3 id="notificationsChoicesTitle">What you get, and where</h3><p class="muted">These are your own choices; every admin has their own. A column is a Discord, webhook or email connection, or push to your own devices (below). Urgent events are ticked until you untick them; the others are off until you tick them.</p>
@@ -658,7 +682,7 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 <div class="toolbar wrap"><button class="goodAction" id="notificationsSave" type="button">Save my choices</button></div></section>
 <section class="statusPanel" aria-labelledby="notificationsHistoryTitle"><h3 id="notificationsHistoryTitle">Last messages</h3><p class="muted">The last 100 sends, newest first, so you can see that a channel works. Secrets and addresses are never shown here.</p><div id="notificationsHistory" data-testid="notification-history"><p class="muted">Loading…</p></div></section>
 </div>
-<div class="settingsSubpane" hidden id="settingsSecurityPane">
+<div class="settingsSubpane" hidden id="settingsSecurityPane" data-settings-pane="security">
 <div class="toolbar wrap"><p class="muted grow" id="securityWho">Two-factor sign-in, accounts, keys and the security log.</p><button id="securityRefresh" type="button">Refresh</button><button id="securitySignOut" type="button">Sign out</button></div>
 <div class="toolbar wrap" id="securityOwnPassword" hidden><p class="muted grow">Password for the login page at the direct address (AUTH_FALLBACK_METHOD=forms). The sign-in portal does not use it. Saving a new one signs out the sessions made with the old one.</p><label>New password<input id="securityOwnPasswordValue" type="password" autocomplete="new-password" maxlength="1024"/></label><button id="securitySetOwnPassword" class="goodAction" type="button">Save password</button></div>
 <section class="statusPanel" id="securityTwoFactorPanel" data-own-account="" aria-labelledby="securityTwoFactorTitle"><h3 id="securityTwoFactorTitle">Two-factor sign-in</h3><p class="muted" id="securityTwoFactorNote" role="status" aria-live="polite"></p><div id="securityTwoFactor" data-testid="security-two-factor"><p class="muted">Loading…</p></div></section>
@@ -666,13 +690,22 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 <section class="statusPanel"><h3>Keys</h3><p class="muted">One reader key per device (a lost phone is cut off without touching others), script keys with admin or read-only rights, and at most one permanent admin key. A key's secret is shown once.</p>
 <div class="toolbar wrap"><label>Name<input id="securityKeyName" maxlength="64" placeholder="Phone, script name…"/></label><label>Kind<select id="securityKeyKind"><option value="reader">Reader device</option><option value="script:guest">Script (read only)</option><option value="script:admin">Script (admin)</option><option value="admin">Permanent admin key</option></select></label><button id="securityCreateKey" class="goodAction" type="button">Create key</button></div>
 <p id="securityNewKey" class="notice" hidden></p><div id="securityKeys" class="muted">Loading…</div></section>
+<section class="statusPanel" id="securityGuestsPanel" aria-labelledby="securityGuestsTitle"><h3 id="securityGuestsTitle">Guests</h3><p class="muted" id="securityGuestsNote" role="status" aria-live="polite"></p><div id="securityGuests" data-testid="security-guests"><p class="muted">Loading…</p></div></section>
 <section class="statusPanel" id="securityAccountsPanel" hidden><h3>Accounts</h3><p class="muted">Owner only. Admins manage the app; guests can only read.</p>
 <div class="toolbar wrap"><label>Name<input id="securityUserName" maxlength="64"/></label><label>Password<input id="securityUserPassword" type="password" autocomplete="new-password" maxlength="1024"/></label><label>Role<select id="securityUserRole"><option value="admin">Admin</option><option value="guest">Guest</option></select></label><button id="securityCreateUser" class="goodAction" type="button">Add account</button></div>
 <div id="securityAccounts" class="muted">Loading…</div></section>
 <section class="statusPanel" id="securityOwnerTransferPanel" data-own-account="" hidden aria-labelledby="securityOwnerTransferTitle"><h3 id="securityOwnerTransferTitle">Hand over ownership</h3><div id="securityOwnerTransfer" data-testid="security-owner-transfer"></div></section>
 <section class="statusPanel"><h3>Security log</h3><div class="toolbar wrap"><label>Show<select id="securityEventKind"><option value="">All events</option></select></label></div><div id="securityEvents" class="muted">Loading…</div></section>
 </div>
-<div class="settingsSubpane" hidden="" id="settingsConfigurationPane"><label class="settingsSearchLabel">Find a setting<input id="settingsSearch" placeholder="Search settings by name or description" type="search"/></label>
+<div class="settingsSubpane" hidden id="settingsToolsPane" data-settings-pane="tools" data-testid="settings-tools">
+<div class="serviceGrid settingsToolGrid">
+<section class="statusPanel" aria-labelledby="settingsToolBackupsTitle"><h3 id="settingsToolBackupsTitle">Backup &amp; restore</h3><p class="muted">Make, download, schedule and restore backups of this instance, and manage the recovery codes.</p><button class="settingsToolAction" data-instance-tool="backups" type="button" aria-haspopup="dialog">Open backup &amp; restore</button></section>
+<section class="statusPanel" aria-labelledby="settingsToolSharingTitle"><h3 id="settingsToolSharingTitle">Database sharing</h3><p class="muted">Export your catalogue for another AutoSourcarr instance, or take in a shared one.</p><button class="settingsToolAction" data-instance-tool="sharing" type="button" aria-haspopup="dialog">Open database sharing</button></section>
+<section class="statusPanel" aria-labelledby="settingsToolResearchTitle"><h3 id="settingsToolResearchTitle">Freshness &amp; performance</h3><p class="muted">How fresh the catalogue is, how fast it refreshes, and engine compatibility.</p><button class="settingsToolAction" data-instance-tool="research" type="button" aria-haspopup="dialog">Open freshness &amp; performance</button></section>
+<section class="statusPanel" aria-labelledby="settingsToolSetupTitle"><h3 id="settingsToolSetupTitle">Setup</h3><p class="muted">Opens the setup again: owner account, address, sources, reader app, library, metadata providers and app icon. What is already set stays and can simply be continued.</p><button id="runSetup" type="button">Run setup again</button></section>
+</div>
+</div>
+<div class="settingsSubpane" hidden="" id="settingsConfigurationPane" data-settings-pane="configuration"><label class="settingsSearchLabel">Find a setting<input id="settingsSearch" placeholder="Search settings by name or description" type="search"/></label>
 <div class="notice settingsRestartNotice">
       Saving changes updates this instance's retained configuration. Application settings require an AutoSourcarr restart; supported setup settings apply when Finish completes. Saved source repositories can be applied from Sources without restarting the app.
     </div>
@@ -766,29 +799,31 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 <footer><div class="connectionDialogActions" id="connectionDialogActions"><button class="dangerAction" hidden id="connectionDelete" type="button">Delete</button><span class="grow"></span><button id="connectionAddTest" type="button">Test</button><button id="connectionEditCancel" type="button">Cancel</button><button class="goodAction" id="connectionAddSave" type="button">Add connection</button></div>
 <div class="connectionDialogActions" hidden id="connectionDeleteConfirm" role="alert"><p class="grow" id="connectionDeleteText"></p><button id="connectionDeleteKeep" type="button">Keep it</button><button class="dangerAction" id="connectionDeleteYes" type="button">Delete connection</button></div></footer></dialog>
 <div id="toast" role="status"></div>
-<script src="/static/confirmation-dialog.js?v=0.6.1"></script>
-<script src="/static/generated/api-client.js?v=0.6.1"></script><script src="/static/live-events.js?v=0.6.1"></script><script src="/static/theme.js?v=0.6.1"></script><script src="/static/workbench.js?v=0.6.1"></script><script src="/static/app.js?v=0.6.1"></script><script src="/static/mixed-entries.js?v=0.6.1"></script><script src="/static/repair-login.js?v=0.6.1"></script><script src="/static/source-repairs.js?v=0.6.1"></script><script src="/static/tag-review.js?v=0.6.1"></script><script src="/static/orphan-sources.js?v=0.6.1"></script><script src="/static/source-controls.js?v=0.6.1"></script>
-<script src="/static/internal-services.js?v=0.6.1"></script><script src="/static/navigation-state.js?v=0.6.1"></script>
-<script src="/static/matching-review.js?v=0.6.1"></script>
-<script src="/static/repair-isolation.js?v=0.6.1"></script>
-<script src="/static/repair-tasks.js?v=0.6.1"></script>
-<script src="/static/source-raws.js?v=0.6.1"></script>
-<script src="/static/repair-queue.js?v=0.6.1"></script>
-<script src="/static/source-health.js?v=0.6.1"></script>
-<script src="/static/setup-steps.js?v=0.6.1"></script><script src="/static/app-icon.js?v=0.6.1"></script><script src="/static/app-install.js?v=0.6.1"></script><script src="/static/setup.js?v=0.6.1"></script>
-<script src="/static/reimagined-core.js?v=0.6.1"></script>
-<script src="/static/library-controller.js?v=0.6.1"></script>
-<script src="/static/manage-tabs.js?v=0.6.1"></script>
-<script src="/static/identity-review.js?v=0.6.1"></script>
-<script src="/static/manage-entry.js?v=0.6.1"></script>
-<script src="/static/gallery-policy.js?v=0.6.1"></script>
-<script src="/static/catalog-sharing.js?v=0.6.1"></script>
-<script src="/static/instance-tools.js?v=0.6.1"></script>
-<script src="/static/reimagined-controls.js?v=0.6.1"></script>
-<script src="/static/reimagined.js?v=0.6.1"></script>
-<script src="/static/accounts.js?v=0.6.1"></script>
-<script src="/static/vendor/qrcode-generator-1.4.4.js?v=0.6.1"></script><script src="/static/reader-connect.js?v=0.6.1"></script><script src="/static/reader-setup.js?v=0.6.1"></script>
-<script src="/static/connections.js?v=0.6.1"></script>
-<script src="/static/notifications.js?v=0.6.1"></script>
-<script src="/static/filter-summary.js?v=0.6.1"></script>
+<script src="/static/confirmation-dialog.js?v=0.6.2"></script>
+<script src="/static/generated/api-client.js?v=0.6.2"></script><script src="/static/live-events.js?v=0.6.2"></script><script src="/static/workbench.js?v=0.6.2"></script><script src="/static/app.js?v=0.6.2"></script><script src="/static/mixed-entries.js?v=0.6.2"></script><script src="/static/repair-login.js?v=0.6.2"></script><script src="/static/source-repairs.js?v=0.6.2"></script><script src="/static/tag-review.js?v=0.6.2"></script><script src="/static/orphan-sources.js?v=0.6.2"></script><script src="/static/source-controls.js?v=0.6.2"></script>
+<script src="/static/internal-services.js?v=0.6.2"></script><script src="/static/navigation-state.js?v=0.6.2"></script>
+<script src="/static/matching-review.js?v=0.6.2"></script>
+<script src="/static/repair-isolation.js?v=0.6.2"></script>
+<script src="/static/repair-tasks.js?v=0.6.2"></script>
+<script src="/static/source-raws.js?v=0.6.2"></script>
+<script src="/static/repair-queue.js?v=0.6.2"></script>
+<script src="/static/source-health.js?v=0.6.2"></script>
+<script src="/static/setup-steps.js?v=0.6.2"></script><script src="/static/app-icon.js?v=0.6.2"></script><script src="/static/app-install.js?v=0.6.2"></script><script src="/static/setup.js?v=0.6.2"></script>
+<script src="/static/reimagined-core.js?v=0.6.2"></script>
+<script src="/static/library-controller.js?v=0.6.2"></script>
+<script src="/static/manage-tabs.js?v=0.6.2"></script>
+<script src="/static/identity-review.js?v=0.6.2"></script>
+<script src="/static/manage-entry.js?v=0.6.2"></script>
+<script src="/static/gallery-policy.js?v=0.6.2"></script>
+<script src="/static/catalog-sharing.js?v=0.6.2"></script>
+<script src="/static/instance-tools.js?v=0.6.2"></script>
+<script src="/static/reimagined-controls.js?v=0.6.2"></script>
+<script src="/static/reimagined.js?v=0.6.2"></script>
+<script src="/static/accounts.js?v=0.6.2"></script>
+<script src="/static/guests.js?v=0.6.2"></script>
+<script src="/static/requests-reports.js?v=0.6.2"></script>
+<script src="/static/vendor/qrcode-generator-1.4.4.js?v=0.6.2"></script><script src="/static/reader-connect.js?v=0.6.2"></script><script src="/static/reader-setup.js?v=0.6.2"></script>
+<script src="/static/connections.js?v=0.6.2"></script>
+<script src="/static/notifications.js?v=0.6.2"></script>
+<script src="/static/filter-summary.js?v=0.6.2"></script>
 </body></html>

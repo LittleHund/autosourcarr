@@ -387,6 +387,16 @@ function initializeWorkbench(){
   initializeOverlayDismissal();
   bindThemeControls();
   document.querySelectorAll('[data-customization-section]').forEach(el=>el.addEventListener('toggle',()=>{if(!uiPreferencesState.loaded)return;const values=readLocalUiPreference('customizationSections')||{},key=el.dataset.customizationSection;if(values[key]===el.open)return;queueUiPreferenceSave('customizationSections',{...values,[key]:el.open});}));
+  // 0.6.2: the index at the top of Customization opens a panel and moves to it. A panel that is not offered to this
+  // person or device (app icon: admins only; install) has no index entry either.
+  const customizationPanel=key=>document.querySelector(`[data-customization-section="${key}"]`);
+  const syncCustomizationIndex=()=>document.querySelectorAll('[data-customization-jump]').forEach(button=>{const panel=customizationPanel(button.dataset.customizationJump),off=!panel||panel.hidden;if(button.hidden!==off)button.hidden=off;});
+  document.querySelectorAll('[data-customization-jump]').forEach(button=>button.addEventListener('click',()=>{
+    const panel=customizationPanel(button.dataset.customizationJump);if(!panel||panel.hidden)return;
+    panel.open=true;panel.scrollIntoView?.({block:'start'});panel.querySelector('summary')?.focus?.({preventScroll:true});
+  }));
+  if(typeof MutationObserver==='function')document.querySelectorAll('[data-customization-section]').forEach(panel=>new MutationObserver(syncCustomizationIndex).observe(panel,{attributes:true,attributeFilter:['hidden']}));
+  syncCustomizationIndex();
   applyThumbnailSizes();
   for(const key of ['thumbnailScale','matchedThumbnailScale'])document.getElementById(key)?.addEventListener('input',event=>{const n=normalizeThumbnailScale(event.target.value,key);writeLocalUiPreference(key,n);applyThumbnailSizes();queueUiPreferenceSave(key,n);});
   document.querySelector('#resetThumbnailSizes')?.addEventListener('click',()=>{for(const [key,n] of [['thumbnailScale',100],['matchedThumbnailScale',125]]){writeLocalUiPreference(key,n);queueUiPreferenceSave(key,n);}applyThumbnailSizes();});

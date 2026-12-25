@@ -36,7 +36,11 @@ const staticPath = url => join(staticDir, ...url.replace(/^\/static\//, '').spli
 const html = readFileSync(join(staticDir, 'index.html'), 'utf8');
 const scriptTag = /<script\b([^>]*)><\/script>/g;
 const scripts = [];
+// 0.6.2: a script in <head> (theme.js, which paints the theme before the page is drawn) keeps its own tag and its
+// place; only the scripts in <body> are bundled. A bundle in <head> would run before the page exists.
+const headEnd = html.indexOf('</head>');
 for (const match of html.matchAll(scriptTag)) {
+  if (match.index < headEnd) continue;
   const src = /\bsrc="([^"]+)"/.exec(match[1])?.[1];
   if (!src) { fail('index.html has an inline or src-less <script>; the bundle cannot keep its position.'); continue; }
   if (/\btype="module"|\basync\b|\bdefer\b/.test(match[1])) fail(`${src}: module/async/defer scripts are not bundled.`);
@@ -100,7 +104,8 @@ const jsName = `app.${hash(js)}.js`, cssName = `ui.${hash(css)}.css`;
 
 // The bundle takes the place of the first script; the other script tags go away.
 let first = true;
-let page = html.replace(scriptTag, () => {
+let page = html.replace(scriptTag, (tag, attributes, offset) => {
+  if (offset < headEnd) return tag;
   if (!first) return '';
   first = false;
   return `<script src="/static/dist/${jsName}?v=${version}"></script>`;
@@ -120,8 +125,9 @@ try {
 
   // Self-check of what was written: the page names exactly the two bundle files and nothing unbundled.
   const written = readFileSync(join(out, 'index.html'), 'utf8');
-  const named = [...written.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
-  if (named.length !== 1 || named[0] !== `/static/dist/${jsName}?v=${version}`) throw new Error('dist/index.html must load exactly the bundle script.');
+  const bodyStart = written.indexOf('</head>');
+  const named = [...written.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].filter(m => m.index > bodyStart).map(m => m[1]);
+  if (named.length !== 1 || named[0] !== `/static/dist/${jsName}?v=${version}`) throw new Error('dist/index.html must load exactly the bundle script after <head>.');
   if (!written.includes(`/static/dist/${cssName}?v=${version}`) || written.includes('/static/ui.css')) throw new Error('dist/index.html must load exactly the bundled stylesheet.');
   const sourceBytes = scripts.reduce((sum, item) => sum + readFileSync(staticPath(item.path)).length, 0);
   const kb = bytes => (bytes / 1024).toFixed(0) + ' KiB';

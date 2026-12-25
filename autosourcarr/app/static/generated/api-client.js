@@ -341,6 +341,14 @@
        */
       applyServingUpgrade(entryId, body, options) { return call('POST', `/api/v1/serving-upgrades/${encodeURIComponent(entryId)}/apply`, body, options); },
       /**
+       * 0.6.2, for admins: approve pending guest requests (body {ids: [..]}, at most 500). They go to the normal backup import as one run with you as its actor (import_id, task_id): titles the import's automatic rules accept are added to the main library, the others wait in the Imports review like any import. Each request follows its row: completed when it is in the library, declined when you skip the row. 409 when none was pending, 503 when the import cannot start (MAIN_SUWAYOMI_URL not set); then nothing was approved.
+       * POST /api/v1/requests/approve
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      approveGuestRequests(body, options) { return call('POST', '/api/v1/requests/approve', body, options); },
+      /**
        * Keep the original APK of an installed source as repair evidence (headers confirm the original and its version).
        * POST /api/v1/source-maintenance/original-apk/{pkgName}
        * @param {string} pkgName
@@ -540,6 +548,15 @@
        */
       clearTaskHistory(options) { return call('POST', '/api/v1/tasks/clear-history', undefined, options); },
       /**
+       * 0.6.2: confirm a guest report by making its fix, as the caller and through the existing operation, which writes its one decision-log entry (the reason names the report). Body {fix: "reject-chapter-source", candidate_id}: reject one source copy of the reported chapter, exactly POST /candidates/{id}/reject (for an entry report: a copy of one of the entry's chapters). Body {fix: "split-entry", records: [{source_id, source_manga_id}]}: split those source records off the reported entry into a new entry, exactly POST /entries/{id}/unmatch-duplicates. Optional reply (plain text, at most 500 characters) is shown to the guests who reported it. The report becomes fixed and moves to the archive. 409 when the report was handled already, its target is gone, or the fix does not belong to it; nothing is changed then. Same callers as the two operations.
+       * POST /api/v1/reports/{reportId}/confirm
+       * @param {string} reportId
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      confirmGuestReport(reportId, body, options) { return call('POST', `/api/v1/reports/${encodeURIComponent(reportId)}/confirm`, body, options); },
+      /**
        * 0.6.1: the admin the owner chose confirms the handover with their own password (and code, with two-factor sign-in). They become owner, the old owner becomes an admin, and every account is signed out everywhere. The automatic admin token is replaced in the same step (admin_token_regenerated; the new owner reads the new one under Keys); a token set as ADMIN_TOKEN in the configuration is not (configured_admin_token). The backup recovery codes are replaced inside the same step: when they cannot be saved the handover is refused (409) and nothing changed.
        * POST /api/v1/auth/owner-transfer/confirm
        * @param {JsonObject} body
@@ -587,6 +604,14 @@
        */
       createBackup(body, options) { return call('POST', '/api/v1/backups', body, options); },
       /**
+       * 0.6.2: make a guest invite for one person or device (body {label}: who it is for, 1 to 64 characters, unique). The answer carries link.path, the one-time link (/guest/join#code, valid 7 days), only here: put the address of the AutoSourcarr login page in front of it and give it to the guest as a link or QR code. For the owner or an admin who is signed in, or the admin token; never with a key (403). 409 while GUEST_ACCESS is off or the sign-in has no login page.
+       * POST /api/v1/guests/invites
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      createGuestInvite(body, options) { return call('POST', '/api/v1/guests/invites', body, options); },
+      /**
        * Create a key (kind admin, reader or script; scripts are admin or guest). The secret is shown only in this answer. 0.6.1: for the owner or an admin who is signed in, or the admin token; never with a key (403). Only the owner makes the permanent admin key.
        * POST /api/v1/keys
        * @param {JsonObject} body
@@ -626,6 +651,14 @@
        * @returns {Promise<JsonObject>}
        */
       createSourceRepairJob(body, options) { return call('POST', '/api/v1/source-maintenance/jobs', body, options); },
+      /**
+       * 0.6.2, for admins: decline guest requests that are pending, or approved and not finished (body {ids: [..], note: a short reason the guest reads}). The request stays declined for its requesters: the same title is not queued for them again. An import run that was already started is left as it is.
+       * POST /api/v1/requests/decline
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      declineGuestRequests(body, options) { return call('POST', '/api/v1/requests/decline', body, options); },
       /**
        * Owner only: remove an account (not the owner); its sessions end.
        * DELETE /api/v1/accounts/{accountId}
@@ -725,6 +758,15 @@
        */
       dismissBackupUpdateNotice(options) { return call('POST', '/api/v1/backups/update-notice/dismiss', undefined, options); },
       /**
+       * 0.6.2: close a guest report without changing anything in the library. Body {outcome: "declined"} (nothing is wrong; the default) or {outcome: "fixed"} (you corrected it another way), and an optional reply (plain text, at most 500 characters) that the guests who reported it can read. The report moves to the archive; the same item can be reported anew later. 409 when it was handled already. Same callers as confirming.
+       * POST /api/v1/reports/{reportId}/dismiss
+       * @param {string} reportId
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      dismissGuestReport(reportId, body, options) { return call('POST', `/api/v1/reports/${encodeURIComponent(reportId)}/dismiss`, body, options); },
+      /**
        * 0.5.4: hide the update notice until a later version is published.
        * POST /api/v1/system/update/dismiss
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -803,6 +845,14 @@
        */
       downloadSourceRepairInputs(jobId, options) { return call('GET', `/api/v1/source-maintenance/jobs/${encodeURIComponent(jobId)}/inputs`, undefined, options); },
       /**
+       * 0.6.2, no sign-in needed: exchange the code of a guest invite link (body {code, device: a short name for this device}) for a guest device token. The token is set as an HttpOnly cookie and is in no answer; the code works once. 400 for a link that does not work, 409 where there is no login page, 429 after 10 tries in 15 minutes from one address.
+       * POST /api/v1/guests/exchange
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      exchangeGuestInvite(body, options) { return call('POST', '/api/v1/guests/exchange', body, options); },
+      /**
        * One catalogue file (versioned header, engine-neutral JSON, portable IDs) of up to limit entries after the cursor, with saved manual decisions. Body: after, limit (1-5000), include_decisions. next_cursor names the next part.
        * POST /api/v1/catalog-sharing/export
        * @param {JsonObject} body
@@ -871,7 +921,7 @@
        */
       getAttention(options) { return call('GET', '/api/v1/attention', undefined, options); },
       /**
-       * Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). Admins also get request: the address this request came from, whether it is a trusted proxy, whether it sent the identity header, and whether a proxy secret (AUTH_PROXY_SECRET) is set and this request carried it (never the value).
+       * Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). 0.6.2: guest_device says that this device is a guest by invite (the login page still offers its form). Admins also get request: the address this request came from, whether it is a trusted proxy, whether it sent the identity header, and whether a proxy secret (AUTH_PROXY_SECRET) is set and this request carried it (never the value).
        * GET /api/v1/auth/status
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1012,6 +1062,14 @@
        */
       getErrors(options) { return call('GET', '/api/v1/errors', undefined, options); },
       /**
+       * 0.6.2 (find and merge): where a live search stands, as POST /guest/find-merge/search answers it: status searching (ask again in retry_after_seconds), done (results, found, searched_at) or unavailable (not finished here; never "nothing found"). 404 when the search is not known any more (answers are kept six hours).
+       * GET /api/v1/guest/find-merge/searches/{searchId}
+       * @param {string} searchId
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getFindMergeSearch(searchId, options) { return call('GET', `/api/v1/guest/find-merge/searches/${encodeURIComponent(searchId)}`, undefined, options); },
+      /**
        * A source's gallery policy (profile, combining, criteria, title minimum, tag thresholds), its revision, whether it looks like a gallery source, how many works combine its records and the last layout result.
        * GET /api/v1/gallery-policies/{sourceId}
        * @param {string} sourceId
@@ -1019,6 +1077,28 @@
        * @returns {Promise<JsonObject>}
        */
       getGalleryPolicy(sourceId, options) { return call('GET', `/api/v1/gallery-policies/${encodeURIComponent(sourceId)}`, undefined, options); },
+      /**
+       * 0.6.2, for the find-and-merge page: where the pair of entries ?left=&right= stands. status: open (it can be voted on), rejected (an admin called them different works; no vote, no suggestion), merged (they are one entry already) or not-listed (it can be suggested); with can_vote, can_suggest, score, votes and my_vote. 404 when an entry does not exist.
+       * GET /api/v1/guest/duplicates/pair
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getGuestDuplicatePair(options) { return call('GET', '/api/v1/guest/duplicates/pair', undefined, options); },
+      /**
+       * 0.6.2: one report as in the list, with reports (every guest who sent it: identity, name, note, sent; a note is plain text from a guest, show it as text only) and, for an open report whose target exists, what a confirmation can name: records (the source records of the entry: source_id, source_manga_id, source_name, title, match_type, locked) and for a chapter report candidates (the source copies of the chapter: id, source_name, name, scanlator, active, rejected, served).
+       * GET /api/v1/reports/{reportId}
+       * @param {string} reportId
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getGuestReport(reportId, options) { return call('GET', `/api/v1/reports/${encodeURIComponent(reportId)}`, undefined, options); },
+      /**
+       * 0.6.2: guest access by invite. mode (off or invite: GUEST_ACCESS), idle_days (GUEST_TOKEN_IDLE_DAYS), invites_work (login-page, fallback-login-page or none: where an invite link can be used with the sign-in in force), portal_guest_groups (external sign-in: AUTH_GUEST_GROUPS), the invites (id, label, identity guest:<id>, created, created_by, link_pending, link_expires, devices) and the guest devices (id, invite_id, label, name, created, last_used, expires). Never a link code or a device token.
+       * GET /api/v1/guests
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getGuests(options) { return call('GET', '/api/v1/guests', undefined, options); },
       /**
        * Status page: version, databases, catalogue counts, active errors and dependency checks.
        * GET /api/v1/health
@@ -1148,7 +1228,7 @@
        */
       getMatrixChapterStats(body, options) { return call('POST', '/api/v1/matrix/chapter-stats', body, options); },
       /**
-       * Who is calling: name, role and how they signed in.
+       * Who is calling: name, role and how they signed in (via: session, basic, external, admin-token, key, or guest for a guest device token; then user is the invite's label and guest_identity is guest:<invite id>).
        * GET /api/v1/auth/me
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1569,6 +1649,48 @@
        */
       listDuplicates(options) { return call('GET', '/api/v1/duplicates', undefined, options); },
       /**
+       * 0.6.2: every guest who voted, with their accuracy: identity, name, votes (all), closed (votes on pairs that were decided), matched (of those, how many agreed with the decision), accuracy (matched / closed; null without a decided pair) and last_vote. Open pairs never count. sort=accuracy-desc (default), accuracy-asc or votes; pages of limit (default 50, at most 100) from offset.
+       * GET /api/v1/duplicates/votes/voters
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      listDuplicateVoters(options) { return call('GET', '/api/v1/duplicates/votes/voters', undefined, options); },
+      /**
+       * 0.6.2: the duplicate pairs guests voted on or suggested. state=open (default) or closed; sort=score-desc (default: high to low), score-asc (low to high) or recent; pages of limit (default 50, at most 100) from offset. An item: id, left and right {id, title, exists}, origin (list or suggested), suggested_by, target (ok, or gone when an entry no longer exists: it needs a look), score, up, down, passed (the score reached GUEST_VOTE_NOTIFY_SCORE), probably_different (at or below minus GUEST_VOTE_DIFFERENT_SCORE: a candidate for quick rejection), voters (identity, name, vote, at; the first 50), evidence (the pair's row of the duplicate review, null when it is not on that list) and for a closed pair closed {at, by, decision}. Votes change nothing: decide with POST /duplicates/review (left_entry_id, right_entry_id, decision), which closes voting for the pair and writes the tally into the decision log.
+       * GET /api/v1/duplicates/votes
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      listDuplicateVotes(options) { return call('GET', '/api/v1/duplicates/votes', undefined, options); },
+      /**
+       * 0.6.2: the catalogue list as guests read it: cards (title, description, people, genre, status, kind, cover address, source names) newest first in pages of 'limit' (default 50, at most 100) continued with 'cursor', or matching 'search' (local titles, one page). Guests are answered from a cached snapshot that is rebuilt after a change; nothing about matching, source addresses or settings is in it. For guests and admins; not for reader or script keys.
+       * GET /api/v1/guest/catalogue/entries
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      listGuestCatalogueEntries(options) { return call('GET', '/api/v1/guest/catalogue/entries', undefined, options); },
+      /**
+       * 0.6.2, for guests: the duplicates list to vote on. state=open (default): the pairs of the duplicate review and the pairs guests suggested; state=rejected: pairs an admin called different works (they cannot be voted on); state=mine: the pairs the caller voted on, newest vote first, also closed ones. sort=similarity (default), score-desc or score-asc (state=open only); unvoted=true leaves out pairs the caller voted on (quick review: limit=1). Pages of limit (default 50, at most 100) from offset. An item: left and right {id, title, author, sources, cover_url}, status (open, rejected, merged), can_vote, suggested, similarity, score (votes for minus against), votes (how many), my_vote (1, -1, 0) and for a closed pair matched (whether the caller's vote matched the decision). my_accuracy = {closed, matched, share}. Never who voted, suggested or decided. voting says whether GUEST_VOTES is on; list_ready is false until the first duplicate scan finished. There is no live stream for guests: read it again.
+       * GET /api/v1/guest/duplicates
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      listGuestDuplicates(options) { return call('GET', '/api/v1/guest/duplicates', undefined, options); },
+      /**
+       * 0.6.2: what guests marked as incorrect, newest first: state=open (waiting for an admin, the default) or state=archive (finished; the newest 2,000 of the last 180 days). An item: id, kind (chapter or entry), status, target (ok, or gone when the entry or chapter no longer exists: it can only be dismissed), entry {id, title}, chapter {id, label}, reporters (how many guests; repeated reports of one item are one item), reporter_names (the first ten), created, updated, declined_before (earlier reports of the same target that were declined) and finished {at, by, outcome, reply}. open and archived are the totals. Pages of limit (default 50, at most 100) continued with cursor.
+       * GET /api/v1/reports
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      listGuestReports(options) { return call('GET', '/api/v1/reports', undefined, options); },
+      /**
+       * 0.6.2, for admins: the open guest requests (pending first, oldest first; at most 200), each with every requester (identity, name, requested_at), everything an approval hands to the import (title, author, artist, description, genre, publication_status; never a source or an address) and supplied_by (the identity whose row it is), its import run once approved, counts per status, and rules: the request settings in force (GUEST_REQUESTS, GUEST_REQUEST_LIMIT, _LIMIT_DAYS, _LIMITS, _AUTO_APPROVE, _AUTO_APPROVE_UNLIMITED) and import_ready (false: MAIN_SUWAYOMI_URL is not set, so nothing can be approved).
+       * GET /api/v1/requests
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      listGuestRequests(options) { return call('GET', '/api/v1/requests', undefined, options); },
+      /**
        * Saved entries with their provider link and saved identity review counts. Optional query for the UI: search, offset, limit (1-50).
        * GET /api/v1/identity-review
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1605,6 +1727,20 @@
        * @returns {Promise<JsonObject>}
        */
       listMixedEntries(options) { return call('GET', '/api/v1/mixed-entries', undefined, options); },
+      /**
+       * 0.6.2, for guests: "My requests and reports". sections.reports = {items, next_cursor, has_more}: the caller's own reports, newest first, the open ones or with archived=true the finished ones. An item has type, id, kind (chapter or entry), status (pending, fixed, declined), sent, entry {id, title}, chapter {id, label}, the caller's own note, finished, outcome and the admin's reply (plain text). sections.requests has the same shape: the caller's own requests (GST-3), open = pending or approved, archived = completed or declined; an item has type, id, status, sent, title, finished, the admin's reply to a decline, progress while approved and entry_id once the title is in the library. Never another guest's items, names or counts. limit (default 50, at most 100); to continue one section pass only=<section> (reports or requests) and cursor=<its next_cursor>. limits says how many reports a day are allowed and how many were sent in the last 24 hours, and limits.requests what is left of the request limit (as GET /guest/requests answers it). There is no live stream for guests: read it again to see a status change.
+       * GET /api/v1/guest/mine
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      listMyGuestItems(options) { return call('GET', '/api/v1/guest/mine', undefined, options); },
+      /**
+       * 0.6.2, for a guest: the guest's OWN requests, newest first (id, title, status pending / approved / completed / declined, requested_at, updated_at, finished_at, an admin's note on a decline, progress while approved, entry_id once it is in the library, other_requesters as a number) and allowance (enabled, limit, days, used, remaining, unlimited, auto_approve). Never another guest's request or name. Admins read all requests at /api/v1/requests.
+       * GET /api/v1/guest/requests
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      listMyGuestRequests(options) { return call('GET', '/api/v1/guest/requests', undefined, options); },
       /**
        * Every reviewed tag pair (same or separate), newest first.
        * GET /api/v1/tags/reviews
@@ -1658,7 +1794,7 @@
        */
       loginTwoFactor(body, options) { return call('POST', '/api/v1/auth/login/two-factor', body, options); },
       /**
-       * Sign out. Ends every session of the account, on all devices.
+       * Sign out. Ends every session of the account, on all devices. 0.6.2: a guest device is forgotten (its token is removed; the invite and the guest's other devices stay).
        * POST /api/v1/auth/logout
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1726,6 +1862,14 @@
        * @returns {Promise<JsonObject>}
        */
       overrideEntryMetadataField(entryId, field, body, options) { return call('PUT', `/api/v1/entries/${encodeURIComponent(entryId)}/metadata/${encodeURIComponent(field)}`, body, options); },
+      /**
+       * 0.6.2, for admins: one page of guest requests ({status: open, archived (completed and declined together), pending, approved, completed or declined; limit up to 500; offset} in the body). Finished ones newest first. archive says what is kept of them: the newest 2,000 finished requests of the last 180 days (open requests, and finished ones that still count toward a guest's limit, are never removed).
+       * POST /api/v1/requests/list
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      pageGuestRequests(body, options) { return call('POST', '/api/v1/requests/list', body, options); },
       /**
        * Duplicate review badges for the entries in {"ids": [...]} (at most 500) from the completed snapshot, never rescoring.
        * POST /api/v1/duplicate-candidates
@@ -2031,6 +2175,22 @@
        */
       removeSourceRepository(body, options) { return call('DELETE', '/api/v1/source-repositories', body, options); },
       /**
+       * 0.6.2: a new one-time link for an invite that exists (another device of the same person, at most 5, or a link that was lost or is older than 7 days). An unused older link of the invite stops working. Same callers as creating an invite.
+       * POST /api/v1/guests/invites/{inviteId}/link
+       * @param {string} inviteId
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      renewGuestInviteLink(inviteId, options) { return call('POST', `/api/v1/guests/invites/${encodeURIComponent(inviteId)}/link`, undefined, options); },
+      /**
+       * 0.6.2, for admins: take a decline back (body {ids: [..]}): the requests are pending again for all their requesters, unless the same title has an open request meanwhile.
+       * POST /api/v1/requests/reopen
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      reopenGuestRequests(body, options) { return call('POST', '/api/v1/requests/reopen', body, options); },
+      /**
        * Repair entries missing a cover, summary, creators, genres or status (body {limit}, default 500, at most 5000): provider identity first, then the detail of their best source records, paced, as one cancellable job.
        * POST /api/v1/maintenance/refresh-metadata
        * @param {JsonObject} body
@@ -2232,6 +2392,22 @@
        */
       reviewTags(body, options) { return call('POST', '/api/v1/tags/review', body, options); },
       /**
+       * 0.6.2: revoke one guest device at once (a lost phone); the invite and its other devices stay. Same callers as creating an invite.
+       * DELETE /api/v1/guests/devices/{deviceId}
+       * @param {string} deviceId
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      revokeGuestDevice(deviceId, options) { return call('DELETE', `/api/v1/guests/devices/${encodeURIComponent(deviceId)}`, undefined, options); },
+      /**
+       * 0.6.2: revoke a guest invite at once: its unused link and every device made from it stop working. Same callers as creating an invite.
+       * DELETE /api/v1/guests/invites/{inviteId}
+       * @param {string} inviteId
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      revokeGuestInvite(inviteId, options) { return call('DELETE', `/api/v1/guests/invites/${encodeURIComponent(inviteId)}`, undefined, options); },
+      /**
        * Revoke a key at once (a lost phone is cut off without touching other devices). 0.6.1: for the owner or an admin who is signed in, or the admin token; never with a key (403). Only the owner revokes the permanent admin key.
        * DELETE /api/v1/keys/{keyId}
        * @param {string} keyId
@@ -2410,6 +2586,29 @@
        */
       searchManualGroupCandidates(groupId, body, options) { return call('POST', `/api/v1/manual-groups/${encodeURIComponent(groupId)}/candidates`, body, options); },
       /**
+       * 0.6.2, for a guest: send a Mihon .tachibk or Tachiyomi .proto.gz backup (raw body with X-Filename / X-Filename-Utf8, or multipart field "file"; at most 16 MiB and 5,000 titles). Every library title of it becomes a request; the file is not kept and nothing is searched or imported until an admin approves (or the guest is auto-approved). Same answer and refusals as sending titles.
+       * POST /api/v1/guest/requests/mihon-backup
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      sendGuestBackupRequests(options) { return call('POST', '/api/v1/guest/requests/mihon-backup', undefined, options); },
+      /**
+       * 0.6.2, for guests: mark a chapter or a whole entry as incorrect. Body {chapter_id} for one chapter or {entry_id} for the entry, and an optional note (plain text, at most 500 characters; it is shown to admins as text and never trusted). A report changes nothing by itself: an admin confirms or dismisses it. Reports of the same item by several guests are one item; reporting it again yourself answers 200 with already_reported_by_you. 201 when the report was added. 403 for a caller who is not a guest or whose guest access ended meanwhile, 404 for an entry or chapter that does not exist, 409 while GUEST_REPORTS_PER_DAY is 0, 429 over the limits (5 tries a minute; GUEST_REPORTS_PER_DAY new reports in 24 hours), 503 with Retry-After while the catalogue is busy.
+       * POST /api/v1/guest/reports
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      sendGuestReport(body, options) { return call('POST', '/api/v1/guest/reports', body, options); },
+      /**
+       * 0.6.2, for a guest: ask for titles (body {title} or {titles: [{title, author, description} or "title"]}, at most 50). Only stores requests; nothing is searched or imported until an admin approves (or the guest is auto-approved, GUEST_REQUEST_AUTO_APPROVE). The answer says per title: requested, joined (somebody asked already; you are listed too), already, available (in the library), declined (an admin declined it for you; not queued again), over-limit (GUEST_REQUEST_LIMIT) or queue-full, with the counts and what is left of the limit. 409 while GUEST_REQUESTS is off, 429 after 10 sends in 10 minutes, 403 when the guest access ended meanwhile.
+       * POST /api/v1/guest/requests
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      sendGuestRequests(body, options) { return call('POST', '/api/v1/guest/requests', body, options); },
+      /**
        * Feedback on the current installed repair (action fixed, retry or revert; installed_sha256 must match). Fixed (user-confirmed working, hard rule 6) and retry (not working) are kept per package for that jar across restarts; revert queues a rollback. Also kept in feedback.jsonl (bounded).
        * POST /api/v1/source-maintenance/jobs/{jobId}/feedback
        * @param {string} jobId
@@ -2521,6 +2720,14 @@
        */
       skipImportItem(importId, itemId, options) { return call('POST', `/api/v1/imports/${encodeURIComponent(importId)}/items/${encodeURIComponent(itemId)}/skip`, undefined, options); },
       /**
+       * 0.6.2 (find and merge): search one title on one chosen source, also a title that is not in the catalogue. Body {source_id, title}. The search never runs inside the request: it is a background job (for a guest of the lowest priority, one at a time, never ahead of admin work). 202 with {id, status: searching}: read GET /guest/find-merge/searches/{id} until status is done. 200 when the answer is kept already (six hours, shared by everyone who asks for the same title on the same source): {status: done, results: [{source_id, source_manga_id, title, author, artist, in_catalogue, entry_id, entry_title}], found}. status unavailable means the search did not finish here (a timeout or a busy source host): it says nothing about the title, is not kept, and can be asked again after retry_after_seconds. For a guest each search that starts counts as one title against GUEST_REQUEST_LIMIT (a kept answer, a search somebody else started and an unavailable one cost nothing): 429 when the limit is used up. 403 when guest access ended meanwhile, 404 for an unknown or switched-off source, 409 while GUEST_LIVE_SEARCH is off, 429 over 6 starts a minute, 503 when the queue is not running. Admins use it without a count.
+       * POST /api/v1/guest/find-merge/search
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      startFindMergeSearch(body, options) { return call('POST', '/api/v1/guest/find-merge/search', body, options); },
+      /**
        * 0.6.1, owner only: start handing ownership to an admin (account_id), with your password and, when you use two-factor sign-in, a code. Nothing changes until that admin confirms within 15 minutes. Refused with external sign-in.
        * POST /api/v1/auth/owner-transfer
        * @param {JsonObject} body
@@ -2542,6 +2749,14 @@
        * @returns {Promise<JsonObject>}
        */
       subbedSearchAll(options) { return call('POST', '/api/v1/subbed/search-all', undefined, options); },
+      /**
+       * 0.6.2, for guests (find and merge): suggest that two or more entries are one work. Body {picks: [{entry_id} or {source_id, source_manga_id}, ...]} with 2 to 6 picks; a source copy is taken as the entry it belongs to. Every pair among them joins the duplicates list with the caller's +1; nothing is merged. Answers pairs [{left_entry_id, right_entry_id, status, my_vote, score, votes}] with status suggested (new on the list), voted (it was on the list), rejected (an admin called them different works: shown as rejected, no vote), merged (one entry already), limit (30 new suggestions in 24 hours) or full. 403 for a caller who is not a guest or whose guest access ended meanwhile, 404 for a pick that is not in the catalogue, 409 when all picks are one entry or GUEST_VOTES is off, 429 over 6 tries a minute, 503 while the catalogue is busy.
+       * POST /api/v1/guest/duplicates/suggest
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      suggestGuestMerge(body, options) { return call('POST', '/api/v1/guest/duplicates/suggest', body, options); },
       /**
        * Read the installed sources from the engine and store them (new sources get the default choices; empty engine lists keep existing ones).
        * POST /api/v1/source-settings/sync
@@ -2694,6 +2909,14 @@
        * @returns {Promise<JsonObject>}
        */
       viewRecoveryCodes(body, options) { return call('POST', '/api/v1/recovery-codes/view', body, options); },
+      /**
+       * 0.6.2, for guests: vote on a duplicate pair. Body {left_entry_id, right_entry_id, vote}: 1 = the same work, -1 = different works, 0 = take the own vote back. One vote per guest and pair; voting again replaces it. A vote never merges or separates anything: an admin decides, and that decision closes voting for the pair. Answers the pair with my_vote, score and votes (never who voted). 403 for a caller who is not a guest or whose guest access ended meanwhile, 404 for an entry that does not exist or a pair that is not on the duplicates list, 409 for a rejected pair, a pair that is one entry already, or while GUEST_VOTES is off, 429 over 60 tries a minute, 503 with Retry-After while the catalogue is busy.
+       * POST /api/v1/guest/duplicates/vote
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      voteGuestDuplicate(body, options) { return call('POST', '/api/v1/guest/duplicates/vote', body, options); },
     };
   }
 

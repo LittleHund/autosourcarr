@@ -118,6 +118,11 @@ if command -v node >/dev/null 2>&1; then
   node --check autosourcarr/app/static/reader-connect.js
   node autosourcarr/tests/ui_v061_reader_connect.js
   node autosourcarr/tests/ui_v061_two_factor.js
+  node autosourcarr/tests/ui_v062_guests.js
+  node --check autosourcarr/app/static/guest-app.js
+  node autosourcarr/tests/ui_v062_guest_shell.js
+  node --check autosourcarr/app/static/requests-reports.js
+  node autosourcarr/tests/ui_v062_requests_reports.js
   node autosourcarr/tests/ui_v061_chapter_access.js
   node --check autosourcarr/app/static/matching-review.js
   node autosourcarr/tests/ui_matching_review.js
@@ -129,6 +134,7 @@ if command -v node >/dev/null 2>&1; then
   node --check autosourcarr/app/static/reimagined-core.js
   node --check autosourcarr/app/static/reimagined.js
   node autosourcarr/tests/ui_v060_navigation.js
+  node autosourcarr/tests/ui_v062_settings_navigation.js
   node autosourcarr/tests/ui_v060_connections.js
   node --check autosourcarr/app/static/reimagined-controls.js
   node --check autosourcarr/app/static/instance-tools.js
@@ -141,6 +147,8 @@ if command -v node >/dev/null 2>&1; then
   node autosourcarr/tests/ui_v061_recovery_codes.js
   node --check autosourcarr/app/static/theme.js
   node autosourcarr/tests/ui_v050_theme_contrast.js
+  # 0.6.2: the ready-made themes, the migration of older stored choices, the picker and the first paint.
+  node autosourcarr/tests/ui_v062_theme_presets.js
   node --check autosourcarr/app/static/app.js
   node --check autosourcarr/app/static/navigation-state.js
   node --check autosourcarr/app/static/live-events.js
@@ -233,7 +241,7 @@ grep -q 'CREATE TABLE IF NOT EXISTS manual_title_scopes' autosourcarr/app/db.py
   grep -q '/api/v1/ui-preferences' autosourcarr/app/static/app.js
   grep -q '/api/v1/source-extension-icon/' autosourcarr/app/static/app.js
   grep -q 'data-theme="emerald"' autosourcarr/app/static/index.html
-  grep -q 'data-settings-subtab="customization"' autosourcarr/app/static/index.html
+  grep -q 'data-settings-pane="customization"' autosourcarr/app/static/index.html
   grep -q 'id="uiIdentityDiagnostics"' autosourcarr/app/static/index.html
   grep -q 'data-density="compact"' autosourcarr/app/static/index.html
   grep -q 'refreshManagedSourcesAfterMutation' autosourcarr/app/static/app.js
@@ -339,7 +347,7 @@ import json, re
 def code(v):
     p=[int(x) for x in v.split('.')]; return p[0]*1000000+p[1]*1000+p[2]
 release=Path('VERSION').read_text().strip()
-assert release=='0.6.1' and code(release)==6001, f'release VERSION {release}'
+assert release=='0.6.2' and code(release)==6002, f'release VERSION {release}'
 props=Path('Directory.Build.props').read_text()
 assert f'<VersionPrefix>{release}</VersionPrefix>' in props and '<VersionSuffix>' not in props, 'Directory.Build.props version drifted'
 assert f'internal const string Version = "{release}";' in Path('src/AutoSourcarr.Api/ApplicationRuntime.cs').read_text(), 'ApplicationRuntime.Version drifted'
@@ -474,9 +482,9 @@ assert order == sorted(order), 'Reimagined sidebar must retain every core worksp
 assert {'browseInspectorBackdrop','workbenchDrawer'} <= classes('browseInspectorBackdrop') and 'hidden' in nodes.by_id['browseInspectorBackdrop'][1], 'Browse details must retain the initially closed scroll-stable workbench'
 assert all(x in html for x in ('id="browsePageSizePreset"','id="browsePageSize"','id="applyBrowsePageSize"')), 'Browse quick/custom entries-per-page controls are missing'
 assert {'tab','active'} <= classes('subbed') and 'active' not in classes('browse'), 'Manga library must be the experimental default'
-assert 'data-tab="settings"' in html and 'class="settingsNavButton"' in html, 'Settings navigation is missing'
+assert 'data-tab="settings" data-route="/settings"' in html and 'data-nav-parent="settings"' in html, 'Settings navigation is missing'
 assert re.findall(r'data-tab="([^"]+)"', html)[-1] == 'statistics', 'The System group (Status, Statistics) must remain the last sidebar destination'
-assert [m for m in re.findall(r'data-nav-group="([^"]+)"', html)] == ['library','catalogue','activity','system'], 'Sidebar groups must keep their reviewed order'
+assert [m for m in re.findall(r'data-nav-group="([^"]+)"', html)] == ['library','catalogue','activity','settings','system'], 'Sidebar groups must keep their reviewed order'
 assert {'riLibraryGrid','riSidebar','riSearchDialog','riStatisticsMetrics'} <= nodes.by_id.keys(), 'Reimagined functional surfaces are missing'
 assert html.index('id="health"') < html.index('</header>'), 'Errors must remain visible in the header'
 assert {'tab','settingsTab'} <= classes('settings')
@@ -623,8 +631,8 @@ for version in 0.1.0 0.1.1 0.1.2 0.1.3 0.1.4 0.1.5 0.1.6 0.1.7 0.1.8 0.1.9 0.2.0
 grep -q 'Every future AutoSourcarr release must add a new version section here' CHANGELOG.md
 test "$(grep -c '^## 0.4.5 - ' CHANGELOG.md)" -eq 1 || { echo 'CHANGELOG must contain exactly one 0.4.5 section' >&2; exit 1; }
 test "$(grep -c '^## 0.5.0 - ' CHANGELOG.md)" -eq 1 || { echo 'CHANGELOG must contain exactly one 0.5.0 section' >&2; exit 1; }
-test "$(grep -c '^## 0.6.1 - ' CHANGELOG.md)" -eq 1 || { echo 'CHANGELOG must contain exactly one 0.6.1 section' >&2; exit 1; }
-test "$(grep -m1 '^## ' CHANGELOG.md)" = "$(grep -m1 '^## 0.6.1 - ' CHANGELOG.md)" || { echo 'CHANGELOG must start with the 0.6.1 section' >&2; exit 1; }
+test "$(grep -c '^## 0.6.2 - ' CHANGELOG.md)" -eq 1 || { echo 'CHANGELOG must contain exactly one 0.6.2 section' >&2; exit 1; }
+test "$(grep -m1 '^## ' CHANGELOG.md)" = "$(grep -m1 '^## 0.6.2 - ' CHANGELOG.md)" || { echo 'CHANGELOG must start with the 0.6.2 section' >&2; exit 1; }
 if grep -qE '^## (0\.5\.0 \(in progress\)|Unreleased)' CHANGELOG.md; then echo 'CHANGELOG still has an in-progress or Unreleased section' >&2; exit 1; fi
 echo 'single CHANGELOG policy + complete version history OK'
 

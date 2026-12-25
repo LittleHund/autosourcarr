@@ -31,20 +31,21 @@ html[data-ui=reimagined] .appHeader.riHeader{display:flex;position:fixed;inset:0
 .riBrandLink{display:inline-flex;align-items:center;gap:10px;white-space:nowrap;color:var(--header-text)!important;text-decoration:none!important}
 .riBrandLink>.riAppIcon{width:32px;height:32px;object-fit:contain;flex:0 0 32px}
 html[data-ui=reimagined] .riBrand h1{font-size:15px;letter-spacing:-.025em;font-weight:600;margin:0;color:inherit}
-html[data-ui=reimagined] .riHeader button.riGlobalSearch{display:flex;align-items:center;gap:9px;width:320px;max-width:38vw;min-height:32px;padding:5px 10px;border:1px solid transparent!important;border-radius:6px;background:#00000033!important;color:var(--header-muted)!important;font-size:12px;font-weight:400;text-align:left}
+html[data-ui=reimagined] .riHeader button.riGlobalSearch{display:flex;align-items:center;gap:9px;width:320px;max-width:38vw;min-height:32px;padding:5px 10px;border:1px solid transparent!important;border-radius:6px;background:var(--header-control)!important;color:var(--header-muted)!important;font-size:12px;font-weight:400;text-align:left}
 .riGlobalSearch .riIcon{width:16px;height:16px;opacity:.85}
-.riGlobalSearch kbd{margin-left:auto;border:1px solid #ffffff45;border-radius:4px;min-width:19px;height:20px;text-align:center;font:11px/18px Inter,sans-serif;color:var(--header-muted)}
-html[data-ui=reimagined] .riHeader button.riGlobalSearch:hover{background:#0000004d!important}
+.riGlobalSearch kbd{margin-left:auto;border:1px solid var(--header-outline);border-radius:4px;min-width:19px;height:20px;text-align:center;font:11px/18px Inter,sans-serif;color:var(--header-muted)}
+html[data-ui=reimagined] .riHeader button.riGlobalSearch:hover{background:var(--header-control-hover)!important}
 .riHeaderRight{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex:1;min-width:0;margin-left:20px}
-.riExperiment{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--header-muted);border:1px solid #ffffff30;border-radius:5px;padding:3px 7px}
+.riExperiment{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--header-muted);border:1px solid var(--header-outline);border-radius:5px;padding:3px 7px}
 html[data-ui=reimagined] .riHeader .riIconButton{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-height:32px;padding:0;color:inherit;border:0;background:transparent!important}
-html[data-ui=reimagined] .riHeader .riIconButton:hover{background:#ffffff1a!important}
-html[data-ui=reimagined] #health{margin:0;padding:5px 8px;min-height:28px;max-width:160px;border:0!important;border-radius:5px;background:#00000020!important;color:var(--header-text)!important;font-size:11px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-ui=reimagined] .riHeader .riIconButton:hover{background:var(--header-control-hover)!important}
+html[data-ui=reimagined] #health{margin:0;padding:5px 8px;min-height:28px;max-width:160px;border:0!important;border-radius:5px;background:var(--header-control)!important;color:var(--header-text)!important;font-size:11px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #riPreviewBadge{font-size:10px;white-space:nowrap;color:var(--header-muted)}
 html[data-ui=reimagined] #riMenuToggle{display:none}
 
-/* 0.6.0 sidebar: groups that open one at a time, single links for Sources and Settings, count badges. The list
-   scrolls on its own and the version line keeps its own row below it, so the two can never overlap. */
+/* 0.6.0 sidebar: groups, a single link for Sources, count badges. 0.6.2: a group's heading is a page; its list is
+   shown while that page or one under it is open. The list scrolls on its own and the version line keeps its own row
+   below it, so the two can never overlap. */
 .riSidebar{position:fixed;top:56px;bottom:0;left:0;width:var(--ri-sidebar-width);background:var(--ri-sidebar);border-right:1px solid var(--line);z-index:55;display:flex;flex-direction:column;overflow:hidden}
 html[data-ui=reimagined] .appNav{display:block;position:static;width:100%;flex:1 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:12px 0;gap:0;border:0;background:none;white-space:normal}
 html[data-ui=reimagined] .appNav .navPrimary{display:flex;flex-direction:column;flex-wrap:nowrap;gap:2px;align-items:stretch;border:0;margin:0;padding:0;width:100%}
@@ -63,8 +64,8 @@ html[data-ui=reimagined] .appNav button.riChildNav .riIcon{width:15px;height:15p
 html[data-ui=reimagined] .appNav .riNavChevron{width:14px;height:14px;margin-left:auto;opacity:.6;transition:transform 160ms}
 html[data-ui=reimagined] .appNav .taskNavBadge:not([hidden])+.riNavChevron{margin-left:0}
 html[data-ui=reimagined] .appNav .riNavGroupToggle[aria-expanded=true] .riNavChevron{transform:rotate(90deg)}
-/* A closed group that holds the page being shown keeps a quiet marker, so the owner still sees where they are. */
-html[data-ui=reimagined] .appNav .riNavGroup.hasCurrent:not(.open)>.riNavGroupToggle{color:var(--accent)!important}
+/* A heading with counts of its own (Activity = Tasks) shows them while its group is open and the group's sum while closed. */
+html[data-ui=reimagined] .appNav .riNavGroup:not(.open)>.riNavGroupToggle>.taskNavBadge:not(.riNavGroupBadge),html[data-ui=reimagined] .appNav .riNavGroup.open>.riNavGroupToggle>.riNavGroupBadge{display:none}
 .appNav .taskNavBadge{display:inline-grid;place-items:center;flex:none;min-width:20px;min-height:18px;padding:1px 6px;margin-left:auto;border:0;border-radius:999px;background:var(--control-hover);color:var(--text);font:600 11px/1.4 Inter,ui-sans-serif,system-ui,sans-serif}
 .appNav .taskNavBadge:not([hidden])~.taskNavBadge{margin-left:0}
 /* Counts that need the owner use the warning colour; --bg on --warn has the same contrast as warning text on the page. */
@@ -311,18 +312,21 @@ html[data-ui=reimagined] .riPageToolbar{display:flex;flex:0 1 auto;align-items:c
 html[data-ui=reimagined] .riPageToolbar .statusActions{margin:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 html[data-ui=reimagined] .riPageToolbar button,html[data-ui=reimagined] .pageHeading>button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;background:transparent;border:1px solid var(--line);padding:7px 12px;white-space:nowrap}
 html[data-ui=reimagined] .riPageToolbar button:hover,html[data-ui=reimagined] .pageHeading>button:hover{background:var(--control-hover);border-color:var(--control-border)}
-.riSettingsIntro{font-size:13px;line-height:1.6;max-width:100ch;margin:-8px 0 20px}
 #riLibraryHeadingCount{font:400 14px/1.5 'JetBrains Mono',monospace;color:var(--muted)}
 
 /* Tabs are chips. */
-html[data-ui=reimagined] :is(.sourceSubtabs,.taskSubtabs,.settingsSubtabs,.manualActionSubtabs,.importStateFilters,.scopeChips,.browseModeBar){display:flex;gap:8px;align-items:center;border-bottom:0;margin:0 0 20px;padding:2px;flex-wrap:wrap;background:transparent;border-radius:0}
-html[data-ui=reimagined] :is(.sourceSubtab,.taskSubtabs button,.settingsSubtab,.settingsToolTab,.manualActionSubtab,.importStateFilter,.scopeChips button,.browseModeBar button){padding:6px 14px;margin:0;font-size:13px;font-weight:500;border:1px solid var(--line)!important;border-radius:999px;background:transparent!important;color:var(--muted);box-shadow:none!important}
-html[data-ui=reimagined] :is(.sourceSubtab,.taskSubtabs button,.settingsSubtab,.settingsToolTab,.manualActionSubtab,.importStateFilter,.scopeChips button,.browseModeBar button):hover{background:var(--control-hover)!important;color:var(--text)}
-html[data-ui=reimagined] :is(.sourceSubtab,.taskSubtabs button,.settingsSubtab,.manualActionSubtab,.importStateFilter,.scopeChips button,.browseModeBar button).active{background:var(--accent-soft)!important;border-color:var(--accent-border)!important;color:var(--text)!important;font-weight:600}
-.settingsTabRow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 4px;margin:0 0 20px}
-html[data-ui=reimagined] .settingsTabRow>.settingsSubtabs{margin:0}
-.settingsToolTabs{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:2px}
-html[data-ui=reimagined] .settingsToolTab::after{content:'…';margin-left:2px}
+html[data-ui=reimagined] :is(.sourceSubtabs,.taskSubtabs,.settingsSectionIndex,.manualActionSubtabs,.importStateFilters,.scopeChips,.browseModeBar){display:flex;gap:8px;align-items:center;border-bottom:0;margin:0 0 20px;padding:2px;flex-wrap:wrap;background:transparent;border-radius:0}
+html[data-ui=reimagined] :is(.sourceSubtab,.taskSubtabs button,.settingsSectionIndex button,.manualActionSubtab,.importStateFilter,.scopeChips button,.browseModeBar button){padding:6px 14px;margin:0;font-size:13px;font-weight:500;border:1px solid var(--line)!important;border-radius:999px;background:transparent!important;color:var(--muted);box-shadow:none!important}
+html[data-ui=reimagined] :is(.sourceSubtab,.taskSubtabs button,.settingsSectionIndex button,.manualActionSubtab,.importStateFilter,.scopeChips button,.browseModeBar button):hover{background:var(--control-hover)!important;color:var(--text)}
+html[data-ui=reimagined] :is(.sourceSubtab,.taskSubtabs button,.manualActionSubtab,.importStateFilter,.scopeChips button,.browseModeBar button).active{background:var(--accent-soft)!important;border-color:var(--accent-border)!important;color:var(--text)!important;font-weight:600}
+/* 0.6.2 Settings: the sections are sidebar pages. Customization starts with an index of its panels (chips that jump);
+   Backup & tools is a grid of cards, one per tool, each with one button. */
+html[data-ui=reimagined] .settingsSectionIndex{margin:0 0 16px;position:static}
+.settingsSectionIndex button[hidden]{display:none}
+html[data-ui=reimagined] .appearanceSettingsPanel{scroll-margin-top:72px}
+html[data-ui=reimagined] .settingsToolGrid{margin:0}
+html[data-ui=reimagined] .settingsToolGrid .statusPanel{margin:0}
+html[data-ui=reimagined] .settingsToolGrid .statusPanel>button{margin-top:auto;max-width:100%;white-space:normal;text-align:left}
 
 /* The library's scope chips wrap like every other chip row instead of scrolling sideways. */
 html[data-ui=reimagined] #subbed>.scopeChips{flex-wrap:wrap;overflow-x:visible;white-space:normal}
@@ -339,7 +343,7 @@ html[data-ui=reimagined] .settingsGroup>summary{font-size:15px;font-weight:600}
 html[data-ui=reimagined] .notice{font-size:13px;padding:12px 16px}
 
 /* Task cards and their state chips */
-html[data-ui=reimagined] .taskCard{box-shadow:none;padding:16px;border:1px solid var(--line);border-left:3px solid var(--accent)}
+html[data-ui=reimagined] .taskCard{box-shadow:none;padding:16px;border:1px solid var(--line);border-left:3px solid var(--card-border)}
 html[data-ui=reimagined] .taskCard h3,html[data-ui=reimagined] .taskCardHead strong{font-size:14px;font-weight:600}
 html[data-ui=reimagined] .taskCard .muted{font-size:12px}
 html[data-ui=reimagined] .taskSectionHead h3{font-size:15px;font-weight:600}
@@ -422,7 +426,7 @@ html[data-ui=reimagined] .activityCell,html[data-ui=reimagined] .activityCell st
   .riGlobalSearch kbd{display:none}
   .riHeaderRight{flex:0 0 auto;margin-left:0!important;gap:5px}
   html[data-ui=reimagined] #health{width:25px;height:25px;min-height:25px;font-size:0;padding:0}
-  html[data-ui=reimagined] #health::after{content:'';display:block;width:6px;height:6px;border-radius:50%;background:#d5edea;margin:auto}
+  html[data-ui=reimagined] #health::after{content:'';display:block;width:6px;height:6px;border-radius:50%;background:var(--header-muted);margin:auto}
   .riSidebar{top:56px;width:250px;transform:translateX(-100%);transition:transform 180ms;z-index:80;box-shadow:14px 0 40px #0004}
   .riSidebarOpen .riSidebar{transform:translateX(0)}
   #riSidebarScrim{position:fixed;inset:56px 0 0;background:#080d17aa;z-index:75;backdrop-filter:blur(3px)}
@@ -578,3 +582,73 @@ button.connectionTypeChoice:hover,button.connectionTypeChoice:focus-visible{bord
 /* 0.6.1: a long status text (an address, a setting name) wraps inside its row at every width. */
 .connectionRow>.grow{min-width:0;overflow-wrap:anywhere}
 .connectionRow>.connectionState{flex:none}
+
+/* 0.6.2 guest pages (guest.html) and the admins' Requests and Reports pages. Colours come from the theme variables. */
+html[data-ui=reimagined] a.guestButton{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:6px 11px;border:1px solid var(--control-border);border-radius:6px;background:var(--control);color:var(--text);font-size:12px;font-weight:500;text-decoration:none}
+html[data-ui=reimagined] a.guestButton:hover{background:var(--control-hover);border-color:var(--accent-border);text-decoration:none}
+html[data-ui=reimagined] a.guestButton.goodAction{background:var(--control-hover)}
+html[data-ui=reimagined] .riHeader a.guestWho{display:inline-flex;align-items:center;min-height:32px;max-width:46vw;padding:4px 12px;overflow:hidden;border-color:var(--header-line);color:var(--header-text);font-size:12px;text-decoration:none;text-overflow:ellipsis;white-space:nowrap}
+.guestState:empty{display:none}
+.guestState{display:grid;gap:10px;justify-items:start;margin:0 0 16px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--ri-radius-control,8px);background:var(--panel2);color:var(--muted)}
+.guestState p{margin:0}
+.guestState[data-state=error]{color:var(--text)}
+.guestState>.emptyTaskState{width:100%}
+.guestGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:22px 18px;margin:0 0 20px}
+html[data-ui=reimagined] a.guestCard{display:flex;flex-direction:column;gap:8px;min-width:0;color:var(--text);text-decoration:none;border-radius:11px 11px 4px 4px}
+.guestCover{display:block;width:100%;aspect-ratio:2/3;overflow:hidden;border-radius:11px;background:var(--panel)}
+.guestCover img{display:block;width:100%;height:100%;object-fit:cover}
+.guestCardBody{display:grid;gap:2px;min-width:0}
+.guestCardBody strong{overflow:hidden;font-size:12.5px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.guestCardBody small{overflow:hidden;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.guestPager{justify-content:center;gap:14px;flex-wrap:wrap}
+.guestEntryTop{display:flex;gap:24px;align-items:flex-start;margin:0 0 8px}
+.guestEntryCover{flex:0 0 160px;width:160px}
+.guestEntryInfo{display:grid;gap:10px;min-width:0;flex:1}
+.guestEntryInfo p{margin:0}
+.guestDescription{max-width:95ch;white-space:pre-line;overflow-wrap:anywhere;line-height:1.7}
+:is(.guestSources,.guestChapters,.guestList,.guestAdminList){display:grid;gap:8px;margin:0;padding:0;list-style:none}
+:is(.guestSources,.guestChapters,.guestList)>li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);min-width:0}
+:is(.guestSources,.guestChapters,.guestList)>li>span:first-child,.guestItemText{display:grid;gap:2px;min-width:0;flex:1 1 220px;overflow-wrap:anywhere}
+:is(.guestSources,.guestChapters,.guestList) small{font-size:11.5px}
+html[data-ui=reimagined] #guestEntryBody h3,html[data-ui=reimagined] .guestForm h3{margin:0 0 10px;font-size:15px;font-weight:500}
+.guestForms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;align-items:start}
+html[data-ui=reimagined] .guestForms>.statusPanel{margin-top:0}
+.guestForm{display:grid;gap:12px;min-width:0}
+html[data-ui=reimagined] .guestForm textarea,html[data-ui=reimagined] .guestDialogBody textarea,html[data-ui=reimagined] .guestDecision textarea{width:100%;resize:vertical}
+html[data-ui=reimagined] .guestForm input[type=file]{width:100%}
+#guestRequestResult{margin-top:16px}
+.guestBadge{display:inline-flex;align-items:center;flex:none;padding:3px 10px;border:1px solid var(--line);border-radius:999px;font-size:11.5px;font-weight:600;color:var(--text);background:var(--panel)}
+.guestBadge[data-tone=pending]{border-color:color-mix(in srgb,var(--warn) 60%,var(--line))}
+.guestBadge[data-tone=approved]{border-color:var(--accent-border);background:var(--accent-soft)}
+.guestBadge[data-tone=completed]{border-color:color-mix(in srgb,var(--good) 60%,var(--line))}
+.guestBadge[data-tone=declined]{border-color:color-mix(in srgb,var(--bad) 55%,var(--line))}
+html[data-ui=reimagined] dialog.guestDialog{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;overflow:auto;background:var(--panel);color:var(--text)}
+html[data-ui=reimagined] dialog.guestDialog::backdrop{background:color-mix(in srgb,var(--bg) 70%,transparent)}
+.guestDialog header,.guestDialog footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px}
+.guestDialog header{border-bottom:1px solid var(--line)}
+.guestDialog footer{border-top:1px solid var(--line)}
+.guestDialog header h2,.guestDialog footer p{margin:0;min-width:0;flex:1 1 200px}
+.guestDialogBody{display:grid;gap:10px;padding:16px 18px}
+.guestDialogBody p{margin:0;overflow-wrap:anywhere}
+.guestAdminCard{display:grid;gap:8px;min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:var(--ri-radius-control,8px);background:var(--panel);overflow-wrap:anywhere}
+.guestAdminCard p{margin:0}
+.guestAdminHead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px}
+.guestAdminHead strong{min-width:0;font-size:14px;font-weight:600}
+.guestClamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;color:var(--muted)}
+.guestDecision{display:grid;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+.guestFix{display:grid;gap:10px;justify-items:start}
+html[data-ui=reimagined] .guestFix select{max-width:100%}
+.guestRecords{display:grid;gap:4px;margin:0;padding:8px 12px;border:1px solid var(--line);border-radius:8px;min-width:0}
+.guestRecords label{display:flex;align-items:center;gap:8px;min-width:0}
+.guestNote{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:767px){
+  .guestGrid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:18px 12px}
+  .guestEntryTop{flex-direction:column;gap:14px}
+  .guestEntryCover{flex-basis:auto;width:128px}
+  /* Phone: every control of these pages is a 44px target, also with a mouse-type pointer. */
+  html[data-ui=reimagined] :is(.guestShell,#requests,#reports) :is(button,select,summary,a.guestButton,a.guestWho){min-height:44px;min-width:44px}
+  html[data-ui=reimagined] :is(.guestShell,#requests,#reports) :is(input:not([type=checkbox]):not([type=radio]),textarea){min-height:44px;font-size:16px}
+  html[data-ui=reimagined] :is(.guestShell,#requests,#reports) .guestRecords label{min-height:44px}
+  html[data-ui=reimagined] a.guestCard{min-height:44px}
+}
+@media(pointer:coarse){html[data-ui=reimagined] a:is(.guestButton,.guestWho){min-height:44px;min-width:44px}html[data-ui=reimagined] .guestRecords label{min-height:44px}}

@@ -43,7 +43,11 @@ test('search dialog closes on Escape and outside click', async ({page, problems,
 test('Run setup again opens the full-page setup, which works with the keyboard and can be left', async ({page, problems, theme}) => {
   await signIn(page, theme);
   await openSidebar(page);
-  await page.locator('#riSidebar button[data-tab="settings"]').click();
+  // 0.6.2: the setup is a card of Settings → Backup & tools; the Settings heading opens its group first.
+  const settingsGroup = page.locator('#riSidebar [data-nav-parent="settings"]');
+  if (await settingsGroup.getAttribute('aria-expanded') !== 'true') await settingsGroup.click();
+  await openSidebar(page);
+  await page.locator('#riSidebar button[data-route="/settings/tools"]').click();
   if (await page.evaluate(() => document.documentElement.classList.contains('riSidebarOpen'))) await page.locator('#riMenuToggle').click();
   await page.locator('#runSetup').click();
   await page.waitForURL(url => url.pathname === '/setup');

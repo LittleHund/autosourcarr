@@ -26,6 +26,8 @@ public sealed class AccessControlServices
     /// <summary>0.6.1 (audit s42): <c>NotificationAccess.Current</c>: false when the profile (a user of the sign-in portal) was
     /// seen without admin reach after the stamp was taken. Null in a host without notifications.</summary>
     public Func<string, long, bool>? ProfileCurrent { get; set; }
+    /// <summary>0.6.2 (GST-2): the guest request limits; null in a host without guest access (nothing is limited).</summary>
+    public GuestRequestServices? Guests { get; set; }
 }
 
 /// <summary>
@@ -48,7 +50,28 @@ public static class AccessPolicy
             "/api/v1/auth/login/two-factor", "/api/v1/auth/owner-recovery",
             // The WebView WebSocket: a browser cannot send the admin token there; its one-time ticket from the
             // admin-only POST /api/v1/source-webview/session is checked by the route (SourceWebViewEndpoints).
-            "/api/v1/source-webview/socket"];
+            "/api/v1/source-webview/socket",
+            // 0.6.2 (GST-2): the page a guest invite link opens, and the exchange of its one-time code for a device token.
+            // Both are reachable without sign-in the way /login is; the code is checked by the route (GuestsV1Endpoints).
+            GuestJoinPage, GuestExchangePath];
+    public const string GuestJoinPage = "/guest/join", GuestExchangePath = "/api/v1/guests/exchange";
+    /// <summary>0.6.2: the routes made for guests (the cached catalogue list; requests, reports and votes in later packages).
+    /// Only a guest (a person: device token, guest account, guest of the sign-in portal) or a caller with admin reach
+    /// gets them; a reader or script key does not (<see cref="Allows(Caller, string, string)"/>).</summary>
+    public const string GuestPrefix = "/api/v1/guest/";
+    /// <summary>0.6.2 (GST-5): sending a report that something is incorrect. It changes nothing in the catalogue (an admin
+    /// confirms or dismisses it) and is counted against the guest's report limits.</summary>
+    public const string GuestReportPath = GuestPrefix + "reports";
+    /// <summary>0.6.2 (GST-3, GST-5): the writes a guest has, each a POST of exactly this path: sending requests (typed titles,
+    /// or a Mihon backup) and sending a report. They store a request or a report and start nothing; each route asks the
+    /// guest's credential again with the write (<c>AccountStore.WhileGuest</c>). Also for a guest device token.</summary>
+    public static readonly IReadOnlyList<string> GuestWrites = [GuestPrefix + "requests", GuestPrefix + "requests/mihon-backup", GuestReportPath,
+        GuestVotePath, GuestSuggestPath, GuestLiveSearchPath];
+    /// <summary>0.6.2 (GST-6, GST-7): a guest's vote on a duplicate pair, a suggested pair, and the start of a live source
+    /// search (a low-priority job, counted against the request limit). A vote and a suggestion store a row and merge
+    /// nothing; an admin decides. Each asks the guest's credential again with its write (<c>AccountStore.WhileGuest</c>).</summary>
+    public const string GuestVotePath = GuestPrefix + "duplicates/vote", GuestSuggestPath = GuestPrefix + "duplicates/suggest", GuestLiveSearchPath = GuestPrefix + "find-merge/search";
+    private static bool GuestWrite(string method, string path) => method == "POST" && GuestWrites.Contains(path);
     private static readonly string[] GuestReadPrefixes =
     [
         "/api/v1/sources", "/api/v1/browse/", "/api/v1/search", "/api/v1/entries/", "/api/v1/chapters/", "/api/v1/pages/",
@@ -59,6 +82,39 @@ public static class AccessPolicy
     /// <summary>Entry reads that are matching work, not catalogue reads: the manual source search queries every source (phase 8).</summary>
     // The entry history (phase 10) is the matching decision log of one entry.
     private static readonly string[] AdminEntryReads = ["/manual-search", "/history"];
+
+    /// <summary>0.6.2 (GST-1: a guest cannot change the queue): entry "reads" that start work at the sources. GET
+    /// /api/v1/entries/{id}/refresh fetches details and chapters from every source of the entry; its POST was admin-only
+    /// already, the GET was open to guests under the entries prefix. Refused for every guest (token, account, portal);
+    /// reader devices keep it (it is the reader's Refresh).</summary>
+    private static readonly string[] GuestQueueReads = ["/refresh"];
+
+    private static bool GuestRead(string path) =>
+        GuestReadPrefixes.Any(prefix => prefix.EndsWith('/') ? path.StartsWith(prefix, StringComparison.Ordinal) : path == prefix)
+        && !AdminEntryReads.Any(suffix => path.StartsWith("/api/v1/entries/", StringComparison.Ordinal) && path.EndsWith(suffix, StringComparison.Ordinal));
+
+    /// <summary>
+    /// 0.6.2 (security read 58, findings 1 and 3): the read prefixes above are what a reader device and a script key
+    /// read. A GUEST (device token, guest account, guest of the sign-in portal) reads only the exact routes written
+    /// here, which are what the guest pages call: the source list, Popular / Latest / search, one entry and its chapter
+    /// list, an entry's cover, and the two status reads. Everything else under the prefixes is refused for a guest:
+    /// the reader's serving routes (/chapters/, /pages/: full chapter rows with rejected copies, and page and image
+    /// fetches at the sources on the caller's command), raw tags, metadata, source covers and icons, and any route
+    /// added under a prefix later (it is closed for guests until it is written here). An entry id is any one path
+    /// segment: the guest read rules answer 404 for an id that is not a plain number, so no spelling of an id reaches
+    /// the unprojected handler. \z, not $: a path that ends in a line break is not one of these.
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex GuestReadShape = new(
+        @"^/api/v1/(?:sources|browse/popular|browse/latest|search|status/stats|health|entries/[^/]+(?:/chapters)?|covers/[0-9]{1,18})\z",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>0.6.2 (security read 58): guest reads that reach their handler. The two status handlers reduce their answer
+    /// themselves for a caller without admin reach; a cover is looked up by a stored entry id only. Every other guest read
+    /// under the read prefixes is answered from a projected snapshot or not at all (<see cref="GuestRequestMiddleware"/>).</summary>
+    internal static bool GuestHandlerRead(string path) => path is "/api/v1/status/stats" or "/api/v1/health" || path.StartsWith("/api/v1/covers/", StringComparison.Ordinal);
+
+    /// <summary>A path under the guest read prefixes that only a projected snapshot may answer for a guest.</summary>
+    internal static bool GuestSnapshotOnly(string path) => GuestRead(path) && !GuestHandlerRead(path);
 
     /// <summary>Routing ignores case and a trailing slash, so the policy compares the same canonical form.</summary>
     public static string Canonical(string path)
@@ -86,10 +142,42 @@ public static class AccessPolicy
         // 0.6.1 (SET-12, AUTH-2): the backup recovery codes are the owner's alone.
         if (path == "/api/v1/recovery-codes" || path.StartsWith("/api/v1/recovery-codes/", StringComparison.Ordinal)) return AccessLevel.Owner;
         if (!path.StartsWith("/api/", StringComparison.Ordinal)) return AccessLevel.Guest;
-        if (method is "GET" or "HEAD" && GuestReadPrefixes.Any(prefix => prefix.EndsWith('/') ? path.StartsWith(prefix, StringComparison.Ordinal) : path == prefix)
-            && !AdminEntryReads.Any(suffix => path.StartsWith("/api/v1/entries/", StringComparison.Ordinal) && path.EndsWith(suffix, StringComparison.Ordinal)))
-            return AccessLevel.Guest;
+        if (method is "GET" or "HEAD" && (GuestRead(path) || path.StartsWith(GuestPrefix, StringComparison.Ordinal))) return AccessLevel.Guest;
+        if (GuestWrite(method, path)) return AccessLevel.Guest;
         return AccessLevel.Admin;
+    }
+
+    /// <summary>
+    /// 0.6.2: the whole decision for one request: the level of the route (<see cref="Required"/>,
+    /// <see cref="Allows(Caller, AccessLevel)"/>) and the three narrower rules that depend on who is asking. The access
+    /// check, the /api/v1 filter and the route matrix test all ask here, so there is one answer per caller and route.
+    /// <list type="bullet">
+    /// <item>The guest routes (<see cref="GuestPrefix"/>) are for guests and callers with admin reach, not for reader or script keys.</item>
+    /// <item>No guest starts work at the sources with a read (<see cref="GuestQueueReads"/>).</item>
+    /// <item>Under the read prefixes a guest reads the routes of <see cref="GuestReadShape"/> only: not the reader's
+    /// serving routes (/chapters/, /pages/), tags, metadata, source covers or icons. Reader and script keys keep them.</item>
+    /// <item>A guest device token only reads: GET and HEAD of pages, of /api/v1/auth/me, of the guest read prefixes and of
+    /// the guest routes; its only writes are <see cref="GuestWrites"/> (sending requests and reports, voting on a duplicate
+    /// pair, suggesting one, starting a live source search). Everything else under /api/
+    /// is refused, also routes that are open to guest accounts (the own
+    /// password, two-factor sign-in, UI preferences): a device token is not a person's sign-in. Public routes (sign-out,
+    /// the invite exchange) stay public.</item>
+    /// </list>
+    /// </summary>
+    public static bool Allows(Caller caller, string method, string path)
+    {
+        path = Canonical(path);
+        var level = Required(method, path);
+        if (!Allows(caller, level)) return false;
+        if (level == AccessLevel.Public || caller.AdminReach) return true;
+        var read = method is "GET" or "HEAD";
+        if (path.StartsWith(GuestPrefix, StringComparison.Ordinal)) return caller.Role == Role.Guest && (read || GuestWrite(method, path));
+        if (caller.Role != Role.Guest) return true;
+        if (path.StartsWith("/api/v1/entries/", StringComparison.Ordinal) && GuestQueueReads.Any(suffix => path.EndsWith(suffix, StringComparison.Ordinal))) return false;
+        // 0.6.2 (security read 58): under the read prefixes a guest has the written routes only (GuestReadShape).
+        if (read && GuestRead(path) && !GuestReadShape.IsMatch(path)) return false;
+        if (caller.Via != AccountStore.GuestVia) return true;
+        return read && (!path.StartsWith("/api/", StringComparison.Ordinal) || path == "/api/v1/auth/me" || GuestRead(path));
     }
 
     public static bool Allows(Caller caller, AccessLevel level) => level switch
@@ -112,6 +200,8 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
 {
     public const string CallerItem = "AutoSourcarr.Caller";
     public const string SessionCookie = "AutoSourcarr.Session";
+    /// <summary>0.6.2 (GST-2): the cookie that holds a guest device token (HttpOnly; never in a URL or in page storage).</summary>
+    public const string GuestCookie = "AutoSourcarr.Guest";
 
     public async Task InvokeAsync(HttpContext context)
     {
@@ -120,13 +210,20 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
         var caller = await ResolveAsync(context).ConfigureAwait(false);
         context.Items[CallerItem] = caller;
         context.Items[RecheckItem] = new CredentialRecheck(() => services.Settings().AdminToken, () => PortalStands(context, caller));
-        var level = AccessPolicy.Required(context.Request.Method, path);
-        if (AccessPolicy.Allows(caller, level)) { await next(context).ConfigureAwait(false); return; }
+        // 0.6.2 (GST-2): a guest's requests are counted here, before the decision, so refused ones count as well.
+        if (caller.Role == Role.Guest && services.Guests?.Limit(context, caller, context.Request.Method, path) is { } retry)
+        {
+            await GuestRequestMiddleware.RetryAsync(context, 429, retry, "Too many requests from this guest; wait a moment.").ConfigureAwait(false);
+            return;
+        }
+        if (AccessPolicy.Allows(caller, context.Request.Method, path)) { await next(context).ConfigureAwait(false); return; }
         // 0.6.0: a request the fallback applies to (AUTH_FALLBACK_METHOD) is answered exactly as under forms sign-in.
         var method = UsesLoginPage(context) ? "forms" : services.Settings().AuthMethod;
         if (caller.Role != Role.None)
         {
-            services.Log.Record("access-denied", caller.Name, Address(context), context.Request.Method + " " + path);
+            // 0.6.2: a guest's refusals are logged a few times a minute, not each one (the log keeps the newest 5,000 lines).
+            if (caller.Role != Role.Guest || services.Guests is not { } guests || guests.DeniedLog.Hit(GuestRequestServices.Identity(context, caller)) is null)
+                services.Log.Record("access-denied", caller.Name, Address(context), context.Request.Method + " " + path);
             await ApiJson.ProblemAsync(context, 403, "Your account (" + Roles.Name(caller.Role) + ") cannot use this.").ConfigureAwait(false);
             return;
         }
@@ -161,7 +258,9 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
         if (caller.Via != "external" || settings.AuthMethod != "external" || !trusted) return false;
         var now = External(context.Request, settings);
         if (now.Role != caller.Role || now.KeyId != caller.KeyId || !string.Equals(now.Name, caller.Name, StringComparison.Ordinal)) return false;
-        return services.ProfileCurrent is not { } current || !context.Items.TryGetValue(RequestProfile.StampItem, out var taken) || taken is not long stamp
+        // 0.6.2: the seen table is about admin reach (notifications); a guest of the portal is never in it as an admin, so
+        // it is asked for admins only. A guest stands on the headers alone (AccountStore.WhileGuest).
+        return !caller.AdminReach || services.ProfileCurrent is not { } current || !context.Items.TryGetValue(RequestProfile.StampItem, out var taken) || taken is not long stamp
             || current(AutoSourcarr.Core.Notifications.NotificationAccess.Portal(caller.Name), stamp);
     }
 
@@ -279,6 +378,12 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
             if (valid.Renew) IssueCookie(context, services.Accounts.IssueSession(valid.Account.Id));
             return new Caller(valid.Account.Role, valid.Account.Name, "session", valid.Account.Id, SessionEpoch: valid.Account.SessionEpoch);
         }
+        // 0.6.2 (GST-2, owner decision: invite only): a guest device token, where the login page is (forms sign-in, or the
+        // forms fallback off the proxy). An account's session wins over it. Like the session cookie it is never read on a
+        // request from the trusted proxy (there the portal's groups say who is a guest) and never with Basic sign-in; it
+        // is read from this cookie only, never from a header or the address, so it cannot stand in for a key anywhere.
+        if (forms && request.Cookies.TryGetValue(GuestCookie, out var device) && services.Accounts.FindGuestDevice(device) is { } guest)
+            return new Caller(Role.Guest, guest.Label, AccountStore.GuestVia, guest.InviteId, DeviceId: guest.DeviceId);
         return Caller.Anonymous;
     }
 
@@ -293,14 +398,22 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
             return new Caller(Role.Owner, name, "external", owner.Id);
         // Groups come from AUTH_GROUPS_HEADER; Remote-Groups only with Authelia's own user header. A custom user header
         // without a groups header gives no groups (another proxy may pass Remote-Groups through from the user).
-        var groupsHeader = settings.AuthGroupsHeader.Trim() is { Length: > 0 } named ? named
-            : string.Equals(header, "Remote-User", StringComparison.OrdinalIgnoreCase) ? "Remote-Groups" : "";
-        var groups = (groupsHeader.Length == 0 ? "" : request.Headers[groupsHeader].ToString()).Split(',').Select(group => group.Trim()).Where(group => group.Length > 0)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var groups = PortalGroups(request, settings);
         static IEnumerable<string> List(string value) => value.Split(',').Select(item => item.Trim()).Where(item => item.Length > 0);
         if (List(settings.AuthAdminGroups).Any(groups.Contains)) return new Caller(Role.Admin, name, "external");
         if (List(settings.AuthGuestGroups).Any(groups.Contains)) return new Caller(Role.Guest, name, "external");
         return new Caller(Role.None, name, "external");
+    }
+
+    /// <summary>The groups the sign-in portal named for this request (the one reading of them: roles above, and 0.6.2 the
+    /// request limits and auto-approve rules per group). Only meaningful on a request from the trusted proxy.</summary>
+    internal static HashSet<string> PortalGroups(HttpRequest request, AutoSourcarrSettings settings)
+    {
+        var header = settings.AutheliaUserHeader.Trim().Length > 0 ? settings.AutheliaUserHeader.Trim() : "Remote-User";
+        var groupsHeader = settings.AuthGroupsHeader.Trim() is { Length: > 0 } named ? named
+            : string.Equals(header, "Remote-User", StringComparison.OrdinalIgnoreCase) ? "Remote-Groups" : "";
+        return (groupsHeader.Length == 0 ? "" : request.Headers[groupsHeader].ToString()).Split(',').Select(group => group.Trim()).Where(group => group.Length > 0)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     // Basic sends the password with every request: a verified pair is remembered for a minute (by fingerprint only).
@@ -378,6 +491,20 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
             HttpOnly = true, SameSite = SameSiteMode.Strict, Secure = IsHttps(context), Path = "/",
             MaxAge = AccountStore.SessionLifetime, IsEssential = true
         });
+
+    /// <summary>0.6.2 (GST-2): the device token of a guest. HttpOnly (no script reads it), SameSite=Lax (an invite link is
+    /// opened from a chat or mail app, and the first page load after it must carry the cookie; cross-site writes are
+    /// refused by the cross-site policy and a device token writes nothing anyway), Secure behind https. The browser keeps
+    /// it for a year; the server ends it after GUEST_TOKEN_IDLE_DAYS without use.</summary>
+    public static void IssueGuestCookie(HttpContext context, string token) =>
+        context.Response.Cookies.Append(GuestCookie, token, new CookieOptions
+        {
+            HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = IsHttps(context), Path = "/",
+            MaxAge = TimeSpan.FromDays(GuestOptions.MaximumIdleDays), IsEssential = true
+        });
+
+    public static void ClearGuestCookie(HttpContext context) =>
+        context.Response.Cookies.Delete(GuestCookie, new CookieOptions { Path = "/", SameSite = SameSiteMode.Lax, Secure = IsHttps(context) });
 
     public static void ClearCookie(HttpContext context) =>
         context.Response.Cookies.Delete(SessionCookie, new CookieOptions { Path = "/", SameSite = SameSiteMode.Strict, Secure = IsHttps(context) });

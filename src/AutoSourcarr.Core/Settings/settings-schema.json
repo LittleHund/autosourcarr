@@ -818,6 +818,71 @@
       "description": "External sign-in: comma-separated provider groups whose members get the read-only guest role. Leave empty to refuse users who are in no admin group.",
       "compose": "allowed"
     },
+    "GUEST_ACCESS": {
+      "group": "Security",
+      "description": "Guest access by invite (new in 0.6.2). off (the default): nobody is a guest through an invite. invite: an admin makes an invite under Settings, Security, Guests, one per person or device, and gives it out as a link or QR code; opening it on the login page's address makes that device a guest. Guests read the catalogue, entries and chapter lists and can send requests for titles (GUEST_REQUESTS; an admin approves or declines them); they change nothing else and never get a reader key by themselves. There is no open guest button. Only the owner changes this. Switching it off ends every invite and every guest device at once, and they do not come back when it is switched on again. With sign-in through a portal (AUTH_METHOD=external) the portal's guests are the members of AUTH_GUEST_GROUPS, with or without this; invite links then only work at the address that shows the AutoSourcarr login page (AUTH_FALLBACK_METHOD=forms). With AUTH_METHOD=basic there are no guest invites. Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_TOKEN_IDLE_DAYS": {
+      "group": "Security",
+      "description": "How many days a guest device stays valid without being used (1 to 365, default 30). Every use starts the time again. After it the device is removed and needs a new link from its invite. A shorter value applies at once to devices that are already past it. Only the owner changes this. Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_REPORTS_PER_DAY": {
+      "group": "Security",
+      "description": "Guest reports (new in 0.6.2): how many new reports one guest may send in 24 hours (0 to 500, default 20). A guest marks a chapter or a whole entry as incorrect; a report changes nothing until an admin confirms or dismisses it on the Reports page. Reporting something the same guest reported already does not count. 0 switches guest reports off. Besides this, one guest can try at most 5 reports a minute. Admins change this (an admin account or the admin token, not a script key). Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_VOTES": {
+      "group": "Security",
+      "description": "Guest votes on duplicates (new in 0.6.2). On (the default): a guest sees the duplicates list and votes +1 (the same work) or -1 (different works) on a pair, one vote per guest and pair that they can change or take back, and can suggest a pair on the find-and-merge page (it joins the list with their +1). A vote never merges or separates anything: an admin decides under Duplicates, that decision closes voting for the pair and is written to the decision log with the votes. A pair an admin called different works shows as rejected and cannot be voted on. Off: guests neither vote nor suggest; votes that exist are kept. Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_VOTE_NOTIFY_SCORE": {
+      "group": "Security",
+      "description": "The vote score (votes for minus votes against) at which admins are told about a duplicate pair, once per pair, by the notification \"Guests voted a duplicate pair up\" (0 to 1000, default 5; 0 = never). The pair is also marked as passed in the admins' vote list. Nothing is merged by reaching it. Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_VOTE_DIFFERENT_SCORE": {
+      "group": "Security",
+      "description": "How far below zero the vote score of a duplicate pair has to be for the pair to be marked \"probably different\" in the admins' vote list, for quick rejection (0 to 1000, default 3: a score of -3 or lower; 0 = never). The mark changes nothing by itself. Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_LIVE_SEARCH": {
+      "group": "Security",
+      "description": "Live source search for guests on the find-and-merge page (new in 0.6.2). On (the default): a guest can search one title on one chosen source, also a title that is not in the catalogue. The search runs as a background job of the lowest priority, one at a time, so it never runs ahead of admin work; its answer is kept for six hours and shared with everyone who asks for the same title on the same source. Each search a guest starts counts as one title against GUEST_REQUEST_LIMIT; an answer that was kept costs nothing, and a search that timed out is given back and is never kept as \"nothing found\". Off: guests search the local catalogue only. Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_REQUESTS": {
+      "group": "Security",
+      "description": "Guest requests (new in 0.6.2), like Overseerr for Sonarr. On (the default): a guest can ask for titles, by typing them or by sending a Mihon or Tachiyomi backup. That only stores requests: nothing is searched or imported until an admin approves a request under Requests (it then runs as a normal backup import with that admin as its actor) or declines it. Several guests asking for the same title share one request. Off: guests only read. Admins change this (not a script key). Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_REQUEST_LIMIT": {
+      "group": "Security",
+      "description": "How many titles one guest may request within GUEST_REQUEST_LIMIT_DAYS (default 20; 0 = no limit; at most 100000). Titles over the limit are refused, the rest of a backup is still taken. A title that is already in the library does not count. A live source search a guest starts on the find-and-merge page (GUEST_LIVE_SEARCH) counts as one title, and the allowance a guest sees includes these searches. Other limits for single users or groups: GUEST_REQUEST_LIMITS. Admins change this. Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_REQUEST_LIMIT_DAYS": {
+      "group": "Security",
+      "description": "The number of days the request limit is counted over (1 to 365, default 7: a week). It is a moving window: a title stops counting that many days after it was requested. Admins change this. Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_REQUEST_LIMITS": {
+      "group": "Security",
+      "description": "Request limits for single users or groups, as a comma-separated list of identity=number, for example authelia:sam=50, group:family=10, guest:4f2a9c=0 (0 = no limit). A guest is named by its identity, as the Guests and Requests lists show it to copy: guest:<invite id> for an invite, account:<id> for a guest account, authelia:<user name> for a user of the sign-in portal; or, for guests of a sign-in portal, by a group written as group:name. A plain name is refused: an invite's label, an account and a portal user can share a name, and the entry would then mean all of them. An entry for the user wins over entries for groups; of several groups the most generous counts; everyone else has GUEST_REQUEST_LIMIT. Empty (the default): one limit for all. Admins change this. Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_REQUEST_AUTO_APPROVE": {
+      "group": "Security",
+      "description": "Guests whose requests skip the admin queue, as a comma-separated list, for example authelia:sam, group:family. A guest is named by its identity, as the Guests and Requests lists show it to copy: guest:<invite id> for an invite, account:<id> for a guest account, authelia:<user name> for a user of the sign-in portal; or, for guests of a sign-in portal, by a group written as group:name. A plain name is refused: an invite's label, an account and a portal user can share a name, and the entry would then mean all of them. Their requests go straight to the backup import, which accepts a title only by its own automatic rules: never below the title floor (AUTO_MATCH_THRESHOLD, at least 0.94), always with the edition and identity checks. Whatever those rules do not accept waits for an admin in the Imports review, as with an admin's own import. This lets the named guests start source searches and add to the main library, so name only people you trust. Empty (the default): every request waits for an admin. Admins change this. Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_REQUEST_AUTO_APPROVE_UNLIMITED": {
+      "group": "Security",
+      "description": "On (the default): guests named in GUEST_REQUEST_AUTO_APPROVE have no request limit. Off: they keep the limit of GUEST_REQUEST_LIMIT or GUEST_REQUEST_LIMITS. Admins change this. Applies without a restart.",
+      "compose": "allowed"
+    },
     "AUTH_OWNER_EXTERNAL_USER": {
       "group": "Security",
       "description": "External sign-in: the provider user name that is the owner. It is bound at start, also when an owner account exists already or the name changed (the security log records it). Only this account can become owner; group mappings never can.",

@@ -49,7 +49,7 @@ html[data-ui=reimagined] .apkDownloadPanel>div{flex:1 1 16rem;min-width:0}html[d
   html[data-ui=reimagined] :is(.toolbarMenu,.advancedFilters)>.menuContent{max-width:calc(100vw - 24px)}
   /* Text that was 8-10px on phones stays readable. */
   html[data-ui=reimagined] :is(.riPosterMeta,.riChapterCount,.activityCell span,.activityCell strong,.riMetricCard p,.riProvenanceMetrics span){font-size:11px}
-  html[data-ui=reimagined] :is(.riPageToolbar button,.sourceSubtab,.taskSubtabs button,.settingsSubtab,.manualActionSubtab,.importStateFilter){font-size:12px}
+  html[data-ui=reimagined] :is(.riPageToolbar button,.sourceSubtab,.taskSubtabs button,.settingsSectionIndex button,.manualActionSubtab,.importStateFilter){font-size:12px}
 }
 
 /* Touch: 44x44 CSS px targets on coarse pointers, never hover-only. */
@@ -79,3 +79,42 @@ html[data-ui=reimagined] .apkDownloadPanel>div{flex:1 1 16rem;min-width:0}html[d
 }
 /* Keyboard users see hover-revealed controls too (the delete button is hidden, not faint, until then). */
 .entryCellWrap:focus-within .deleteEntryButton,.deleteEntryButton:focus-visible{opacity:1}
+/* 0.6.2 theme picker: ready-made themes as tiles. Each tile is a small picture of the app (top bar, sidebar with
+   the current item, a card with a main button) drawn with that theme's own roles, which theme.js sets as --t-*
+   on the tile; before it runs they fall back to the theme in use. */
+.themePresetPicker{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin:10px 0 14px}
+.themePresetPicker .themePresetChoice{display:grid;gap:6px;min-width:0;min-height:44px;padding:6px 6px 7px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--text);text-align:left}
+.themePresetPicker .themePresetChoice strong{display:block;padding:0 2px;font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.themePresetPicker .themePresetChoice[aria-checked=true]{border-color:var(--accent)!important;box-shadow:0 0 0 2px var(--accent)}
+/* The chosen theme is marked by more than colour. */
+.themePresetPicker .themePresetChoice[aria-checked=true] strong::after{content:' \2713'}
+.themePresetPicker .themePresetChoice:focus-visible{outline-offset:4px}
+.themeTile{display:grid;grid-template:9px minmax(0,1fr)/27% minmax(0,1fr);height:58px;overflow:hidden;border:1px solid var(--t-line,var(--line));border-radius:6px;background:var(--t-bg,var(--bg))}
+.themeTile :is(span,i,b,em){display:block;min-width:0}
+.themeTileBar{grid-column:1/-1;border-bottom:1px solid var(--t-line,var(--line));background:var(--t-bar,var(--header))}
+.themeTileSide{display:grid!important;align-content:start;gap:3px;padding:5px 4px;border-right:1px solid var(--t-line,var(--line));background:var(--t-side,var(--sidebar))}
+.themeTileSide i{height:5px;border-radius:2px;background:var(--t-muted,var(--muted));opacity:.45}
+.themeTileSide i.on{opacity:1;background:var(--t-on,var(--sidebar-active));box-shadow:inset 3px 0 var(--t-accent,var(--accent))}
+.themeTileCard{display:grid!important;align-content:start;gap:3px;margin:5px;padding:5px;border:1px solid var(--t-line,var(--line));border-radius:4px;background:var(--t-card,var(--card))}
+.themeTileCard b{width:55%;height:4px;border-radius:2px;background:var(--t-text,var(--text))}
+.themeTileCard i{height:3px;border-radius:2px;background:var(--t-muted,var(--muted));opacity:.6}
+.themeTileCard i+i{width:70%}
+.themeTileCard em{width:44%;height:8px;margin-top:2px;border-radius:3px;background:var(--t-accent,var(--accent))}
+/* Mode and Accent: one short row each. */
+.themeRow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:8px 0}
+.themeRow>h4{flex:0 0 64px;margin:0}
+.themeRow>.muted{margin:0;font-size:12px}
+html[data-ui=reimagined] .themeRow .colorModePicker,.themeRow .colorModePicker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:0 1 300px;min-width:0;margin:0}
+.themeRow .colorModeChoice{min-height:44px;padding:8px 12px;text-align:center}
+.themeRow .themePicker{flex:1 1 240px;min-width:0}
+.themeRow .themeChoice{min-height:44px}
+.accentCustomPick{display:inline-flex}
+.accentCustomPick input{width:44px;min-width:44px;height:44px;padding:3px}
+.themeAdvanced{margin-top:10px;border-top:1px solid var(--line)}
+.themeAdvanced>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;color:var(--muted);font-weight:600;list-style:none}
+.themeAdvanced>summary::-webkit-details-marker{display:none}
+.themeAdvanced>summary::before{content:'▸';margin-right:8px}
+.themeAdvanced[open]>summary::before{content:'▾'}
+.themeAdvanced[open]>summary{color:var(--text)}
+.themeAdvanced .themeStylePicker{margin-bottom:12px}
+@media(max-width:560px){.themeRow>h4{flex-basis:100%}.themeRow .colorModePicker{flex-basis:100%}}

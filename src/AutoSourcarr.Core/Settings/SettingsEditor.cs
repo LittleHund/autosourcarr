@@ -350,6 +350,18 @@ public sealed partial class SettingsEditor
                 // 0.6.1: the scheduled-backup counts are not wizard fields, so their limits are checked here.
                 if (Backup.BackupScheduleOptions.CountProblem(key, number) is { } count)
                     throw new SettingsValidationException(count);
+                // 0.6.2: the same for the guest device expiry.
+                if (Accounts.GuestOptions.IdleDaysProblem(key, number) is { } idle)
+                    throw new SettingsValidationException(idle);
+                // 0.6.2: and for the guests' daily report limit.
+                if (Guests.Reports.GuestReports.DailyLimitProblem(key, number) is { } reports)
+                    throw new SettingsValidationException(reports);
+                // 0.6.2 (GST-6): and for the two vote scores.
+                if (Guests.Votes.GuestVoteOptions.NumberProblem(key, number) is { } votes)
+                    throw new SettingsValidationException(votes);
+                // 0.6.2 (GST-4): and for the guest request limit and its days.
+                if (Guests.Requests.GuestRequestOptions.NumberProblem(key, number) is { } requests)
+                    throw new SettingsValidationException(requests);
                 return field.Type == "integer"
                     ? ((long)number).ToString(CultureInfo.InvariantCulture)
                     : number.ToString("R", CultureInfo.InvariantCulture);
@@ -412,6 +424,9 @@ public sealed partial class SettingsEditor
                 return string.Join(',', parts);
             }
         }
+        // 0.6.2 (GST-3, GST-4): an entry of the two guest request lists that would be ignored is refused in plain words.
+        if (Guests.Requests.GuestRequestOptions.TextProblem(key, text) is { } requestList)
+            throw new SettingsValidationException(requestList);
         switch (key)
         {
             case "TZ":

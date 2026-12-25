@@ -17,7 +17,10 @@ public static class ConfigurationTests
             // AUTH_GROUPS_HEADER; 0.5.1 added SOURCE_WEBVIEW_ENABLED; 0.5.4 added UPDATE_CHECK_ENABLED/_MINUTES and UPDATE_IMAGE_TAG.
             // 0.6.0 added APP_ICON, AUTH_FALLBACK_METHOD, AUTH_LOCAL_NETWORKS and AUTH_PROXY_SECRET.
             // 0.6.1 added the six BACKUP_SCHEDULE_* settings (SET-10), three NOTIFICATION* settings (SET-11) and PUSH_ENABLED.
-            Check.Equal(175, AutoSourcarrSettings.Definitions.Count);
+            // 0.6.2 added GUEST_ACCESS and GUEST_TOKEN_IDLE_DAYS (GST-2), and GUEST_REPORTS_PER_DAY (GST-5).
+            // 0.6.2 (GST-3, GST-4) added GUEST_REQUESTS, GUEST_REQUEST_LIMIT, _LIMIT_DAYS, _LIMITS, _AUTO_APPROVE and _AUTO_APPROVE_UNLIMITED (+6).
+            // 0.6.2 (GST-6, GST-7) added GUEST_VOTES, GUEST_VOTE_NOTIFY_SCORE, GUEST_VOTE_DIFFERENT_SCORE and GUEST_LIVE_SEARCH (+4).
+            Check.Equal(188, AutoSourcarrSettings.Definitions.Count);
             foreach (var field in expected.RootElement.EnumerateObject())
             {
                 if (field.Value.ValueKind == JsonValueKind.Null)

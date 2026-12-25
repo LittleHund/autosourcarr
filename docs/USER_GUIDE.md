@@ -2,9 +2,13 @@
 
 > **This guide describes AutoSourcarr 0.4.x.** The menus were rearranged in 0.6.0 (Library, Catalogue, Activity, Sources,
 > Settings, System), so several names below no longer exist: for example "Subbed/Library" is now **Library → Manga**,
-> "Manual actions" is **Catalogue → Saved decisions** and repairs are under **Activity → Source repairs**. For the
+> "Manual actions" is **Catalogue → Saved decisions** and repairs are under **Activity → Source repairs**. Since 0.6.2
+> each of these menu names is a page itself (Library opens the Manga list, Catalogue the Match matrix, Activity the
+> Tasks, Settings the Customization page, System the Status page) and shows the pages under it while you are on it or on
+> one of them; Settings lists its sections there (Application settings, Services, Source browser, Connections,
+> Notifications, Security, Backup & tools). For the
 > current version use the [README](../README.md) (install, readers, reverse proxy) and the in-app setup
-> (**Settings → Run setup again**).
+> (**Settings → Backup & tools → Run setup again**).
 
 [Back to the overview](../README.md) · [Installation](INSTALLATION.md)
 
@@ -257,13 +261,17 @@ AutoSourcarr can tell you when something needs you, without you opening the app 
 | A source needs attention (paused after real failures; a local timeout or a locked chapter never counts) | `source-attention` | no |
 | An extension needs a newer AutoSourcarr | `extension-incompatible` | no |
 | A repair proposal is waiting | `repair-proposal` | no |
+| A guest reported something as incorrect (once per reported chapter or entry, not per guest) | `guest-report` | no |
+| A guest request is waiting (0.6.2; not for auto-approved guests) | `request-new` | no |
+| A guest request is finished (0.6.2; the title is in the library, with everyone who asked) | `request-done` | no |
+| Guests voted a duplicate pair up (0.6.2; once per pair, at `GUEST_VOTE_NOTIFY_SCORE`) | `duplicate-votes` | no |
 
 How messages are sent:
 
 - **Grouping.** Equal events within five minutes (`NOTIFICATION_GROUP_SECONDS`) become one message with a count and
   the first and last time. A normal message is sent when that time has passed; an urgent one is sent at once and its
   repeats follow as one message.
-- **Quiet hours.** Set your own on the Notifications tab, or one default for everyone with `NOTIFICATION_QUIET_HOURS`
+- **Quiet hours.** Set your own under Settings → Notifications, or one default for everyone with `NOTIFICATION_QUIET_HOURS`
   (for example `22:00-07:00`, in the server's time zone). During quiet hours only urgent messages are sent; the others
   arrive together as one message when the quiet hours end.
 - **Failures.** A channel that fails is tried again after 30 seconds, 2, 10 and 30 minutes (Discord's own waiting time
@@ -330,7 +338,191 @@ Webhook body (format 1; fields are only ever added):
 `X-AutoSourcarr-Event` repeats `kind`. With a signing secret, `X-AutoSourcarr-Signature` is `sha256=` followed by the
 lower-case hex HMAC-SHA256 of the exact body bytes, keyed with the secret: compute the same on your side and compare.
 
-Not in this version: push to the installed app, and messages to guests.
+Not in this version: messages to guests.
+
+## Guests (0.6.2)
+
+Guests may look at the catalogue and ask for titles (see "Guest requests" below); they change nothing else. Guest
+access is off until the owner switches it on, and nobody becomes a guest by themselves: there is no guest button on
+the login page.
+
+1. The owner sets **Guest access** to `invite` (Settings → Application settings → Security, `GUEST_ACCESS`).
+2. An admin opens **Settings → Security → Guests**, enters who the invite is for (for example "Sam's tablet") and
+   chooses **Make invite**. The link and its QR code are shown once. "Address guests open" is the address in front of
+   the link: it must be the address that shows AutoSourcarr's own login page.
+3. The guest opens the link on the device that should become a guest, gives the device a name and chooses **Join**.
+   The link works once and for 7 days. The device then holds a cookie; there is no account and no password.
+
+| You want to | Do this |
+| --- | --- |
+| Give the same person a second device | **New link** next to their invite (at most 5 devices per invite). An older unused link of that invite stops working. |
+| Cut off one device (lost phone) | **Revoke** in the "Guest devices" list. The invite and its other devices stay. |
+| Cut off a person | **Revoke** next to the invite: its link and all its devices stop working at once. |
+| End all guest access | The owner sets Guest access to `off`. Every invite and device is removed and does not come back when it is switched on again. |
+| Let a guest device expire by itself | It is removed when it was not used for `GUEST_TOKEN_IDLE_DAYS` days (default 30, 1 to 365). Every use starts the time again. |
+
+What a guest can do: read the catalogue list, search it, open an entry and its chapter list, see covers and the
+status counts. These reads come from cached copies that are renewed after a change, so any number of guests does not
+slow down your own pages or background tasks. A guest can also send requests. What a guest cannot do: change anything else, start a refresh, see settings,
+keys, the security log, how something was matched, or the addresses of your sources' servers. A guest never gets a
+reader key for Mihon by themselves; make one for them under **Keys** if you want that.
+
+What a guest reaches, exactly (the same for a device by invite, a guest account and a guest of your sign-in portal):
+the guest pages and their own routes under `/api/v1/guest/`, the source list, Popular, Latest and search, one entry
+and its chapter list, an entry's cover, and the status counts. Everything else is refused. In particular a guest
+cannot open chapters or pages through the app (`/api/v1/chapters/...`, `/api/v1/pages/...`): reading goes through
+Mihon with a reader key, which only an admin makes. Tags, the metadata table, source covers and source icons are
+not served to guests either. An entry address in any other spelling than its plain number answers "not found".
+At most three requests of one guest that need more than the cached copies (covers, sending requests or reports)
+run at the same time; one guest sends one backup at a time, and the app reads two guest backups at a time.
+
+- Requests of one guest are limited (600 a minute), and so are tries of invite links from one address (10 in 15
+  minutes). Invites, devices joining, failed links and revocations are in the security log.
+- With sign-in through a portal (Authelia) the portal's guests are the members of `AUTH_GUEST_GROUPS`: they need no
+  invite and are named by the portal. Invite links then work only at the direct address with
+  `AUTH_FALLBACK_METHOD=forms`. With `AUTH_METHOD=basic` there are no invites.
+- Guest invites and guest devices are never part of a backup. After a restore that takes the accounts from the
+  backup, make new invites.
+- Not in this version: votes, quick review and "find and merge" for guests.
+
+### What a guest sees (0.6.2)
+
+A guest never sees the admin pages. Opening AutoSourcarr as a guest (a guest device, a guest account, or a guest of
+the sign-in portal) shows the guest pages, with the same header and sidebar:
+
+| Page | What it is for |
+| --- | --- |
+| **Catalogue** | The list of titles in pages, with a search box. A title opens its page: cover, description, other names, the sources that have it (with a link to its page at the source) and the chapter list. |
+| **Mark as incorrect** | A button on an entry and on every chapter. The guest can add a note of at most 500 characters. See "Reports from guests" below. |
+| **Request a title** | Type titles (one per line, at most 50 at a time) or send a Mihon `.tachibk` or Tachiyomi `.proto.gz` backup. The page shows how many titles the guest may still ask for, and for every title what became of it: requested, asked before, already in the library, declined before, or over the limit. |
+| **My requests and reports** | What this guest sent, with its status (waiting, approved, in the library, fixed, declined) and the admin's note or reply. **Open** and **Archive** separate waiting from finished items. A new status shows after **Refresh** or when the page is opened again; there is no live update for guests. |
+| **This device** | Who the guest is. A guest device can be forgotten here ("Forget this device") and has a link to the login page to sign in with an account instead. |
+
+- When a page is being prepared (right after a change in the catalogue) the guest reads "AutoSourcarr is preparing
+  this page" and it is tried again by itself; that is not an error.
+- A guest cannot make a reader key for Mihon. The guest pages say so; an admin makes the key under **Keys**.
+- An admin who wants to see the guest pages can open `/static/guest.html`: it only says that the pages are for
+  guests. To try them, make an invite and open its link in a private browser window.
+
+### Guest requests (0.6.2)
+
+Like Overseerr for Sonarr: a guest asks, an admin decides.
+
+1. A guest asks for titles: typed, or by sending a Mihon `.tachibk` or Tachiyomi `.proto.gz` backup (at most 16 MiB
+   and 5,000 titles; every library title of it becomes a request and the file is not kept).
+2. That only stores requests. Nothing is searched, no source is asked and nothing is imported.
+3. An admin approves or declines. Approving hands the titles to the normal backup import, as one run under
+   **Imports** with that admin as its actor: titles the import's own automatic rules accept are added to the main
+   library; the others wait in the Imports review like any import. Approving needs `MAIN_SUWAYOMI_URL`.
+4. Each request follows its import row: **completed** when the title is in the library, **declined** when you skip
+   the row, and still **approved** while it waits for your match. A source that did not answer never declines a request.
+
+| What | How it works |
+| --- | --- |
+| Several guests ask for one title | One request that lists everyone who asked. The guests see only that others asked too, not who. |
+| A request is finished | The notification "A guest request is finished" names everyone who asked. Guests have no notification channel: each guest sees the status in its own list. |
+| A declined request | Stays declined for the guests who asked: the same title is not queued for them again, and they read your note. Another guest may ask. **Reopen** takes a decline back. |
+| A title that is already in the library through an earlier request | Answered "available" at once; no request, not counted. |
+| Limits (`GUEST_REQUEST_LIMIT`, `GUEST_REQUEST_LIMIT_DAYS`) | 20 titles in 7 days per guest by default; 0 = no limit. Titles over the limit are refused, the rest of a backup is taken. A live source search a guest starts on find and merge counts as one title, and "used" in the guest's allowance includes it. |
+| Other limits per user or group (`GUEST_REQUEST_LIMITS`) | `authelia:sam=50, group:family=10, guest:4f2a9c=0`. A guest's own entry wins over groups; of several groups the most generous counts. |
+| No queue for trusted guests (`GUEST_REQUEST_AUTO_APPROVE`) | `authelia:sam, group:family`: their requests go straight to the import. The import still accepts a title only by its own rules (never below the 0.94 title floor, always with the edition and identity checks); the rest waits for you under Imports. These guests can start source searches, so name only people you trust. `GUEST_REQUEST_AUTO_APPROVE_UNLIMITED` (default on) also frees them from the limit. |
+| Switch requests off | `GUEST_REQUESTS=false`: guests only read. |
+
+- A guest is named in these lists by its identity, as the Guests list and the Requests list show it to copy:
+  `guest:<invite id>` for an invite, `account:<id>` for a guest account, `authelia:<user name>` for a user of the
+  sign-in portal; or by a portal group (`group:name`). A plain name is refused when you save: an invite's label, an
+  account and a portal user can share a name. Admins change these settings (not a script key); they apply without a restart, and each change is
+  in the security log, as is who sent requests and who decided them.
+- Requests are part of a backup (they are in the catalogue database) and are kept over a catalogue reset and a full
+  reset. Guest invites are not in a backup: after a restore with the accounts a new invite is a new guest, and the
+  requests of the old invite stay in the list under its name.
+- Where: admins decide under **Activity → Requests** (Waiting, Approved, Finished, Declined; the sidebar shows how
+  many wait). When no main library is connected the page says so and Approve is switched off. Guests ask under
+  **Request a title** on their own pages.
+- What a guest's request carries: the title, author, artist, description, genres and status. The source and the
+  source's address of a title in a guest's backup are not kept, and neither is the cover address: the import finds
+  the entry by the title and its checks, never by an address a guest named. The Requests list shows all of it.
+- An auto-approved guest joining somebody's waiting request replaces its stored details with their own before it is
+  approved; a request whose details came from another guest is never approved automatically.
+- A guest's backup is cut down before it is read: at most 16 MiB, 24 MiB unpacked and 5,000 titles; chapters, reading
+  history and tracking in it are skipped.
+- "My requests and reports": a guest's requests are a section of that list (`/api/v1/guest/mine`, section
+  `requests`, next to `reports`): open ones are pending or approved, finished ones (completed or declined) are in the
+  archive. `/api/v1/guest/requests` stays as the detailed view, which also says how many others asked for a title.
+- Finished requests are kept like finished reports: the newest 2,000 of the last 180 days (the admin list has them
+  under "archived"). Open requests are never removed, and a finished one is kept for as long as it still counts
+  toward a guest's limit. Once a declined request has left the archive, its title can be asked for again and you
+  decide again; once a completed one has left, the title is a new request that the import answers "existing".
+
+### Votes on duplicates and find and merge (0.6.2)
+
+Guests can say what they think of a duplicate pair. A vote changes nothing by itself: only an admin merges or
+rejects a pair.
+
+| Step | What happens |
+| --- | --- |
+| A guest votes | +1 means "the same work", -1 means "different works". Each guest has one vote per pair and can change it or take it back. |
+| A guest suggests a pair | On the find-and-merge page a guest picks two to six entries (or source copies that are in the catalogue). Every pair among them joins the duplicates list with that guest's +1. |
+| Admins are told | Once per pair, when its score (votes for minus votes against) first reaches `GUEST_VOTE_NOTIFY_SCORE` (default 5), by the notification "Guests voted a duplicate pair up" (`duplicate-votes`). No guest is named in it. |
+| An admin decides | Under **Duplicates**, as before: merge, or "different works". The decision is made in the admin's name. It closes voting for that pair, and its entry in the decision log names the votes ("guest votes: 4 for, 1 against, score +3"). |
+| After the decision | A rejected pair shows as rejected to guests and takes no more votes. Each guest sees whether their own vote matched. |
+
+- Guests see the score and the number of votes of a pair and their own vote. A guest never sees who voted, who
+  suggested a pair or which admin decided.
+- Admins see who voted what, can sort the pairs by score from high to low or low to high, and see a mark "probably
+  different" on a pair whose score is at or below minus `GUEST_VOTE_DIFFERENT_SCORE` (default 3).
+- Accuracy: for each guest, the share of their votes that matched the decision. Only decided pairs count; a vote on
+  an open pair never does. A pair that was merged automatically or on another page counts as decided "the same work".
+- Live search: with `GUEST_LIVE_SEARCH` on (the default) a guest can search one title on one chosen source, also a
+  title that is not in the catalogue. The search is a background job of the lowest priority and runs one at a time,
+  so it never runs ahead of admin work. The answer is kept for six hours and shared with everyone who asks for the
+  same title on the same source. Each search a guest starts counts as one title against `GUEST_REQUEST_LIMIT`; a kept
+  answer costs nothing. A search that timed out is shown as "unavailable, try again", is given back to the guest's
+  count and is never kept as "nothing found".
+- A source copy that is not in the catalogue cannot be suggested for a merge. The guest asks for the title as a
+  request instead.
+- Limits: 60 votes, 6 suggestions and 6 live searches a minute per guest; 30 new suggested pairs per guest in 24
+  hours; at most 5,000 open pairs. The newest 5,000 decided pairs are kept, so accuracy is over recent decisions.
+- Settings (Settings → Application settings → Security, or the Compose variables of the same names; a change applies
+  within a few seconds; an admin account or the admin token changes them, not a script key): `GUEST_VOTES` (on or
+  off), `GUEST_VOTE_NOTIFY_SCORE` (0 to 1000, 0 = never), `GUEST_VOTE_DIFFERENT_SCORE` (0 to 1000, 0 = never),
+  `GUEST_LIVE_SEARCH` (on or off).
+- Votes are stored in the catalogue database, so they are part of a backup and come back with a restore. A database
+  reset and a full reset keep them: a pair is attached again to the entries that hold its source records; when
+  that is not clear the pair is kept and shown to admins as gone. The kept answers of live searches are in memory
+  only and are not in a backup.
+- Not in this version: the voting page, quick review and the find-and-merge page themselves (the routes are
+  `/api/v1/guest/duplicates` and `/api/v1/guest/find-merge/search` for guests and `/api/v1/duplicates/votes` for
+  admins).
+
+### Reports from guests (0.6.2)
+
+A guest can mark one chapter, or a whole entry, as incorrect and add a short note. A report changes nothing by
+itself. It waits until an admin looks at it.
+
+| Step | What happens |
+| --- | --- |
+| A guest reports a chapter or an entry | One item is made. When more guests report the same chapter or entry, it stays one item and lists everyone who reported it. The same guest reporting it again is counted once. |
+| Admins are told | Once per item, by the notification "A guest reported something as incorrect" (`guest-report`), for the admins who ticked it under **Settings → Notifications**. The note is never part of the message. |
+| An admin confirms | The admin chooses the fix: reject one source copy of the chapter, or split the chosen source records off the entry. This is the same action as on the entry page, made in the admin's name, with one entry in the decision log that names the report. |
+| An admin dismisses | Nothing in the library changes. The admin can say "declined" or "fixed another way" and add a reply for the guests. |
+| Where | **Activity → Reports**: **Open** and **Archive**, with a count in the sidebar. **Review** on a report shows everyone who sent it with their notes, the fix to choose and the reply field; **Open entry** opens the entry. |
+| The guest follows it | Each guest sees their own reports under **My requests and reports** with the status: pending, fixed or declined, and the admin's reply. A guest never sees who else reported something. |
+
+- A note is plain text of at most 500 characters. It comes from a guest: it is shown as text only.
+- Limits: one guest can send `GUEST_REPORTS_PER_DAY` new reports in 24 hours (default 20, 0 to 500; 0 switches guest
+  reports off) and can try at most 5 reports a minute. Every guest has their own count: an invite with all its
+  devices, a guest account, or a guest of the sign-in portal by the portal's name. The setting is under Settings →
+  Application settings → Security, or the Compose variable of the same name; a change applies within a few seconds.
+  Like the request and vote settings it is changed by an admin account or the admin token, not by a script key.
+- Finished reports move to an archive, so the open list stays short. The archive keeps the newest 2,000 finished
+  reports of the last 180 days. At most 2,000 reports wait at a time.
+- When the reported chapter or entry no longer exists, the report says so and can only be dismissed.
+- Reports are stored in the catalogue database, so they are part of a backup and come back with a restore. Who sent
+  them comes back as the name shown then; the invites themselves are not in a backup, so after a restore on another
+  instance those guests no longer see their old reports.
+- A database reset and a full reset keep the reports. After a reset an open report is shown again at the entry that
+  holds its source records; when that is not clear it is shown as gone, and an admin decides.
 
 ## Diagnostics and recovery
 
@@ -344,7 +536,7 @@ need collecting separately.
 source inputs** deliberately exports selected original JAR/APK files and hashes;
 these are unredacted source packages and should be shared privately.
 
-**Settings → Backup & restore** creates, downloads and restores backups of both
+**Settings → Backup & tools → Backup & restore** creates, downloads and restores backups of both
 databases and the settings. Secrets (accounts, keys, passwords of connections)
 are left out unless the owner made **recovery codes** in the same place: then
 each backup carries them encrypted, the list shows "with secrets", and a restore

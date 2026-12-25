@@ -27,7 +27,10 @@ public sealed class InteractiveRequestMiddleware(RequestDelegate next, WholeTask
     public async Task InvokeAsync(HttpContext context)
     {
         var path = context.Request.Path.Value ?? ""; var method = context.Request.Method;
-        using var interactive = RequestPolicy.Interactive(method, path) ? lanes.BeginInteractive() : null;
+        // 0.6.2 (PERF-11): a guest's request never takes the interactive lane, which makes background work step aside for
+        // the person at the screen: that person is an admin, and any number of guests must not hold background tasks up.
+        using var interactive = RequestPolicy.Interactive(method, path)
+            && AutoSourcarr.Api.Security.AccessControlMiddleware.CallerOf(context).Role != AutoSourcarr.Core.Accounts.Role.Guest ? lanes.BeginInteractive() : null;
         var name = RequestPolicy.MutationTaskName(method, path);
         var id = name is null ? null : tasks.Create(name, 1, "Running", origin: "manual");
         try

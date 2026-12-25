@@ -63,6 +63,7 @@
   globalThis.AutoSourcarrSetup={initialize,open:()=>open(),openReaders:()=>open('reader'),
     // The repair AI settings left the setup; they are under Settings.
     openRepairAI:async()=>{
+      if(typeof setSettingsSubtab==='function')setSettingsSubtab('configuration');
       if(typeof switchTab==='function')await switchTab('settings');
       const search=$('#settingsSearch');
       if(search){search.value='repair ai';search.dispatchEvent(new Event('input',{bubbles:true}));search.focus();}

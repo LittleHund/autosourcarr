@@ -327,6 +327,9 @@ public static class BackupSecrets
         if (raw is { Length: > 0 } && JsonNode.Parse(raw) is JsonObject accounts)
         {
             accounts.Remove("setup_code"); accounts.Remove("reset_applied"); accounts.Remove("session_key");
+            // 0.6.2 (GST-2): guest invites and guest device tokens never travel in a backup. They are for the people the
+            // admins of THIS instance invited; a restore with the accounts ends guest access until new invites are made.
+            accounts.Remove("guests");
             foreach (var user in (accounts["users"] as JsonArray ?? []).OfType<JsonObject>())
             {
                 user.Remove("two_factor_pending"); // a set-up that was never confirmed is not an account's sign-in
@@ -563,6 +566,9 @@ public static class BackupSecrets
             else user.Remove("two_factor");
         }
         accounts.Remove("setup_code"); accounts.Remove("reset_applied"); accounts.Remove("session_key");
+        // 0.6.2 (GST-2): no guest invite or device token comes out of a backup (0.6.2 writes none; a file made by hand is
+        // not trusted either), and the ones of this instance go with the accounts they were made under.
+        accounts.Remove("guests");
         static string Id(JsonObject row) => row["id"] is JsonValue value && value.TryGetValue<string>(out var id) ? id : "";
         static long Epoch(JsonObject? row) => row?["session_epoch"] is JsonValue value && value.TryGetValue<long>(out var epoch) ? Math.Clamp(epoch, 0, long.MaxValue / 2) : 0;
         new PrivateDocumentStore(Path.Combine(configurationRoot, "accounts")).Locked("accounts.json", document =>

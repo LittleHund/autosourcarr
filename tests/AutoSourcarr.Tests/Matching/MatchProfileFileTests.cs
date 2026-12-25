@@ -125,7 +125,8 @@ public static class MatchProfileFileTests
         {
             var list = CompatibilityList.Current;
             Check.Equal(MatchProfileFile.FileVersion, list.ProfileFormat);
-            Check.Equal(list.AppVersion, list.ProfileReaderAppVersion(MatchProfileFile.FileVersion) ?? "");
+            // The version that introduced profile format 3; it does not move with later releases.
+            Check.Equal("0.6.1", list.ProfileReaderAppVersion(MatchProfileFile.FileVersion) ?? "");
             using var world = new World("1001", "1002", "-1");
             var group = world.Group("Official");
             world.Profile("Careful", "simple", new JsonObject { ["strict_titles"] = true, ["require_creators"] = true });

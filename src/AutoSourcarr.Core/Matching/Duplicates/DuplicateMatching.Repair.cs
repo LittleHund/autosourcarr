@@ -208,7 +208,8 @@ public sealed partial class DuplicateMatching
     });
 
     /// <summary>The explicit split: the chosen records become one new entry, remembered as a manual "different work" decision.</summary>
-    public JsonObject UnmatchRecords(long entryId, IReadOnlyList<NativeSourceRecord> records, DecisionActor actor)
+    /// <param name="evidence">0.6.2 (GST-5): what the split answers (a confirmed guest report); added to the reason of its one decision-log entry.</param>
+    public JsonObject UnmatchRecords(long entryId, IReadOnlyList<NativeSourceRecord> records, DecisionActor actor, string? evidence = null)
     {
         ArgumentNullException.ThrowIfNull(records); ArgumentNullException.ThrowIfNull(actor);
         if (records.Count == 0) throw new ArgumentException("Choose at least one source record", nameof(records));
@@ -218,7 +219,7 @@ public sealed partial class DuplicateMatching
             if (!Read(c => Exists(c, original))) throw new KeyNotFoundException("Entry not found");
             // The decision row commits with the split (same catalogue transaction).
             var created = _structure.SplitRecords(original, records.Distinct().ToArray(), manual: true, "split-duplicate", (_, from, id) =>
-                _decisions.Record(new DecisionEvent("split", actor, [from, id], records.Select(Key).Distinct(StringComparer.Ordinal).ToArray(), "Unmatch duplicate records", null, new JsonObject { ["new_entry_id"] = id })));
+                _decisions.Record(new DecisionEvent("split", actor, [from, id], records.Select(Key).Distinct(StringComparer.Ordinal).ToArray(), "Unmatch duplicate records" + (evidence is { Length: > 0 } ? " (" + evidence + ")" : ""), null, new JsonObject { ["new_entry_id"] = id })));
             Invalidate();
             return new JsonObject { ["entry_id"] = original, ["new_entry_id"] = created, ["split_records"] = records.Count };
         }

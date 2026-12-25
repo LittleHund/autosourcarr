@@ -58,7 +58,7 @@
       try {
         state.me = await client().getMe();
         $('securityWho').textContent = `Signed in as ${state.me.user || 'unknown'} (${state.me.role}, ${state.me.via}).`;
-        $('securitySignOut').hidden = state.me.via !== 'session';
+        $('securitySignOut').hidden = !['session', 'guest'].includes(state.me.via); // 0.6.2: a guest device can be forgotten here too
         $('securityOwnPassword').hidden = !state.me.can_set_password;
         const admin = ['owner', 'admin'].includes(state.me.role) || state.me.via === 'admin-token';
         // 0.6.1: a section about the signed-in person's own account (two-factor sign-in) is for every role, guests too.
@@ -68,6 +68,7 @@
         const keys = await client().getKeys();
         state.token = keys.admin_token || '';
         renderToken(); renderKeys(keys.keys || []);
+        await window.loadGuestsPanel?.(); // 0.6.2: guest invites and guest devices (guests.js)
         $('securityAccountsPanel').hidden = state.me.role !== 'owner';
         if (state.me.role === 'owner') renderAccounts((await client().getAccounts()).items || []);
         await loadOwnerTransfer();

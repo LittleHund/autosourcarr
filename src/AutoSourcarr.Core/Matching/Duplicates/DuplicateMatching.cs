@@ -76,6 +76,16 @@ public sealed partial class DuplicateMatching
     public IEntryAutomationRedo? Redo { get; set; }
     /// <summary>Optional CatalogueMaintenance repair of unsafe automatic source attachments (run before the merge repair).</summary>
     public Func<JsonObject>? SourceAttachmentRepair { get; set; }
+    /// <summary>
+    /// 0.6.2 (GST-6): called inside the transaction of a person's merge or "different works" decision with the two
+    /// entries as decided (smaller id first), the decision ("duplicate" or "not_duplicate") and who decided. It closes
+    /// guest voting for the pair in the same commit and answers the tally, which becomes part of the decision's reason
+    /// in the decision log; null when the pair has no votes. Votes never reach this class any other way: they never
+    /// start, change or stop a merge.
+    /// </summary>
+    public Func<DatabaseSession, long, long, string, DecisionActor, string?>? VotesClosing { get; set; }
+    private string WithVotes(DatabaseSession c, long left, long right, string decision, DecisionActor actor, string why) =>
+        VotesClosing?.Invoke(c, left, right, decision, actor) is { Length: > 0 } votes ? why + " (" + votes + ")" : why;
     /// <summary>Set when catalogue evidence changed while a sweep could not run; the next sweep clears it.</summary>
     public bool RescanRequested { get; private set; }
 
@@ -200,7 +210,7 @@ public sealed partial class DuplicateMatching
             {
                 c.Execute("INSERT INTO duplicate_review_history(left_entry_id,right_entry_id,decision,reviewed_at) VALUES($p0,$p1,'duplicate',$p2)", P(left, right, stamp));
                 group = _manual.PersistReviewedGroup(survivor, records);
-                _decisions.Record(new DecisionEvent("merge.manual", actor, [survivor, merged], records.Select(Key).ToArray(), why, before,
+                _decisions.Record(new DecisionEvent("merge.manual", actor, [survivor, merged], records.Select(Key).ToArray(), WithVotes(c, left, right, "duplicate", actor, why), before,
                     new JsonObject { ["canonical_entry_id"] = survivor, ["manual_group_id"] = group["manual_group_id"]?.DeepClone() }));
             });
             Invalidate();
@@ -223,7 +233,7 @@ public sealed partial class DuplicateMatching
         var old = c.Scalar("SELECT decision FROM duplicate_reviews WHERE left_entry_id=$p0 AND right_entry_id=$p1", P(left, right)) as string ?? "";
         c.Execute("INSERT INTO duplicate_review_history(left_entry_id,right_entry_id,decision,reviewed_at) VALUES($p0,$p1,$p2,$p3)", P(left, right, decision, stamp));
         c.Execute("INSERT INTO duplicate_reviews(left_entry_id,right_entry_id,decision,reviewed_at) VALUES($p0,$p1,$p2,$p3) ON CONFLICT(left_entry_id,right_entry_id) DO UPDATE SET decision=excluded.decision,reviewed_at=excluded.reviewed_at", P(left, right, decision, stamp));
-        _decisions.Record(new DecisionEvent("review.duplicate", actor, [left, right], [], why, new JsonObject { ["decision"] = old }, new JsonObject { ["decision"] = decision }));
+        _decisions.Record(new DecisionEvent("review.duplicate", actor, [left, right], [], decision == "not_duplicate" ? WithVotes(c, left, right, decision, actor, why) : why, new JsonObject { ["decision"] = old }, new JsonObject { ["decision"] = decision }));
     }
 
     // ---- separate / allow a source record (allow_source_record_match / separate_source_record) ----

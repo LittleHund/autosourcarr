@@ -13,7 +13,7 @@
   // The server accepts library cursors up to 2048 characters (LibraryDownloadsV1Endpoints' cursor length check); a
   // cursor carries the sort key, which for title sorting is the whole lower-cased title.
   const MAX_CURSOR = 2048;
-  const TABS = new Set(['browse','subbed','matrix','duplicates','mixed-entries','manual-actions','sources','about','imports','attention','tasks','settings','statistics']);
+  const TABS = new Set(['browse','subbed','matrix','duplicates','mixed-entries','manual-actions','sources','about','imports','attention','tasks','settings','statistics','requests','reports']);
   const CONTROL_IDS = [
     'browseSearch','browseSource','browseConnectedSource','browseLanguage','browseMatchCount','browseSort',
     ...['matrix','subbed'].flatMap(kind => ['Search','Source','MinMatches','EntryMatches','TitleState','Status','PublicationStatus','Sort'].map(suffix => kind+suffix)),
@@ -61,7 +61,7 @@
     result.mixed={offset:Math.floor(integer(raw.mixed?.offset,0,5000000)/50)*50,selected:id(raw.mixed?.selected)};
     result.manualSubtab=choice(raw.manualSubtab,['matches','titles','separate','chapters','duplicates','tags'],'matches');
     result.sourceSubtab=choice(raw.sourceSubtab,['installed','manage','repositories','maintenance','health'],'installed');
-    result.settingsSubtab=choice(raw.settingsSubtab,['customization','configuration','browser','services','connections','notifications','security'],'customization');
+    result.settingsSubtab=choice(raw.settingsSubtab,['customization','tools','configuration','browser','services','connections','notifications','security'],'customization');
     result.taskLane=choice(raw.taskLane,['all','manual','automatic'],'all');
     result.libraryScope=choice(raw.libraryScope,['all','unmatched','missing','missing_downloads','source_gaps','verification','monitored','catalog'],'all');
     result.matrixLoaded=Math.ceil(integer(raw.matrixLoaded,50,500,50)/50)*50;

@@ -48,6 +48,23 @@
    (`AUTOSOURCARR_PUBLIC_URL: https://...`), no new proxy rule (the signed-in browser fetches `/manifest.webmanifest`,
    `/app-icon/...` and `/service-worker.js`), and for push outbound HTTPS from the container to the browser makers'
    push services. The push keys are in `push-keys.json` in the config dataset. `PUSH_ENABLED: "false"` switches push off.
+   Guests (0.6.2, optional, default off): `GUEST_ACCESS: invite` lets an admin make invite links under
+   **Settings → Security → Guests** (one per person or device, as a link or QR code; read-only; no open guest button).
+   `GUEST_TOKEN_IDLE_DAYS: "30"` is how long a guest device stays valid without use. `GUEST_REPORTS_PER_DAY: "20"` is
+   how many chapters or entries one guest may mark as incorrect in 24 hours (`"0"` switches guest reports off; a
+   report changes nothing until an admin confirms it). `GUEST_VOTES: "true"` lets guests vote on duplicate pairs (no pages for it yet in 0.6.2, only the API; a
+   vote never merges; an admin decides), `GUEST_VOTE_NOTIFY_SCORE: "5"` is the vote score at which admins are told
+   (`"0"` = never), `GUEST_VOTE_DIFFERENT_SCORE: "3"` marks a pair at -3 or lower as "probably different", and
+   `GUEST_LIVE_SEARCH: "true"` lets guests search one title on one source (a low-priority job that counts against
+   `GUEST_REQUEST_LIMIT`). Behind Authelia the guests are the
+   members of `AUTH_GUEST_GROUPS`, and invite links work only at `http://NAS:8282` with `AUTH_FALLBACK_METHOD=forms`.
+   No new proxy rule; never bypass `/guest/join` or `/api/v1/guests/`.
+   Guest requests (0.6.2): guests can ask for titles (typed, or a Mihon backup); an admin approves or declines.
+   `GUEST_REQUEST_LIMIT: "20"` titles per `GUEST_REQUEST_LIMIT_DAYS: "7"` per guest, other limits per user or group with
+   `GUEST_REQUEST_LIMITS: "authelia:sam=50, group:family=10"` (0 = no limit; a guest is named by its identity `guest:…`,
+   `account:…` or `authelia:name` as the Guests and Requests lists show it, never by a plain name), no queue for the guests named in
+   `GUEST_REQUEST_AUTO_APPROVE: "authelia:sam, group:family"`, and `GUEST_REQUESTS: "false"` switches requests off. Approving
+   needs `MAIN_SUWAYOMI_URL` (it is a normal backup import).
 6. Readers: a new reader key (**Settings → Security**) comes with two cards, each a QR code plus a link to tap on
    the phone itself: one adds the repository (`https://<your address>/api/reader/repo/index.min.json`) to Mihon, the
    other opens "Connect Mihon", which hands the slot's address and key to the extension; Mihon saves them only after
@@ -62,6 +79,22 @@
    the runner really starts on your host.
 
 Rollback: 0.5.0 runs on **new** datasets filled by the migration tool; the 0.4.x datasets stay untouched. To go back, stop 0.5.0 and start 0.4.5 with its old Compose file on the original 0.4.x datasets. Never point 0.4.x at the 0.5.0 folders: the 0.5.0 database migrations are forward-only, and 0.4.5 never reads `config.json` (it reads only `autosourcarr.env` and `source-host.env`), so everything changed in 0.5.0 would silently be missing. Decisions made in 0.5.0 after the switch are not in the 0.4.x data. The 0.4.x setup is described below.
+
+### Getting back in from the server
+
+Everything that gives access can be recovered from the TrueNAS side, with the Compose file and the container log,
+without the web UI. Nothing here touches your catalogue or settings.
+
+| You lost | Do this on the server |
+| --- | --- |
+| The owner's password, or the phone for two-factor | Add `AUTH_RESET_OWNER: "true"` to `environment:`, start once, read the setup code in the container log, enter it on the login page with a new password, then remove the line. It also switches the owner's two-factor off and cancels a restore that was waiting. |
+| Access through your sign-in portal (Authelia down or changed) | The owner is the account named in `AUTH_OWNER_EXTERNAL_USER`; change it there and restart. To get in without the portal, set `AUTH_FALLBACK_METHOD: forms` and use the LAN address with the owner's password (set that password once under Settings → Security while the portal still works). |
+| The admin token or the permanent admin key | Set `ADMIN_TOKEN: "<a long random value>"` in `environment:` and restart: that value is the admin token until you remove the line. Then sign in as the owner and make a new permanent admin key under Settings → Security; the old one can be revoked there. |
+| Control over who is a guest (a guest device or an invite link is out of your hands and you cannot reach Settings → Security → Guests) | Set `GUEST_ACCESS: "off"` in `environment:` and restart: that start removes every guest invite and every guest device, and none of them works again. Remove the line (or set `invite`) when you want to make new invites. Guests of the sign-in portal are ended at the portal: take them out of the group named in `AUTH_GUEST_GROUPS`, or empty that setting. |
+| The backup recovery codes, or they are locked and the password changed | Sign in as the owner (first row if needed) and choose **Regenerate** under Settings → Backup & tools → Backup & restore. Backups AutoSourcarr keeps follow the new codes; copies you downloaded earlier still need the old ones. |
+
+Anyone who can edit the Compose file and read the container log can do all of this, so that access is the real key
+to the instance: keep it to yourself.
 
 ## Previous version (rollback): 0.4.5 and older
 
@@ -590,7 +623,7 @@ Overlay the complete project and rebuild/redeploy your existing AutoSourcarr
 service(s). Keep all retained config, data, source profiles and signing keys.
 No new Compose service, mount, worker token or AI environment field is needed.
 Open Sources → Source repairs → Setup and account → Configure repair AI. It opens
-the same Repair and AI wizard step as Settings → Run setup again. Finish saves
+the same Repair and AI wizard step as Settings → Backup & tools → Run setup again. Finish saves
 changed settings; restart this instance when prompted.
 
 Each instance automatically owns its internal repair process. No service-name
@@ -613,7 +646,7 @@ actual check identifies such a restriction, not when connecting an AI provider.
 Overlay the complete project and rebuild/redeploy the existing AutoSourcarr
 service(s), retaining all config, data, source profiles and signing keys. No new
 service, mount or AI environment variable is needed. Account setup is directly
-inside Settings → Run setup again → Repair AI. Finish saves changed configuration;
+inside Settings → Backup & tools → Run setup again → Repair AI. Finish saves changed configuration;
 restart when prompted. Explicit account actions are immediate, even if you cancel
 the configuration draft. Named cloud APIs require API credentials; Custom and local
 providers require a reachable API address and an exact tool-capable model ID.
@@ -651,7 +684,7 @@ copy the new diagnostic with the active service security options for diagnosis.
 
 Overlay the complete project and Save/Redeploy the existing AutoSourcarr service(s).
 Keep each instance’s existing Compose mounts, data and source profiles. No new
-service or Compose environment fields are required. Open Settings → Run setup
+service or Compose environment fields are required. Open Settings → Backup & tools → Run setup
 again: new steps cover repair AI, accounts/keys and companion-app browser links.
 After Finish, restart when prompted; refresh to continue the guided account checks.
 
@@ -686,7 +719,7 @@ AutoSourcarr service. No new service, port or mount is needed. Retain each insta
 actual config, data and source-profile directories and all signing keys.
 
 The first browser visit opens a review of current settings. Finish saves changed
-values; the wizard offers an app restart when required. Later, Settings → Run setup
+values; the wizard offers an app restart when required. Later, Settings → Backup & tools → Run setup
 again can be cancelled without saving. Changing a reader endpoint/key also requires
 Status → Build extensions and reinstalling those artifacts in the corresponding reader.
 
@@ -1396,15 +1429,15 @@ Back up the persistent configuration and data locations:
 
 The `project` folder is replaceable from this source bundle, and `python-deps` is disposable/cacheable.
 
-AutoSourcarr also makes its own backups (Settings → Backup & restore) in `instance-backups/` under the data location.
+AutoSourcarr also makes its own backups (Settings → Backup & tools → Backup & restore) in `instance-backups/` under the data location.
 There are four kinds: manual (up to 10, kept until you delete them), scheduled (0.6.1: one a day when switched on,
 pruned to the newest 7 daily and 4 weekly by default), automatic before an update and before a restore (the newest 3 of
-each). Only scheduled backups are removed by the schedule. Switch it on in Settings → Backup & restore or with
+each). Only scheduled backups are removed by the schedule. Switch it on in Settings → Backup & tools → Backup & restore or with
 `BACKUP_SCHEDULE_ENABLED=true` (time, weekday and counts: `BACKUP_SCHEDULE_TIME`, `BACKUP_SCHEDULE_KEEP_DAILY`,
 `BACKUP_SCHEDULE_KEEP_WEEKLY`, `BACKUP_SCHEDULE_WEEKDAY`, `BACKUP_SCHEDULE_KEEP_MONTHLY`; see `docs/settings.md`). These
 files are on the same dataset as the data, so they protect against a bad change, not against losing the pool: keep the
 dataset snapshots or copies above as well. A backup never holds downloaded chapters, cookies or `config.key`. Accounts,
-keys and secret settings are left out too, unless the owner made recovery codes (0.6.1, Settings → Backup & restore →
+keys and secret settings are left out too, unless the owner made recovery codes (0.6.1, Settings → Backup & tools → Backup & restore →
 Recovery codes): then every backup carries them in encrypted form and any one of the 8 codes opens them at a restore.
 To move to another machine or pool: install AutoSourcarr there, create the first owner, restore a backup and enter one
 recovery code (tick "replace the accounts" to bring the accounts and keys along). Keep the codes outside the NAS.

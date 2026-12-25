@@ -110,6 +110,8 @@ public sealed class WebPushChannel(PushSubscriptions subscriptions, VapidKeys ke
         NotificationKinds.RepairProposal => "/#/activity/repairs",
         NotificationKinds.SourceAttention => "/#/sources/health",
         NotificationKinds.ExtensionIncompatible => "/#/sources/manage",
+        NotificationKinds.RequestNew or NotificationKinds.RequestDone => "/#/requests", // 0.6.2: Activity → Requests
+        NotificationKinds.GuestReport => "/#/reports", // 0.6.2: Activity → Reports
         NotificationKinds.UpdateAvailable or NotificationKinds.UpdateFinished or NotificationKinds.UpdateFailed
             or NotificationKinds.RestoreFinished or NotificationKinds.RestoreFailed => "/#/system",
         _ => "/#/settings/notifications",

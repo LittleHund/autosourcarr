@@ -16,17 +16,36 @@ namespace AutoSourcarr.Tests.Benchmarks;
 /// keyset pages and a title search through <see cref="CatalogueQueries"/> (the code behind /api/v1/catalogue/entries).</item>
 /// <item>Job queue under load: 5,000 short jobs of five types (one with a minimum share) on the default three workers;
 /// throughput, how long a High job and a share-holding Low job wait while the flood runs.</item>
+/// <item>0.6.2 (PERF-11, PIPE-8), a gate: an admin's first page and title search again while 50 simulated guests read
+/// the catalogue through the guest snapshot cache, read their own list, vote, send a request and a report
+/// (<see cref="GuestLoad"/>, at the level of the stores), and once more over HTTP against the whole app in process, with
+/// the real access check, guest limits and routes (<see cref="GuestLoadHttp"/>). See PerformanceBenchmark.Guests.cs.</item>
 /// </list>
 /// Prints one JSON object (also written to the file when given). With <c>--gate</c> the exit code is 1 when a number is
-/// over its budget (<see cref="Budgets"/>), so the pipeline can stop a release that got slower.
+/// over its budget or a budgeted number was not measured (<see cref="Budgets"/>, <see cref="OverBudget"/>), so the
+/// pipeline can stop a release that got slower. A slow run is only ever that: a number over its budget in this
+/// report. Nothing here asks a source, and a guest answered "busy, retry" is counted as refused, never as an error
+/// of a source or as a missing title (hard rule 3).
 /// </summary>
-public static class PerformanceBenchmark
+public static partial class PerformanceBenchmark
 {
     /// <summary>Budgets the gate compares against (milliseconds, jobs per second). Generous for shared CI runners.</summary>
     public static readonly IReadOnlyDictionary<string, double> Budgets = new Dictionary<string, double>(StringComparer.Ordinal)
     {
         ["page_first_p95_ms"] = 250, ["page_deep_p95_ms"] = 250, ["search_p95_ms"] = 1500,
         ["queue_jobs_per_second_min"] = 500, ["queue_high_wait_ms"] = 2000, ["queue_share_wait_ms"] = 2000,
+        // 0.6.2 (PIPE-8 / PERF-11): under 50 guests an admin's first page and search stay inside the SAME budgets as
+        // without guests (the two lines above), at the level of the stores and over HTTP. The guests' own answers
+        // have budgets too, and nothing a guest did may fail. Measured on the development PC (32 logical cores,
+        // 2026-12-25, eight runs, p95): first page 2 to 4 ms, search 36 to 69 ms, guest reads 11 to 99 ms, guest
+        // writes 3 to 45 ms. A guest read can be a catalogue search waiting for its one build, so it has the search
+        // budget; a guest write waits at most one second for the writer turn before it answers "busy". The budgets
+        // are far above the measured numbers because shared CI runners have 2 to 4 cores; the first ci-probe run has
+        // to confirm them there.
+        ["page_first_under_guests_p95_ms"] = 250, ["search_under_guests_p95_ms"] = 1500,
+        ["guest_read_p95_ms"] = 1500, ["guest_write_p95_ms"] = 500, ["guest_failures"] = 0,
+        ["http_page_first_under_guests_p95_ms"] = 250, ["http_search_under_guests_p95_ms"] = 1500,
+        ["http_guest_read_p95_ms"] = 1500, ["http_guest_write_p95_ms"] = 500, ["http_failures"] = 0,
     };
 
     public static int Run(IReadOnlyList<string> args, TextWriter output)
@@ -47,15 +66,42 @@ public static class PerformanceBenchmark
         };
         Library(result, entries);
         Queue(result);
+        GuestLoadHttp(result, entries, guests: 50, seconds: 8);
+        return Finish(result, gate, output, file);
+    }
+
+    /// <summary>
+    /// The budgeted numbers of <paramref name="result"/> that are over their budget ("key measured vs budget N"), or were
+    /// not measured at all ("key not measured (budget N)": a gate that skips what it cannot find would pass a run that
+    /// lost a measurement). A key ending in _min is a lower bound; every other one an upper bound.
+    /// </summary>
+    public static JsonArray OverBudget(JsonObject result, IReadOnlyDictionary<string, double>? budgets = null)
+    {
+        ArgumentNullException.ThrowIfNull(result);
         var failed = new JsonArray();
-        foreach (var (name, budget) in Budgets)
+        foreach (var (name, budget) in budgets ?? Budgets)
         {
-            var key = name.EndsWith("_min", StringComparison.Ordinal) ? name[..^4] : name;
-            if (result[key] is not JsonValue value || !value.TryGetValue<double>(out var measured)) continue;
-            var over = name.EndsWith("_min", StringComparison.Ordinal) ? measured < budget : measured > budget;
-            if (over) failed.Add(key + " " + measured.ToString("0.###", CultureInfo.InvariantCulture) + " vs budget " + budget.ToString(CultureInfo.InvariantCulture));
+            var minimum = name.EndsWith("_min", StringComparison.Ordinal);
+            var key = minimum ? name[..^4] : name;
+            // Whole numbers (a count of failures) and fractions alike: read from the number's text.
+            if (result[key] is not JsonValue value || value.GetValueKind() != JsonValueKind.Number
+                || !double.TryParse(value.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var measured) || !double.IsFinite(measured))
+            {
+                failed.Add(key + " not measured (budget " + budget.ToString(CultureInfo.InvariantCulture) + ")");
+                continue;
+            }
+            if (minimum ? measured < budget : measured > budget)
+                failed.Add(key + " " + measured.ToString("0.###", CultureInfo.InvariantCulture) + " vs budget " + budget.ToString(CultureInfo.InvariantCulture));
         }
-        result["budgets"] = new JsonObject(Budgets.Select(pair => new KeyValuePair<string, JsonNode?>(pair.Key, pair.Value)));
+        return failed;
+    }
+
+    /// <summary>Adds the budgets and what is over them to <paramref name="result"/>, prints it (and writes the file), and
+    /// answers the exit code: 1 with <paramref name="gate"/> when anything is over budget, else 0.</summary>
+    internal static int Finish(JsonObject result, bool gate, TextWriter output, string? file = null, IReadOnlyDictionary<string, double>? budgets = null)
+    {
+        var failed = OverBudget(result, budgets);
+        result["budgets"] = new JsonObject((budgets ?? Budgets).Select(pair => new KeyValuePair<string, JsonNode?>(pair.Key, pair.Value)));
         result["over_budget"] = failed;
         var text = result.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
         output.WriteLine(text);
@@ -63,12 +109,7 @@ public static class PerformanceBenchmark
         return gate && failed.Count > 0 ? 1 : 0;
     }
 
-    private static void Library(JsonObject result, int entries)
-    {
-        using var sandbox = new Sandbox();
-        using var database = new SqliteDatabase(new AutoSourcarrSettings { DataDir = sandbox.Path });
-        new SchemaMigrator(database).Initialize();
-        var watch = Stopwatch.StartNew();
+    private static void Generate(SqliteDatabase database, int entries) =>
         database.Write(DatabaseFile.Catalog, session =>
         {
             session.Execute("INSERT INTO source_config(source_id,name,lang,last_seen) VALUES('1','Alpha','en','2026-01-01'),('2','Beta','en','2026-01-01')");
@@ -83,6 +124,14 @@ public static class PerformanceBenchmark
             }
             return 0;
         });
+
+    private static void Library(JsonObject result, int entries)
+    {
+        using var sandbox = new Sandbox();
+        using var database = new SqliteDatabase(new AutoSourcarrSettings { DataDir = sandbox.Path });
+        new SchemaMigrator(database).Initialize();
+        var watch = Stopwatch.StartNew();
+        Generate(database, entries);
         result["generate_seconds"] = Math.Round(watch.Elapsed.TotalSeconds, 2);
         var queries = new CatalogueQueries(database, new object(), _ => false);
         // Warm-up (first statements compile, pages fault in), then measured runs.
@@ -99,6 +148,7 @@ public static class PerformanceBenchmark
         result["page_walk_ms_per_200"] = Math.Round(walk.Elapsed.TotalMilliseconds / pages, 2);
         var term = 0;
         result["search_p95_ms"] = P95(10, () => queries.List("Generated Title " + (1000 + 3_917 * term++ % Math.Max(1, entries - 1000)).ToString(CultureInfo.InvariantCulture), 50));
+        GuestLoad(result, database, entries, guests: 50, seconds: 5);
     }
 
     private static void Queue(JsonObject result)

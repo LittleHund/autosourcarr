@@ -303,6 +303,8 @@ public static class WebPushTests
             Check.Equal("AutoSourcarr can reach this channel.", WebPushChannel.Payload(test, hideDetails: true)["body"]!.GetValue<string>());
             Check.Equal("/#/settings/notifications", WebPushChannel.Payload(test, hideDetails: true)["url"]!.GetValue<string>());
             foreach (var kind in NotificationKinds.All) Check.True(WebPushChannel.Route(kind.Id).StartsWith("/#/", StringComparison.Ordinal), kind.Id);
+            // 0.6.2: the guest kinds open the pages where an admin decides them.
+            Check.True(WebPushChannel.Route(NotificationKinds.RequestNew) == "/#/requests" && WebPushChannel.Route(NotificationKinds.RequestDone) == "/#/requests" && WebPushChannel.Route(NotificationKinds.GuestReport) == "/#/reports", "guest kinds open Requests and Reports");
 
             // 429: wait as long as the service says. 5xx: retried. A redirect is not followed and not retried.
             status = HttpStatusCode.TooManyRequests;

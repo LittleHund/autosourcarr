@@ -22,7 +22,7 @@ namespace AutoSourcarr.Api;
 /// Additional domain routes remain migration work; this is not default-runtime promotion.</summary>
 internal sealed partial class ApplicationRuntime : IAsyncDisposable
 {
-    internal const string Version = "0.6.1";
+    internal const string Version = "0.6.2";
     private readonly object _closeGate = new();
     private readonly object _catalogueWriteGate = new();
     private readonly OperationOwner _http = new();
@@ -749,12 +749,15 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         _static = new(Path.GetFullPath(staticRoot));
         _appRoot = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(_static.Root));
         if (_apiV1 is { } v1) { v1.Notifications = NotificationServices(); v1.Push = PushServices(); } // 0.6.1 (SET-11)
+        if (_apiV1 is { } reportsApi) reportsApi.Reports = ReportServices(); // 0.6.2 (GST-5, GST-8): guest reports
+        if (_apiV1 is { } requestApi) requestApi.Requests = OpenRequests(); // 0.6.2 (GST-3, GST-4): ApplicationRuntime.Requests.cs
+        if (_apiV1 is { } votesApi) votesApi.Votes = VoteServices(); // 0.6.2 (GST-6, GST-7): ApplicationRuntime.Votes.cs
         app.Use(next => context => OwnRequestAsync(context, next));
         app.Use(next => context => NotificationSeenAsync(context, next)); // 0.6.1 (audit p11b): who still has admin reach, for notifications
         // Phase 12: in safe mode, and while a restore is armed for the next start, changes are refused.
         app.Use(next => context => WriteGateAsync(context, next));
         app.UseAutoSourcarrHttp(Version, () => Settings, RecordUnexpected, Admission, Lanes, Tasks, Privacy,
-            prefix => Errors.ResolvePrefix(prefix), _access);
+            prefix => Errors.ResolvePrefix(prefix), _access, OpenGuests()); // 0.6.2: guest invites, limits and cached guest reads
         app.UseStaticFiles(new StaticFileOptions { RequestPath = "/static", FileProvider = _static });
         app.UseEndpoints(endpoints =>
         {
@@ -767,12 +770,18 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                 context.Response.Headers.CacheControl = "no-store";
                 return Results.Content(AutoSourcarr.Api.Http.AppIcons.Links(File.ReadAllText(Path.Combine(_static.Root, name)), IconSet()), "text/html; charset=utf-8");
             }
-            endpoints.MapGet("/", (HttpContext context) => Page(context, "index.html"));
+            // 0.6.2 (GST-1): a guest (device by invite, guest account, guest of the portal) gets the guest pages, which only
+            // call routes a guest may use; the admin pages would ask for settings, tasks and events and be refused each time.
+            endpoints.MapGet("/", (HttpContext context) => Page(context, AutoSourcarr.Api.Security.AccessControlMiddleware.CallerOf(context).Role == AutoSourcarr.Core.Accounts.Role.Guest
+                && File.Exists(Path.Combine(_static.Root, "guest.html")) ? "guest.html" : "index.html"));
             endpoints.MapMethods("/api/v1/live", ["GET", "HEAD"], (Func<HttpContext, Task<IResult>>)LivenessAsync);
             endpoints.MapGet("/login", (HttpContext context) => Page(context, "login.html"));
             // 0.6.0: the full-page first-boot setup. The page itself is public like /login (no owner exists yet on a
             // fresh install); every API call it makes keeps its own access check.
             endpoints.MapGet("/setup", (HttpContext context) => Page(context, "setup.html"));
+            // 0.6.2 (GST-2): the page a guest invite link opens. Public like /login; the link's code stays in the address
+            // fragment (never sent to the server in a URL) and is exchanged by the page with POST /api/v1/guests/exchange.
+            endpoints.MapGet(AutoSourcarr.Api.Security.AccessPolicy.GuestJoinPage, (HttpContext context) => Page(context, "guest-join.html"));
             endpoints.MapMethods("/favicon.ico", ["GET", "HEAD"], (HttpContext context) => AutoSourcarr.Api.Http.AppIcons.Result(context, _static.Root, IconSet(), "favicon.ico"));
             endpoints.MapMethods("/app-icon/{file}", ["GET", "HEAD"], (HttpContext context, string file) => AutoSourcarr.Api.Http.AppIcons.Result(context, _static.Root, IconSet(), file));
             MapInstallRoutes(endpoints, IconSet); // 0.6.1 (UI-15): the web manifest and the service worker
@@ -1247,6 +1256,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         // Background identity lookups finish (or stop) before the provider clients and the database close.
         if (_metadataIdentity is not null) await Attempt("Metadata identity", () => _metadataIdentity.DisposeAsync().AsTask()).ConfigureAwait(false);
         await Attempt("Task lanes", () => Lanes.DisposeAsync().AsTask()).ConfigureAwait(false);
+        if (_guestSnapshots is { } guestSnapshots) await Attempt("Guest snapshots", () => { guestSnapshots.Dispose(); return Task.CompletedTask; }).ConfigureAwait(false);
         if (_catalogue is not null) await Attempt("Catalogue lifetime", () => _catalogue.DisposeAsync().AsTask()).ConfigureAwait(false);
         if (_attention is not null) await Attempt("Source attention", () => _attention.DisposeAsync().AsTask()).ConfigureAwait(false);
         if (_health is not null) await Attempt("Source health", () => _health.DisposeAsync().AsTask()).ConfigureAwait(false);

@@ -97,6 +97,10 @@ host autosourcarr` on a shared Docker network) NPM arrives from its own containe
 To use AutoSourcarr at its LAN address next to the proxy, set AUTH_FALLBACK_METHOD=forms. Both are
 explained in [authelia.md](authelia.md#the-word-gateway-060).
 
+Guests (0.6.2) need no extra location and no bypass: portal users in a group named in AUTH_GUEST_GROUPS
+are guests, and invite links (`/guest/join`) are for the LAN address with AUTH_FALLBACK_METHOD=forms. See
+[authelia.md](authelia.md#guests-062-no-new-rule-and-nothing-to-bypass).
+
 0.6.0, optional: a proxy secret. Add this line to the Advanced tab, inside `location /` above (and, if
 you like, the two reader locations), and set AUTH_PROXY_SECRET in AutoSourcarr to the same value:
 
