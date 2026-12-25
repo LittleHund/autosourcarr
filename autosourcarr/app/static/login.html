@@ -13,6 +13,9 @@
   .loginCard input{padding:10px;font-size:1rem}
   .loginCard button{padding:10px;font-size:1rem}
   .loginError{color:var(--danger,#e66);min-height:1.2em;margin:0}
+  /* 0.6.1: the rules above set display, which would show a part marked hidden (the second sign-in step). */
+  .loginCard [hidden]{display:none!important}
+  .loginCard details summary{cursor:pointer}
 </style>
 </head>
 <body>
@@ -24,9 +27,33 @@
       <label>Name<input id="loginName" name="username" autocomplete="username" required maxlength="64"/></label>
       <label>Password<input id="loginPassword" name="password" type="password" autocomplete="current-password" required maxlength="1024"/></label>
       <button id="loginSubmit" class="goodAction" type="submit">Sign in</button>
-      <p id="loginError" class="loginError" role="alert" aria-live="assertive"></p>
     </div>
   </form>
+  <!-- 0.6.1 (AUTH-7): the second step for an account with two-factor sign-in. The session starts only after it. -->
+  <form id="loginCodeForm" novalidate hidden aria-labelledby="loginIntro">
+    <div style="display:grid;gap:12px">
+      <label id="loginCodeLabel">Code from your authenticator app<input id="loginCode" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" spellcheck="false"/></label>
+      <label id="loginRecoveryLabel" hidden>Recovery code<input id="loginRecovery" name="recovery-code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32"/></label>
+      <button id="loginCodeSubmit" class="goodAction" type="submit">Sign in</button>
+      <button id="loginUseRecovery" type="button" aria-pressed="false">No phone? Use a recovery code</button>
+      <button id="loginCodeBack" type="button">Start again</button>
+    </div>
+  </form>
+  <div id="loginDone" hidden style="display:grid;gap:12px"><p id="loginDoneText" role="status"></p><a id="loginContinue" class="goodAction" href="/">Continue</a></div>
+  <p id="loginError" class="loginError" role="alert" aria-live="assertive"></p>
+  <!-- 0.6.1 (AUTH-9): shown only when this instance has backup recovery codes. -->
+  <details id="loginOwnerRecovery" hidden>
+    <summary>Owner: lost your password or your phone?</summary>
+    <form id="loginOwnerRecoveryForm" novalidate>
+      <div style="display:grid;gap:12px;margin-top:12px">
+        <p class="muted">One of this instance's backup recovery codes gives the owner a new password and switches the owner's two-factor sign-in off. Nothing else changes.</p>
+        <label>Backup recovery code<input id="loginOwnerRecoveryCode" autocomplete="off" spellcheck="false" maxlength="128"/></label>
+        <label>New owner password<input id="loginOwnerRecoveryPassword" type="password" autocomplete="new-password" maxlength="1024"/></label>
+        <button id="loginOwnerRecoverySubmit" type="submit">Set the new password</button>
+        <p id="loginOwnerRecoveryNote" role="status" aria-live="polite"></p>
+      </div>
+    </form>
+  </details>
 </main>
 <script>
 (() => {
@@ -40,7 +67,7 @@
   async function post(path, body) {
     const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' });
     let data = {}; try { data = await response.json(); } catch (_) {}
-    if (!response.ok) throw new Error(data.detail || ('Sign-in failed (HTTP ' + response.status + ').'));
+    if (!response.ok) throw Object.assign(new Error(data.detail || ('Sign-in failed (HTTP ' + response.status + ').')), { status: response.status });
     return data;
   }
   async function start() {
@@ -53,6 +80,7 @@
       // 0.6.0 (AUTH_FALLBACK_METHOD=forms): this address is not the sign-in portal, so a local account and password are asked.
       if (status.fallback) $('loginIntro').textContent = 'Sign in with an AutoSourcarr account and its password. The sign-in portal is not used at this address. No password yet? The owner sets one under Settings > Security after opening AutoSourcarr through the sign-in portal, and adds accounts for other people there.';
       if (status.method === 'basic') { $('loginIntro').textContent = 'This instance uses the browser sign-in window. Open the start page to sign in.'; $('loginForm').hidden = true; return; }
+      $('loginOwnerRecovery').hidden = !status.owner_recovery;
     } catch (error) { $('loginError').textContent = 'AutoSourcarr is not answering: ' + error.message; }
   }
   $('loginForm').addEventListener('submit', async event => {
@@ -61,11 +89,71 @@
     if (!username || !password) { $('loginError').textContent = 'Enter a name and a password.'; return; }
     $('loginSubmit').disabled = true;
     try {
-      await post('/api/v1/auth/login', { username, password });
+      const answer = await post('/api/v1/auth/login', { username, password });
+      // 0.6.1 (AUTH-7): the password was right, but this account also asks for a code. No session exists yet.
+      if (answer.two_factor) { challenge = answer.challenge || ''; step(true); return; }
       location.replace(next);
     }
     catch (error) { $('loginError').textContent = error.message; }
     finally { $('loginSubmit').disabled = false; }
+  });
+  // 0.6.1 (AUTH-7): step 2. The challenge from step 1 is kept in this page only (no storage); it lasts 5 minutes.
+  let challenge = '', firstIntro = '';
+  function recoveryMode(on) {
+    $('loginCodeLabel').hidden = on; $('loginRecoveryLabel').hidden = !on;
+    $('loginUseRecovery').setAttribute('aria-pressed', on ? 'true' : 'false');
+    $('loginUseRecovery').textContent = on ? 'Use a code from the app instead' : 'No phone? Use a recovery code';
+    $('loginIntro').textContent = on ? 'Step 2 of 2. Enter one of the recovery codes you saved when you set two-factor sign-in up. Each works once.'
+      : 'Step 2 of 2. Enter the 6 digits your authenticator app shows for AutoSourcarr.';
+    (on ? $('loginRecovery') : $('loginCode')).focus();
+  }
+  function step(second, message = '') {
+    if (second) firstIntro = $('loginIntro').textContent;
+    $('loginForm').hidden = second; $('loginCodeForm').hidden = !second;
+    $('loginCode').value = ''; $('loginRecovery').value = ''; $('loginPassword').value = '';
+    $('loginError').textContent = message;
+    if (second) recoveryMode(false);
+    else { challenge = ''; $('loginIntro').textContent = firstIntro || 'Sign in to continue.'; $('loginName').focus(); }
+  }
+  $('loginUseRecovery').addEventListener('click', () => recoveryMode($('loginRecoveryLabel').hidden));
+  $('loginCodeBack').addEventListener('click', () => step(false));
+  $('loginCodeForm').addEventListener('submit', async event => {
+    event.preventDefault(); $('loginError').textContent = '';
+    const recovery = !$('loginRecoveryLabel').hidden, field = recovery ? $('loginRecovery') : $('loginCode'), code = field.value.trim();
+    if (!code) { $('loginError').textContent = recovery ? 'Enter a recovery code.' : 'Enter the 6-digit code.'; field.focus(); return; }
+    $('loginCodeSubmit').disabled = true;
+    try {
+      const answer = await post('/api/v1/auth/login/two-factor', { challenge, code });
+      if (!answer.recovery_code_used) { location.replace(next); return; }
+      // A recovery code is gone once used: say how many are left before going on.
+      const left = Number(answer.recovery_codes_left || 0);
+      $('loginCodeForm').hidden = true; $('loginDone').hidden = false; $('loginContinue').setAttribute('href', next);
+      $('loginIntro').textContent = 'You are signed in.';
+      $('loginDoneText').textContent = 'That recovery code is used up. ' + (left === 0 ? 'You have none left' : left === 1 ? '1 is left' : left + ' are left')
+        + '. Make new ones under Settings → Security when you have your phone again.';
+      $('loginContinue').focus();
+    }
+    catch (error) {
+      // 410: the step is over (5 minutes, or too many wrong codes): back to name and password.
+      if (error.status === 410) { step(false, error.message); return; }
+      $('loginError').textContent = error.message; field.value = ''; field.focus();
+    }
+    finally { $('loginCodeSubmit').disabled = false; }
+  });
+  // 0.6.1 (AUTH-9): owner recovery with a backup recovery code; afterwards the owner signs in above as usual.
+  $('loginOwnerRecoveryForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const note = $('loginOwnerRecoveryNote'), recovery_code = $('loginOwnerRecoveryCode').value.trim(), password = $('loginOwnerRecoveryPassword').value;
+    if (!recovery_code || !password) { note.textContent = 'Enter a backup recovery code and a new password.'; return; }
+    $('loginOwnerRecoverySubmit').disabled = true;
+    try {
+      const answer = await post('/api/v1/auth/owner-recovery', { recovery_code, password });
+      $('loginOwnerRecoveryCode').value = ''; $('loginOwnerRecoveryPassword').value = '';
+      note.textContent = 'Done. Sign in above as ' + (answer.user || 'the owner') + ' with the new password. Two-factor sign-in is off for that account. ' + (answer.message || '');
+      $('loginName').value = answer.user || ''; $('loginPassword').focus();
+    }
+    catch (error) { note.textContent = error.message; }
+    finally { $('loginOwnerRecoverySubmit').disabled = false; }
   });
   start();
 })();

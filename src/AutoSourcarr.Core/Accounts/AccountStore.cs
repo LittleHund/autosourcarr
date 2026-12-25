@@ -7,13 +7,22 @@ using AutoSourcarr.Core.Persistence;
 
 namespace AutoSourcarr.Core.Accounts;
 
-public sealed record Account(string Id, string Name, Role Role, string Source, long Created, bool HasPassword, bool Disabled);
+/// <param name="TwoFactor">0.6.1 (AUTH-7): sign-in with the password also asks for a code from an authenticator app.</param>
+/// <param name="SessionEpoch">0.6.1 (audit a8): raised by every change of the account's sign-in (password, two-factor, recovery codes, role);
+/// sessions and open two-factor login steps made under an older value stop working.</param>
+public sealed record Account(string Id, string Name, Role Role, string Source, long Created, bool HasPassword, bool Disabled, bool TwoFactor = false, long SessionEpoch = 0);
 
 /// <param name="Kind">admin (the permanent admin key), reader (one per device), script.</param>
 /// <param name="Role">The rights the key carries: admin or guest for scripts, reader for devices, admin for the admin key.</param>
 public sealed record ApiKey(string Id, string Name, string Kind, Role Role, string Prefix, long Created, long? LastUsed, bool Revoked);
 
-public sealed class AccountException(string message) : Exception(message);
+public sealed class AccountException(string message) : Exception(message)
+{
+    /// <summary>0.6.1: a wrong password or code (counted by the sign-in slow-down), not another refusal.</summary>
+    public bool Credentials { get; init; }
+    /// <summary>0.6.1 (audit s40): the account's authenticator codes are paused after too many wrong ones; the code was not looked at.</summary>
+    public bool Paused { get; init; }
+}
 
 /// <summary>
 /// Accounts, API keys and the automatic admin token (AUTH-2, AUTH-4), kept in <c>config/accounts/accounts.json</c>
@@ -21,7 +30,7 @@ public sealed class AccountException(string message) : Exception(message);
 /// shown once when it is created. The automatic admin token is generated on first use and can be regenerated.
 /// One process owns the file; reads use the in-memory copy, every change is written at once.
 /// </summary>
-public sealed class AccountStore
+public sealed partial class AccountStore
 {
     private const string FileName = "accounts.json";
     private readonly PrivateDocumentStore _documents;
@@ -29,9 +38,12 @@ public sealed class AccountStore
     private readonly object _gate = new();
     private JsonObject _data;
     private long _lastUseFlush;
+    // 0.6.1: the folder of config.json and config.key; two-factor secrets are encrypted with that key.
+    private readonly string _root;
 
     public AccountStore(string configurationRoot, Func<long>? clock = null)
     {
+        _root = configurationRoot;
         _documents = new PrivateDocumentStore(Path.Combine(configurationRoot, "accounts"));
         _clock = clock ?? (() => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         _data = Load();
@@ -51,11 +63,16 @@ public sealed class AccountStore
     /// sessions survive restarts. Changing the password, removing the account or signing out everywhere bumps the
     /// account's epoch and ends its sessions.
     /// </summary>
-    public string IssueSession(string accountId)
+    public string IssueSession(string accountId) => IssueSession(accountId, null) ?? throw new AccountException("Unknown account.");
+
+    /// <summary>0.6.1 (audit a8): the session of a sign-in that was checked under <paramref name="epoch"/>; null when the
+    /// account's sign-in changed since (the check no longer counts).</summary>
+    public string? IssueSession(string accountId, long? epoch)
     {
         lock (_gate)
         {
             var user = Users().FirstOrDefault(row => Text(row, "id") == accountId) ?? throw new AccountException("Unknown account.");
+            if (epoch is { } expected && Epoch(user) != expected) return null;
             var expires = _clock() + (long)SessionLifetime.TotalSeconds;
             var body = "v1." + accountId + "." + Epoch(user).ToString(CultureInfo.InvariantCulture) + "." + expires.ToString(CultureInfo.InvariantCulture);
             return body + "." + Mac(body);
@@ -136,10 +153,120 @@ public sealed class AccountStore
     {
         lock (_gate)
         {
-            _data["admin_token"] = PasswordHashing.NewSecret("asa_");
+            var token = RotateAdminToken();
             Save();
-            return Text(_data, "admin_token");
+            return token;
         }
+    }
+
+    /// <summary>
+    /// 0.6.1 (audit p5b): a new key for signing sessions, so every session of every account ends, whoever holds it and
+    /// whatever key signed it. For the moments an earlier holder of the instance's secrets must lose access: new backup
+    /// recovery codes (here), owner recovery by code and an owner handover (both in their own write).
+    /// </summary>
+    public void RotateSessionKey()
+    {
+        lock (_gate)
+        {
+            NewSessionKey();
+            Save();
+        }
+    }
+
+    /// <summary>
+    /// 0.6.1: for new backup recovery codes. Whoever held the old codes may have read what a backup carried, so the
+    /// automatic admin token and the session key are both replaced in one write. The caller's own session is issued
+    /// again only when their account is still as it was when their password was checked (<paramref name="epoch"/>).
+    /// </summary>
+    public (string AdminToken, string? Session) RotateInstanceSecrets(string accountId, long epoch, bool issueSession)
+    {
+        lock (_gate)
+        {
+            // 0.6.1 (audit s40): the new key raises every account's epoch, so "still as it was" is decided before it.
+            var unchanged = Users().FirstOrDefault(row => Text(row, "id") == accountId) is { } user && Epoch(user) == epoch;
+            var token = RotateAdminToken();
+            NewSessionKey();
+            Save();
+            return (token, issueSession && unchanged ? IssueSession(accountId, null) : null);
+        }
+    }
+
+    // Without Save: the caller writes it together with what else it changes.
+    // 0.6.1 (audit s40): a new key is for the moment somebody else may have held or forged sessions. Ending the sessions
+    // alone left everything else that hangs on an account's session epoch alive for the other accounts: push devices a
+    // forged session added, open two-factor login steps, a pending owner handover. Every account's epoch is raised in the
+    // same write, so all of it ends together with the sessions.
+    private void NewSessionKey()
+    {
+        _data["session_key"] = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        foreach (var user in Users()) user["session_epoch"] = Epoch(user) + 1;
+    }
+
+    // ---- 0.6.1 (audit s40): owner-only actions that wait ---------------------------------------------------------
+
+    // Taken (before _gate, never after it) by everything that changes who the owner is and by every owner-only action
+    // that was authorized before a wait. It is its own lock because such an action can be slow (new backup recovery
+    // codes derive eight keys); the account lock, which every request needs, is only held for the check itself.
+    private readonly object _ownerGate = new();
+
+    /// <summary>Called (under the owner lock, after the write) when the owner changed or the owner's sign-in was reset
+    /// from outside: an owner handover, owner recovery by backup code, AUTH_RESET_OWNER. The text says which.</summary>
+    public Action<string>? OwnerChanged { get; set; }
+
+    /// <summary>Told (not under a lock) when something happened the admins should hear about at once; never a secret.</summary>
+    public Action<string>? Alert { get; set; }
+
+    /// <summary>The account is the owner, enabled, and its sign-in is the one of <paramref name="epoch"/>.</summary>
+    public bool StillOwner(string accountId, long epoch)
+    {
+        lock (_gate)
+            return Users().FirstOrDefault(row => Text(row, "id") == accountId) is { } user && Roles.Parse(Text(user, "role")) == Role.Owner
+                && Epoch(user) == epoch && user["disabled"]?.GetValue<bool>() != true;
+    }
+
+    /// <summary>
+    /// Runs an owner-only action that was authorized earlier in the request (before the body was read, before the
+    /// sign-in slow-down made it wait up to 30 s). The owner role and the session epoch are checked again here, and an
+    /// owner handover, owner recovery and the owner reset wait for the same lock: the action runs either completely
+    /// before one of them or not at all. False: the account is no longer the owner, or its sign-in changed; nothing ran.
+    /// </summary>
+    public bool AsOwner(string accountId, long epoch, Action action)
+    {
+        lock (_ownerGate)
+        {
+            if (!StillOwner(accountId, epoch)) return false;
+            action();
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Runs an account's own action that was authorized earlier in the request, under the account lock, only while the
+    /// account's sign-in is still the one of <paramref name="epoch"/> (the session the request came with would no
+    /// longer be accepted otherwise). The action's own checks (password, code, role) follow under the same lock.
+    /// </summary>
+    public T Unchanged<T>(string accountId, long epoch, Func<T> action)
+    {
+        lock (_gate)
+        {
+            if (Users().FirstOrDefault(row => Text(row, "id") == accountId) is not { } user || Epoch(user) != epoch || user["disabled"]?.GetValue<bool>() == true)
+                throw new AccountException("Your sign-in changed while this request was waiting (password, two-factor sign-in, role or a sign-out). Nothing was done; sign in again.");
+            return action();
+        }
+    }
+
+    /// <summary>The session epoch of an account now, or null when it is gone (read right after the request was authenticated).</summary>
+    public long? EpochOf(string? accountId)
+    {
+        lock (_gate) return Users().FirstOrDefault(row => Text(row, "id") == accountId) is { } user ? Epoch(user) : null;
+    }
+
+    // Without Save: the caller writes it together with what else it changes.
+    private string RotateAdminToken()
+    {
+        var token = PasswordHashing.NewSecret("asa_");
+        _data["admin_token"] = token;
+        return token;
     }
 
     public IReadOnlyList<Account> Accounts() { lock (_gate) return Users().Select(ToAccount).ToArray(); }
@@ -167,6 +294,7 @@ public sealed class AccountStore
             owner["name"] = name;
             owner["source"] = "local";
             owner["password_hash"] = PasswordHashing.Hash(password);
+            owner["session_epoch"] = Epoch(owner) + 1;
             Save();
             return ToAccount(owner);
         }
@@ -207,7 +335,8 @@ public sealed class AccountStore
             // Sessions made under the old sign-in end here. A password stays only when the account came from forms sign-in
             // (the same person, who may go back to it); one set under another external name belonged to that name and
             // must not open the login page (AUTH_FALLBACK_METHOD) for the new owner's account.
-            if (before.Source == "external") owner["password_hash"] = "";
+            // 0.6.1: two-factor belongs to the password sign-in of that person and goes with it.
+            if (before.Source == "external") { owner["password_hash"] = ""; Clear(owner); }
             owner["session_epoch"] = Epoch(owner) + 1;
             owner["name"] = name; owner["source"] = "external";
             Save();
@@ -215,20 +344,28 @@ public sealed class AccountStore
         }
     }
 
-    /// <summary>AUTH-10: the owner keeps their account and all data; only the password goes, so setup asks for a new one.</summary>
+    /// <summary>AUTH-10: the owner keeps their account and all data; only the password goes, so setup asks for a new one.
+    /// 0.6.1 (AUTH-7): the owner's two-factor sign-in and its recovery codes go too (a lost phone is one reason for the reset).</summary>
     /// <returns>The one-time setup code (for the server log), or null when there is no owner.</returns>
     public string? ResetOwnerLogin()
     {
-        lock (_gate)
+        lock (_ownerGate)
         {
-            var owner = Users().FirstOrDefault(user => Roles.Parse(Text(user, "role")) == Role.Owner);
-            if (owner is null) return null;
-            owner["password_hash"] = ""; owner["source"] = "local";
-            owner["session_epoch"] = Epoch(owner) + 1;
-            var code = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
-            _data["setup_code"] = code;
-            _data["reset_applied"] = true;
-            Save();
+            string code;
+            lock (_gate)
+            {
+                var owner = Users().FirstOrDefault(user => Roles.Parse(Text(user, "role")) == Role.Owner);
+                if (owner is null) return null;
+                owner["password_hash"] = ""; owner["source"] = "local";
+                owner["session_epoch"] = Epoch(owner) + 1;
+                Clear(owner);
+                _transfer = null;
+                code = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
+                _data["setup_code"] = code;
+                _data["reset_applied"] = true;
+                Save();
+            }
+            OwnerChanged?.Invoke("the owner sign-in was reset on the server (AUTH_RESET_OWNER)");
             return code;
         }
     }
@@ -264,15 +401,21 @@ public sealed class AccountStore
         }
     }
 
-    public void ChangePassword(string id, string current, string replacement)
+    /// <summary>0.6.1 (audit a8): with two-factor sign-in on, the current password alone does not change it: a code from
+    /// the app or a recovery code is asked too (an open session plus a known password must not be enough to take the account).</summary>
+    public void ChangePassword(string id, string current, string replacement, string? code = null, bool knownAddress = false)
     {
         if (PasswordHashing.Problem(replacement) is { } problem) throw new AccountException(problem);
         lock (_gate)
         {
             var user = Users().FirstOrDefault(row => Text(row, "id") == id) ?? throw new AccountException("Unknown account.");
-            if (!PasswordHashing.Verify(current, Text(user, "password_hash"))) throw new AccountException("The current password is wrong.");
+            if (Active(user) is not null && Text(user, "password_hash").Length > 0) Check(user, current, code ?? "", allowRecoveryCode: true, knownAddress);
+            else if (!PasswordHashing.Verify(current ?? "", Text(user, "password_hash"))) throw new AccountException("The current password is wrong.") { Credentials = true };
             user["password_hash"] = PasswordHashing.Hash(replacement);
             user["session_epoch"] = Epoch(user) + 1;
+            // 0.6.1 (audit s40): a two-factor set-up that was started under the old password (by whoever knew it) and not
+            // confirmed yet does not outlive it.
+            user.Remove("two_factor_pending");
             Save();
         }
     }
@@ -300,12 +443,26 @@ public sealed class AccountStore
     /// <summary>Forms and basic sign-in. Unknown names still spend one hash so timing does not reveal them.</summary>
     public Account? VerifyPassword(string name, string password)
     {
-        JsonObject? user;
-        lock (_gate) user = Users().FirstOrDefault(row => string.Equals(Text(row, "name"), name?.Trim(), StringComparison.OrdinalIgnoreCase));
-        var hash = user is null ? Dummy.Value : Text(user, "password_hash");
+        // 0.6.1 (audit a8): the account is read together with the hash that is checked, so the answer carries the session
+        // epoch of exactly that password (a two-factor login step started from it ends when the password changes).
+        Account? account; string hash;
+        lock (_gate)
+        {
+            var user = Users().FirstOrDefault(row => string.Equals(Text(row, "name"), name?.Trim(), StringComparison.OrdinalIgnoreCase));
+            account = user is null ? null : ToAccount(user);
+            hash = user is null ? "" : Text(user, "password_hash");
+        }
         var ok = PasswordHashing.Verify(password ?? "", hash.Length == 0 ? Dummy.Value : hash);
-        if (user is null || hash.Length == 0 || !ok || user["disabled"]?.GetValue<bool>() == true) return null;
-        return ToAccount(user);
+        if (account is null || hash.Length == 0 || !ok || account.Disabled) return null;
+        // The slow check ran outside the lock: an account that was disabled, deleted or given a new password or sign-in
+        // state meanwhile is refused (its session epoch moved), so the answer is never older than the check.
+        lock (_gate)
+        {
+            var now = Users().FirstOrDefault(row => Text(row, "id") == account.Id);
+            if (now is null || ToAccount(now) is not { Disabled: false } current || current.SessionEpoch != account.SessionEpoch
+                || !string.Equals(Text(now, "password_hash"), hash, StringComparison.Ordinal)) return null;
+        }
+        return account;
     }
 
     public Account? FindByName(string name)
@@ -396,7 +553,8 @@ public sealed class AccountStore
     private IEnumerable<JsonObject> KeyRows() => ((JsonArray)_data["keys"]!).OfType<JsonObject>();
 
     private static Account ToAccount(JsonObject row) => new(Text(row, "id"), Text(row, "name"), Roles.Parse(Text(row, "role")),
-        Text(row, "source"), row["created"]?.GetValue<long>() ?? 0, Text(row, "password_hash").Length > 0, row["disabled"]?.GetValue<bool>() == true);
+        Text(row, "source"), row["created"]?.GetValue<long>() ?? 0, Text(row, "password_hash").Length > 0, row["disabled"]?.GetValue<bool>() == true,
+        Active(row) is not null && Text(row, "password_hash").Length > 0, Epoch(row));
 
     private static ApiKey ToKey(JsonObject row) => new(Text(row, "id"), Text(row, "name"), Text(row, "kind"), Roles.Parse(Text(row, "role")),
         Text(row, "prefix"), row["created"]?.GetValue<long>() ?? 0, (row["last_used"] is JsonValue used && used.TryGetValue<long>(out var at) ? (long?)at : null), row["revoked"]?.GetValue<bool>() == true);

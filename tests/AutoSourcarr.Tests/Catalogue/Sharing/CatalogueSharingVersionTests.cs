@@ -23,6 +23,9 @@ public static class CatalogueSharingVersionTests
             Check.Equal("0.4.2", list.ShareReaderAppVersion(CatalogueFormat.LegacyVersion)); Check.Equal("0.5.0", list.ShareReaderAppVersion(CatalogueFormat.FileVersion)); // format 2 arrived in 0.5.0 and is unchanged since
             Check.Equal(SchemaMigrator.LatestMigration(DatabaseFile.Catalog), list.CatalogSchema); Check.Equal(SchemaMigrator.LatestMigration(DatabaseFile.Origins), list.OriginsSchema);
             Check.Equal("1.4", list.ExtensionApi); Check.True(list.ProfileReaderAppVersion(list.ProfileFormat) is not null);
+            // 0.6.1 (MAT-7): the matching profile file is profile format 3; formats 1 and 2 stay listed because they are still read.
+            Check.Equal(AutoSourcarr.Core.Matching.Scoring.MatchProfileFile.FileVersion, list.ProfileFormat); Check.Equal("0.6.1", list.ProfileReaderAppVersion(3));
+            Check.Equal("0.4.0,0.5.0", list.ProfileReaderAppVersion(1) + "," + list.ProfileReaderAppVersion(2));
             var json = list.ToJson(); Check.Equal(list.CatalogSchema, json["database_schema"]!["catalog"]!.GetValue<long>());
             Check.Throws<InvalidOperationException>(() => CompatibilityList.Parse("""{"list":"autosourcarr-compatibility","list_version":1,"app_version":"1","share_format":{"version":2,"min_reader_version":3,"readers":[{"version":2,"app_version":"1"}]},"extension_api":{"version":"1.4"},"profile_format":{"version":1,"readers":[{"version":1,"app_version":"1"}]}}""", 1, 1));
         });

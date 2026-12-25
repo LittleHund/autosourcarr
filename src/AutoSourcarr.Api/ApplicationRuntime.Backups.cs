@@ -35,7 +35,115 @@ internal sealed partial class ApplicationRuntime
         Invalidate = () => _duplicates?.Invalidate(), SafeMode = SafeMode,
         StartNotice = _upgrade is { } outcome ? UpgradeGuard.OutcomeNotice(outcome) : null,
         RestoreArmed = armed => _restoreArmed = armed,
+        Schedule = SafeMode ? null : Schedule(),
+        // 0.6.1 (SET-12, MAT-10): recovery-code actions are logged with their user; the log is the one the routes use.
+        Decisions = () => _apiV1?.TagSynonyms?.Decisions,
     };
+
+    /// <summary>
+    /// 0.6.1 (audit s40): the owner changed, or the owner sign-in was reset from outside (handover, recovery by backup
+    /// code, AUTH_RESET_OWNER). A restore whose secrets were opened before could put the earlier accounts back at the
+    /// next start, so its opened secrets are dropped and an armed one is cancelled; Tasks, Status and a notification
+    /// say so. Never fails or holds up the caller: a running backup holds the backup store, so the work is finished in
+    /// the background then (the start-time check in the store refuses such a restore in any case).
+    /// </summary>
+    private void CancelOwnerRestores(string reason)
+    {
+        if (_backups is not { } store) return;
+        void Told((int Stages, bool Disarmed) done)
+        {
+            if (done.Stages == 0) return;
+            try
+            {
+                if (done.Disarmed) { _restoreArmed = false; Jobs.ResumeBackground(); }
+                var message = (done.Disarmed ? "The restore that was armed for the next start was cancelled" : "The secrets that were opened for a restore were closed again")
+                    + ": " + reason + ". Nothing was replaced. To restore, the owner opens the restore preview again.";
+                var task = Tasks.Create("Restore cancelled", origin: "automatic", kind: "instance-restore");
+                Tasks.Fail(task, reason, message);
+                Errors.Record("Backup", message, "restore-cancelled-owner", severity: "warning");
+                Events.Publish("backups", new JsonObject { ["change"] = "restore-cancelled", ["reason"] = "owner-changed" });
+            }
+            catch (Exception error) when (error is not OutOfMemoryException) { _ = error; }
+        }
+        try
+        {
+            if (store.CancelOwnerBound(reason, TimeSpan.FromSeconds(2)) is { } done) { Told(done); return; }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { _ = error; }
+        _ = Task.Run(() =>
+        {
+            for (var attempt = 0; attempt < 240 && !_healthStop.IsCancellationRequested; attempt++)
+            {
+                try { if (store.CancelOwnerBound(reason, TimeSpan.FromSeconds(30)) is { } later) { Told(later); return; } }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { _ = error; Thread.Sleep(1000); }
+            }
+        });
+    }
+
+    private BackupSchedule? _schedule;
+    /// <summary>For tests: one look of the schedule without waiting for the loop.</summary>
+    internal BackupSchedule? ScheduledBackupsForTests => _schedule;
+
+    /// <summary>
+    /// 0.6.1 (SET-10): the scheduled backups, built once with the backup routes. The six settings are read from
+    /// config.json at every look, so a change applies without a restart. An offline run (the cutover tool) never starts
+    /// the loop.
+    /// </summary>
+    private BackupSchedule Schedule()
+    {
+        if (_schedule is not null) return _schedule;
+        var schedule = _schedule = new BackupSchedule(_backups!, () =>
+        {
+            try { if (_apiV1 is { } api) return BackupScheduleOptions.From(api.Editor.Effective()); }
+            catch (Exception error) when (error is ConfigurationException or IOException or UnauthorizedAccessException) { _ = error; }
+            return BackupScheduleOptions.From(Settings);
+        }, new ScheduledBackups(this));
+        if (!_offline) _ = Task.Run(() => schedule.RunAsync(_healthStop.Token));
+        return schedule;
+    }
+
+    private sealed class ScheduledBackups(ApplicationRuntime owner) : IBackupScheduleHost
+    {
+        private static readonly string[] Resets = [MaintenanceV1Endpoints.DatabaseResetJob.Name, MaintenanceV1Endpoints.FullResetJob.Name];
+        private static readonly string[] Backups = [BackupV1Endpoints.CreateJob.Name, BackupV1Endpoints.RetryJob.Name];
+
+        public string? Busy() =>
+            owner._restoreArmed ? "a restore is armed for the next start"
+            : owner.Jobs.Active(Resets) > 0 ? "a reset is running"
+            : owner.Jobs.Active(Backups) > 0 ? "another backup is waiting or running"
+            : owner.Jobs.ExclusivePending ? "the databases are being moved"
+            : owner.Jobs.Paused ? "background work is paused for a reset or a restore" : null;
+
+        /// <summary>The same job type as "Create backup" (starts at once, cancellable in Tasks), told apart by its title and origin.</summary>
+        public async Task<BackupRunResult> RunAsync(Func<Action<string>, CancellationToken, string> work, CancellationToken stop)
+        {
+            var handle = owner.Jobs.Enqueue(BackupV1Endpoints.CreateJob, InstanceBackupStore.ScheduledKind, async job =>
+            {
+                await Task.Yield();
+                job.Result(work(message => job.Report(message: message), job.CancellationToken));
+            }, origin: "automatic", title: "Scheduled backup");
+            var outcome = await handle.Completion.WaitAsync(stop).ConfigureAwait(false);
+            var task = owner.Tasks.Find(handle.Id);
+            if (outcome == AutoSourcarr.Core.Jobs.JobOutcome.Completed)
+            {
+                owner.Events.Publish("backups", new JsonObject { ["change"] = "created", ["kind"] = InstanceBackupStore.ScheduledKind });
+                return new("completed", task?.Message ?? "");
+            }
+            owner.Events.Publish("backups", new JsonObject { ["change"] = "scheduled-" + (outcome == AutoSourcarr.Core.Jobs.JobOutcome.Cancelled ? "cancelled" : "failed") });
+            return new(outcome == AutoSourcarr.Core.Jobs.JobOutcome.Cancelled ? "cancelled" : "failed",
+                owner.Privacy.Text(task is null ? "" : task.Error.Length > 0 ? task.Error : task.Message));
+        }
+
+        public void Skipped(string reason)
+        {
+            var task = owner.Tasks.Create("Scheduled backup", origin: "automatic", kind: BackupV1Endpoints.CreateJob.Name);
+            owner.Tasks.Fail(task, reason, "Skipped: not enough free space");
+            owner.Errors.Record("Backup", reason, "scheduled-backup-skipped");
+            owner.Events.Publish("backups", new JsonObject { ["change"] = "scheduled-skipped" });
+        }
+
+        public void Log(string line) => owner.Logs.Record("Backup", line);
+    }
 
     /// <summary>
     /// The minimal safe mode (phase 12 audit): after a rolled-back or blocked update nothing that reads or writes the
@@ -79,7 +187,9 @@ internal sealed partial class ApplicationRuntime
     }
 
     internal static bool WriteAllowed(string path) => path.StartsWith("/api/v1/auth/", StringComparison.Ordinal) || path == "/login"
-        || path == "/api/v1/backups" || path.StartsWith("/api/v1/backups/", StringComparison.Ordinal);
+        || path == "/api/v1/backups" || path.StartsWith("/api/v1/backups/", StringComparison.Ordinal)
+        // 0.6.1 (SET-12): opening a backup's secrets with a recovery code belongs to the restore, in safe mode too.
+        || path.StartsWith("/api/v1/recovery-codes/", StringComparison.Ordinal);
 
     /// <summary>SET-9: each automatic backup, rollback, safe-mode start and restore at start appears in Tasks and the event stream.</summary>
     private void RecordUpgrade()

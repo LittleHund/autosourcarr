@@ -20,6 +20,7 @@
     if(tab==='tasks'&&byId('tasksRepairsPanel').classList.contains('active'))return '/activity/repairs';
     // 0.6.0: Settings → Connections has its own address and menu item; without this the address fell back to #/settings.
     if(tab==='settings'&&byId('settingsConnectionsPane')?.classList.contains('active'))return '/settings/connections';
+    if(tab==='settings'&&byId('settingsNotificationsPane')?.classList.contains('active'))return '/settings/notifications';
     return routePaths[tab]||'/series';
   }
   function syncNavigation(tab=document.querySelector('main > .tab.active')?.id||'subbed') {
@@ -280,18 +281,20 @@
     {label:'Source repairs',group:'Activity',icon:'tool',route:'/activity/repairs',words:'repair broken source fix'},
     {label:'Needs attention',group:'Activity',icon:'alert',route:'/attention',words:'captcha cloudflare paused verification'},
     {label:'Sources',group:'Sources',icon:'source',route:'/sources',words:'installed extensions'},
+    {label:'Matching rules',group:'Sources',icon:'source',route:'/sources',open:'matchingPoliciesPanel',words:'automatic matching presets profile file export import share thresholds title check'},
     {label:'Source health',group:'Sources',icon:'source',route:'/sources/health',words:'status errors'},
     {label:'Discover sources',group:'Sources',icon:'source',route:'/sources/manage',words:'install extensions updates'},
     {label:'Repositories',group:'Sources',icon:'source',route:'/sources/repositories',words:'extension repository repo'},
     {label:'Repair AI',group:'Sources',icon:'tool',route:'/sources/ai',words:'provider account login'},
-    {label:'Customization',group:'Settings',icon:'settings',route:'/settings/appearance',words:'theme colours colors dark light appearance density accent icon app icon logo'},
+    {label:'Customization',group:'Settings',icon:'settings',route:'/settings/appearance',words:'theme colours colors dark light appearance density accent icon app icon logo install app home screen phone tablet pwa add to home screen'},
     {label:'Application settings',group:'Settings',icon:'settings',route:'/settings/configuration',words:'configuration environment variables options'},
     {label:'Services',group:'Settings',icon:'settings',settings:'services',words:'internal services source engine webview repair runner translation provider titles'},
     {label:'Source browser',group:'Settings',icon:'settings',settings:'browser',words:'captcha cloudflare user agent cookies webview'},
-    {label:'Connections',group:'Settings',icon:'source',route:'/settings/connections',connections:true,words:'suwayomi kavita solver metadata provider providers anilist mangadex mangaupdates myanimelist kitsu mangabaka bangumi flaresolverr byparr komf libretranslate translation malwarebazaar'},
-    {label:'Security',group:'Settings',icon:'settings',settings:'security',words:'keys admin token accounts users sign-in log password reader key device proxy'},
+    {label:'Connections',group:'Settings',icon:'source',route:'/settings/connections',connections:true,words:'suwayomi kavita solver metadata provider providers anilist mangadex mangaupdates myanimelist kitsu mangabaka bangumi flaresolverr byparr komf libretranslate translation malwarebazaar discord webhook email smtp mail notification channels'},
+    {label:'Notifications',group:'Settings',icon:'settings',route:'/settings/notifications',words:'notify alerts discord webhook email mail smtp quiet hours urgent failed task update restore backup sign-in burst test notification history push this device phone lock screen devices'},
+    {label:'Security',group:'Settings',icon:'settings',settings:'security',words:'keys admin token accounts users sign-in log password reader key device proxy two-factor 2fa authenticator app code recovery codes lost phone owner transfer hand over ownership'},
     {label:'Run setup again',group:'Settings',icon:'settings',route:'/settings',press:'runSetup',words:'setup wizard first start owner address reader icon'},
-    {label:'Backup & restore',group:'Settings',icon:'import',tool:'backups',words:'backups export restore'},
+    {label:'Backup & restore',group:'Settings',icon:'import',tool:'backups',words:'backups export restore scheduled schedule daily weekly monthly retention keep prune automatic nightly recovery codes secrets accounts keys encrypted move new machine server migrate lock unlock regenerate'},
     {label:'Database sharing',group:'Settings',icon:'copy',tool:'sharing',words:'share catalogue export'},
     {label:'Freshness & performance',group:'Settings',icon:'list',tool:'research',words:'refresh speed engine compatibility'},
     {label:'Status',group:'System',icon:'system',route:'/system',words:'system health version about logs diagnostic sign-in gateway proxy'},

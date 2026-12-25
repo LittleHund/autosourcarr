@@ -65,6 +65,11 @@
         "resolved": "10.0.0",
         "contentHash": "inRnbpCS0nwO/RuoZIAqxQUuyjaknOOnCEZB55KSMMjRhl0RQDttSmLSGsUJN3RQ3ocf5NDLFd2mOQViHqMK5w=="
       },
+      "MimeKit.Core": {
+        "type": "Transitive",
+        "resolved": "5.2.0",
+        "contentHash": "70fuALKkNl9z/fpuRfIv7EkCsE27c649E0crdYlRiTBQiI5r/m55gDgoXMzi8XRO88s5D+6LOVsXoPkeODWvaQ=="
+      },
       "SQLitePCLRaw.bundle_e_sqlite3": {
         "type": "Transitive",
         "resolved": "2.1.13",
@@ -105,7 +110,7 @@
       "autosourcarr.api": {
         "type": "Project",
         "dependencies": {
-          "AutoSourcarr.Core": "[0.5.0, )"
+          "AutoSourcarr.Core": "[0.6.1, )"
         }
       },
       "autosourcarr.core": {
@@ -117,6 +122,7 @@
           "FluentMigrator.Runner.SQLite": "[8.0.1, )",
           "Google.Protobuf": "[3.29.3, )",
           "Magick.NET-Q8-AnyCPU": "[15.0.0, )",
+          "MailKit": "[5.2.0, )",
           "Microsoft.Data.Sqlite": "[10.0.13, )",
           "Microsoft.Extensions.DependencyInjection": "[10.0.0, )",
           "Microsoft.Extensions.Logging": "[10.0.0, )",
@@ -178,6 +184,15 @@
         "contentHash": "yECRj8M7/D7dIndVmvEbMsolIBC+lyd+Er3wM/p8MSCaTAqjXjYvqmfETu9u/QuJBKM/ofgZBUtRs4HqRicrow==",
         "dependencies": {
           "Magick.NET.Core": "15.0.0"
+        }
+      },
+      "MailKit": {
+        "type": "CentralTransitive",
+        "requested": "[5.2.0, )",
+        "resolved": "5.2.0",
+        "contentHash": "Ppqoq2BKkwwDDQJgsNmNRmr+qkDH6WSG8T3HrjX+qhkIzbohpHak0idVT/aF1L8VFhnMHOGIMAfxh9/2acxteg==",
+        "dependencies": {
+          "MimeKit.Core": "5.2.0"
         }
       },
       "Microsoft.Data.Sqlite": {

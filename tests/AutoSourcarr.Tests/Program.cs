@@ -57,6 +57,12 @@ AutoSourcarr.Tests.Connections.MetadataProviderTests.Register(suite);
 AutoSourcarr.Tests.Connections.ProviderSearchNamesTests.Register(suite);
 AutoSourcarr.Tests.Connections.SuwayomiChangeFeedTests.Register(suite);
 AutoSourcarr.Tests.Connections.SolverConnectionTests.Register(suite);
+AutoSourcarr.Tests.Notifications.NotificationHubTests.Register(suite);
+AutoSourcarr.Tests.Notifications.NotificationChannelTests.Register(suite);
+AutoSourcarr.Tests.Notifications.WebPushTests.Register(suite);
+AutoSourcarr.Tests.Notifications.PushAccessTests.Register(suite);
+AutoSourcarr.Tests.Notifications.PushIdentityTests.Register(suite);
+AutoSourcarr.Tests.Notifications.ProfileTableTests.Register(suite);
 AutoSourcarr.Tests.Sources.SourceHostWebViewIntegrationTests.Register(suite);
 SchemaStampTests.Register(suite);
 DatabaseBlobTests.Register(suite);
@@ -143,6 +149,7 @@ AutoSourcarr.Tests.Matching.MixedEntriesTests.Register(suite);
 TagSynonymsTests.Register(suite);
 AutoSourcarr.Tests.Matching.ReviewWorkbenchTests.Register(suite);
 AutoSourcarr.Tests.Matching.MatchingWiringTests.Register(suite);
+AutoSourcarr.Tests.Matching.MatchProfileFileTests.Register(suite); // 0.6.1 (MAT-7)
 // Phase 9 "Imports, metadata, sharing" (sharing registers through CatalogueSharingTests).
 AutoSourcarr.Tests.Imports.ImportsTests.Register(suite);
 AutoSourcarr.Tests.Catalogue.Metadata.MetadataChooserTests.Register(suite);
@@ -167,6 +174,9 @@ AutoSourcarr.Tests.Matching.Phase10WiringTests.Register(suite);
 Phase11WiringTests.Register(suite);
 // Phase 12 "Backup and rollback" (SET-3, SET-4, SET-6, SET-8, SET-9).
 AutoSourcarr.Tests.Backup.BackupTests.Register(suite);
+// 0.6.1 scheduled backups and retention (SET-10).
+AutoSourcarr.Tests.Backup.BackupScheduleTests.Register(suite);
+AutoSourcarr.Tests.Backup.RecoveryCodeTests.Register(suite); // 0.6.1 (SET-12)
 SourceResultTrackerTests.Register(suite);
 PageFirstTests.Register(suite);
 LiveTopicTests.Register(suite);

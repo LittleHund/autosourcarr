@@ -109,5 +109,15 @@ another container on a trusted address (the weakness of `gateway` and of a whole
 cannot sign in as you. Add the line in NPM first, then set the setting. Details:
 [authelia.md](authelia.md#optional-proxy-secret-060).
 
+## Installed app and push (0.6.1)
+
+Nothing to add. `/manifest.webmanifest`, `/app-icon/...` and `/service-worker.js` are fetched by the signed-in
+browser and go through location 3 like every page; do not give them a location of their own and do not switch on
+"Cache Assets" for them (AutoSourcarr sends `Cache-Control: no-cache`, and a cached service worker delays updates).
+Installing and push need the proxy host to have a certificate (**SSL** tab, "Force SSL") and
+`AUTOSOURCARR_PUBLIC_URL` set to that `https://` address. Push messages leave the AutoSourcarr container directly
+(outbound HTTPS to the browser makers' push services), not through NPM. What to check, and the optional icon
+bypass: [authelia.md](authelia.md#installed-app-and-push-061-no-new-rule).
+
 Do not add a custom location for `/api/v1`, `/api/admin` or `/api/reader/` as a whole
 without Authelia. Check the result with the `curl` lines in [authelia.md](authelia.md).

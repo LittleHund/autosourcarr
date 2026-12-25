@@ -91,12 +91,13 @@ public static class BackupCrypto
     }
 
     /// <summary>Decrypts an ASCBK4 or ASCBK3 file into a plain zip file.</summary>
-    public static void Decrypt(string inputPath, string outputPath, string? passphrase)
+    /// <param name="length">0.6.1 (SET-12): where the container ends when a secrets part follows it; null reads the whole file.</param>
+    public static void Decrypt(string inputPath, string outputPath, string? passphrase, long? length = null)
     {
         if (string.IsNullOrEmpty(passphrase)) throw new BackupRefusedException("This backup is password protected. Enter its passphrase.");
         CheckPassphrase(passphrase);
         var kind = Detect(inputPath);
-        using var input = File.OpenRead(inputPath);
+        using Stream input = length is { } end ? new LeadingStream(File.OpenRead(inputPath), end) : File.OpenRead(inputPath);
         using var output = new FileStream(outputPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         try
         {

@@ -32,6 +32,10 @@ public sealed class BackupV1Services
     public JsonObject? StartNotice { get; init; }
     /// <summary>Tells the app that a restore is armed (changes are refused until the restart) or cancelled.</summary>
     public Action<bool>? RestoreArmed { get; init; }
+    /// <summary>0.6.1 (SET-10): the scheduled backups (absent in safe mode, where no job runs).</summary>
+    public BackupSchedule? Schedule { get; init; }
+    /// <summary>0.6.1 (SET-12, MAT-10): the decision log for recovery-code actions (none in safe mode).</summary>
+    public Func<AutoSourcarr.Core.Matching.Decisions.IDecisionLog?>? Decisions { get; init; }
 }
 
 /// <summary>
@@ -113,6 +117,8 @@ internal static class BackupV1Endpoints
                 if (backups is null) return Unavailable();
                 var store = backups.Store;
                 var safe = (JsonObject?)backups.StartNotice?.DeepClone() ?? UpgradeGuard.SafeModeNotice(store);
+                var codeSet = store.Codes.Current();
+                var asked = AccessControlMiddleware.CallerOf(context);
                 // The migrate-without-backup token goes only to an owner or admin who can use it.
                 if (safe is not null && !AccountChoice(context, services)) safe.Remove("preview_token");
                 return Answer(new JsonObject
@@ -127,11 +133,21 @@ internal static class BackupV1Endpoints
                         ["manual"] = InstanceBackupStore.ManualLimit, ["automatic_kept"] = InstanceBackupStore.AutomaticKeep,
                         ["max_upload_bytes"] = InstanceBackupStore.MaxUploadBytes, ["format_version"] = InstanceBackupStore.FormatVersion,
                     },
-                    ["always_excluded"] = new JsonArray(InstanceBackupStore.AlwaysExcluded.Select(name => (JsonNode?)name).ToArray()),
+                    // 0.6.1: every kind the list can show (the UI's filter) and the scheduled backups' settings, next run and last result.
+                    ["kinds"] = new JsonArray(InstanceBackupStore.Kinds.Select(name => (JsonNode?)name).ToArray()),
+                    ["schedule"] = backups.Schedule?.Status() ?? new JsonObject { ["available"] = false },
+                    // 0.6.1 (SET-12): whether new backups carry the secrets (recovery codes exist), and for which set of codes.
+                    // can_manage: the caller is the owner signed in as a person (the UI then reads /recovery-codes).
+                    ["secrets"] = new JsonObject
+                    {
+                        ["included"] = codeSet is not null, ["codes"] = codeSet?.Id, ["contains"] = new JsonArray(BackupSecrets.Contains.Select(name => (JsonNode?)name).ToArray()),
+                        ["can_manage"] = asked.Role == Role.Owner && asked.KeyId is not null && asked.Via is "session" or "basic" or "external",
+                    },
+                    ["always_excluded"] = new JsonArray(store.Excluded(codeSet is not null).Select(name => (JsonNode?)name).ToArray()),
                 });
             }))
             .WithName("listBackups")
-            .WithSummary("Saved backups (manual, automatic before an update, pre-restore), newest first; the update notice, the safe-mode notice after a failed update, the result of the last restore at start and an armed restore.")
+            .WithSummary("Saved backups (kind manual, scheduled, automatic before an update, or pre-restore), newest first; the update notice, the safe-mode notice after a failed update, the result of the last restore at start, an armed restore, and schedule: the scheduled backups' settings in use, next_run_at, next_run_state (off, scheduled, due, waiting, running) and the last result. Only scheduled backups are pruned by the schedule. 0.6.1: secrets.included says whether new backups carry accounts, keys and secret settings as an encrypted part (the instance has recovery codes); each item has secrets and secrets_set (the set of codes that opens it).")
             .Produces<JsonObject>(StatusCodes.Status200OK);
 
         group.MapPost("/backups", (Func<HttpContext, Task<IResult>>)(context => Guard(async () =>
@@ -153,14 +169,15 @@ internal static class BackupV1Endpoints
                     var summary = store.Create("manual", "Created from the Web UI", passphrase, includeShare ? share : null,
                         report: message => job.Report(message: message), cancellationToken: job.CancellationToken);
                     job.Result("Backup created: " + summary.Files.ToString(CultureInfo.InvariantCulture) + " files, "
-                        + (summary.Bytes / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) + " MiB" + (summary.Protected ? ", password protected" : ""));
+                        + (summary.Bytes / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) + " MiB" + (summary.Protected ? ", password protected" : "")
+                        + (summary.Secrets ? ", with accounts, keys and secret settings (opened by a recovery code)" : ", without secrets (no recovery codes)"));
                     Publish("created", new JsonObject { ["id"] = summary.Id });
                 }, origin: "manual", title: "Create backup");
                 return Answer(new JsonObject { ["queued"] = true, ["task_id"] = handle.Id, ["merged"] = handle.Merged }, 202);
             })))
             .Accepts<JsonObject>("application/json")
             .WithName("createBackup")
-            .WithSummary("Create a backup as a job (body {passphrase?, share_export?}: a passphrase of 12 to 1024 characters protects it with chunked AES-GCM and is never stored; share_export also adds the portable catalogue, which is slow on large catalogues). Starts at once and can be cancelled. Answers 202 with the task id.")
+            .WithSummary("Create a backup as a job (body {passphrase?, share_export?}: a passphrase of 12 to 1024 characters protects it with chunked AES-GCM and is never stored; share_export also adds the portable catalogue, which is slow on large catalogues). Starts at once and can be cancelled. Answers 202 with the task id. 0.6.1: when the instance has recovery codes the backup also carries accounts, keys and secret settings, encrypted for those codes; without codes they are left out as before.")
             .Produces<JsonObject>(StatusCodes.Status202Accepted)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status403Forbidden);
@@ -235,7 +252,7 @@ internal static class BackupV1Endpoints
             .WithMetadata(ApiJson.BoundedUploadMetadata)
             .Accepts<JsonObject>("application/json", "multipart/form-data", "application/octet-stream")
             .WithName("previewBackupRestore")
-            .WithSummary("Check a backup and show what a restore would change: multipart/form-data with fields passphrase (optional, first) and file, a raw unprotected file, or {backup_id, passphrase?} for a saved one. Streamed to disk. Refuses damaged, tampered, wrong-passphrase and newer-format files (\"Version mismatch: version X required\"). Answers stage_id and preview_token.")
+            .WithSummary("Check a backup and show what a restore would change: multipart/form-data with fields passphrase (optional, first) and file, a raw unprotected file, or {backup_id, passphrase?} for a saved one. Streamed to disk. Refuses damaged, tampered, wrong-passphrase and newer-format files (\"Version mismatch: version X required\"). Answers stage_id and preview_token. 0.6.1: secrets says whether the backup carries an encrypted secrets part (present, codes, this_instance); the owner opens it with POST /recovery-codes/restore-unlock, otherwise the restore leaves the secrets out.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status409Conflict)
@@ -256,9 +273,23 @@ internal static class BackupV1Endpoints
                 // 0.6.0: a preview that is gone or whose token differs is refused before any job is stopped or cancelled.
                 if (!backups.Store.StagedTokenIs(stage, token))
                     return Problem(409, "This preview is no longer current (the staged backup is gone or was previewed again); open the preview again.");
+                // 0.6.1 (SET-12): a restore whose secrets were opened with a recovery code can replace the accounts: owner only.
+                // Refused here before any job is stopped; the store decides again under its lock (audit p5b), because the
+                // owner can open the secrets between this line and the arming.
+                // 0.6.1 (audit s40): "the caller is the owner" is not carried over the stop of the background jobs below (which
+                // can take long): the store asks again under its lock, with the session epoch the request came with, so a
+                // request that was waiting during an owner handover does not arm a restore that replaces the accounts.
+                var asked = AccessControlMiddleware.CallerOf(context);
+                var isOwner = asked.Role == Role.Owner;
+                var epoch = isOwner && asked.KeyId is not null ? services.Access?.Accounts.EpochOf(asked.KeyId) : null;
+                bool StillOwner() => isOwner && asked.KeyId is not null && epoch is { } at && services.Access is { } access && access.Accounts.StillOwner(asked.KeyId, at);
+                if (!isOwner && backups.Store.StagedSecretsOpen(stage))
+                    return Problem(403, "The owner opened this backup's secrets with a recovery code; only the owner can apply this restore.");
                 if (services.Jobs is { } jobs) await jobs.StopBackgroundAsync("A restore is armed for the next start").ConfigureAwait(false);
                 JsonObject armed;
-                try { armed = await Task.Run(() => backups.Store.Arm(stage, token)).ConfigureAwait(false); }
+                // 0.6.1 (audit s40): the secrets of the backup that differ from the current ones come back only when named here.
+                var chosen = (body["restore_settings"] as JsonArray)?.Select(node => node is JsonValue item && item.TryGetValue<string>(out var name) ? name : "").Where(name => name.Length is > 0 and <= 200).Take(500).ToArray() ?? [];
+                try { armed = await Task.Run(() => backups.Store.Arm(stage, token, StillOwner, chosen)).ConfigureAwait(false); }
                 catch { services.Jobs?.ResumeBackground(); throw; }
                 backups.RestoreArmed?.Invoke(true);
                 Publish("restore-armed");
@@ -271,7 +302,7 @@ internal static class BackupV1Endpoints
             })))
             .Accepts<JsonObject>("application/json")
             .WithName("applyBackupRestore")
-            .WithSummary("Arm a previewed restore for the next start (body {stage_id, preview_token, confirm: true}). It is applied before any database opens: a pre-restore backup, then both databases and the settings are swapped with a journal (this instance's secrets kept); a crash or failed check undoes it. Until the restart changes are refused; the integrated image restarts itself.")
+            .WithSummary("Arm a previewed restore for the next start (body {stage_id, preview_token, confirm: true, restore_settings?}). 0.6.1: after the owner opened the backup's secrets, restore_settings lists the names from differs_from_current that are to be brought back; every other secret that differs from the current one stays as it is. Such a restore is armed only by the owner who opened the secrets, within 30 minutes, and is cancelled by an owner handover, an owner recovery or AUTH_RESET_OWNER. It is applied before any database opens: a pre-restore backup, then both databases and the settings are swapped with a journal (this instance's secrets kept, unless the owner opened the backup's secrets with a recovery code first); a crash or failed check undoes it. Until the restart changes are refused; the integrated image restarts itself.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status409Conflict);

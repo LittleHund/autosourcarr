@@ -21,10 +21,11 @@ namespace AutoSourcarr.Tests.Api;
 /// Runs the whole app (external mode), lists every route the app maps, and checks each against anonymous, guest,
 /// reader and script callers (refused before any handler runs, so nothing is changed) and against the policy for admins.
 /// </summary>
-public static class AccessControlTests
+public static partial class AccessControlTests
 {
     public static void Register(TestSuite suite)
     {
+        RegisterTwoFactor(suite);
         suite.Add("app icon: a changed APP_ICON reaches a browser that holds the old icon; pages name the icon in their links", () => AppIconFollowsSetting().GetAwaiter().GetResult());
         suite.Add("accounts: password hashes, owner first boot, sessions end on password change, keys shown once and revocable", Accounts);
         suite.Add("accounts: failed sign-ins slow down, then refuse; a burst is reported once", Throttle);
@@ -538,6 +539,17 @@ public static class AccessControlTests
         Check.Equal(before, File.Exists(config) ? File.ReadAllText(config) : null);
         // A non-security setting stays an admin's to change.
         Check.Equal(HttpStatusCode.OK, (await admin.PutAsync("/api/v1/settings", Json(new() { ["revision"] = revision, ["values"] = new JsonObject { ["TZ"] = "Europe/Amsterdam" } }))).StatusCode);
+        // 0.6.1: the scheduled-backup settings decide which backups are removed: a script key with admin rights is refused
+        // like on the backup routes, an admin (token) may change them, and an unchanged value passes for the script.
+        var (_, scriptAdmin) = app.Runtime.Access!.Accounts.CreateKey("Automation", "script", Role.Admin);
+        using (var script = app.Client(("X-Api-Key", scriptAdmin), ("Sec-Fetch-Site", "same-origin")))
+        {
+            revision = (await admin.GetFromJsonAsync<JsonObject>("/api/v1/settings"))!["revision"]!.GetValue<string>();
+            Check.Equal(HttpStatusCode.Forbidden, (await script.PutAsync("/api/v1/settings", Json(new() { ["revision"] = revision, ["values"] = new JsonObject { ["BACKUP_SCHEDULE_KEEP_DAILY"] = "1" } }))).StatusCode);
+            Check.Equal(HttpStatusCode.OK, (await script.PutAsync("/api/v1/settings", Json(new() { ["revision"] = revision, ["values"] = new JsonObject { ["BACKUP_SCHEDULE_KEEP_DAILY"] = "7" } }))).StatusCode);
+            revision = (await admin.GetFromJsonAsync<JsonObject>("/api/v1/settings"))!["revision"]!.GetValue<string>();
+            Check.Equal(HttpStatusCode.OK, (await admin.PutAsync("/api/v1/settings", Json(new() { ["revision"] = revision, ["values"] = new JsonObject { ["BACKUP_SCHEDULE_KEEP_DAILY"] = "5" } }))).StatusCode);
+        }
         // A custom user header needs its groups header (another proxy may pass Remote-Groups through).
         revision = (await owner.GetFromJsonAsync<JsonObject>("/api/v1/settings"))!["revision"]!.GetValue<string>();
         Check.Equal(HttpStatusCode.BadRequest, (await owner.PutAsync("/api/v1/settings", Json(new() { ["revision"] = revision, ["values"] = new JsonObject { ["AUTHELIA_USER_HEADER"] = "X-Forwarded-User" } }))).StatusCode);

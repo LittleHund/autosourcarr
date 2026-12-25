@@ -122,7 +122,7 @@ public static class BackupTests
           VALUES(1,'src-a','Source A',101,9001,'2026-01-01','manual');
         """;
 
-    private static readonly string[] Compared =
+    internal static readonly string[] Compared =
     [
         "entries", "source_matches", "manual_match_groups", "manual_match_bindings", "manual_separate_records", "duplicate_reviews",
         "preferred_title_overrides", "matching_presets", "serving_profiles", "source_config",
@@ -141,7 +141,7 @@ public static class BackupTests
         command.ExecuteNonQuery();
     }
 
-    private static void Execute(string path, string sql)
+    internal static void Execute(string path, string sql)
     {
         using var connection = new SqliteConnection("Data Source=" + path + ";Pooling=False");
         connection.Open();
@@ -150,7 +150,7 @@ public static class BackupTests
         command.ExecuteNonQuery();
     }
 
-    private static string Dump(string path, string table)
+    internal static string Dump(string path, string table)
     {
         using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
         connection.Open();
@@ -167,7 +167,7 @@ public static class BackupTests
     }
 
     /// <summary>A populated instance: the 0.4.4 fixture migrated, manual decisions, a profile and chapter provenance.</summary>
-    private static SqliteDatabase Populated(string data)
+    internal static SqliteDatabase Populated(string data)
     {
         Directory.CreateDirectory(data);
         Load(Path.Combine(data, "catalog.sqlite"), "catalog-0.4.4.sql");
@@ -179,7 +179,7 @@ public static class BackupTests
         return database;
     }
 
-    private static SqliteDatabase Clean(string data)
+    internal static SqliteDatabase Clean(string data)
     {
         Directory.CreateDirectory(data);
         var database = new SqliteDatabase(new AutoSourcarrSettings { DataDir = data });
@@ -187,7 +187,7 @@ public static class BackupTests
         return database;
     }
 
-    private static void WriteConfig(string root, string languages, string secret, bool connection)
+    internal static void WriteConfig(string root, string languages, string secret, bool connection)
     {
         Directory.CreateDirectory(root);
         var secrets = SettingsSecrets.Open(root, create: true);
@@ -239,8 +239,8 @@ public static class BackupTests
             Check.True(names.SequenceEqual(new[] { "catalogue/share-0001.json", "databases/catalog.sqlite", "databases/chapter-origins.sqlite", "manifest.json",
                 "profiles/profiles.json", "settings/config.json" }), "backup layout: " + string.Join(",", names));
             var manifest = JsonNode.Parse(zip.GetEntry("manifest.json")!.Open())!.AsObject();
-            Check.Equal(InstanceBackupStore.FormatVersion, manifest["format_version"]!.GetValue<int>());
-            Check.True(manifest["compatibility"]?["share_format"]?["version"] is not null && manifest["compatibility"]?["backup_format"]?["version"]?.GetValue<int>() == 3, "PIPE-4 ids in the manifest");
+            Check.Equal(InstanceBackupStore.PlainFormatVersion, manifest["format_version"]!.GetValue<int>());
+            Check.True(manifest["compatibility"]?["share_format"]?["version"] is not null && manifest["compatibility"]?["backup_format"]?["version"]?.GetValue<int>() == 4, "PIPE-4 ids in the manifest");
             Check.True(manifest["schema"]!["catalog"]!["migration"]!.GetValue<long>() == SchemaMigrator.LatestMigration(DatabaseFile.Catalog), "schema version in the manifest");
             var omitted = manifest["not_included"]!.AsArray().Select(node => node!.GetValue<string>()).ToArray();
             Check.True(omitted.Contains("settings.MAIN_SUWAYOMI_PASSWORD") && omitted.Contains("connections.c1.api_key"), "secret fields listed as not included");
@@ -320,7 +320,7 @@ public static class BackupTests
         Check.True(!BackupSettings.Merge(paths, here).Document.Settings.Values.ContainsKey("DATABASE_DIR"), "a backup's DATABASE_DIR is not added");
     }
 
-    private static byte[] Unzipped(byte[] raw)
+    internal static byte[] Unzipped(byte[] raw)
     {
         using var zip = new ZipArchive(new MemoryStream(raw));
         using var output = new MemoryStream();
@@ -384,7 +384,7 @@ public static class BackupTests
         {
             if (name != "manifest.json") return data;
             var manifest = JsonNode.Parse(data)!.AsObject();
-            manifest["format_version"] = 4; manifest["min_reader_version"] = 4; manifest["app_version"] = "9.9.9";
+            manifest["format_version"] = 5; manifest["min_reader_version"] = 5; manifest["app_version"] = "9.9.9";
             return Encoding.UTF8.GetBytes(manifest.ToJsonString());
         });
         var message = Check.Throws<BackupRefusedException>(() => store.Stage(newer, null, "upload")).Message;
@@ -757,7 +757,7 @@ public static class BackupTests
         });
     }
 
-    private static async Task<Phase11WiringTests.App> StartAsync(Sandbox temp, AutoSourcarrSettings settings)
+    internal static async Task<Phase11WiringTests.App> StartAsync(Sandbox temp, AutoSourcarrSettings settings)
     {
         var runtime = await ApplicationRuntime.CreateExternalForTestsAsync(settings, settings.SettingsConfigDir);
         var assets = Path.Combine(temp.Path, "assets", "static"); Directory.CreateDirectory(assets);
@@ -768,27 +768,27 @@ public static class BackupTests
         return new Phase11WiringTests.App(runtime, host, temp, settings);
     }
 
-    private static async Task StopAsync(Phase11WiringTests.App app)
+    internal static async Task StopAsync(Phase11WiringTests.App app)
     {
         app.Host.Dispose();
         await app.Runtime.DisposeAsync();
         SqliteConnection.ClearAllPools();
     }
 
-    private static AutoSourcarrSettings Settings(Sandbox temp) => new()
+    internal static AutoSourcarrSettings Settings(Sandbox temp) => new()
     {
         DataDir = Path.Combine(temp.Path, "data"), SettingsConfigDir = Path.Combine(temp.Path, "config"), SourceEngineMode = "external",
         SourceSuwayomiUrl = "http://127.0.0.1:1", AdminToken = Phase11WiringTests.AdminToken, LibraryDir = Path.Combine(temp.Path, "library"),
     };
 
-    private static async Task<JsonObject> Json(HttpResponseMessage response, HttpStatusCode expected)
+    internal static async Task<JsonObject> Json(HttpResponseMessage response, HttpStatusCode expected)
     {
         var text = await response.Content.ReadAsStringAsync();
         Check.True(response.StatusCode == expected, (int)response.StatusCode + " " + response.RequestMessage?.RequestUri + ": " + text);
         return JsonNode.Parse(text)!.AsObject();
     }
 
-    private static async Task<AutoSourcarr.Core.Jobs.TaskRecord> Finished(Phase11WiringTests.App app, string id)
+    internal static async Task<AutoSourcarr.Core.Jobs.TaskRecord> Finished(Phase11WiringTests.App app, string id)
     {
         for (var attempt = 0; attempt < 600; attempt++)
         {
@@ -888,7 +888,7 @@ public static class BackupTests
         ("GET", "/api/v1/maintenance/old-files"), ("POST", "/api/v1/maintenance/old-files"),
     ];
 
-    private static MultipartFormDataContent Upload(byte[] file, string? passphrase)
+    internal static MultipartFormDataContent Upload(byte[] file, string? passphrase)
     {
         var form = new MultipartFormDataContent();
         if (passphrase is not null) form.Add(new StringContent(passphrase), "passphrase");

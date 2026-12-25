@@ -44,7 +44,7 @@ assert(!/data-route="\/settings\/|data-instance-tool="(backups|sharing|research)
 
 // 3. Settings sub-pages are tabs inside Settings; the three tools open from there.
 const settings=html.slice(html.indexOf('<section class="tab settingsTab" id="settings">'),html.indexOf('id="settingsCustomizationPane"'));
-assert.deepEqual([...settings.matchAll(/data-settings-subtab="([^"]+)"/g)].map(m=>m[1]),['customization','configuration','services','browser','connections','security']);
+assert.deepEqual([...settings.matchAll(/data-settings-subtab="([^"]+)"/g)].map(m=>m[1]),['customization','configuration','services','browser','connections','notifications','security']);
 assert.deepEqual([...settings.matchAll(/class="settingsToolTab" data-instance-tool="([^"]+)"/g)].map(m=>m[1]),['backups','sharing','research']);
 
 // 4. Badges: the ids the loaders fill, warning tone where the owner is needed, and no badge text for zero.

@@ -22,7 +22,10 @@ for your own Komga/Suwayomi servers.
 - Keep galleries separate or combine them as chapters, with rules for each source.
 - Check source health and manage AI-assisted repairs with retained code and rollback.
 - Share catalogue entries and saved decisions between instances without a central server.
+- Export and import matching rules as a small versioned profile file, with a preview before anything changes.
 - Back up your instance and download redacted diagnostic logs from the Web UI.
+- Get told by Discord, webhook, email or push to your own phone when a task, update, restore or source needs you.
+- Install it on a phone or tablet as an app (home screen, full-screen, own icon); needs your https address, no app store.
 
 ## Install 0.5.0
 
@@ -64,6 +67,30 @@ Behind a reverse proxy ([Authelia](docs/reverse-proxy/authelia.md), [Nginx Proxy
 - optional `AUTH_FALLBACK_METHOD=forms`: requests that do not come from the proxy (the LAN address and port) get the
   login page and a local account instead of being refused; `AUTH_LOCAL_NETWORKS` limits which addresses get it.
   All four are explained in [Authelia](docs/reverse-proxy/authelia.md) and the [settings reference](docs/settings.md).
+- installing the app on a phone and push notifications (0.6.1) need no new proxy rule: the signed-in browser fetches
+  `/manifest.webmanifest`, `/app-icon/...` and `/service-worker.js` through your normal rule. They need the https
+  address in `AUTOSOURCARR_PUBLIC_URL` and, for push, outbound HTTPS from the container to the browser makers' push
+  services. `PUSH_ENABLED=false` switches push off.
+
+Two-factor sign-in (0.6.1, optional, per account): **Settings → Security → Two-factor sign-in**. Scan the code with an
+authenticator app, enter the first 6-digit code, and keep the 8 recovery codes that are shown once. From then on the
+login page asks for the password and then for a code (or a recovery code, each once). It belongs to the login page
+(`AUTH_METHOD=forms`, and the login page of `AUTH_FALLBACK_METHOD=forms`); with `basic` an account that has it on is
+refused, and with external sign-in the sign-in portal's own two-factor applies. Keys for scripts and reader devices are
+not affected. Lost phone and codes: the owner switches it off for another account under **Accounts**; for the owner's
+own account use one of the instance's backup recovery codes on the login page ("Owner recovery", see below), or start
+once with `AUTH_RESET_OWNER=true` (clears the owner's password and two-factor, keeps all data).
+The owner can also hand ownership to an admin on the same page (**Hand over ownership**): that admin confirms with
+their own password within 15 minutes, then they are the owner and the old owner is an admin. With external sign-in
+the owner is the account named in `AUTH_OWNER_EXTERNAL_USER` instead.
+
+Backup recovery codes (0.6.1, optional, owner only): **Settings → Backup & restore → Recovery codes**. The owner
+generates 8 codes; from then on every backup also carries the accounts, keys and secret settings in encrypted form, and
+any one code opens them at a restore, so a move to a new machine keeps them (install, create the first owner, restore
+the backup, enter a code). Without codes, and without entering one, a backup and a restore leave the secrets out as
+before. The owner can view and download the codes again, regenerate them (the backups kept by AutoSourcarr follow;
+copies downloaded earlier still need the old codes) or lock them. One code also sets a new owner password on the
+login page (**Owner recovery**) and switches the owner's two-factor sign-in off. Keep the codes outside the server.
 
 ### Previous version (rollback): 0.4.5
 
@@ -86,6 +113,8 @@ see the [0.4.x installation guide](docs/INSTALLATION.md). Rollback: 0.5.0 runs o
 | 0.5.0 settings reference | [Settings](docs/settings.md) |
 | Install 0.4.5 (rollback) | [Installation (0.4.x)](docs/INSTALLATION.md) |
 | Matching, galleries, health, repairs and sharing | [User guide](docs/USER_GUIDE.md) |
+| Notifications (Discord, webhook, email; webhook body) | [User guide: Notifications](docs/USER_GUIDE.md#notifications) |
+| Install as an app on a phone or tablet, push notifications | [User guide: Install as an app, and push](docs/USER_GUIDE.md#install-as-an-app-and-push-061-new) |
 | Persistent settings and storage | [Configuration](config/README.md) |
 | Repair isolation requirements | [Host permissions](security/repair-host-setup.md) |
 | TrueNAS deployment details | [TrueNAS](TRUENAS.md#recommended-dataset-layout) |

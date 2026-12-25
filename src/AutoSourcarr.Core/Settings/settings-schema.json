@@ -692,9 +692,59 @@
       "description": "Minutes between two update checks (1 to 10080). A check is two small requests.",
       "compose": "allowed"
     },
+    "NOTIFICATIONS_ENABLED": {
+      "group": "Runtime",
+      "description": "Send notifications for the events each admin chose on the Notifications tab of Settings, through the Discord, webhook and email connections under Connections. Off stops every message; nothing is queued while it is off.",
+      "compose": "allowed"
+    },
+    "NOTIFICATION_GROUP_SECONDS": {
+      "group": "Runtime",
+      "description": "Equal events inside this many seconds become one notification with a count (10 to 86400; the default is 300, five minutes). A non-urgent notification is sent when this time has passed; an urgent one is sent at once.",
+      "compose": "allowed"
+    },
+    "NOTIFICATION_QUIET_HOURS": {
+      "group": "Runtime",
+      "description": "Quiet hours for users who set none of their own, as two times in the server's time zone, for example 22:00-07:00. Non-urgent notifications wait and are sent together when the quiet hours end; urgent ones (many failed sign-ins, a failed update, a failed restore) are sent at once. Empty means no quiet hours.",
+      "compose": "allowed"
+    },
+    "PUSH_ENABLED": {
+      "group": "Runtime",
+      "description": "Push notifications to your own phone, tablet or browser (new in 0.6.1), switched on per device under Settings, Notifications, \"This device\". They need the https address of AutoSourcarr and outbound HTTPS from the server to the browser makers' push services (Google, Mozilla, Apple, Microsoft). Off sends no push message, lists no devices and removes the small service worker from browsers at their next visit; installing the app to a home screen keeps working.",
+      "compose": "allowed"
+    },
     "UPDATE_IMAGE_TAG": {
       "group": "Runtime",
       "description": "How your Compose file names the image, so the update notice says what to do: latest (restart to update), pinned (a fixed version such as 0.5.4: change the tag) or auto (shows both).",
+      "compose": "allowed"
+    },
+    "BACKUP_SCHEDULE_ENABLED": {
+      "group": "Backup & restore",
+      "description": "Take one backup every day at the set time and remove older scheduled backups by the rules below. Scheduled backups are not password protected (a passphrase is never saved). Like every backup they leave accounts, keys and secret settings out, unless the owner made recovery codes (Settings, Backup & restore): then they carry them encrypted. Manual backups, backups before an update and backups before a restore are never removed by the schedule. Also in Settings, Backup & restore. The schedule settings apply without a restart.",
+      "compose": "allowed"
+    },
+    "BACKUP_SCHEDULE_TIME": {
+      "group": "Backup & restore",
+      "description": "Time of day of the scheduled backup, 24-hour HH:MM (for example 03:00), in the server's time zone (TZ). A backup missed because AutoSourcarr was off is taken once shortly after the start.",
+      "compose": "allowed"
+    },
+    "BACKUP_SCHEDULE_KEEP_DAILY": {
+      "group": "Backup & restore",
+      "description": "How many of the newest scheduled backups are kept (1 to 365).",
+      "compose": "allowed"
+    },
+    "BACKUP_SCHEDULE_KEEP_WEEKLY": {
+      "group": "Backup & restore",
+      "description": "How many weekly backups are kept in addition (0 to 104; 0 keeps none). The weekly backup is the scheduled backup taken on BACKUP_SCHEDULE_WEEKDAY.",
+      "compose": "allowed"
+    },
+    "BACKUP_SCHEDULE_WEEKDAY": {
+      "group": "Backup & restore",
+      "description": "The weekday whose scheduled backup counts as the weekly backup. After a change, weekly backups of the old weekday are removed at the next scheduled backup.",
+      "compose": "allowed"
+    },
+    "BACKUP_SCHEDULE_KEEP_MONTHLY": {
+      "group": "Backup & restore",
+      "description": "How many monthly backups are kept in addition (0 to 120; 0 keeps none). The monthly backup is the first scheduled backup of a calendar month.",
       "compose": "allowed"
     },
     "APP_ICON": {
@@ -755,7 +805,7 @@
     },
     "AUTH_METHOD": {
       "group": "Security",
-      "description": "How people sign in: forms (login page, the default), basic (the browser's sign-in pop-up) or external (a sign-in proxy such as Authelia sends the user name and groups in headers). API keys and the admin token work with every method.",
+      "description": "How people sign in: forms (login page, the default), basic (the browser's sign-in pop-up) or external (a sign-in proxy such as Authelia sends the user name and groups in headers). API keys and the admin token work with every method. Two-factor sign-in (Settings > Security, 0.6.1) belongs to the login page: basic cannot ask for a code and refuses an account that has it on, and external keeps the two-factor of the sign-in proxy.",
       "compose": "allowed"
     },
     "AUTH_ADMIN_GROUPS": {
@@ -775,7 +825,7 @@
     },
     "AUTH_RESET_OWNER": {
       "group": "Security",
-      "description": "Last-resort owner reset: set to true in Compose and restart once when the owner has lost the password and every recovery code. That start clears the owner's password (data is kept) and writes a one-time setup code to the server log; the login page asks for it and a new password. It applies once per use of the variable; remove it afterwards.",
+      "description": "Last-resort owner reset: set to true in Compose and restart once when the owner has lost the password, or the phone for two-factor sign-in together with its recovery codes (with a backup recovery code of this instance, use Owner recovery on the login page instead). That start clears the owner's password, two-factor sign-in and recovery codes (the account and all data are kept) and writes a one-time setup code to the server log; the login page asks for it and a new password. It applies once per use of the variable; remove it afterwards.",
       "compose": "only"
     },
     "AUTH_TRUSTED_PROXIES": {

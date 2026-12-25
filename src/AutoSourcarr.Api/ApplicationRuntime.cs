@@ -251,7 +251,9 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         + "manage accounts, sign-in settings or the admin token. Set AUTH_OWNER_EXTERNAL_USER to your sign-in name at the provider and restart.";
 
     /// <summary>The external sign-in problem (no or unusable AUTH_TRUSTED_PROXIES, or 0.6.0: no bound owner), or null.</summary>
-    internal string? SignInProblem => Settings.AuthMethod != "external" ? null
+    // 0.6.1 (audit a8): also basic sign-in while the owner has two-factor sign-in (basic cannot ask for the code).
+    internal string? SignInProblem => Settings.AuthMethod != "external"
+        ? (_access is { } basic ? AutoSourcarr.Api.Endpoints.AccountsV1Endpoints.BasicOwnerTwoFactorProblem(basic.Accounts, Settings) : null)
         : AutoSourcarr.Core.Settings.TrustedProxies.Problems(Settings.AuthTrustedProxies, external: true).FirstOrDefault() ?? ExternalOwnerProblem
             // 0.6.0: a bad AUTH_LOCAL_NETWORKS entry (set in Compose or config.json; the settings page refuses it) matches nothing.
             ?? (Settings.AuthFallbackMethod == "forms" ? AutoSourcarr.Core.Settings.TrustedProxies.NetworkProblems(Settings.AuthLocalNetworks, "AUTH_LOCAL_NETWORKS").FirstOrDefault() : null);
@@ -292,6 +294,12 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
     /// <summary>Phase 13 audit: a persistent admin notice while external sign-in cannot trust any proxy.</summary>
     private void RecordSignInNotice()
     {
+        // 0.6.1 (audit a8): basic sign-in with two-factor on for the owner: said at start, in the server log and as a notice.
+        if (Settings.AuthMethod == "basic" && SignInProblem is { } basic)
+        {
+            Errors.Record("Sign-in", basic, key: "auth-basic-owner-two-factor", pinned: true, statusCode: 503, errorType: "AuthBasicOwnerTwoFactor");
+            Console.WriteLine("AutoSourcarr: " + basic);
+        }
         if (Settings.AuthMethod != "external") return;
         if (AutoSourcarr.Core.Settings.TrustedProxies.Problems(Settings.AuthTrustedProxies, external: true).FirstOrDefault() is { } problem)
             Errors.Record("Sign-in", problem, key: "auth-trusted-proxies", pinned: true, statusCode: 503, errorType: "AuthTrustedProxiesMissing");
@@ -363,7 +371,8 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                     Upgrade(step + " failed at start (" + message + "); starting in safe mode.");
                     return new(AutoSourcarr.Core.Backup.UpgradeGuard.StartFailed, null, Version, null, message);
                 }
-                try { owner._restoreResult = owner._backups.ApplyAtStart(Upgrade, recoveredSwap); }
+                // 0.6.1 (audit s40): with AUTH_RESET_OWNER set, a restore whose secrets were opened before is not applied.
+                try { owner._restoreResult = owner._backups.ApplyAtStart(Upgrade, recoveredSwap, startup.Settings.AuthResetOwner); }
                 catch (Exception error) when (error is not OutOfMemoryException) { owner._upgrade = StartFailed("The restore step", error); }
                 // 0.6.0: the settings of this process were loaded before the restore replaced config.json. The image restarts
                 // (exit 75, like the setup restart) so everything runs on the restored settings, not only the Settings page.
@@ -384,6 +393,8 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                 };
                 return 0;
             }, cancellationToken).ConfigureAwait(false);
+            // 0.6.1 (SET-11): notifications are built before the safe-mode branch, so a failed update is told there too.
+            owner.OpenNotifications(startup);
             if (owner._upgrade?.SafeMode == true)
             {
                 owner.OpenSafeMode(startup);
@@ -476,6 +487,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             // 0.6.0 (audit 06 #6): repair reports say what the source host runs under (reporting only).
             domainRepair.SourceSandbox = () => owner._hostProcess?.SandboxState;
             domainRepair.ReportWritten = package => owner.Events.PulseKeys("repairs", LiveWindow, "packages", [JsonValue.Create(package)!], "report");
+            owner._repairReport = domainRepair.LastReport; // 0.6.1: "a repair proposal is waiting" (ApplicationRuntime.Notifications.cs)
             // Hard rule 6: one store of the user's Fixed verdicts, shown in Tasks → Repairs and Sources → Health (audit A10).
             var repairConfirmations = new AutoSourcarr.Core.Repair.RepairConfirmations(maintenanceRoot);
             var maintenance = new AutoSourcarr.Core.Sources.Inventory.SourceMaintenanceState(maintenanceRoot, startup.ConfigurationRoot);
@@ -736,7 +748,9 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         _configured = true;
         _static = new(Path.GetFullPath(staticRoot));
         _appRoot = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(_static.Root));
+        if (_apiV1 is { } v1) { v1.Notifications = NotificationServices(); v1.Push = PushServices(); } // 0.6.1 (SET-11)
         app.Use(next => context => OwnRequestAsync(context, next));
+        app.Use(next => context => NotificationSeenAsync(context, next)); // 0.6.1 (audit p11b): who still has admin reach, for notifications
         // Phase 12: in safe mode, and while a restore is armed for the next start, changes are refused.
         app.Use(next => context => WriteGateAsync(context, next));
         app.UseAutoSourcarrHttp(Version, () => Settings, RecordUnexpected, Admission, Lanes, Tasks, Privacy,
@@ -761,6 +775,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             endpoints.MapGet("/setup", (HttpContext context) => Page(context, "setup.html"));
             endpoints.MapMethods("/favicon.ico", ["GET", "HEAD"], (HttpContext context) => AutoSourcarr.Api.Http.AppIcons.Result(context, _static.Root, IconSet(), "favicon.ico"));
             endpoints.MapMethods("/app-icon/{file}", ["GET", "HEAD"], (HttpContext context, string file) => AutoSourcarr.Api.Http.AppIcons.Result(context, _static.Root, IconSet(), file));
+            MapInstallRoutes(endpoints, IconSet); // 0.6.1 (UI-15): the web manifest and the service worker
             if (_upgrade?.SafeMode == true)
             {
                 // Minimal safe mode: sign-in, status/health, diagnostics, settings reads and System → Backups only.
@@ -1025,7 +1040,9 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         if (!settings.AuthResetOwner) accounts.ClearResetMarker();
         else if (!accounts.ResetApplied && accounts.ResetOwnerLogin() is { } code)
         {
-            log.Record("owner-reset", "server", "", "AUTH_RESET_OWNER: the owner's password was cleared.");
+            log.Record("owner-reset", "server", "", "AUTH_RESET_OWNER: the owner's password, two-factor sign-in and recovery codes were cleared.");
+            // 0.6.1 (audit s40): secrets somebody opened for a restore before the reset do not wait for the new owner sign-in.
+            owner.CancelOwnerRestores("the owner sign-in was reset on the server (AUTH_RESET_OWNER)");
             Console.WriteLine("AutoSourcarr: owner sign-in reset by AUTH_RESET_OWNER. Open the login page and enter setup code " + code
                 + " with a new password, then remove AUTH_RESET_OWNER.");
         }
@@ -1057,9 +1074,15 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                 }
             }
         }
+        // 0.6.1 (audit s40): an owner handover, an owner recovery and the owner reset cancel a restore whose secrets were
+        // opened (it could put the previous accounts back at the next start); and what the admins must hear at once
+        // (wrong two-factor codes with a right password) goes where the failed sign-in burst goes: an urgent notification.
+        accounts.OwnerChanged = owner.CancelOwnerRestores;
+        accounts.Alert = message => owner.Errors.Record("Security", message, "failed-login-burst", severity: "warning");
         return new AutoSourcarr.Api.Security.AccessControlServices
         {
             Accounts = accounts, Log = log, Settings = () => owner.Settings,
+            RecoveryCodes = owner._backups?.Codes, // 0.6.1 (SET-12): owner recovery by code, new codes after an owner transfer
             RegisterSecret = secret => owner.Privacy.Register(new Dictionary<string, string?> { ["automatic_admin_token"] = secret }),
             Burst = message => owner.Errors.Record("Security", message, "failed-login-burst", severity: "warning")
         };
@@ -1229,6 +1252,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         if (_sourceWatch is not null) await Attempt("Source status watch", () => _sourceWatch).ConfigureAwait(false);
         if (_sourceStateWatch is not null) await Attempt("Source state events", () => _sourceStateWatch).ConfigureAwait(false);
         // Last task changes (stopped jobs, finished lifetimes) are flushed before the I/O lane and the database close.
+        await Attempt("Notifications", CloseNotificationsAsync).ConfigureAwait(false);
         if (_journal is not null) await Attempt("Task history", () => _journal.DisposeAsync().AsTask()).ConfigureAwait(false);
         await Attempt("General physical I/O", () => Io.DisposeAsync().AsTask()).ConfigureAwait(false);
         if (_database is not null)

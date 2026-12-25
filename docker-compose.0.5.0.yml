@@ -109,6 +109,20 @@ services:
       # AUTH_LOCAL_NETWORKS: 192.168.1.0/24  # optional: only these addresses get the login page (default: every address)
       # Update notice (0.5.4): say how the image is named above, so the notice shows only your update step.
       # UPDATE_IMAGE_TAG: pinned               # pinned = a version such as :0.5.4 (change the tag); latest = :latest (restart)
+      # Scheduled backups (0.6.1; also in Settings, Backup & restore). One backup a day into /data/instance-backups; only
+      # scheduled backups are pruned, manual ones and those before an update or a restore are kept.
+      # BACKUP_SCHEDULE_ENABLED: "true"        # default false
+      # BACKUP_SCHEDULE_TIME: "03:00"          # 24-hour HH:MM in the TZ above
+      # BACKUP_SCHEDULE_KEEP_DAILY: "7"        # the newest 7
+      # BACKUP_SCHEDULE_KEEP_WEEKLY: "4"       # plus the newest 4 taken on BACKUP_SCHEDULE_WEEKDAY (0 = none)
+      # BACKUP_SCHEDULE_WEEKDAY: sunday
+      # BACKUP_SCHEDULE_KEEP_MONTHLY: "0"      # plus the first backup of each of the newest N months (0 = none)
+      # Notifications (0.6.1): channels are added under Settings → Connections, choices under Settings → Notifications.
+      # NOTIFICATIONS_ENABLED: "false"         # default true; false sends nothing
+      # NOTIFICATION_GROUP_SECONDS: 300        # equal events within this time become one message with a count
+      # NOTIFICATION_QUIET_HOURS: 22:00-07:00  # default empty = none; only urgent messages are sent in these hours
+      # PUSH_ENABLED: "false"                  # default true; push to your own devices (needs the https address above
+      #                                        # and outbound HTTPS to the browser makers' push services)
     # NEW datasets filled from the migration tool's output (docs/upgrade-from-0.4.md); the 0.4.x datasets
     # (autosourcarr-data, config) stay untouched as the rollback. Never mount the 0.4.x datasets here.
     volumes:

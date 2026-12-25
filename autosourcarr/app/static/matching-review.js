@@ -159,6 +159,59 @@
     el('matchingPresetForm').querySelectorAll('input, textarea').forEach(node=>node.addEventListener('input',()=>{presetDirty=true;el('matchingPresetStatus').textContent='Unsaved preset draft.';}));
     el('matchingPresetClone').addEventListener('click',()=>savePreset({clone:true}));el('matchingPresetDelete').addEventListener('click',()=>savePreset({remove:true}));el('matchingPresetReload').addEventListener('click',reloadPresets);
   }
+  // 0.6.1 (MAT-7): matching profile files. The server validates and previews; nothing is applied before the admin confirms the preview.
+  if(el('matchingProfileFilePanel')){
+    const maximumBytes=256*1024,actionLabels={add:'New here',change:'Changes',same:'Already the same',delete:'Will be deleted',remove:'Goes back to inherited'};
+    let chosen=null,preview=null,beforeFile=null,profileBusy=false,profileGeneration=0;
+    const importStatus=text=>{el('matchingProfileImportStatus').textContent=text;};
+    const saveJson=(value,name)=>downloadBlob(new Blob([JSON.stringify(value,null,2)+'\n'],{type:'application/json'}),name);
+    const upload=(path,file)=>api(path,{method:'POST',body:file,headers:{'Content-Type':'application/json'},noMutationRefresh:true});
+    const list=(title,rows,kind='')=>rows.length?`<div class="${kind}"><strong>${escape(title)}</strong><ul>${rows.map(row=>`<li>${escape(row)}</li>`).join('')}</ul></div>`:'';
+    const item=row=>`<h4>${escape(row.label)}${row.direction_label?' · '+escape(row.direction_label):''} <span class="muted">· ${escape(actionLabels[row.action]||row.action)}</span></h4>${row.note?`<p class="muted">${escape(row.note)}</p>`:''}<table class="matchingProfileTable"><thead><tr><th scope="col">Value</th><th scope="col">Now</th><th scope="col">In the file</th></tr></thead><tbody>${row.values.map(value=>`<tr${value.changed?' class="changed"':''}><td>${escape(value.value)}</td><td>${value.current==null?'<span class="muted">Not here yet</span>':escape(value.current)}</td><td>${value.file==null?'<span class="muted">Deleted</span>':escape(value.file)}</td></tr>`).join('')}</tbody></table>`;
+    function renderPreview(data){
+      const counts=data.counts,parts=[[counts.profiles_added,'new preset(s)'],[counts.profiles_changed,'changed preset(s)'],[counts.profiles_deleted,'deleted preset(s)'],[counts.rules_added,'new rule(s)'],[counts.rules_changed,'changed rule(s)'],[counts.rules_removed,'rule(s) back to inherited'],[counts.unchanged,'already the same'],[counts.skipped,'skipped']].filter(([count])=>count).map(([count,text])=>count+' '+text);
+      el('matchingProfilePreview').innerHTML=`<h3>${escape(data.name)}</h3>${data.description?`<p>${escape(data.description)}</p>`:''}<p class="muted">Written by AutoSourcarr ${escape(data.app_version)} on ${escape(new Date(data.exported_at).toLocaleString())} · profile format ${Number(data.profile_format)} · sha256 ${escape(String(data.file_sha256).slice(0,12))}…</p>`
+        +list('Notes',data.notes||[])
+        +(data.refused?list('This file is refused. Nothing in it can be imported:',data.refusals,'notice'):`<p class="notice">${escape(parts.join(' · ')||'Nothing to import.')}</p>`)
+        +list('Skipped, because this instance does not have them:',(data.skipped||[]).map(row=>`${row.label} (${row.direction_label}): ${row.reason}`))
+        +[...(data.profiles||[]),...(data.rules||[])].map(item).join('')
+        +`<p class="muted">${escape(data.statement)}</p>`;
+    }
+    function resetImport(){preview=null;el('matchingProfilePreview').replaceChildren();el('matchingProfileApply').hidden=true;}
+    el('matchingProfileExportForm').addEventListener('submit',async event=>{
+      event.preventDefault();if(profileBusy)return;profileBusy=true;el('matchingProfileExport').disabled=true;el('matchingProfileExportStatus').textContent='Preparing the file…';
+      try{
+        const data=await api('/api/v1/matching-profile-file/export',{method:'POST',body:JSON.stringify({name:el('matchingProfileExportName').value,description:el('matchingProfileExportDescription').value}),noMutationRefresh:true});
+        saveJson(data.file,data.file_name);
+        el('matchingProfileExportStatus').textContent=`Downloaded ${data.file_name}: ${data.profiles} saved preset(s) and ${data.rules} rule(s).`+((data.not_exported||[]).length?' Not in the file: '+data.not_exported.map(row=>`${row.label} (${row.reason})`).join('; '):'');
+      }catch(error){el('matchingProfileExportStatus').textContent=error.message;}
+      finally{profileBusy=false;el('matchingProfileExport').disabled=false;}
+    });
+    el('matchingProfileFile').addEventListener('change',async()=>{
+      const own=++profileGeneration;chosen=el('matchingProfileFile').files?.[0]||null;resetImport();
+      if(!chosen){importStatus('');return;}
+      if(chosen.size>maximumBytes){chosen=null;importStatus('This file is larger than 256 KiB. A matching profile file is small; choose the file AutoSourcarr exported.');return;}
+      importStatus('Checking the file…');
+      try{
+        const data=await upload('/api/v1/matching-profile-file/preview',chosen);if(own!==profileGeneration)return;
+        preview=data;renderPreview(data);el('matchingProfileApply').hidden=!data.can_apply;
+        importStatus(data.refused?'The file is refused. Nothing was changed.':data.can_apply?'Check the changes below, then confirm. Nothing has been changed yet.':'This file would change nothing here.');
+      }catch(error){if(own===profileGeneration)importStatus(error.message+' Nothing was changed.');}
+    });
+    el('matchingProfileApply').addEventListener('click',async()=>{
+      if(profileBusy||!chosen||!preview?.can_apply)return;
+      const own=profileGeneration;profileBusy=true;el('matchingProfileApply').disabled=true;el('matchingProfileFile').disabled=true;importStatus('Importing…');
+      try{
+        const result=await upload(`/api/v1/matching-profile-file/apply?preview_token=${encodeURIComponent(preview.preview_token)}&file_name=${encodeURIComponent(chosen.name||'')}`,chosen);
+        if(own!==profileGeneration)return;
+        beforeFile={file:result.before_file,name:result.before_file_name};resetImport();el('matchingProfileBefore').hidden=false;el('matchingProfileFile').value='';chosen=null;
+        importStatus(`Imported “${result.name}”. ${result.statement} To undo, download “Profile before import” and import that file.`);
+        config=null;loadRules(focusTarget);
+      }catch(error){if(own===profileGeneration){importStatus(error.message);if(/Preview the file again/.test(error.message))resetImport();}}
+      finally{profileBusy=false;el('matchingProfileApply').disabled=false;el('matchingProfileFile').disabled=false;}
+    });
+    el('matchingProfileBefore').addEventListener('click',()=>{if(beforeFile)saveJson(beforeFile.file,beforeFile.name);});
+  }
   window.openMatchingPolicy=(scope,subject)=>{
     focusTarget=scope+':'+subject;el('matchingPoliciesPanel').open=true;
     loadRules(focusTarget);el('matchingPoliciesPanel').scrollIntoView({block:'start'});el('matchingPolicyTarget').focus();

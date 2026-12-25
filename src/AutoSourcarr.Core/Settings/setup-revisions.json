@@ -23,7 +23,8 @@
         "With external sign-in, “How you reach the app” can make an optional proxy secret and shows the line to paste into your reverse proxy before you save it.",
         "The same step can switch on a login page at the direct address, for signing in at home without the sign-in portal, limited to your own networks if you wish.",
         "The “Reader app” step connects Mihon by scanning a code or tapping a link. Mihon shows the server and saves only after you confirm.",
-        "The “App icon” step uses the same picker as Settings → Customization, where you can change the icon later."
+        "The “App icon” step uses the same picker as Settings → Customization, where you can change the icon later.",
+        "The step “How you reach the app” also says whether the app can be installed on a phone and send push notifications: both need the https address."
       ]
     }
   ]

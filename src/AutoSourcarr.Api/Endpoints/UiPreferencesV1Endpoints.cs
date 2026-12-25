@@ -1,10 +1,8 @@
 using System.Text.Json.Nodes;
 using AutoSourcarr.Api.Http;
 using AutoSourcarr.Api.Security;
-using AutoSourcarr.Core.Accounts;
 using AutoSourcarr.Core.Concurrency;
 using AutoSourcarr.Core.Persistence;
-using AutoSourcarr.Core.Unicode;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -22,13 +20,13 @@ public sealed class UiPreferencesV1Services
 /// Phase 11 (port-map UiPreferencesEndpoints): the per-user UI preferences of 0.4.x <c>/api/admin/ui-preferences</c>
 /// under /api/v1. 0.4.x keyed them by the proxy identity (Remote-User, else "local:default"); 0.5.0 keys them by the
 /// signed-in account, so every account (guests too) keeps its own layout. Guests may read and change only their own
-/// preferences; reader devices and scripts have no UI and are refused. Proxy headers never grant access here: they only
-/// name the profile when no account is signed in (admin token, admin key), exactly as in 0.4.x.
+/// preferences; reader devices and scripts have no UI and are refused. Proxy headers never grant access here.
+/// 0.6.1 (audit p11d): whose profile a request works in is <see cref="RequestProfile.Of"/> alone (the table is there);
+/// the old /api/admin path runs the same two methods, so it cannot decide differently.
 /// </summary>
 internal static class UiPreferencesV1Endpoints
 {
-    /// <summary>The 0.4.x profile everyone shared without a proxy identity; the owner starts from it once.</summary>
-    internal const string LegacyLocalKey = "local:default";
+    internal const string NoProfile = "Reader and script keys have no UI preferences.";
 
     internal static void Map(RouteGroupBuilder group, ApiV1Services api, ApiJsonContext json, UiPreferencesV1Services? services)
     {
@@ -39,14 +37,8 @@ internal static class UiPreferencesV1Endpoints
             {
                 context.Response.Headers.CacheControl = "no-store";
                 if (services is null) return Unavailable();
-                if (Resolve(context, api.Settings()) is not { } profile) return Problem(403, "Reader and script keys have no UI preferences.");
-                var values = await services.Io.RunAsync(() =>
-                {
-                    var own = services.Preferences.UserPreferences(profile.Key);
-                    // The owner inherits the single 0.4.x profile until they save their own.
-                    return own.Count == 0 && profile.InheritsLegacy ? services.Preferences.UserPreferences(LegacyLocalKey) : own;
-                }, context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(profile.Response(values), json.JsonObject);
+                try { return Results.Json(await ReadAsync(context, api.Settings(), services.Preferences, services.Io).ConfigureAwait(false), json.JsonObject); }
+                catch (ApiProblem error) { return Problem(error.StatusCode, error.Message); }
             }))
             .WithName("getUiPreferences")
             .WithSummary("Your UI preferences (layout, sorting, columns, theme) and whose profile they are: the signed-in account, else the proxy identity.")
@@ -57,28 +49,8 @@ internal static class UiPreferencesV1Endpoints
         group.MapPut("/ui-preferences", (Func<HttpContext, Task<IResult>>)(async context =>
             {
                 if (services is null) return Unavailable();
-                if (Resolve(context, api.Settings()) is not { } profile) return Problem(403, "Reader and script keys have no UI preferences.");
-                JsonObject body;
-                try { body = await ApiJson.ReadObjectAsync(context.Request, 512 * 1024).ConfigureAwait(false); }
+                try { return Results.Json(await SaveAsync(context, api.Settings(), services.Preferences, services.Io).ConfigureAwait(false), json.JsonObject); }
                 catch (ApiProblem error) { return Problem(error.StatusCode, error.Message); }
-                if (body.ContainsKey("values") && body["values"] is not JsonObject) return Problem(422, "values must be an object");
-                var incoming = body["values"] as JsonObject ?? new JsonObject();
-                JsonObject values;
-                try
-                {
-                    values = await services.Io.RunAsync(() =>
-                    {
-                        // First save of an inheriting owner: keep the 0.4.x values that this save does not change.
-                        if (profile.InheritsLegacy && services.Preferences.UserPreferences(profile.Key).Count == 0)
-                        {
-                            var legacy = services.Preferences.UserPreferences(LegacyLocalKey);
-                            if (legacy.Count > 0) services.Preferences.SetUserPreferences(profile.Key, legacy, merge: false);
-                        }
-                        return services.Preferences.SetUserPreferences(profile.Key, incoming);
-                    }, context.RequestAborted).ConfigureAwait(false);
-                }
-                catch (ArgumentException error) { return Problem(400, error.Message); }
-                return Results.Json(profile.Response(values), json.JsonObject);
             }))
             .WithName("saveUiPreferences")
             .WithSummary("Merge changed UI preferences into your profile (body: values {name: value}); at most 64 KiB per profile.")
@@ -89,32 +61,41 @@ internal static class UiPreferencesV1Endpoints
             .Produces<ProblemResponse>(StatusCodes.Status503ServiceUnavailable);
     }
 
-    /// <summary>The preference profile of this request; null for callers without a UI (reader devices, scripts).</summary>
-    internal static Profile? Resolve(HttpContext context, Core.Settings.AutoSourcarrSettings settings)
+    /// <summary>GET for both paths. Throws <see cref="ApiProblem"/> 403 for a caller without a profile.</summary>
+    internal static async Task<JsonObject> ReadAsync(HttpContext context, Core.Settings.AutoSourcarrSettings settings, SettingsRepository preferences, BoundedWorkScheduler io)
     {
-        var caller = AccessControlMiddleware.CallerOf(context);
-        if (caller.Role is Role.Reader or Role.Script) return null;
-        var identity = UiIdentity.Resolve(context.Request, settings);
-        return caller switch
+        var profile = RequestProfile.For(context, settings) ?? throw new ApiProblem(403, NoProfile);
+        var values = await io.RunAsync(() =>
         {
-            // External sign-in: the same key 0.4.x used for this Remote-User, so their saved layout carries over.
-            { Via: "external", Role: not Role.None } => new Profile("authelia:" + UnicodeCaseFold.Fold(caller.Name), caller.Name, true, false, identity),
-            // A signed-in account (forms or Basic): its own profile; the owner starts from the shared 0.4.x one.
-            { KeyId: { Length: > 0 } id, Via: "session" or "basic" } =>
-                new Profile("account:" + id, caller.Name, false, caller.Role == Role.Owner, identity),
-            // Admin token or admin key (no account): the 0.4.x rule, proxy identity else the shared local profile.
-            _ => new Profile(identity.Key, identity.User, identity.Authelia, false, identity),
-        };
+            var own = preferences.UserPreferences(profile.Key);
+            // The owner inherits the single 0.4.x profile until they save their own.
+            return own.Count == 0 && profile.InheritsLegacy ? preferences.UserPreferences(RequestProfile.LocalKey) : own;
+        }, context.RequestAborted).ConfigureAwait(false);
+        return profile.Response(context, settings, values);
     }
 
-    internal sealed record Profile(string Key, string User, bool Authelia, bool InheritsLegacy, UiIdentity Identity)
+    /// <summary>PUT for both paths. Throws <see cref="ApiProblem"/>: 403 without a profile, 422 and 400 for the body.</summary>
+    internal static async Task<JsonObject> SaveAsync(HttpContext context, Core.Settings.AutoSourcarrSettings settings, SettingsRepository preferences, BoundedWorkScheduler io)
     {
-        public JsonObject Response(JsonObject values)
+        var profile = RequestProfile.For(context, settings) ?? throw new ApiProblem(403, NoProfile);
+        var body = await ApiJson.ReadObjectAsync(context.Request, 512 * 1024).ConfigureAwait(false);
+        if (body.ContainsKey("values") && body["values"] is not JsonObject) throw new ApiProblem(422, "values must be an object");
+        var incoming = body["values"] as JsonObject ?? new JsonObject();
+        JsonObject values;
+        try
         {
-            var response = Identity.PreferenceResponse(values);
-            response["user"] = User;
-            response["authelia"] = Authelia;
-            return response;
+            values = await io.RunAsync(() =>
+            {
+                // First save of an inheriting owner: keep the 0.4.x values that this save does not change.
+                if (profile.InheritsLegacy && preferences.UserPreferences(profile.Key).Count == 0)
+                {
+                    var legacy = preferences.UserPreferences(RequestProfile.LocalKey);
+                    if (legacy.Count > 0) preferences.SetUserPreferences(profile.Key, legacy, merge: false);
+                }
+                return preferences.SetUserPreferences(profile.Key, incoming);
+            }, context.RequestAborted).ConfigureAwait(false);
         }
+        catch (ArgumentException error) { throw new ApiProblem(400, error.Message); }
+        return profile.Response(context, settings, values);
     }
 }

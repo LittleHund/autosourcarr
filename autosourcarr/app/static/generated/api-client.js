@@ -250,6 +250,14 @@
        */
       addManualGroupMember(groupId, body, options) { return call('POST', `/api/v1/manual-groups/${encodeURIComponent(groupId)}/members`, body, options); },
       /**
+       * Add or refresh this browser as one of your push devices: {endpoint, keys: {p256dh, auth}} exactly as the browser's PushSubscription gives them. The endpoint must be an https address at a browser's push service (Chrome, Firefox, Edge, Safari), anything else answers 400; the device is named from the User-Agent (for example "Chrome on Android"). Answers the overview plus device, the id of this one.
+       * POST /api/v1/push/subscriptions
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      addPushSubscription(body, options) { return call('POST', '/api/v1/push/subscriptions', body, options); },
+      /**
        * Add a repository (body: url, revision).
        * POST /api/v1/source-repositories
        * @param {JsonObject} body
@@ -268,7 +276,7 @@
        */
       allowSourceRecordMatch(entryId, sourceId, sourceMangaId, options) { return call('DELETE', `/api/v1/entries/${encodeURIComponent(entryId)}/separate-source/${encodeURIComponent(sourceId)}/${encodeURIComponent(sourceMangaId)}`, undefined, options); },
       /**
-       * Arm a previewed restore for the next start (body {stage_id, preview_token, confirm: true}). It is applied before any database opens: a pre-restore backup, then both databases and the settings are swapped with a journal (this instance's secrets kept); a crash or failed check undoes it. Until the restart changes are refused; the integrated image restarts itself.
+       * Arm a previewed restore for the next start (body {stage_id, preview_token, confirm: true, restore_settings?}). 0.6.1: after the owner opened the backup's secrets, restore_settings lists the names from differs_from_current that are to be brought back; every other secret that differs from the current one stays as it is. Such a restore is armed only by the owner who opened the secrets, within 30 minutes, and is cancelled by an owner handover, an owner recovery or AUTH_RESET_OWNER. It is applied before any database opens: a pre-restore backup, then both databases and the settings are swapped with a journal (this instance's secrets kept, unless the owner opened the backup's secrets with a recovery code first); a crash or failed check undoes it. Until the restart changes are refused; the integrated image restarts itself.
        * POST /api/v1/backups/restore/apply
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -291,6 +299,14 @@
        * @returns {Promise<JsonObject>}
        */
       applyGalleryPolicy(sourceId, options) { return call('POST', `/api/v1/gallery-policies/${encodeURIComponent(sourceId)}/apply`, undefined, options); },
+      /**
+       * Import a previewed matching profile file in one transaction (the body is the same file; query preview_token from the preview, file_name for the log). 409 when the file or the matching rules changed since the preview. Only the rules used from now on change: existing matches, manual decisions, rejected matches and separate entries are untouched. Recorded in the decision log with the file name and sha256; the answer carries before_file, the profile before the import, which can be imported to undo it.
+       * POST /api/v1/matching-profile-file/apply
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      applyMatchingProfileFile(body, options) { return call('POST', '/api/v1/matching-profile-file/apply', body, options); },
       /**
        * Move the previewed old files to trash/<date> under the data folder and delete expired trash (body {confirm: true, preview_token}).
        * POST /api/v1/maintenance/old-files
@@ -333,6 +349,14 @@
        */
       attachOriginalSourceApk(pkgName, options) { return call('POST', `/api/v1/source-maintenance/original-apk/${encodeURIComponent(pkgName)}`, undefined, options); },
       /**
+       * 0.6.1: start switching two-factor sign-in on for your own account (send your password). Answers the new secret and its otpauth address for the authenticator app, once. Sign-in does not ask for a code until the set-up is confirmed with a code.
+       * POST /api/v1/auth/two-factor/setup
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      beginTwoFactor(body, options) { return call('POST', '/api/v1/auth/two-factor/setup', body, options); },
+      /**
        * The companion browser over the federated discovery pipeline the extension uses. Optional query: mode (POPULAR, LATEST, SEARCH), q, page, min_matches, match_count, sources (repeatable), sort (relevance, sources, title), page_size, force_live, source_id (one connected source).
        * GET /api/v1/catalogue/browse
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -346,6 +370,13 @@
        * @returns {Promise<JsonObject>}
        */
       cancelBackupRestore(options) { return call('DELETE', '/api/v1/backups/restore/pending', undefined, options); },
+      /**
+       * 0.6.1: the owner withdraws a handover that is not confirmed yet, or the chosen admin declines it.
+       * DELETE /api/v1/auth/owner-transfer
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      cancelOwnerTransfer(options) { return call('DELETE', '/api/v1/auth/owner-transfer', undefined, options); },
       /**
        * Cancel a queued or running repair job; a repair that already changed the source rolls back itself.
        * POST /api/v1/source-maintenance/jobs/{jobId}/cancel
@@ -379,7 +410,7 @@
        */
       changeDownloadQueue(body, options) { return call('POST', '/api/v1/downloads', body, options); },
       /**
-       * Change your own password; other sessions of the account end. 0.6.0: with AUTH_FALLBACK_METHOD=forms the owner, signed in through the sign-in proxy, sets the login-page password here (password only, no current one).
+       * Change your own password (current, password); other sessions of the account end. 0.6.1: an account with two-factor sign-in also sends code (from the authenticator app, or a recovery code). 0.6.0: with AUTH_FALLBACK_METHOD=forms the owner, signed in through the sign-in proxy, sets the login-page password here (password only, no current one).
        * POST /api/v1/auth/password
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -509,6 +540,14 @@
        */
       clearTaskHistory(options) { return call('POST', '/api/v1/tasks/clear-history', undefined, options); },
       /**
+       * 0.6.1: the admin the owner chose confirms the handover with their own password (and code, with two-factor sign-in). They become owner, the old owner becomes an admin, and every account is signed out everywhere. The automatic admin token is replaced in the same step (admin_token_regenerated; the new owner reads the new one under Keys); a token set as ADMIN_TOKEN in the configuration is not (configured_admin_token).
+       * POST /api/v1/auth/owner-transfer/confirm
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      confirmOwnerTransfer(body, options) { return call('POST', '/api/v1/auth/owner-transfer/confirm', body, options); },
+      /**
        * Install a source APK checked by POST /source-extensions/upload (body: sha256) within 10 minutes of its check.
        * POST /api/v1/source-extensions/upload/confirm
        * @param {JsonObject} body
@@ -516,6 +555,14 @@
        * @returns {Promise<JsonObject>}
        */
       confirmSourceExtensionUpload(body, options) { return call('POST', '/api/v1/source-extensions/upload/confirm', body, options); },
+      /**
+       * 0.6.1: finish the set-up with the code the authenticator app shows. Two-factor sign-in is on from here; the answer holds the 8 recovery codes, shown only this once. Other sessions of the account end.
+       * POST /api/v1/auth/two-factor/confirm
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      confirmTwoFactor(body, options) { return call('POST', '/api/v1/auth/two-factor/confirm', body, options); },
       /**
        * Auto-merge duplicates across the catalogue as a job: recovers pending chapter work, then merges only pairs proven across every original member.
        * POST /api/v1/maintenance/consolidate
@@ -532,7 +579,7 @@
        */
       createAccount(body, options) { return call('POST', '/api/v1/accounts', body, options); },
       /**
-       * Create a backup as a job (body {passphrase?, share_export?}: a passphrase of 12 to 1024 characters protects it with chunked AES-GCM and is never stored; share_export also adds the portable catalogue, which is slow on large catalogues). Starts at once and can be cancelled. Answers 202 with the task id.
+       * Create a backup as a job (body {passphrase?, share_export?}: a passphrase of 12 to 1024 characters protects it with chunked AES-GCM and is never stored; share_export also adds the portable catalogue, which is slow on large catalogues). Starts at once and can be cancelled. Answers 202 with the task id. 0.6.1: when the instance has recovery codes the backup also carries accounts, keys and secret settings, encrypted for those codes; without codes they are left out as before.
        * POST /api/v1/backups
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -629,6 +676,14 @@
        * @returns {Promise<JsonObject>}
        */
       deleteSourceGroup(groupId, options) { return call('DELETE', `/api/v1/source-groups/${encodeURIComponent(groupId)}`, undefined, options); },
+      /**
+       * 0.6.1: switch your own two-factor sign-in off. Needs your password and a code from the app, or a recovery code. The recovery codes stop working; other sessions of the account end.
+       * POST /api/v1/auth/two-factor/disable
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      disableTwoFactor(body, options) { return call('POST', '/api/v1/auth/two-factor/disable', body, options); },
       /**
        * Discard a repair: when it installed a repaired jar, the jar kept before it is installed again (a rollback job); otherwise nothing changes.
        * POST /api/v1/source-maintenance/jobs/{jobId}/discard
@@ -756,6 +811,14 @@
        */
       exportCatalogue(body, options) { return call('POST', '/api/v1/catalog-sharing/export', body, options); },
       /**
+       * Write the saved matching profiles and the per-source / per-group matching rules as a versioned profile file: {name?, description?}. Returns {file_name, file, profiles, rules, not_exported}. The file names sources by their portable id and groups by name; it holds no other instance data.
+       * POST /api/v1/matching-profile-file/export
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      exportMatchingProfileFile(body, options) { return call('POST', '/api/v1/matching-profile-file/export', body, options); },
+      /**
        * Save the wizard's changes to config.json in one step; a repeated request id returns the first result.
        * POST /api/v1/setup/finish
        * @param {SetupFinishRequest} body
@@ -772,7 +835,15 @@
        */
       fullResetDatabase(body, options) { return call('POST', '/api/v1/maintenance/full-reset', body, options); },
       /**
-       * Owner only: accounts with role and sign-in source (no password data).
+       * 0.6.1, owner only: make this instance's 8 backup recovery codes (body {password, code?}: the owner's password and, with two-factor sign-in, a code from the app). Answers the codes and a text file to keep outside the server. From then on every backup carries accounts, keys and secret settings, encrypted for these codes. 409 when codes exist.
+       * POST /api/v1/recovery-codes/generate
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      generateRecoveryCodes(body, options) { return call('POST', '/api/v1/recovery-codes/generate', body, options); },
+      /**
+       * Owner only: accounts with role and sign-in source (no password data). 0.6.1: two_factor says whether the account uses two-factor sign-in.
        * GET /api/v1/accounts
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -785,6 +856,13 @@
        * @returns {Promise<JsonObject>}
        */
       getActivityHistory(options) { return call('GET', '/api/v1/activity/history', undefined, options); },
+      /**
+       * Owner only: the push devices of every user, as {devices: [{ref, user, name, created, last_sent, receiving}]}. user is the account or sign-in name, name the short device name; receiving is false while the user is not a current admin. No device address, key or profile key is returned.
+       * GET /api/v1/push/devices
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getAllPushDevices(options) { return call('GET', '/api/v1/push/devices', undefined, options); },
       /**
        * Sources that need a person (verification, sign-in): open items with the next automatic retry.
        * GET /api/v1/attention
@@ -1085,6 +1163,27 @@
        */
       getMixedEntry(entryId, options) { return call('GET', `/api/v1/mixed-entries/${encodeURIComponent(entryId)}`, undefined, options); },
       /**
+       * The last notification sends, newest first: at, status (sent, retry, failed), kind, title, channel label and type, attempts and a scrubbed error; plus the queue counts. Sends to push devices are listed for the caller's own devices only.
+       * GET /api/v1/notifications/history
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getNotificationHistory(options) { return call('GET', '/api/v1/notifications/history', undefined, options); },
+      /**
+       * The Notifications tab: the event kinds (id, title, urgent), the channels you can choose (the enabled Discord, webhook and email connections, by label), your own choices per kind and your quiet hours, the instance settings, what waits in the queue and the last sent or failed messages. No secrets.
+       * GET /api/v1/notifications
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getNotifications(options) { return call('GET', '/api/v1/notifications', undefined, options); },
+      /**
+       * 0.6.1: an ownership handover that waits for its confirmation, for the owner who started it and the admin who is to confirm it; pending is null for everyone else. available is false with external sign-in (the owner follows AUTH_OWNER_EXTERNAL_USER there).
+       * GET /api/v1/auth/owner-transfer
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getOwnerTransfer(options) { return call('GET', '/api/v1/auth/owner-transfer', undefined, options); },
+      /**
        * Sources, custom groups, saved matching rules (with revision) and presets for the policy simulator.
        * GET /api/v1/policy-simulator/options
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1092,12 +1191,26 @@
        */
       getPolicySimulatorOptions(options) { return call('GET', '/api/v1/policy-simulator/options', undefined, options); },
       /**
+       * Push to this user's devices: whether push is on (PUSH_ENABLED), the public key a browser subscribes with, profile (an opaque tag of the signed-in user), your devices (id, short name, when added, last send, last problem), your choice to hide details on the lock screen, and whether the public address allows install and push (https). No device address or key is returned.
+       * GET /api/v1/push
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getPush(options) { return call('GET', '/api/v1/push', undefined, options); },
+      /**
        * Reader setup, as shown under Status → Reader setup, in the first-boot setup and after a reader key is created: the reader extension repository URL, the Mihon and Tachiyomi add-repository links, the addresses of the 'Add to Mihon' and 'Connect Mihon' pages, the reader address and the source of each server slot, and the served build (version, slots, signing). Keys are never included.
        * GET /api/v1/reader-extension/setup
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
        */
       getReaderExtensionSetup(options) { return call('GET', '/api/v1/reader-extension/setup', undefined, options); },
+      /**
+       * 0.6.1, owner only: whether this instance has backup recovery codes (exists, created_at, locked, viewable, rewrap_pending), how many kept backups carry secrets for these codes, for older codes or none, and what a fresh check asks for (password_required, two_factor). Never a code.
+       * GET /api/v1/recovery-codes
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getRecoveryCodes(options) { return call('GET', '/api/v1/recovery-codes', undefined, options); },
       /**
        * 0.5.4: whether a newer AutoSourcarr version is published, what changed since this version and how to update.
        * GET /api/v1/system/update
@@ -1353,6 +1466,13 @@
        */
       getTasks(options) { return call('GET', '/api/v1/tasks', undefined, options); },
       /**
+       * 0.6.1: your own two-factor sign-in: whether it can be used with the way you signed in (available, reason), whether it is on, and how many recovery codes are unused. Never the secret or the codes.
+       * GET /api/v1/auth/two-factor
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getTwoFactor(options) { return call('GET', '/api/v1/auth/two-factor', undefined, options); },
+      /**
        * Your UI preferences (layout, sorting, columns, theme) and whose profile they are: the signed-in account, else the proxy identity.
        * GET /api/v1/ui-preferences
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1407,7 +1527,7 @@
        */
       linkCatalogueRecord(body, options) { return call('POST', '/api/v1/catalog-sharing/records/link', body, options); },
       /**
-       * Saved backups (manual, automatic before an update, pre-restore), newest first; the update notice, the safe-mode notice after a failed update, the result of the last restore at start and an armed restore.
+       * Saved backups (kind manual, scheduled, automatic before an update, or pre-restore), newest first; the update notice, the safe-mode notice after a failed update, the result of the last restore at start, an armed restore, and schedule: the scheduled backups' settings in use, next_run_at, next_run_state (off, scheduled, due, waiting, running) and the last result. Only scheduled backups are pruned by the schedule. 0.6.1: secrets.included says whether new backups carry accounts, keys and secret settings as an encrypted part (the instance has recovery codes); each item has secrets and secrets_set (the set of codes that opens it).
        * GET /api/v1/backups
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1514,13 +1634,29 @@
        */
       listUnmatchDuplicates(options) { return call('GET', '/api/v1/maintenance/unmatch-duplicates', undefined, options); },
       /**
-       * Sign in with name and password (login page). Failed attempts slow down and are logged.
+       * 0.6.1, owner only: lock the backup recovery codes (body {password, code?}). They cannot be viewed, downloaded or regenerated until unlocked; backups still carry the secrets. With a password the stored codes are also encrypted under it.
+       * POST /api/v1/recovery-codes/lock
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      lockRecoveryCodes(body, options) { return call('POST', '/api/v1/recovery-codes/lock', body, options); },
+      /**
+       * Sign in with name and password (login page). Failed attempts slow down and are logged. 0.6.1: for an account with two-factor sign-in the answer is two_factor=true with a challenge and no session; send the challenge with the code to POST /api/v1/auth/login/two-factor.
        * POST /api/v1/auth/login
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
        */
       login(body, options) { return call('POST', '/api/v1/auth/login', body, options); },
+      /**
+       * 0.6.1: the second sign-in step of an account with two-factor sign-in. Send the challenge the login answer gave and the code from the authenticator app (or a recovery code); the session starts only here. 401: wrong code. 429: too many wrong codes for this account from all addresses together (10 in 15 minutes); codes from the app are paused, a recovery code still signs in. 410: the challenge is over (5 minutes, 5 codes tried, or the account's password or two-factor sign-in changed since the password step); sign in with the password again.
+       * POST /api/v1/auth/login/two-factor
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      loginTwoFactor(body, options) { return call('POST', '/api/v1/auth/login/two-factor', body, options); },
       /**
        * Sign out. Ends every session of the account, on all devices.
        * POST /api/v1/auth/logout
@@ -1606,7 +1742,7 @@
        */
       previewAllManualActionsReset(options) { return call('GET', '/api/v1/maintenance/reset-all-manual-actions', undefined, options); },
       /**
-       * Check a backup and show what a restore would change: multipart/form-data with fields passphrase (optional, first) and file, a raw unprotected file, or {backup_id, passphrase?} for a saved one. Streamed to disk. Refuses damaged, tampered, wrong-passphrase and newer-format files ("Version mismatch: version X required"). Answers stage_id and preview_token.
+       * Check a backup and show what a restore would change: multipart/form-data with fields passphrase (optional, first) and file, a raw unprotected file, or {backup_id, passphrase?} for a saved one. Streamed to disk. Refuses damaged, tampered, wrong-passphrase and newer-format files ("Version mismatch: version X required"). Answers stage_id and preview_token. 0.6.1: secrets says whether the backup carries an encrypted secrets part (present, codes, this_instance); the owner opens it with POST /recovery-codes/restore-unlock, otherwise the restore leaves the secrets out.
        * POST /api/v1/backups/restore/preview
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1663,6 +1799,14 @@
        * @returns {Promise<JsonObject>}
        */
       previewManualMatchesReset(options) { return call('GET', '/api/v1/maintenance/reset-manual-matches', undefined, options); },
+      /**
+       * Show what importing a matching profile file would change (the body is the file, up to 256 KiB); nothing is written. Per profile and rule: every value now and in the file, the ones that change, rules for sources or groups this instance does not have (skipped) and every refusal. One refusal refuses the whole file: a title check below 94%, an unknown check or name, a value outside the app's limits. A newer profile_format answers 409 "Version mismatch: version X required"; an older one is upgraded in memory.
+       * POST /api/v1/matching-profile-file/preview
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      previewMatchingProfileFile(body, options) { return call('POST', '/api/v1/matching-profile-file/preview', body, options); },
       /**
        * SET-3: old files the app itself left (old reports, orphaned bytecode, abandoned temporary files and previews, expired trash) and the preview_token to clean them.
        * GET /api/v1/maintenance/old-files
@@ -1752,6 +1896,14 @@
        */
       reconstructSourceRaw(package_, body, options) { return call('POST', `/api/v1/source-maintenance/raws/${encodeURIComponent(package_)}/unavailable`, body, options); },
       /**
+       * 0.6.1: a backup recovery code of this instance (recovery_code) sets a new owner password and switches the owner's two-factor sign-in off; the owner then signs in on the login page. The answer names what the recovery does not end (still_valid: API keys, other admin accounts, the 8 backup recovery codes, a configured ADMIN_TOKEN) and next_steps; the admins get an urgent notification. Answers 409 while the instance has no backup recovery codes (use AUTH_RESET_OWNER then) and with external sign-in.
+       * POST /api/v1/auth/owner-recovery
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      recoverOwner(body, options) { return call('POST', '/api/v1/auth/owner-recovery', body, options); },
+      /**
        * Redo an entry's automation as a job: keep the best-supported native record and manual/locked records, split every other automatic attachment back out, drop generated identities and titles, then search and refresh again.
        * POST /api/v1/entries/{entryId}/redo-automation
        * @param {string} entryId
@@ -1813,6 +1965,22 @@
        */
       regenerateAdminToken(options) { return call('POST', '/api/v1/keys/admin-token/regenerate', undefined, options); },
       /**
+       * 0.6.1, owner only: replace the 8 backup recovery codes (body {password, code?, confirm: true}). The backups kept by AutoSourcarr are wrapped for the new codes (only their key slots are rewritten; an interrupted pass is finished later); copies downloaded earlier still need the old codes. Everyone is signed out and the automatic admin token is replaced; still_valid names what a backup made with the old codes carried and this does not replace (passwords, authenticator secrets, tokens, connection secrets). 403 when the caller stopped being the owner while the request waited. 409 while locked.
+       * POST /api/v1/recovery-codes/regenerate
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      regenerateBackupRecoveryCodes(body, options) { return call('POST', '/api/v1/recovery-codes/regenerate', body, options); },
+      /**
+       * 0.6.1: replace your 8 two-factor recovery codes; the old ones stop working. Needs your password and a code from the app (not a recovery code). The new codes are shown only in this answer. Other sessions of the account end.
+       * POST /api/v1/auth/two-factor/recovery-codes
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      regenerateRecoveryCodes(body, options) { return call('POST', '/api/v1/auth/two-factor/recovery-codes', body, options); },
+      /**
        * Index the tags of every active source record again from its saved metadata (no website requests), as one job; a second request joins the running one.
        * POST /api/v1/tags/reindex
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1846,6 +2014,14 @@
        * @returns {Promise<JsonObject>}
        */
       removeManualGroupMember(groupId, sourceId, sourceMangaId, options) { return call('DELETE', `/api/v1/manual-groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(sourceId)}/${encodeURIComponent(sourceMangaId)}`, undefined, options); },
+      /**
+       * Remove one of your own push devices by its id. It gets no more notifications; the browser's own permission stays until it is switched off there.
+       * DELETE /api/v1/push/subscriptions/{deviceId}
+       * @param {string} deviceId
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      removePushSubscription(deviceId, options) { return call('DELETE', `/api/v1/push/subscriptions/${encodeURIComponent(deviceId)}`, undefined, options); },
       /**
        * Remove a repository (body: url, revision).
        * DELETE /api/v1/source-repositories
@@ -1888,6 +2064,14 @@
        * @returns {Promise<JsonObject>}
        */
       requestSourceRawInput(package_, body, options) { return call('POST', `/api/v1/source-maintenance/raws/${encodeURIComponent(package_)}/request-input`, body, options); },
+      /**
+       * 0.6.1, owner only: switch another account's two-factor sign-in off (lost phone, no recovery codes). The account signs in with its password alone again and its sessions end. Not for the owner's own account.
+       * POST /api/v1/accounts/{accountId}/two-factor/reset
+       * @param {string} accountId
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      resetAccountTwoFactor(accountId, options) { return call('POST', `/api/v1/accounts/${encodeURIComponent(accountId)}/two-factor/reset`, undefined, options); },
       /**
        * Forget every saved manual decision (matches, groups, titles, separate rules, reviews, rejected chapters and imports, deleted-record suppression) after the preview was confirmed: body {confirm: true, preview_token}. Refused (409) when the decisions changed since the preview.
        * POST /api/v1/maintenance/reset-all-manual-actions
@@ -2056,6 +2240,14 @@
        */
       revokeKey(keyId, options) { return call('DELETE', `/api/v1/keys/${encodeURIComponent(keyId)}`, undefined, options); },
       /**
+       * Owner only: revoke one push device of any user by its ref from the list. It gets no more notifications until its user enables it again.
+       * DELETE /api/v1/push/devices/{deviceRef}
+       * @param {string} deviceRef
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      revokePushDevice(deviceRef, options) { return call('DELETE', `/api/v1/push/devices/${encodeURIComponent(deviceRef)}`, undefined, options); },
+      /**
        * Install the last kept working jar of a package again (as a job).
        * POST /api/v1/source-repairs/{pkgName}/rollback
        * @param {string} pkgName
@@ -2131,6 +2323,22 @@
        * @returns {Promise<JsonObject>}
        */
       saveMatchingPolicy(scope, subject, direction, body, options) { return call('PUT', `/api/v1/matching-policies/${encodeURIComponent(scope)}/${encodeURIComponent(subject)}/${encodeURIComponent(direction)}`, body, options); },
+      /**
+       * Save your own choices: {kinds: {<event kind>: [<channel id>, ...]}, quiet_hours}. A kind you leave out follows the default (urgent kinds on every channel, the others off); an empty list turns a kind off. quiet_hours is "" (the instance default), "off" or two times such as "22:00-07:00" in the server's time zone.
+       * PUT /api/v1/notifications/preferences
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      saveNotificationPreferences(body, options) { return call('PUT', '/api/v1/notifications/preferences', body, options); },
+      /**
+       * Your own push choice: {hide_details}. True (the default) shows only the kind of event and "Open AutoSourcarr for details." on the device; false shows the message text.
+       * PUT /api/v1/push/preferences
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      savePushPreferences(body, options) { return call('PUT', '/api/v1/push/preferences', body, options); },
       /**
        * Save a work's serving profile (body {revision, profile: {languages, sources, quality}}). Preferences only rank candidates already admitted by identity and edition checks; a stale revision answers 409.
        * PUT /api/v1/profiles/{entryId}
@@ -2210,6 +2418,14 @@
        * @returns {Promise<JsonObject>}
        */
       sendSourceRepairFeedback(jobId, body, options) { return call('POST', `/api/v1/source-maintenance/jobs/${encodeURIComponent(jobId)}/feedback`, body, options); },
+      /**
+       * Send a test notification now: {channel?}. Without channel it goes to every enabled channel. It skips grouping, quiet hours and the queue, and the answer says per channel whether it was accepted. At most one test every few seconds per user (429).
+       * POST /api/v1/notifications/test
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      sendTestNotification(body, options) { return call('POST', '/api/v1/notifications/test', body, options); },
       /**
        * Keep a source record as its own entry and remember it (body {source_id, source_manga_id, candidate}); the two entries are marked as different works.
        * POST /api/v1/entries/{entryId}/separate-source
@@ -2305,6 +2521,14 @@
        */
       skipImportItem(importId, itemId, options) { return call('POST', `/api/v1/imports/${encodeURIComponent(importId)}/items/${encodeURIComponent(itemId)}/skip`, undefined, options); },
       /**
+       * 0.6.1, owner only: start handing ownership to an admin (account_id), with your password and, when you use two-factor sign-in, a code. Nothing changes until that admin confirms within 15 minutes. Refused with external sign-in.
+       * POST /api/v1/auth/owner-transfer
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      startOwnerTransfer(body, options) { return call('POST', '/api/v1/auth/owner-transfer', body, options); },
+      /**
        * Search every enabled source for the subscribed entries that have no source record yet (stops per entry at the first verified record), as one cancellable job; a retry visits the sources not reached first.
        * POST /api/v1/subbed/repair-unmatched
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -2364,6 +2588,22 @@
        * @returns {Promise<JsonObject>}
        */
       undoReviewWorkbench(identifier, options) { return call('POST', `/api/v1/review-workbench/${encodeURIComponent(identifier)}/undo`, undefined, options); },
+      /**
+       * 0.6.1, owner only: open the secrets part of a previewed backup with one recovery code (body {stage_id, preview_token, recovery_code, take_accounts?, password?, code?}). The restore then also brings back the secret settings; with take_accounts (needs the owner's password again) the backup's accounts and keys replace this instance's, with the passwords and two-factor state of the backup's date (accounts_changes names the accounts this turns back). differs_from_current names the secrets of the backup that differ from the current ones (never a value): they stay as they are unless POST /backups/restore/apply names them in restore_settings. The opened secrets wait 30 minutes for the apply and are dropped when the owner or the owner's sign-in changes. A wrong code changes nothing (400); after 5 the preview must be opened again (429). Without this call a restore leaves the secrets out, as before.
+       * POST /api/v1/recovery-codes/restore-unlock
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      unlockBackupRestoreSecrets(body, options) { return call('POST', '/api/v1/recovery-codes/restore-unlock', body, options); },
+      /**
+       * 0.6.1, owner only: unlock the backup recovery codes (body {password, code?}).
+       * POST /api/v1/recovery-codes/unlock
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      unlockRecoveryCodes(body, options) { return call('POST', '/api/v1/recovery-codes/unlock', body, options); },
       /**
        * Return an installed orphan to the Installed list.
        * POST /api/v1/source-orphans/{pkgName}/unmark
@@ -2446,6 +2686,14 @@
        * @returns {Promise<JsonObject>}
        */
       uploadSourceRawProject(package_, options) { return call('POST', `/api/v1/source-maintenance/raws/${encodeURIComponent(package_)}/project`, undefined, options); },
+      /**
+       * 0.6.1, owner only: show the 8 backup recovery codes again (body {password, code?, download?}; download: true is logged as a download). Answers codes, file_name and text. 409 while the codes are locked.
+       * POST /api/v1/recovery-codes/view
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      viewRecoveryCodes(body, options) { return call('POST', '/api/v1/recovery-codes/view', body, options); },
     };
   }
 

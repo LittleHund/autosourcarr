@@ -7,7 +7,8 @@
 <link href="/static/ui.css?v=0.6.1" rel="stylesheet"/>
 <link rel="icon" type="image/x-icon" href="/app-icon/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="32x32" href="/app-icon/app-icon-32.png"/>
-<link rel="apple-touch-icon" sizes="192x192" href="/app-icon/app-icon-192.png"/></head>
+<link rel="apple-touch-icon" sizes="192x192" href="/app-icon/app-icon-192.png"/>
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"/><meta name="theme-color" content="#12161D"/></head>
 <body>
 <svg class="riSymbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><symbol id="ri-book" viewBox="0 0 24 24"><path d="M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-2H3V4h1Zm9 3a3 3 0 0 1 3-3h5v15h-5a4 4 0 0 0-3 2"/></symbol><symbol id="ri-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="ri-import" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 15v5h16v-5"/></symbol><symbol id="ri-grid" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol><symbol id="ri-copy" viewBox="0 0 24 24"><path d="M8 8h12v12H8zM4 16V4h12"/></symbol><symbol id="ri-split" viewBox="0 0 24 24"><path d="M5 3v4a5 5 0 0 0 5 5h4a5 5 0 0 1 5 5v4M5 21v-4a5 5 0 0 1 5-5M15 17l4 4 4-4M1 17l4 4 4-4"/></symbol><symbol id="ri-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6M4 3h16v18H4z"/></symbol><symbol id="ri-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol><symbol id="ri-tool" viewBox="0 0 24 24"><path d="m14 6 4 4M5 20l-1-1a2 2 0 0 1 0-3l9-9a6 6 0 0 1 7-4l-4 4 3 3 4-4a6 6 0 0 1-7 7l-8 8a2 2 0 0 1-3-1Z"/></symbol><symbol id="ri-wanted" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"/></symbol><symbol id="ri-source" viewBox="0 0 24 24"><path d="M4 4h16v6H4zM4 14h16v6H4zM7 7h.01M7 17h.01M11 7h6M11 17h6"/></symbol><symbol id="ri-alert" viewBox="0 0 24 24"><path d="m12 3 10 18H2L12 3ZM12 9v4M12 17h.01"/></symbol><symbol id="ri-stats" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></symbol><symbol id="ri-settings" viewBox="0 0 24 24"><path d="m9 3-1 3-3 1-2 3 2 3 1 3 3 1 3 3 3-3 3-1 1-3 2-3-2-3-3-1-1-3Zm6 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></symbol><symbol id="ri-system" viewBox="0 0 24 24"><path d="M4 4h16v12H4zM8 21h8M12 16v5"/></symbol><symbol id="ri-search" viewBox="0 0 24 24"><path d="m21 21-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/></symbol><symbol id="ri-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol><symbol id="ri-sun" viewBox="0 0 24 24"><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1M18 18l1 1M5 19l1-1M18 6l1-1M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></symbol><symbol id="ri-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5M19 12a7 7 0 0 0-12-5L4 10M5 12a7 7 0 0 0 12 5l3-3"/></symbol><symbol id="ri-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol><symbol id="ri-arrow" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol></svg>
 <a class="riSkip" href="#mainContent">Skip to content</a>
@@ -311,6 +312,19 @@
 <div class="toolbar wrap"><button id="matchingPresetSave" type="submit">Create preset</button><button id="matchingPresetClone" type="button" hidden>Save as new</button><button id="matchingPresetDelete" type="button" hidden>Delete preset</button></div>
 <p id="matchingPresetStatus" role="status"></p>
 </form></details>
+<details id="matchingProfileFilePanel"><summary>Share matching rules as a file</summary>
+<p class="muted">A profile file holds your saved presets and the rules per source and group, so another AutoSourcarr can use the same matching rules. It names sources by the extension's own id and groups by their name, plus the preset and group names you typed. It holds no titles, matches, accounts, keys or addresses.</p>
+<form id="matchingProfileExportForm" class="matchingPolicyCard"><h3>Export</h3>
+<label>Name of the file's contents <input id="matchingProfileExportName" type="text" maxlength="80" placeholder="e.g. Careful rules for scanlation sources"></label>
+<label>Description <textarea id="matchingProfileExportDescription" maxlength="500" rows="2"></textarea></label>
+<div class="toolbar wrap"><button id="matchingProfileExport" type="submit">Download profile file</button></div>
+<p id="matchingProfileExportStatus" role="status"></p></form>
+<div class="matchingPolicyCard"><h3>Import</h3>
+<p class="muted">Choose a file to see what it would change. Nothing changes until you confirm. Importing only changes the rules used for matching from now on: existing matches, manual decisions, rejected matches and separate entries stay as they are. A file that goes below the 94% title minimum, or names a check this app does not know, is refused as a whole.</p>
+<label>Profile file (.json, up to 256 KiB) <input id="matchingProfileFile" type="file" accept=".json,application/json"></label>
+<p id="matchingProfileImportStatus" role="status"></p><div id="matchingProfilePreview"></div>
+<div class="toolbar wrap"><button id="matchingProfileApply" type="button" hidden>Import these changes</button><button id="matchingProfileBefore" type="button" hidden>Download “Profile before import”</button></div></div>
+</details>
 </details>
 <div class="sourceGroupPanel"><div class="toolbar wrap"><strong>Source groups</strong><input aria-label="e.g. Scans" id="newSourceGroupName" placeholder="e.g. Scans"/><button onclick="createSourceGroup()" type="button">Create group</button><span class="muted">Every source in a group shares one priority and one Matrix/Subbed group column, while keeping its own search and chapter records.</span></div><div class="sourceGroupManager" id="sourceGroupManager"></div></div>
 <div class="tablewrap"><table id="sourcesTable"></table></div>
@@ -541,6 +555,7 @@
 <button class="settingsSubtab" data-settings-subtab="services" type="button">Services</button>
 <button class="settingsSubtab" data-settings-subtab="browser" type="button">Source browser</button>
 <button class="settingsSubtab" data-settings-subtab="connections" type="button">Connections<span class="riTabBadge riNavWarn" hidden id="connectionsTabBadge" title="Connections whose last test failed">0</span></button>
+<button class="settingsSubtab" data-settings-subtab="notifications" type="button">Notifications</button>
 <button class="settingsSubtab" data-settings-subtab="security" type="button">Security</button>
 </div>
 <div aria-label="Settings tools" class="settingsToolTabs" role="group">
@@ -575,6 +590,12 @@
 <p class="muted">The icon in the browser tab, on a phone's home screen and next to the name in the app.</p>
 <fieldset class="appIconPicker"><legend class="srOnly">App icon</legend><div class="appIconChoices" id="appIconPicker"></div></fieldset>
 <p class="muted" id="appIconNote"></p><p class="muted" id="appIconStatus" role="status" aria-live="polite"></p>
+</details><details class="statusPanel appearanceSettingsPanel" data-customization-section="install" data-default-open="true" data-testid="app-install-panel" hidden="" id="appInstallPanel" open="">
+<summary class="statusPanelHeader"><h3>Install as an app</h3><span class="muted">This device</span></summary>
+<p class="muted" id="appInstallState" role="status" aria-live="polite"></p>
+<ol class="muted" id="appInstallSteps" hidden=""></ol>
+<div class="toolbar wrap"><button class="goodAction" data-testid="app-install-button" hidden="" id="appInstallButton" type="button">Install AutoSourcarr</button></div>
+<ul class="muted" data-testid="app-install-check" id="appInstallCheck"></ul>
 </details><details class="statusPanel appearanceSettingsPanel" data-customization-section="covers" data-default-open="false">
 <summary class="statusPanelHeader"><h3>Cover and thumbnail size</h3></summary><button id="resetThumbnailSizes" type="button">Reset sizes</button>
 <p class="muted">Main covers changes Browse, Subbed, the main Matrix entry, review cards and title lists. Matched Matrix entries have their own size.</p>
@@ -617,9 +638,30 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 <div class="connectionGrid muted" id="connectionsList" data-testid="connections-grid">Loading…</div>
 <section class="statusPanel" id="connectionProvidersPanel" hidden><h3>Metadata providers</h3><p class="muted">Public catalogues used to identify manga. They need no account: switch on the ones you want.</p><div class="connectionGrid" id="connectionProviders"></div></section>
 </div>
+<div class="settingsSubpane" hidden id="settingsNotificationsPane">
+<div class="toolbar wrap"><p class="muted grow" id="notificationsState" role="status">Choose which events you are told about, and where.</p><button id="notificationsRefresh" type="button">Refresh</button><button id="notificationsTest" type="button" disabled>Send a test notification</button></div>
+<p class="notice" id="notificationsTestResult" role="status" aria-live="polite" hidden></p>
+<section class="statusPanel" aria-labelledby="notificationsChoicesTitle"><h3 id="notificationsChoicesTitle">What you get, and where</h3><p class="muted">These are your own choices; every admin has their own. A column is a Discord, webhook or email connection, or push to your own devices (below). Urgent events are ticked until you untick them; the others are off until you tick them.</p>
+<div id="notificationsChoices" data-testid="notification-choices"><p class="muted">Loading…</p></div>
+<div class="toolbar wrap"><button id="notificationsOpenConnections" type="button">Add or change a channel in Connections</button></div></section>
+<section class="statusPanel" id="notificationsPushPanel" data-testid="notification-push" aria-labelledby="notificationsPushTitle"><h3 id="notificationsPushTitle">This device <span class="riTabBadge riNavWarn">New</span></h3>
+<p class="muted">Push notifications to this phone, tablet or browser, without Discord or email. They are yours alone and follow the choices above (the column "Push"). New in 0.6.1 and not yet tried on many devices: please report anything that does not work.</p>
+<p id="pushState" role="status" aria-live="polite">Checking this device…</p>
+<div class="toolbar wrap"><button class="goodAction" id="pushEnable" type="button" hidden>Enable notifications on this device</button><button id="pushDisable" type="button" hidden>Stop on this device</button><button id="pushTest" type="button" disabled>Send a test to my devices</button>
+<label class="connectionSwitch" title="On: a notification shows only what kind of event it is. Off: it also shows the message text, which can be read on a locked screen."><input id="pushHideDetails" type="checkbox" checked/><span>Hide details on the lock screen</span></label></div>
+<p class="notice" id="pushResult" role="status" aria-live="polite" hidden></p>
+<div id="pushDevices" data-testid="notification-push-devices"></div><div id="pushAllDevices" data-testid="notification-push-all-devices" hidden></div></section>
+<section class="statusPanel" aria-labelledby="notificationsQuietTitle"><h3 id="notificationsQuietTitle">Quiet hours</h3><p class="muted">During quiet hours only urgent messages are sent. The others wait and arrive as one message when the quiet hours end.</p>
+<div class="toolbar wrap"><label>Quiet hours<select id="notificationsQuietMode"><option value="default">Use the instance default</option><option value="off">None</option><option value="custom">My own times</option></select></label>
+<span id="notificationsQuietTimes" hidden><label>From<input id="notificationsQuietStart" type="time" value="22:00"/></label> <label>Until<input id="notificationsQuietEnd" type="time" value="07:00"/></label></span></div>
+<p class="muted" id="notificationsQuietDefault"></p><p class="muted" id="notificationsQuietNote"></p>
+<div class="toolbar wrap"><button class="goodAction" id="notificationsSave" type="button">Save my choices</button></div></section>
+<section class="statusPanel" aria-labelledby="notificationsHistoryTitle"><h3 id="notificationsHistoryTitle">Last messages</h3><p class="muted">The last 100 sends, newest first, so you can see that a channel works. Secrets and addresses are never shown here.</p><div id="notificationsHistory" data-testid="notification-history"><p class="muted">Loading…</p></div></section>
+</div>
 <div class="settingsSubpane" hidden id="settingsSecurityPane">
-<div class="toolbar wrap"><p class="muted grow" id="securityWho">Accounts, keys and the security log.</p><button id="securityRefresh" type="button">Refresh</button><button id="securitySignOut" type="button">Sign out</button></div>
+<div class="toolbar wrap"><p class="muted grow" id="securityWho">Two-factor sign-in, accounts, keys and the security log.</p><button id="securityRefresh" type="button">Refresh</button><button id="securitySignOut" type="button">Sign out</button></div>
 <div class="toolbar wrap" id="securityOwnPassword" hidden><p class="muted grow">Password for the login page at the direct address (AUTH_FALLBACK_METHOD=forms). The sign-in portal does not use it. Saving a new one signs out the sessions made with the old one.</p><label>New password<input id="securityOwnPasswordValue" type="password" autocomplete="new-password" maxlength="1024"/></label><button id="securitySetOwnPassword" class="goodAction" type="button">Save password</button></div>
+<section class="statusPanel" id="securityTwoFactorPanel" data-own-account="" aria-labelledby="securityTwoFactorTitle"><h3 id="securityTwoFactorTitle">Two-factor sign-in</h3><p class="muted" id="securityTwoFactorNote" role="status" aria-live="polite"></p><div id="securityTwoFactor" data-testid="security-two-factor"><p class="muted">Loading…</p></div></section>
 <section class="statusPanel"><h3>Admin token</h3><p class="muted">Created automatically. Scripts and the old admin-token prompt use it. Only the owner can replace it.</p><p><code id="securityAdminToken">…</code></p><div class="toolbar wrap"><button id="securityShowToken" type="button">Show</button><button id="securityRegenerateToken" class="dangerAction" type="button">Replace token</button></div></section>
 <section class="statusPanel"><h3>Keys</h3><p class="muted">One reader key per device (a lost phone is cut off without touching others), script keys with admin or read-only rights, and at most one permanent admin key. A key's secret is shown once.</p>
 <div class="toolbar wrap"><label>Name<input id="securityKeyName" maxlength="64" placeholder="Phone, script name…"/></label><label>Kind<select id="securityKeyKind"><option value="reader">Reader device</option><option value="script:guest">Script (read only)</option><option value="script:admin">Script (admin)</option><option value="admin">Permanent admin key</option></select></label><button id="securityCreateKey" class="goodAction" type="button">Create key</button></div>
@@ -627,6 +669,7 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 <section class="statusPanel" id="securityAccountsPanel" hidden><h3>Accounts</h3><p class="muted">Owner only. Admins manage the app; guests can only read.</p>
 <div class="toolbar wrap"><label>Name<input id="securityUserName" maxlength="64"/></label><label>Password<input id="securityUserPassword" type="password" autocomplete="new-password" maxlength="1024"/></label><label>Role<select id="securityUserRole"><option value="admin">Admin</option><option value="guest">Guest</option></select></label><button id="securityCreateUser" class="goodAction" type="button">Add account</button></div>
 <div id="securityAccounts" class="muted">Loading…</div></section>
+<section class="statusPanel" id="securityOwnerTransferPanel" data-own-account="" hidden aria-labelledby="securityOwnerTransferTitle"><h3 id="securityOwnerTransferTitle">Hand over ownership</h3><div id="securityOwnerTransfer" data-testid="security-owner-transfer"></div></section>
 <section class="statusPanel"><h3>Security log</h3><div class="toolbar wrap"><label>Show<select id="securityEventKind"><option value="">All events</option></select></label></div><div id="securityEvents" class="muted">Loading…</div></section>
 </div>
 <div class="settingsSubpane" hidden="" id="settingsConfigurationPane"><label class="settingsSearchLabel">Find a setting<input id="settingsSearch" placeholder="Search settings by name or description" type="search"/></label>
@@ -732,7 +775,7 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 <script src="/static/source-raws.js?v=0.6.1"></script>
 <script src="/static/repair-queue.js?v=0.6.1"></script>
 <script src="/static/source-health.js?v=0.6.1"></script>
-<script src="/static/setup-steps.js?v=0.6.1"></script><script src="/static/app-icon.js?v=0.6.1"></script><script src="/static/setup.js?v=0.6.1"></script>
+<script src="/static/setup-steps.js?v=0.6.1"></script><script src="/static/app-icon.js?v=0.6.1"></script><script src="/static/app-install.js?v=0.6.1"></script><script src="/static/setup.js?v=0.6.1"></script>
 <script src="/static/reimagined-core.js?v=0.6.1"></script>
 <script src="/static/library-controller.js?v=0.6.1"></script>
 <script src="/static/manage-tabs.js?v=0.6.1"></script>
@@ -746,5 +789,6 @@ proxy_set_header Remote-Groups $groups;</code></pre><p class="muted">These are t
 <script src="/static/accounts.js?v=0.6.1"></script>
 <script src="/static/vendor/qrcode-generator-1.4.4.js?v=0.6.1"></script><script src="/static/reader-connect.js?v=0.6.1"></script><script src="/static/reader-setup.js?v=0.6.1"></script>
 <script src="/static/connections.js?v=0.6.1"></script>
+<script src="/static/notifications.js?v=0.6.1"></script>
 <script src="/static/filter-summary.js?v=0.6.1"></script>
 </body></html>

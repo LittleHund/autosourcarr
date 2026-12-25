@@ -216,6 +216,10 @@ public sealed class ApiV1Services
     public Func<JsonObject>? InternalServices { get; init; }
     /// <summary>Phase 12 backups, restore, update rollback (SET-8/9) and old-file removal (SET-3); null answers 503.</summary>
     public BackupV1Services? Backups { get; init; }
+    /// <summary>0.6.1 notifications (SET-11); null answers 503. Settable: joined after either start path (normal or safe mode).</summary>
+    public NotificationsV1Services? Notifications { get; set; }
+    /// <summary>0.6.1 web push (SET-11 part 2, UI-15); null answers 503. Settable for the same reason.</summary>
+    public PushV1Services? Push { get; set; }
     public JobQueue? Jobs { get; init; }
     public EventStream? Events { get; init; }
     public ErrorRegistry? Errors { get; init; }
@@ -388,11 +392,14 @@ public static class ApiV1Endpoints
             {
                 var body = await Read(context, json.SettingsSaveRequest).ConfigureAwait(false);
                 if (body?.Values is null || body.Revision is null) return Problem(400, "Send the revision and the changed values.");
-                if (OwnerSettingChanged(context, services.Editor, body.Values) is { } ownerKey)
+                if (OwnerSettingChanged(context, services.Editor, body.Values, services.Access?.Accounts) is { } ownerKey)
                     return Problem(403, ownerKey + " decides who signs in and who is the owner: only the owner can change it. Nothing was saved.");
+                if (AccountSettingChanged(context, services.Editor, body.Values) is { } accountKey)
+                    return Problem(403, AccountSettingRefusal(accountKey));
                 return Guarded(() =>
                 {
                     var result = services.Editor.Save(body.Values, body.Revision);
+                    NotificationSwitchLog(context, services, result.ChangedKeys);
                     var message = result.ChangedKeys.Count == 0 ? "Nothing changed."
                         : "Saved to config.json. Restart AutoSourcarr to apply the changes."
                           + (result.OverriddenByEnvironment.Count > 0 ? " Some of them are overridden by Compose variables and stay without effect until those are removed: " + string.Join(", ", result.OverriddenByEnvironment) + "." : "");
@@ -513,9 +520,12 @@ public static class ApiV1Endpoints
                     var changes = body.Changes ?? new Dictionary<string, JsonElement>();
                     if (changes.Keys.Any(key => !SetupFields.ByKey.ContainsKey(key)))
                         throw new SettingsValidationException("Setup contains an unsupported setting.");
-                    if (OwnerSettingChanged(context, services.Editor, changes) is { } ownerKey)
+                    if (OwnerSettingChanged(context, services.Editor, changes, services.Access?.Accounts) is { } ownerKey)
                         return Problem(403, ownerKey + " decides who signs in and who is the owner: only the owner can change it. Nothing was saved.");
+                    if (AccountSettingChanged(context, services.Editor, changes) is { } accountKey)
+                        return Problem(403, AccountSettingRefusal(accountKey));
                     var result = services.Editor.Save(changes, body.Revision, body.Transaction);
+                    NotificationSwitchLog(context, services, result.ChangedKeys);
                     // SET-3: the 0.4.x cleanup_after_setup; the app's own old files move to the trash (never blocks setup).
                     if (services.Backups?.Cleanup is { } cleanup)
                     {
@@ -671,6 +681,10 @@ public static class ApiV1Endpoints
         InternalServicesV1Endpoints.Map(group, json, services.InternalServices);
         // Phase 12 "Backup and rollback".
         BackupV1Endpoints.Map(group, services, json, services.Backups);
+        // 0.6.1 "Notifications" (SET-11).
+        NotificationsV1Endpoints.Map(group, services, json);
+        RecoveryCodesV1Endpoints.Map(group, services, json, services.Backups); // 0.6.1 (SET-12)
+        PushV1Endpoints.Map(group, services, json);
 
         group.MapGet("/openapi.json", (Func<HttpContext, IResult>)(context =>
                 Results.Text(OpenApiDocumentBuilder.Build(context.RequestServices.GetRequiredService<EndpointDataSource>()).ToJsonString(),
@@ -876,9 +890,55 @@ public static class ApiV1Endpoints
     /// or lock the owner out. Answers the first such key a non-owner changes (a value equal to the current one is no
     /// change), else null.
     /// </summary>
-    private static string? OwnerSettingChanged(HttpContext context, SettingsEditor editor, IReadOnlyDictionary<string, JsonElement> changes)
+    /// <summary>
+    /// 0.6.1: the scheduled-backup settings decide which backups are removed, so they follow the backup routes: the
+    /// owner or an admin account, never a script key with admin rights. An unchanged value passes.
+    /// </summary>
+    /// <remarks>
+    /// 0.6.1 (audit s40): the notification switches follow the same rule. A script key with admin rights could set
+    /// NOTIFICATIONS_ENABLED or PUSH_ENABLED to false, or stretch the quiet hours and the grouping time, and the urgent
+    /// messages (failed sign-ins, a failed backup or update) stopped without a trace. Every setting added since 0.6.0 is
+    /// in one of the two lists: the six BACKUP_SCHEDULE_* keys, NOTIFICATIONS_ENABLED, NOTIFICATION_GROUP_SECONDS,
+    /// NOTIFICATION_QUIET_HOURS and PUSH_ENABLED.
+    /// </remarks>
+    internal static readonly string[] NotificationSettingKeys = ["NOTIFICATIONS_ENABLED", "NOTIFICATION_GROUP_SECONDS", "NOTIFICATION_QUIET_HOURS", "PUSH_ENABLED"];
+
+    private static string AccountSettingRefusal(string key) => key + (NotificationSettingKeys.Contains(key, StringComparer.Ordinal)
+        ? " decides whether and when the admins are told about failed sign-ins, failed backups and failed updates"
+        : " decides which backups are made and removed") + ": only the owner or an admin account can change it, not a script key. Nothing was saved.";
+
+    /// <summary>0.6.1 (audit s40): who changed a notification switch is written to the security log (switching them off silences the urgent messages).</summary>
+    private static void NotificationSwitchLog(HttpContext context, ApiV1Services services, IReadOnlyCollection<string> changed)
     {
-        if (AccessControlMiddleware.CallerOf(context).Role == AutoSourcarr.Core.Accounts.Role.Owner) return null;
+        if (services.Access is not { } access || !changed.Any(key => NotificationSettingKeys.Contains(key, StringComparer.Ordinal))) return;
+        var now = services.Editor.Effective();
+        access.Log.Record("notifications-changed", AccessControlMiddleware.CallerOf(context).Name, AccessControlMiddleware.Address(context),
+            string.Join(", ", NotificationSettingKeys.Where(key => changed.Contains(key, StringComparer.Ordinal)).Select(key => key + " = " + (now.GetValueOrDefault(key) is { Length: > 0 } value ? value : "(default)"))));
+    }
+
+    private static string? AccountSettingChanged(HttpContext context, SettingsEditor editor, IReadOnlyDictionary<string, JsonElement> changes)
+    {
+        if (MaintenanceV1Endpoints.OwnerOrAdmin(context)) return null;
+        var effective = editor.Effective();
+        foreach (var (key, value) in changes)
+        {
+            if (!AutoSourcarr.Core.Backup.BackupScheduleOptions.Keys.Contains(key, StringComparer.Ordinal) && !NotificationSettingKeys.Contains(key, StringComparer.Ordinal)) continue;
+            if (!SettingsSchema.ByKey.TryGetValue(key, out var field)) return key;
+            string? normalized;
+            try { normalized = SettingsEditor.Normalize(field, value); }
+            catch (Exception error) when (error is SettingsValidationException or FormatException or InvalidOperationException) { return key; }
+            if (!string.Equals(normalized ?? "", (effective.TryGetValue(key, out var now) ? now : null) ?? "", StringComparison.Ordinal)) return key;
+        }
+        return null;
+    }
+
+    private static string? OwnerSettingChanged(HttpContext context, SettingsEditor editor, IReadOnlyDictionary<string, JsonElement> changes, AutoSourcarr.Core.Accounts.AccountStore? accounts = null)
+    {
+        // 0.6.1 (audit s40): the request body was read after the access check (a body can be sent slowly); whether the
+        // caller's account is the owner is read again here, so a request held open over an owner handover is an admin's.
+        var caller = AccessControlMiddleware.CallerOf(context);
+        if (caller.Role == AutoSourcarr.Core.Accounts.Role.Owner
+            && (accounts is null || caller.KeyId is not { } id || accounts.Accounts().Any(account => account.Id == id && account.Role == AutoSourcarr.Core.Accounts.Role.Owner))) return null;
         var effective = editor.Effective();
         foreach (var (key, value) in changes)
         {

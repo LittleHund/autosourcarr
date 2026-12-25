@@ -12,7 +12,7 @@ namespace AutoSourcarr.Api.Endpoints;
 /// token, permanent admin key, reader and script keys), accounts (owner only) and the security log.
 /// Who may call what is decided by AccessPolicy; handlers check owner-only actions again.
 /// </summary>
-internal static class AccountsV1Endpoints
+internal static partial class AccountsV1Endpoints
 {
     internal static void Map(IEndpointRouteBuilder endpoints, RouteGroupBuilder admin, ApiV1Services services, ApiJsonContext json)
     {
@@ -34,6 +34,9 @@ internal static class AccountsV1Endpoints
                 // admins get it; everyone else reads which setting to look at and nothing of its value.
                 var problem = configured == "external" ? AutoSourcarr.Core.Settings.TrustedProxies.Problems(settings.AuthTrustedProxies, external: true).FirstOrDefault() : null;
                 if (problem is not null && caller.Role < Role.Admin) problem = fallback ? null : AutoSourcarr.Core.Settings.TrustedProxies.PublicMessage;
+                // 0.6.1 (audit a8): basic sign-in cannot ask for a code, so an owner with two-factor on is refused. Admins read why and
+                // what to do; a visitor does not learn who uses two-factor.
+                if (BasicOwnerTwoFactorProblem(access.Accounts, settings) is { } basic && Roles.IsAdmin(caller.Role)) problem = basic;
                 // 0.6.0: the setup's Owner account step says who the owner is and, with external sign-in, whether one is
                 // bound at all (AUTH_OWNER_EXTERNAL_USER; a password owner does not count there). The name is for the
                 // owner and admins only, the yes/no for anyone signed in; a visitor learns neither.
@@ -51,6 +54,8 @@ internal static class AccountsV1Endpoints
                     ["notice"] = problem,
                     ["owner"] = Roles.IsAdmin(caller.Role) ? owner?.Name : null,
                     ["owner_bound"] = configured == "external" && caller.Role != Role.None ? JsonValue.Create(owner is not null) : null,
+                    // 0.6.1 (AUTH-9): whether the login page offers owner recovery by backup recovery code (SET-12 brings the codes).
+                    ["owner_recovery"] = configured != "external" && access.RecoveryCodes is { Available: true },
                 };
                 // 0.6.0, admins only (never a visitor): where this request came from as the app sees it, whether that address
                 // is a trusted proxy and whether it sent the identity header (never what the header says), so the owner
@@ -105,13 +110,28 @@ internal static class AccountsV1Endpoints
                 var name = Text(body["username"]);
                 var account = await AccessControlMiddleware.SignInAsync(access, context, name, Text(body["password"])).ConfigureAwait(false);
                 if (account is null) return Problem(401, "Wrong name or password, or too many attempts; wait and try again.");
+                // 0.6.1 (AUTH-7): the password was right, but the account also asks for a code. No session yet: the answer
+                // carries a challenge for the second step (5 minutes, good for nothing else). "login" is logged after it.
+                if (account.TwoFactor)
+                {
+                    context.Response.Headers.CacheControl = "no-store";
+                    return Results.Json(new JsonObject
+                    {
+                        // 0.6.1 (audit a8): bound to the sign-in the password was checked under; a change of it ends the step.
+                        ["two_factor"] = true, ["challenge"] = access.Challenges.Issue(account.Id, name, account.SessionEpoch),
+                        ["expires_in_seconds"] = (int)LoginChallenges.Lifetime.TotalSeconds,
+                    }, json.JsonObject);
+                }
+                // Bound to the sign-in state the password was checked under: a change during the check ends this sign-in.
+                if (access.Accounts.IssueSession(account.Id, account.SessionEpoch) is not { } session)
+                    return Problem(401, "This sign-in is no longer valid because the account changed. Sign in again.");
                 access.Log.Record("login", account.Name, AccessControlMiddleware.Address(context), services.Settings().AuthMethod == "forms" ? "forms" : "forms (fallback, not through the sign-in proxy)");
-                AccessControlMiddleware.IssueCookie(context, access.Accounts.IssueSession(account.Id));
+                AccessControlMiddleware.IssueCookie(context, session);
                 return Results.Json(new JsonObject { ["user"] = account.Name, ["role"] = Roles.Name(account.Role) }, json.JsonObject);
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("login")
-            .WithSummary("Sign in with name and password (login page). Failed attempts slow down and are logged.")
+            .WithSummary("Sign in with name and password (login page). Failed attempts slow down and are logged. 0.6.1: for an account with two-factor sign-in the answer is two_factor=true with a challenge and no session; send the challenge with the code to POST /api/v1/auth/login/two-factor.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status401Unauthorized)
             .Produces<ProblemResponse>(StatusCodes.Status409Conflict);
@@ -160,26 +180,38 @@ internal static class AccountsV1Endpoints
                     return Results.Json(new JsonObject { ["changed"] = true }, json.JsonObject);
                 }
                 if (caller.Via is not ("session" or "basic") || caller.KeyId is null) return Problem(409, "Only accounts with a password can change it here.");
+                // 0.6.1 (audit s40): the sign-in the request came with; checked again after the body and the wait, under the lock that changes the password.
+                var epoch = access.Accounts.EpochOf(caller.KeyId);
                 var body = await Body(context).ConfigureAwait(false);
                 var address = AccessControlMiddleware.Address(context);
                 var wait = access.Throttle.Before(address, caller.Name);
                 if (wait is null) return Problem(429, "Too many attempts; wait 15 minutes.");
                 if (wait > TimeSpan.Zero) await Task.Delay(wait.Value, context.RequestAborted).ConfigureAwait(false);
-                try { access.Accounts.ChangePassword(caller.KeyId, Text(body["current"]), Text(body["password"])); }
+                // 0.6.1 (audit a8): with two-factor on, code (from the app, or a recovery code) is needed too.
+                string session;
+                try
+                {
+                    var known = access.Throttle.KnownGood(address, caller.Name);
+                    session = access.Accounts.Unchanged(caller.KeyId, epoch ?? -1, () =>
+                    {
+                        access.Accounts.ChangePassword(caller.KeyId, Text(body["current"]), Text(body["password"]), Text(body["code"]), known);
+                        return access.Accounts.IssueSession(caller.KeyId);
+                    });
+                }
                 catch (AccountException error)
                 {
-                    access.Log.Record("login-failed", caller.Name, address, "password change");
-                    access.Throttle.Failed();
+                    if (error.Credentials) access.Log.Record("login-failed", caller.Name, address, "password change");
+                    if (error.Credentials && access.Throttle.Failed()) access.Burst?.Invoke("Many failed sign-ins in the last minutes (latest from " + address + ").");
                     return Problem(400, error.Message);
                 }
                 access.Throttle.Succeeded(address, caller.Name);
                 access.Log.Record("password-changed", caller.Name, AccessControlMiddleware.Address(context));
-                AccessControlMiddleware.IssueCookie(context, access.Accounts.IssueSession(caller.KeyId));
+                AccessControlMiddleware.IssueCookie(context, session);
                 return Results.Json(new JsonObject { ["changed"] = true }, json.JsonObject);
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("changePassword")
-            .WithSummary("Change your own password; other sessions of the account end. 0.6.0: with AUTH_FALLBACK_METHOD=forms the owner, signed in through the sign-in proxy, sets the login-page password here (password only, no current one).")
+            .WithSummary("Change your own password (current, password); other sessions of the account end. 0.6.1: an account with two-factor sign-in also sends code (from the authenticator app, or a recovery code). 0.6.0: with AUTH_FALLBACK_METHOD=forms the owner, signed in through the sign-in proxy, sets the login-page password here (password only, no current one).")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest);
 
@@ -241,7 +273,9 @@ internal static class AccountsV1Endpoints
             {
                 if (services.Access is not { } access) return Unavailable();
                 if (AccessControlMiddleware.CallerOf(context).Role != Role.Owner) return Problem(403, "Only the owner can regenerate the admin token.");
-                var token = access.Accounts.RegenerateAdminToken();
+                var token = "";
+                var asked = AccessControlMiddleware.CallerOf(context);
+                if (OwnerOnly(access, asked, access.Accounts.EpochOf(asked.KeyId), () => token = access.Accounts.RegenerateAdminToken()) is { } gone) return gone;
                 access.RegisterSecret?.Invoke(token);
                 access.Log.Record("admin-token-regenerated", AccessControlMiddleware.CallerOf(context).Name, AccessControlMiddleware.Address(context));
                 return Results.Json(new JsonObject { ["admin_token"] = token }, json.JsonObject);
@@ -259,7 +293,7 @@ internal static class AccountsV1Endpoints
                 return Results.Json(new JsonObject { ["items"] = new JsonArray(access.Accounts.Accounts().Select(AccountJson).ToArray()) }, json.JsonObject);
             }))
             .WithName("getAccounts")
-            .WithSummary("Owner only: accounts with role and sign-in source (no password data).")
+            .WithSummary("Owner only: accounts with role and sign-in source (no password data). 0.6.1: two_factor says whether the account uses two-factor sign-in.")
             .Produces<JsonObject>(StatusCodes.Status200OK);
 
         admin.MapPost("/accounts", (Func<HttpContext, Task<IResult>>)(async context =>
@@ -267,10 +301,13 @@ internal static class AccountsV1Endpoints
                 if (services.Access is not { } access) return Unavailable();
                 var caller = AccessControlMiddleware.CallerOf(context);
                 if (caller.Role != Role.Owner) return Problem(403, "Only the owner manages accounts.");
+                // 0.6.1 (audit s40): a body can be sent slowly; the owner role is checked again when the account is made.
+                var epoch = access.Accounts.EpochOf(caller.KeyId);
                 var body = await Body(context).ConfigureAwait(false);
                 try
                 {
-                    var account = access.Accounts.CreateUser(Text(body["username"]), Text(body["password"]), Roles.Parse(Text(body["role"])));
+                    Account account = null!;
+                    if (OwnerOnly(access, caller, epoch, () => account = access.Accounts.CreateUser(Text(body["username"]), Text(body["password"]), Roles.Parse(Text(body["role"])))) is { } gone) return gone;
                     access.Log.Record("user-created", caller.Name, AccessControlMiddleware.Address(context), account.Name + " (" + Roles.Name(account.Role) + ")");
                     return Results.Json(AccountJson(account).AsObject(), json.JsonObject, statusCode: 201);
                 }
@@ -290,8 +327,9 @@ internal static class AccountsV1Endpoints
                 var id = context.Request.RouteValues["accountId"]?.ToString() ?? "";
                 try
                 {
-                    if (!access.Accounts.DeleteUser(id)) return Problem(404, "No such account.");
-                    access.Accounts.EndSessions(id);
+                    var deleted = false;
+                    if (OwnerOnly(access, caller, access.Accounts.EpochOf(caller.KeyId), () => { deleted = access.Accounts.DeleteUser(id); if (deleted) access.Accounts.EndSessions(id); }) is { } gone) return gone;
+                    if (!deleted) return Problem(404, "No such account.");
                 }
                 catch (AccountException error) { return Problem(409, error.Message); }
                 access.Log.Record("user-deleted", caller.Name, AccessControlMiddleware.Address(context), id);
@@ -301,6 +339,8 @@ internal static class AccountsV1Endpoints
             .WithSummary("Owner only: remove an account (not the owner); its sessions end.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status404NotFound);
+
+        MapTwoFactor(auth, admin, services, json);
 
         admin.MapGet("/security/events", (Func<HttpContext, IResult>)(context =>
             {
@@ -315,6 +355,14 @@ internal static class AccountsV1Endpoints
             .Produces<JsonObject>(StatusCodes.Status200OK);
     }
 
+    /// <summary>0.6.1 (audit a8): AUTH_METHOD=basic while the owner has two-factor sign-in: the owner cannot sign in. Null otherwise.</summary>
+    internal static string? BasicOwnerTwoFactorProblem(AccountStore accounts, AutoSourcarr.Core.Settings.AutoSourcarrSettings settings) =>
+        settings.AuthMethod == "basic" && accounts.Accounts().FirstOrDefault(account => account.Role == Role.Owner) is { TwoFactor: true } owner
+            ? "The owner (" + owner.Name + ") has two-factor sign-in, and the browser sign-in window (AUTH_METHOD=basic) cannot ask for a code, so the owner cannot sign in. "
+                + "Set AUTH_METHOD=forms and restart: the login page asks for the code. To stay with basic sign-in, the owner first switches two-factor off under "
+                + "Settings > Security while AUTH_METHOD=forms is set; with the phone lost, start once with AUTH_RESET_OWNER=true."
+            : null;
+
     private static bool ExternalOwnerSetsPassword(Caller caller, AutoSourcarr.Core.Settings.AutoSourcarrSettings settings) =>
         caller is { Via: "external", Role: Role.Owner, KeyId: not null } && settings.AuthMethod == "external" && settings.AuthFallbackMethod == "forms";
 
@@ -327,7 +375,7 @@ internal static class AccountsV1Endpoints
     private static JsonNode AccountJson(Account account) => new JsonObject
     {
         ["id"] = account.Id, ["name"] = account.Name, ["role"] = Roles.Name(account.Role), ["source"] = account.Source,
-        ["created"] = account.Created, ["has_password"] = account.HasPassword
+        ["created"] = account.Created, ["has_password"] = account.HasPassword, ["two_factor"] = account.TwoFactor
     };
 
     private static async Task<JsonObject> Body(HttpContext context)

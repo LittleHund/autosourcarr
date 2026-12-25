@@ -691,6 +691,8 @@ body.diagnosticsOpen{overflow:hidden}
 .matchingPolicyCheck{display:flex;align-items:center;gap:8px;margin:12px 0}.matchingPolicyCheck input[type=number]{width:90px}
 .matchingPolicyCard>label{display:flex;flex-direction:column;gap:6px;margin:12px 0}
 .matchingPolicyCard>label input[type=text],.matchingPolicyCard textarea{width:100%;box-sizing:border-box}
+/* 0.6.1: preview of a matching profile file (current value beside the file's value). */
+.matchingProfileTable{width:100%;border-collapse:collapse;margin:6px 0 14px}.matchingProfileTable th,.matchingProfileTable td{text-align:left;vertical-align:top;padding:4px 8px;border-top:1px solid var(--line);overflow-wrap:anywhere}.matchingProfileTable tr.changed td{font-weight:600}.matchingProfileTable tr.changed td:first-child::after{content:" · changes";color:var(--warn);font-weight:400}
 .mergeHistoryCard summary{cursor:pointer;font-weight:600}.mergeHistoryCard pre{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:800px){.matchingPolicyGrid,.mergeHistoryBefore{grid-template-columns:1fr}}
 

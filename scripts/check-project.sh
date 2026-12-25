@@ -117,9 +117,11 @@ if command -v node >/dev/null 2>&1; then
   node autosourcarr/tests/ui_v061_app_icon.js
   node --check autosourcarr/app/static/reader-connect.js
   node autosourcarr/tests/ui_v061_reader_connect.js
+  node autosourcarr/tests/ui_v061_two_factor.js
   node autosourcarr/tests/ui_v061_chapter_access.js
   node --check autosourcarr/app/static/matching-review.js
   node autosourcarr/tests/ui_matching_review.js
+  node autosourcarr/tests/ui_matching_profile_file.js
   node autosourcarr/tests/ui_v0325_matching_state.js
   node autosourcarr/tests/ui_v0325_duplicate_poll.js
   node autosourcarr/tests/ui_v0326_response_ownership.js
@@ -135,6 +137,8 @@ if command -v node >/dev/null 2>&1; then
   node autosourcarr/tests/ui_reimagined_core.js
   node autosourcarr/tests/ui_reimagined_tools.js
   node autosourcarr/tests/ui_v050_backups.js
+  node autosourcarr/tests/ui_v061_scheduled_backups.js
+  node autosourcarr/tests/ui_v061_recovery_codes.js
   node --check autosourcarr/app/static/theme.js
   node autosourcarr/tests/ui_v050_theme_contrast.js
   node --check autosourcarr/app/static/app.js
@@ -147,6 +151,11 @@ if command -v node >/dev/null 2>&1; then
   node autosourcarr/tests/ui_v090.js
   node autosourcarr/tests/ui_v092.js
   node --check autosourcarr/app/static/connections.js
+  node --check autosourcarr/app/static/notifications.js
+  node autosourcarr/tests/ui_v061_notifications.js
+  node --check autosourcarr/app/static/app-install.js
+  node --check autosourcarr/app/static/service-worker.js
+  node autosourcarr/tests/ui_v061_install_push.js
   node --check autosourcarr/app/static/internal-services.js
   node --check autosourcarr/app/static/workbench.js
   node --check autosourcarr/app/static/mixed-entries.js

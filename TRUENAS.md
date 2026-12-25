@@ -39,6 +39,15 @@
    `AUTH_PROXY_SECRET` = the proxy must also send the header `X-AutoSourcarr-Proxy-Secret` with this value;
    `AUTH_FALLBACK_METHOD=forms` = `http://NAS:8282` gets the login page with a local account instead of being refused,
    and `AUTH_LOCAL_NETWORKS` (for example `192.168.1.0/24`) limits which addresses get it. Details: the Authelia guide.
+   Two-factor sign-in (0.6.1, optional): each account with a password switches it on under **Settings → Security**
+   (authenticator app, 8 recovery codes); it is asked on the login page only, so behind Authelia the portal's own
+   two-factor stays what counts. Lost the owner's phone and recovery codes: add `AUTH_RESET_OWNER: "true"` to the
+   Compose `environment:`, start once, enter the setup code from the container log with a new password, remove the line.
+   Installed app and push (0.6.1, new): **Settings → Customization → Install as an app** adds AutoSourcarr to a phone's
+   home screen, **Settings → Notifications → This device** switches push on per device. Both need the https address
+   (`AUTOSOURCARR_PUBLIC_URL: https://...`), no new proxy rule (the signed-in browser fetches `/manifest.webmanifest`,
+   `/app-icon/...` and `/service-worker.js`), and for push outbound HTTPS from the container to the browser makers'
+   push services. The push keys are in `push-keys.json` in the config dataset. `PUSH_ENABLED: "false"` switches push off.
 6. Readers: a new reader key (**Settings → Security**) comes with two cards, each a QR code plus a link to tap on
    the phone itself: one adds the repository (`https://<your address>/api/reader/repo/index.min.json`) to Mihon, the
    other opens "Connect Mihon", which hands the slot's address and key to the extension; Mihon saves them only after
@@ -1386,6 +1395,19 @@ Back up the persistent configuration and data locations:
 ```
 
 The `project` folder is replaceable from this source bundle, and `python-deps` is disposable/cacheable.
+
+AutoSourcarr also makes its own backups (Settings → Backup & restore) in `instance-backups/` under the data location.
+There are four kinds: manual (up to 10, kept until you delete them), scheduled (0.6.1: one a day when switched on,
+pruned to the newest 7 daily and 4 weekly by default), automatic before an update and before a restore (the newest 3 of
+each). Only scheduled backups are removed by the schedule. Switch it on in Settings → Backup & restore or with
+`BACKUP_SCHEDULE_ENABLED=true` (time, weekday and counts: `BACKUP_SCHEDULE_TIME`, `BACKUP_SCHEDULE_KEEP_DAILY`,
+`BACKUP_SCHEDULE_KEEP_WEEKLY`, `BACKUP_SCHEDULE_WEEKDAY`, `BACKUP_SCHEDULE_KEEP_MONTHLY`; see `docs/settings.md`). These
+files are on the same dataset as the data, so they protect against a bad change, not against losing the pool: keep the
+dataset snapshots or copies above as well. A backup never holds downloaded chapters, cookies or `config.key`. Accounts,
+keys and secret settings are left out too, unless the owner made recovery codes (0.6.1, Settings → Backup & restore →
+Recovery codes): then every backup carries them in encrypted form and any one of the 8 codes opens them at a restore.
+To move to another machine or pool: install AutoSourcarr there, create the first owner, restore a backup and enter one
+recovery code (tick "replace the accounts" to bring the accounts and keys along). Keep the codes outside the NAS.
 
 ## Troubleshooting
 

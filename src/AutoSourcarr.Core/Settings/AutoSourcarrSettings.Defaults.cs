@@ -453,6 +453,46 @@ public sealed partial record AutoSourcarrSettings
     [System.Text.Json.Serialization.JsonPropertyName("update_check_minutes")]
     public int UpdateCheckMinutes { get; init; } = 5;
 
+    /// <summary>0.6.1 (SET-10): take one backup a day at BACKUP_SCHEDULE_TIME and prune older scheduled backups.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("backup_schedule_enabled")]
+    public bool BackupScheduleEnabled { get; init; }
+
+    /// <summary>0.6.1: time of day (HH:MM, 24-hour) in the server's time zone (TZ).</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("backup_schedule_time")]
+    public string BackupScheduleTime { get; init; } = "03:00";
+
+    /// <summary>0.6.1: how many of the newest scheduled backups stay.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("backup_schedule_keep_daily")]
+    public int BackupScheduleKeepDaily { get; init; } = 7;
+
+    /// <summary>0.6.1: how many weekly backups (those taken on BACKUP_SCHEDULE_WEEKDAY) stay; 0 = none.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("backup_schedule_keep_weekly")]
+    public int BackupScheduleKeepWeekly { get; init; } = 4;
+
+    /// <summary>0.6.1: the weekday whose scheduled backup is the weekly one.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("backup_schedule_weekday")]
+    public string BackupScheduleWeekday { get; init; } = "sunday";
+
+    /// <summary>0.6.1: how many monthly backups (the first scheduled backup of a month) stay; 0 = none.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("backup_schedule_keep_monthly")]
+    public int BackupScheduleKeepMonthly { get; init; }
+
+    /// <summary>0.6.1 (SET-11): send notifications (Discord, webhook, email) for the events each user chose.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("notifications_enabled")]
+    public bool NotificationsEnabled { get; init; } = true;
+
+    /// <summary>0.6.1 (SET-11): equal events inside this many seconds become one message with a count.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("notification_group_seconds")]
+    public int NotificationGroupSeconds { get; init; } = 300;
+
+    /// <summary>0.6.1 (SET-11): quiet hours for users who set none of their own, "HH:mm-HH:mm" in the server's time zone; empty is off.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("notification_quiet_hours")]
+    public string NotificationQuietHours { get; init; } = "";
+
+    /// <summary>0.6.1 (SET-11, UI-15): web push to each user's own browsers and installed apps, and the service worker that receives it.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("push_enabled")]
+    public bool PushEnabled { get; init; } = true;
+
     /// <summary>0.5.4: how the Compose file names the image: auto (unknown), latest or pinned (a fixed version).</summary>
     [System.Text.Json.Serialization.JsonPropertyName("update_image_tag")]
     public string UpdateImageTag { get; init; } = "auto";
@@ -667,7 +707,17 @@ public sealed partial record AutoSourcarrSettings
         new("SOURCE_WEBVIEW_ENABLED", nameof(SourceWebViewEnabled), SettingKind.Boolean, false, []),
         new("UPDATE_CHECK_ENABLED", nameof(UpdateCheckEnabled), SettingKind.Boolean, false, []),
         new("UPDATE_CHECK_MINUTES", nameof(UpdateCheckMinutes), SettingKind.Integer, false, []),
+        new("NOTIFICATIONS_ENABLED", nameof(NotificationsEnabled), SettingKind.Boolean, false, []),
+        new("NOTIFICATION_GROUP_SECONDS", nameof(NotificationGroupSeconds), SettingKind.Integer, false, []),
+        new("NOTIFICATION_QUIET_HOURS", nameof(NotificationQuietHours), SettingKind.Text, false, []),
+        new("PUSH_ENABLED", nameof(PushEnabled), SettingKind.Boolean, false, []),
         new("UPDATE_IMAGE_TAG", nameof(UpdateImageTag), SettingKind.Text, false, ["auto", "latest", "pinned"]),
+        new("BACKUP_SCHEDULE_ENABLED", nameof(BackupScheduleEnabled), SettingKind.Boolean, false, []),
+        new("BACKUP_SCHEDULE_TIME", nameof(BackupScheduleTime), SettingKind.Text, false, []),
+        new("BACKUP_SCHEDULE_KEEP_DAILY", nameof(BackupScheduleKeepDaily), SettingKind.Integer, false, []),
+        new("BACKUP_SCHEDULE_KEEP_WEEKLY", nameof(BackupScheduleKeepWeekly), SettingKind.Integer, false, []),
+        new("BACKUP_SCHEDULE_WEEKDAY", nameof(BackupScheduleWeekday), SettingKind.Text, false, ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]),
+        new("BACKUP_SCHEDULE_KEEP_MONTHLY", nameof(BackupScheduleKeepMonthly), SettingKind.Integer, false, []),
         new("APP_ICON", nameof(AppIcon), SettingKind.Text, false, ["classic", "gold", "gear10"]),
         new("BACKGROUND_IDLE_SECONDS", nameof(BackgroundIdleSeconds), SettingKind.Number, false, []),
         new("SQLITE_CACHE_MB", nameof(SqliteCacheMb), SettingKind.Integer, false, []),

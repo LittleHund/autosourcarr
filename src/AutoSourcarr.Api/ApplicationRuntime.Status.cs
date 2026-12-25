@@ -20,7 +20,7 @@ internal sealed partial class ApplicationRuntime
         {
             ["source_host"] = SourceHostService(),
             ["source_sandbox"] = SourceSandboxService(),
-            ["sign_in"] = settings.AuthMethod != "external" ? Service("Sign-in", "ready", "Sign-in method: " + settings.AuthMethod + ".")
+            ["sign_in"] = settings.AuthMethod != "external" && SignInProblem is null ? Service("Sign-in", "ready", "Sign-in method: " + settings.AuthMethod + ".")
                 : SignInProblem is { } problem ? Service("Sign-in", "degraded", problem)
                 : Service("Sign-in", "ready", SignInDetail),
             ["webview"] = WebViewService(),
@@ -31,6 +31,7 @@ internal sealed partial class ApplicationRuntime
             ["metadata"] = MetadataService(),
             ["suwayomi"] = SuwayomiService(settings),
             ["builder"] = ReaderExtensionService(),
+            ["app_install"] = InstallService(), // 0.6.1 (UI-15)
         };
         return new JsonObject
         {

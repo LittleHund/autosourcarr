@@ -19,5 +19,7 @@ public static class IntegrationConnectionTypes
         new KomfConnectionType(),
         new MalwareBazaarConnectionType(),
         TranslationConnectionType.LibreTranslate,
+        // 0.6.1 (SET-11): the notification channels (Discord, webhook, email).
+        .. NotificationConnectionTypes.All,
     ];
 }

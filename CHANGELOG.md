@@ -2,6 +2,56 @@
 
 0.6.1 is in development.
 
+- **Two-factor sign-in.** Each account with a password can add an authenticator app under Settings > Security and
+  gets 8 recovery codes for a lost phone; the login page then asks for a code after the password. The owner can
+  switch it off for another account, and the owner reset (`AUTH_RESET_OWNER`) also clears the owner's two-factor.
+  Accounts from your sign-in portal keep the portal's own two-factor.
+- **Handing over ownership.** The owner can hand ownership to an admin (Settings > Security); the admin confirms
+  within 15 minutes, every account is signed out, and the security log records both steps. The automatic admin token is
+  replaced, so scripts that use it need the new one from Settings > Security.
+- **Scheduled backups.** AutoSourcarr can make one backup every day at a time you choose (Settings > Backup &
+  restore, or the `BACKUP_SCHEDULE_*` variables; off by default) and keeps the newest 7 daily and 4 weekly ones,
+  optionally monthly ones too. Only scheduled backups are ever removed by this. A missed backup is made once after
+  the start, it waits for a restore, reset or other backup, and is skipped with a message when the disk is nearly
+  full. The list shows each backup's kind.
+- **Matching rules as a file.** Matching rules can be shared as a small profile file (Sources > Automatic matching
+  rules > Share matching rules as a file). An import shows every change first, refuses any file that goes below the
+  94% title minimum or names an unknown check, and offers "Profile before import" to undo it. It only changes the
+  rules used from now on; existing matches and manual decisions stay as they are.
+- **Notifications.** AutoSourcarr can tell you by Discord, webhook or email when a task, backup, restore or update
+  fails, an update finishes or is available, a source is paused, an extension needs a newer version, a repair waits
+  for you, or someone tries many wrong passwords. Add a channel under Settings > Connections, then choose per event
+  on the new Settings > Notifications tab. Equal events within five minutes arrive as one message with a count,
+  non-urgent messages wait for the end of your quiet hours, and a failing channel is retried without holding up
+  anything else.
+- **Backups can carry your accounts and keys.** The owner generates 8 recovery codes under Settings > Backup &
+  restore; any one of them opens the accounts, keys and secret settings of a backup at a restore, so a move to a new
+  machine keeps them. Without codes, or without entering one, backups and restores leave the secrets out as before.
+  Accounts are only replaced when the owner asks for it and gives their password again. The owner can view,
+  download, regenerate or lock the codes; backups kept by AutoSourcarr follow new codes, copies downloaded earlier
+  still need the old ones. A code also sets a new owner password from the login page. A backup that carries secrets
+  cannot be restored by 0.6.0 or older. A backup never contains the key that signs sign-in sessions: restoring a
+  backup's accounts signs everyone out, and making new recovery codes or recovering the owner does too (the owner
+  who makes new codes stays signed in). The automatic admin token is never taken from a backup, and it is replaced
+  with new codes and with an owner recovery: scripts that use it need the new one from Settings > Security.
+- **Install as an app.** AutoSourcarr can be installed on a phone or tablet: it opens full-screen with your chosen
+  icon, with no app store. Settings > Customization > "Install as an app" shows the button, or the two steps for
+  iPhone and iPad. It needs your https address; setup and the Status page say whether that is in place.
+- **Push notifications (new, please report problems).** Notifications to your own devices without Discord or
+  email: enable them per device under Settings > Notifications > "This device". They are per user, hide details on
+  the lock screen until you switch that off, and can be turned off for the whole instance with
+  `PUSH_ENABLED=false`. The server needs outbound HTTPS to the browser makers' push services; no new reverse-proxy
+  rule is needed. Push goes only to those push services and only to people who are admins right now; signing out or
+  changing your password ends it on that account's devices, and the owner can see and revoke every user's devices.
+- **Identity headers only through your proxy.** Headers such as `Remote-User` now count only when the request
+  comes through your trusted proxy, also for per-user things such as your theme: the admin token and API keys can
+  no longer act in another user's profile, also not through the proxy: a key always works in its own profile and
+  the admin token in the shared local one. Push on a device needs a signed-in account, not the admin token or a key.
+- **Safer restores and sign-in.** A restore that brings back accounts or secrets belongs to the owner who opened
+  it: it is cancelled when ownership changes or the owner sign-in is recovered or reset, and a password, token or
+  key you replaced since the backup only comes back if you tick it. Wrong two-factor codes are limited per account
+  across all addresses. Webhook addresses are stored as secrets. You get an urgent notification when the owner
+  sign-in is recovered, ownership is handed over or new backup recovery codes are made.
 - **Current extensions open titles and chapters again.** Extensions rebuilt upstream on 22 December use new parts
   of the extension API; with 0.6.0 they listed titles but failed on details with "needs a newer AutoSourcarr". The
   source host now has those parts. It also records whether a source marks a chapter as locked or scheduled; the

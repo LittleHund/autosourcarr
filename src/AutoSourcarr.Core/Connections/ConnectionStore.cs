@@ -136,10 +136,39 @@ public sealed class ConnectionStore
                         catch (ConfigurationException error) { Warn(connection.Id, "The connection \"" + connection.Label + "\" (" + connection.Id + ") has secrets that cannot be read: " + error.Message); }
                     }
                     Register(readable.ToArray());
+                    MigratePlainSecrets(document!, saved);
                 }
             }
         }
         catch (ConfigurationException error) { Warn("config", "config.json could not be read for the saved connections: " + error.Message); /* List and Test report the damage; startup does not fail on it */ }
+    }
+
+    /// <summary>
+    /// 0.6.1 (audit s40): a field that became a secret in this version (the webhook address) is still saved as a plain
+    /// value by the version before, or comes back plain with the config.json of an older backup. Under the lock, at
+    /// every start: each such value is encrypted with config.key and moved to the connection's secrets, so it is no
+    /// longer listed, exported in backups or written to logs. A failure leaves config.json as it was and is logged;
+    /// reading still works (a plain value of a secret field is read as that field).
+    /// </summary>
+    private void MigratePlainSecrets(ConfigDocument document, List<ConfigConnection> saved)
+    {
+        var moves = saved.Select(connection => (Connection: connection, Fields: Types.Find(connection.Type)?.Fields
+                .Where(field => field.Kind == ConnectionFieldKind.Secret && connection.Values.ContainsKey(field.Key) && !connection.Secrets.ContainsKey(field.Key)).Select(field => field.Key).ToArray() ?? []))
+            .Where(move => move.Fields.Length > 0).ToArray();
+        if (moves.Length == 0) return;
+        try
+        {
+            var secrets = SettingsSecrets.Open(_config.Root, create: true);
+            foreach (var (connection, fields) in moves)
+                foreach (var field in fields)
+                {
+                    if (connection.Values[field].Length > 0) connection.Secrets[field] = secrets.Protect(SecretKey(connection.Id, field), connection.Values[field]);
+                    connection.Values.Remove(field);
+                }
+            _config.WriteDocument(document);
+        }
+        catch (Exception error) when (error is ConfigurationException or IOException or UnauthorizedAccessException)
+        { Warn("migrate", "A connection address could not be moved to the encrypted secrets: " + error.Message); }
     }
 
     /// <summary>Saved connections of a type that are enabled but skipped because their secrets cannot be read (damaged
@@ -536,7 +565,14 @@ public sealed class ConnectionStore
             }
         }
         if (update && type.Fields.Any(field => field.Kind == ConnectionFieldKind.Url
-                && Origin(current.GetValueOrDefault(field.Key)) != Origin(result.GetValueOrDefault(field.Key))))
+                    && Origin(current.GetValueOrDefault(field.Key)) != Origin(result.GetValueOrDefault(field.Key))
+                // 0.6.1 (audit s40): an address that is itself the credential (a webhook) names its receiver with every part: on
+                // a host that serves many receivers (a relay, ntfy topics) another path or query is another receiver, and the
+                // saved header value and signing secret were not entered for it.
+                || field.Address && !string.Equals(current.GetValueOrDefault(field.Key) ?? "", result.GetValueOrDefault(field.Key) ?? "", StringComparison.Ordinal)
+                // 0.6.1: also a destination that is not a Url (mail host, port, security mode); a missing value counts as its default.
+                || field.Destination && !string.Equals((current.GetValueOrDefault(field.Key) ?? field.Default ?? "").Trim(),
+                    (result.GetValueOrDefault(field.Key) ?? field.Default ?? "").Trim(), StringComparison.OrdinalIgnoreCase)))
             foreach (var field in type.Fields.Where(field => field.Kind == ConnectionFieldKind.Secret && !sent.Contains(field.Key)))
             {
                 if (!result.Remove(field.Key)) continue;
@@ -570,7 +606,7 @@ public sealed class ConnectionStore
                 var text = value.GetValue<string>();
                 if (text.Length > MaxValueLength || text.Any(char.IsControl))
                     throw new SettingsValidationException(field.Label + ": invalid value.");
-                return field.Kind == ConnectionFieldKind.Secret ? text : text.Trim();
+                return field.Kind == ConnectionFieldKind.Secret && !field.Address ? text : text.Trim();
             case JsonValueKind.Number when field.Kind is ConnectionFieldKind.Integer or ConnectionFieldKind.Text:
                 return value.ToJsonString();
             case JsonValueKind.True or JsonValueKind.False when field.Kind == ConnectionFieldKind.Boolean:
@@ -585,7 +621,7 @@ public sealed class ConnectionStore
     {
         ArgumentNullException.ThrowIfNull(field);
         ArgumentNullException.ThrowIfNull(text);
-        switch (field.Kind)
+        switch (field.Address ? ConnectionFieldKind.Url : field.Kind)
         {
             case ConnectionFieldKind.Url:
                 if (!Uri.TryCreate(text, UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https") || url.Host.Length == 0

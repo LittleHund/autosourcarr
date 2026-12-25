@@ -21,6 +21,9 @@ public sealed class MatchingTitlesV1Services
     public required EntryIngest Ingest { get; init; }
     public required MatchingPresetStore Presets { get; init; }
     public required MatchingPolicyStore Policies { get; init; }
+    private MatchProfileExchange? _profileFiles;
+    /// <summary>0.6.1 (MAT-7): export, preview and import of matching profile files over the two stores above.</summary>
+    public MatchProfileExchange ProfileFiles => _profileFiles ??= new MatchProfileExchange(Presets, Policies);
     /// <summary>Live search of one source: (source id, query, page) → {mangas, hasNextPage} (SuwayomiClient.FetchSourceMangaAsync "SEARCH"). Null: local search only.</summary>
     public Func<string, string, int, CancellationToken, Task<JsonObject>>? SearchSource { get; init; }
     /// <summary>
@@ -141,7 +144,7 @@ public sealed class MatchingTitlesV1Services
 /// Phase 8A routes under /api/v1: the entry main title and alternative titles (0.4.5 /api/admin/entries/{id}/preferred-title,
 /// /aliases), manual search (GET: by the entry's own names in the catalogue; POST {query, source_id?, page?, all_names?}:
 /// one source live, or the catalogue), matching profiles (/matching-presets: ready-made, simple, advanced) and matching
-/// rules (/matching-policies). DELETE /entries/{entryId}/manual-titles is mapped by ManualDecisionsV1Endpoints.
+/// rules (/matching-policies), matching profile files (/matching-profile-file, 0.6.1). DELETE /entries/{entryId}/manual-titles is mapped by ManualDecisionsV1Endpoints.
 /// Every change records its actor in the decision log.
 /// </summary>
 internal static class MatchingTitlesV1Endpoints
@@ -328,6 +331,63 @@ internal static class MatchingTitlesV1Endpoints
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status404NotFound)
             .Produces<ProblemResponse>(StatusCodes.Status409Conflict);
+
+        // 0.6.1 (MAT-7): matching profile files. Admin-only like the other matching routes; the file is the request body.
+        group.MapPost("/matching-profile-file/export", (Func<HttpContext, Task<IResult>>)(async context =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                if (services is not { } matching) return Unavailable();
+                return await GuardAsync(async () =>
+                {
+                    var body = await ApiJson.ReadObjectAsync(context.Request).ConfigureAwait(false);
+                    return Answer(matching.ProfileFiles.Export(Text(body["name"]), Text(body["description"])));
+                }).ConfigureAwait(false);
+            }))
+            .Accepts<JsonObject>("application/json")
+            .WithName("exportMatchingProfileFile")
+            .WithSummary("Write the saved matching profiles and the per-source / per-group matching rules as a versioned profile file: {name?, description?}. Returns {file_name, file, profiles, rules, not_exported}. The file names sources by their portable id and groups by name; it holds no other instance data.")
+            .Produces<JsonObject>(StatusCodes.Status200OK)
+            .Produces<ProblemResponse>(StatusCodes.Status400BadRequest);
+
+        group.MapPost("/matching-profile-file/preview", (Func<HttpContext, Task<IResult>>)(async context =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                if (services is not { } matching) return Unavailable();
+                return await GuardAsync(async () =>
+                {
+                    var bytes = await ApiJson.ReadUploadAsync(context.Request, MatchProfileFile.MaximumBytes, MatchProfileFile.TooLarge, "The upload timed out; select the file again.").ConfigureAwait(false);
+                    return Answer(matching.ProfileFiles.Preview(bytes));
+                }).ConfigureAwait(false);
+            }))
+            .WithMetadata(ApiJson.BoundedUploadMetadata)
+            .Accepts<JsonObject>("application/json")
+            .WithName("previewMatchingProfileFile")
+            .WithSummary("Show what importing a matching profile file would change (the body is the file, up to 256 KiB); nothing is written. Per profile and rule: every value now and in the file, the ones that change, rules for sources or groups this instance does not have (skipped) and every refusal. One refusal refuses the whole file: a title check below 94%, an unknown check or name, a value outside the app's limits. A newer profile_format answers 409 \"Version mismatch: version X required\"; an older one is upgraded in memory.")
+            .Produces<JsonObject>(StatusCodes.Status200OK)
+            .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemResponse>(StatusCodes.Status409Conflict)
+            .Produces<ProblemResponse>(StatusCodes.Status413PayloadTooLarge);
+
+        group.MapPost("/matching-profile-file/apply", (Func<HttpContext, Task<IResult>>)(async context =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                if (services is not { } matching) return Unavailable();
+                return await GuardAsync(async () =>
+                {
+                    var token = context.Request.Query["preview_token"].ToString(); var fileName = context.Request.Query["file_name"].ToString();
+                    if (token.Length != 64 || token.Any(character => !char.IsAsciiHexDigitLower(character))) return Problem(400, "Preview the file first: preview_token is missing or malformed.");
+                    var bytes = await ApiJson.ReadUploadAsync(context.Request, MatchProfileFile.MaximumBytes, MatchProfileFile.TooLarge, "The upload timed out; select the file again.").ConfigureAwait(false);
+                    return Answer(matching.ProfileFiles.Apply(bytes, token, fileName, Actor(context)));
+                }).ConfigureAwait(false);
+            }))
+            .WithMetadata(ApiJson.BoundedUploadMetadata)
+            .Accepts<JsonObject>("application/json")
+            .WithName("applyMatchingProfileFile")
+            .WithSummary("Import a previewed matching profile file in one transaction (the body is the same file; query preview_token from the preview, file_name for the log). 409 when the file or the matching rules changed since the preview. Only the rules used from now on change: existing matches, manual decisions, rejected matches and separate entries are untouched. Recorded in the decision log with the file name and sha256; the answer carries before_file, the profile before the import, which can be imported to undo it.")
+            .Produces<JsonObject>(StatusCodes.Status200OK)
+            .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemResponse>(StatusCodes.Status409Conflict)
+            .Produces<ProblemResponse>(StatusCodes.Status413PayloadTooLarge);
     }
 
     /// <summary>The decision actor of a request: the signed-in account, the API key or the admin token.</summary>

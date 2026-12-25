@@ -196,6 +196,142 @@ rebuild retains dormant IDs/choices; explicit full data reset clears catalogue
 data. Encrypted instance backups include exchange history and local reviews, but
 are replacement restores rather than additive sharing.
 
+## Sharing matching rules
+
+Matching rules can travel as a small **profile file**, the way TRaSH Guides profiles
+travel for Sonarr. Open **Sources → Installed → Automatic matching rules → Share
+matching rules as a file**.
+
+- **Export** downloads your saved presets and the rules per source and group as
+  readable JSON (`"format": "autosourcarr-match-profile"`). Sources are named by
+  the extension's own id and groups by name, together with the preset and group
+  names you typed. The file holds no titles, matches, accounts, keys or addresses.
+  A rule for a local source without a shareable id stays out and is listed.
+- **Import** first shows a preview: every value now and in the file, which values
+  would change, and which rules name a source or group this instance does not have
+  (skipped and listed). Nothing changes until you choose **Import these changes**.
+  If the file or your rules change after the preview, preview again.
+- A file can only say what the rule editor lets you set. A title check below the
+  **0.94 minimum**, a check this version does not know, or a value outside the
+  allowed range refuses the whole file; nothing is applied. Edition and identity
+  checks are not part of a file and always apply.
+- Importing changes only the rules used from now on. Existing matches, manual
+  decisions, rejected matches and separate entries stay as they are. The import is
+  recorded in the decision log with who did it, the file name and its sha256.
+- After an import, **Download “Profile before import”** gives the rules as they
+  were. Import that file to undo the import.
+
+Files are limited to 256 KiB. A file from a newer AutoSourcarr answers
+`Version mismatch: version X required`; a file in an older profile format is read
+and upgraded while importing. The current profile format is in the compatibility
+list of each release (`profile_format`).
+
+## Notifications
+
+AutoSourcarr can tell you when something needs you, without you opening the app (0.6.1).
+
+1. Add a channel under **Settings → Connections → Add connection → Notifications**:
+
+   | Channel | What you enter | What **Test** does |
+   | --- | --- | --- |
+   | Discord | The webhook URL of a channel (Discord: channel settings → Integrations → Webhooks). It is stored as a secret. | Reads the webhook. Nothing is posted. |
+   | Webhook | An address that receives a JSON POST (ntfy, Gotify, Home Assistant, your own script; an address on your own network is fine). Optional: one secret header, and a signing secret. | Sends one message marked `"test": true`. |
+   | Email | Your mail account: server, port, security (`starttls`, `tls` or `none`), user name, password, From and To. | Connects and signs in. No mail is sent. |
+
+   Push to your own phone, tablet or browser needs no connection: see [Install as an app, and push](#install-as-an-app-and-push-061-new).
+2. Open **Settings → Notifications**. Tick per event which channel gets it. These are your own choices; every admin has
+   their own. Urgent events are ticked from the start; the others are off until you tick them.
+3. Press **Send a test notification** to get a real message on every channel. **Last messages** shows what was sent
+   and what failed, without secrets.
+
+| Event | Id | Urgent |
+| --- | --- | --- |
+| Many failed sign-ins | `login-burst` | yes |
+| An update failed | `update-failed` | yes |
+| A restore failed | `restore-failed` | yes |
+| A restore finished | `restore-finished` | no |
+| AutoSourcarr was updated | `update-finished` | no |
+| A new version is available | `update-available` | no |
+| A backup failed | `backup-failed` | no |
+| A task failed (not one you cancelled) | `task-failed` | no |
+| A source needs attention (paused after real failures; a local timeout or a locked chapter never counts) | `source-attention` | no |
+| An extension needs a newer AutoSourcarr | `extension-incompatible` | no |
+| A repair proposal is waiting | `repair-proposal` | no |
+
+How messages are sent:
+
+- **Grouping.** Equal events within five minutes (`NOTIFICATION_GROUP_SECONDS`) become one message with a count and
+  the first and last time. A normal message is sent when that time has passed; an urgent one is sent at once and its
+  repeats follow as one message.
+- **Quiet hours.** Set your own on the Notifications tab, or one default for everyone with `NOTIFICATION_QUIET_HOURS`
+  (for example `22:00-07:00`, in the server's time zone). During quiet hours only urgent messages are sent; the others
+  arrive together as one message when the quiet hours end.
+- **Failures.** A channel that fails is tried again after 30 seconds, 2, 10 and 30 minutes (Discord's own waiting time
+  is respected), then given up. A failing channel never holds up another channel or the app. At most 500 messages
+  wait; beyond that the oldest are dropped and the channel is told how many.
+- **Privacy.** Texts are scrubbed of secrets, keys, addresses with credentials and IP addresses before they are sent.
+  Manga titles are kept. Redirects are never followed.
+- `NOTIFICATIONS_ENABLED=false` switches all of it off. `PUSH_ENABLED=false` switches only push off.
+
+### Install as an app, and push (0.6.1, new)
+
+**Install.** AutoSourcarr can be added to the home screen of a phone or tablet and then opens full-screen with its own
+icon (the one chosen with `APP_ICON`). No app store and no extra service. It needs the **https** address of your
+AutoSourcarr; a plain `http://` address (your LAN address and port) cannot be installed. **Settings → Customization →
+Install as an app** shows what applies to the device you hold:
+
+| Device | How |
+| --- | --- |
+| Android (Chrome, Edge, Samsung Internet), and Chrome or Edge on a computer | Press **Install AutoSourcarr**. If the button is not shown, use the browser menu: "Install app" or "Add to Home screen". |
+| iPhone and iPad | There is no button. In Safari tap **Share**, then **Add to Home Screen**. |
+
+The same panel, the setup step "How you reach the app" and **System → Status** ("Install as an app and push") say
+whether the page is open over HTTPS and whether the public address (`AUTOSOURCARR_PUBLIC_URL`) is set and uses https,
+and what is missing. The installed app is the same online app: nothing is stored on the device, and without a
+connection it shows a short "not reachable" notice.
+
+**Push.** Under **Settings → Notifications → This device**:
+
+1. Press **Enable notifications on this device** and allow them when the browser asks. On iPhone and iPad this only
+   works in the installed app (iOS 16.4 or newer): install it first, open it from the home screen, then enable.
+2. The table "What you get, and where" now has a column **Push**: tick the events you want. Urgent events are ticked
+   from the start. Grouping and quiet hours apply as for every channel.
+3. **Send a test to my devices** shows a real notification. The list shows your devices; **Remove** stops one.
+
+- Push is per user and per device: each person enables their own devices and only they see and remove them.
+- **Hide details on the lock screen** (on until you switch it off): a notification then says only what kind of event
+  it is ("A task failed") and "Open AutoSourcarr for details."; switched off, it also shows the message text.
+- The server sends each message, encrypted for your device, to the push service of your browser's maker (Google for
+  Chrome and most Android browsers, Mozilla for Firefox, Apple for iPhone, iPad and Safari, Microsoft for Edge). It
+  therefore needs outbound HTTPS to the internet. The push service sees that a message was sent and when, your
+  server's public address (as the sender's contact, when it is an https address) and nothing of the message. A device
+  whose subscription ended is removed by itself.
+- The keys for this are made on first use and stored in `push-keys.json` next to `config.json`, the private key
+  encrypted with `config.key`. Restoring an instance without them means every device enables notifications again.
+- This part is new and could only be tested against the standards' own examples, not yet on many phones: please
+  report what does not work.
+
+Webhook body (format 1; fields are only ever added):
+
+```json
+{
+  "app": "AutoSourcarr", "format": 1, "id": "5f0c…", "test": false,
+  "kind": "task-failed", "title": "A task failed (3 times)", "text": "Library scan: the disk is full\nHappened 3 times between …",
+  "urgent": false, "sent_at": "2026-12-24T12:05:00.0000000+00:00",
+  "items": [
+    { "kind": "task-failed", "title": "A task failed", "text": "Library scan: the disk is full", "urgent": false,
+      "count": 3, "first_at": "2026-12-24T12:00:00.0000000+00:00", "last_at": "2026-12-24T12:04:00.0000000+00:00" }
+  ]
+}
+```
+
+`kind` is the event id from the table, `test` for a test message, or `digest` when several items waited together
+(then `items` has one entry each; an item of kind `dropped` says how many messages were dropped). The header
+`X-AutoSourcarr-Event` repeats `kind`. With a signing secret, `X-AutoSourcarr-Signature` is `sha256=` followed by the
+lower-case hex HMAC-SHA256 of the exact body bytes, keyed with the secret: compute the same on your side and compare.
+
+Not in this version: push to the installed app, and messages to guests.
+
 ## Diagnostics and recovery
 
 Open **Status → Download diagnostic logs** for one redacted file with bounded app,
@@ -207,6 +343,18 @@ need collecting separately.
 **Evidence & session** on a repair gives its retained state and checks. **Download
 source inputs** deliberately exports selected original JAR/APK files and hashes;
 these are unredacted source packages and should be shared privately.
+
+**Settings → Backup & restore** creates, downloads and restores backups of both
+databases and the settings. Secrets (accounts, keys, passwords of connections)
+are left out unless the owner made **recovery codes** in the same place: then
+each backup carries them encrypted, the list shows "with secrets", and a restore
+asks for one of the 8 codes (leave it empty to restore without the secrets).
+Keep the codes outside the server. The list names each backup's kind
+(manual, scheduled, automatic before an update, before a restore) and can be
+filtered by it. Scheduled backups are off by default: switch them on there, choose
+the time of day and how many daily, weekly and monthly ones to keep. Only
+scheduled backups are deleted by those rules; the page shows when the next one is
+due and how the last one ended.
 
 Keep a consistent backup of config, both application databases and persistent
 data. See [installation and backup guidance](INSTALLATION.md#upgrading-and-backups)

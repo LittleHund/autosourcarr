@@ -24,7 +24,7 @@
       :'Applies to everyone who uses this AutoSourcarr.';
   }
   function apply(set,doc=global.document){
-    for(const node of doc.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon],img.riAppIcon')){
+    for(const node of doc.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon],link[rel=manifest],img.riAppIcon')){
       const name=node.tagName==='IMG'?'src':'href';
       node.setAttribute(name,address(node.getAttribute(name),set));
     }
