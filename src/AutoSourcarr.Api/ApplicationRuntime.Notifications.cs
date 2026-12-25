@@ -114,7 +114,9 @@ internal sealed partial class ApplicationRuntime
         if (_access is not { } access) return null;
         var accounts = access.Accounts.Accounts();
         return new(accounts.Where(account => Roles.IsAdmin(account.Role) && !account.Disabled).ToDictionary(account => "account:" + account.Id, account => account.SessionEpoch, StringComparer.Ordinal),
-            accounts.FirstOrDefault(account => account is { Role: Role.Owner, Source: "external", Disabled: false }) is { } owner ? "authelia:" + Core.Unicode.UnicodeCaseFold.Fold(owner.Name) : null);
+            accounts.FirstOrDefault(account => account is { Role: Role.Owner, Source: "external", Disabled: false }) is { } owner ? "authelia:" + Core.Unicode.UnicodeCaseFold.Fold(owner.Name) : null,
+            // 0.6.1 (audit p11c): the admin keys that exist now; a revoked key's saved choices stop counting at once.
+            access.Accounts.Keys().Where(key => key is { Kind: "admin", Revoked: false }).Select(key => NotificationAccess.KeyPrefix + key.Id).ToHashSet(StringComparer.Ordinal));
     }
 
     /// <summary>
@@ -134,7 +136,8 @@ internal sealed partial class ApplicationRuntime
                 {
                     var caller = Security.AccessControlMiddleware.CallerOf(context);
                     if (caller.Via == "external" && caller.Name.Length > 0) access.Seen("authelia:" + Core.Unicode.UnicodeCaseFold.Fold(caller.Name), Roles.IsAdmin(caller.Role));
-                    else if (caller.Via is "admin-token" or "key" && Roles.IsAdmin(caller.Role)) access.Seen(Security.UiIdentity.Resolve(context.Request, Settings).Key, true);
+                    // 0.6.1 (audit p11c): the same profile the routes use, so an identity header sent from outside the trusted proxy names nobody.
+                    else if (caller.Via is "admin-token" or "key" && Roles.IsAdmin(caller.Role) && UiPreferencesV1Endpoints.Resolve(context, Settings) is { } profile) access.Seen(profile.Key, true);
                 }
             }
             catch (Exception error) when (error is not OutOfMemoryException) { }

@@ -61,6 +61,7 @@ AutoSourcarr.Tests.Notifications.NotificationHubTests.Register(suite);
 AutoSourcarr.Tests.Notifications.NotificationChannelTests.Register(suite);
 AutoSourcarr.Tests.Notifications.WebPushTests.Register(suite);
 AutoSourcarr.Tests.Notifications.PushAccessTests.Register(suite);
+AutoSourcarr.Tests.Notifications.PushIdentityTests.Register(suite);
 AutoSourcarr.Tests.Sources.SourceHostWebViewIntegrationTests.Register(suite);
 SchemaStampTests.Register(suite);
 DatabaseBlobTests.Register(suite);

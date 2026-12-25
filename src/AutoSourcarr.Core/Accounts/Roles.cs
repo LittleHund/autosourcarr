@@ -43,7 +43,9 @@ public static class Roles
 /// <summary>Who is calling, worked out once per request (Api/Security/AccessControl).</summary>
 /// <param name="Via">How the caller proved who it is: session, basic, external, admin-token, key.</param>
 /// <param name="ScriptAdmin">A script key created with admin rights.</param>
-public sealed record Caller(Role Role, string Name, string Via, string? KeyId = null, bool ScriptAdmin = false)
+/// <param name="SessionEpoch">0.6.1 (audit p11c): for an account that signed in (session, basic), the account's session epoch as it
+/// was when this request was authenticated. What is tied to the sign-in (a push device) stores this value, not one read later.</param>
+public sealed record Caller(Role Role, string Name, string Via, string? KeyId = null, bool ScriptAdmin = false, long? SessionEpoch = null)
 {
     public static readonly Caller Anonymous = new(Role.None, "", "none");
     public bool AdminReach => Roles.IsAdmin(Role) || Role == Role.Script && ScriptAdmin;

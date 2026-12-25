@@ -16,6 +16,9 @@ public sealed record PushDevice(string Id, string Endpoint, string P256dh, strin
     public long Session { get; init; }
 }
 
+/// <summary>0.6.1 (audit p11c): the sign-in a subscription was sent with ended before it was saved.</summary>
+public sealed class PushSignInEndedException() : Exception("Your sign-in ended while the device was being enabled. Sign in again and enable notifications once more.");
+
 /// <summary>
 /// 0.6.1 (SET-11, web push): each user's push devices in <c>notifications/push-subscriptions.json</c> under the data
 /// folder, keyed by the same profile key as the notification choices. A file for the same reasons as those choices
@@ -116,7 +119,12 @@ public sealed class PushSubscriptions
     /// Adds the device to the user, or refreshes it. An endpoint is one browser profile: when another user subscribes
     /// in that same browser the device moves to them, so nobody keeps receiving on a device someone else now uses.
     /// </summary>
-    public PushDevice Add(string user, string endpoint, string p256dh, string auth, string name, DateTimeOffset now, long session = 0)
+    /// <param name="session">The sign-in generation the device is tied to: the one the request was authenticated with.</param>
+    /// <param name="current">0.6.1 (audit p11c): the user's sign-in generation now, asked inside the save lock. When it is not
+    /// <paramref name="session"/> the sign-in ended while the request was on its way (sign-out, new password): nothing is
+    /// saved and <see cref="PushSignInEndedException"/> is thrown. A sign-in that ends after this check leaves a device
+    /// with the old generation, which the next sweep removes.</param>
+    public PushDevice Add(string user, string endpoint, string p256dh, string auth, string name, DateTimeOffset now, long session = 0, Func<long>? current = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(user);
         if (Problem(endpoint, p256dh, auth) is { } problem) throw new ArgumentException(problem);
@@ -124,6 +132,7 @@ public sealed class PushSubscriptions
         PushDevice device;
         lock (_gate)
         {
+            if (current is not null && current() != session) throw new PushSignInEndedException();
             var own = Of(user);
             var before = own.Devices.FirstOrDefault(item => item.Id == id);
             if (before is null && own.Devices.Count >= MaxDevicesPerUser) throw new ArgumentException("You already have " + MaxDevicesPerUser.ToString(CultureInfo.InvariantCulture) + " devices. Remove one first.");
@@ -168,6 +177,20 @@ public sealed class PushSubscriptions
         {
             if (!_users.Remove(user, out var found)) return 0;
             removed = found.Devices.Count;
+            Write();
+        }
+        Changed?.Invoke();
+        return removed;
+    }
+
+    /// <summary>0.6.1 (audit p11c): the devices of one user go, their hide-details choice stays. Returns how many.</summary>
+    public int RemoveDevices(string user)
+    {
+        int removed;
+        lock (_gate)
+        {
+            if (!_users.TryGetValue(user, out var found) || found.Devices.Count == 0) return 0;
+            removed = found.Devices.Count; found.Devices.Clear();
             Write();
         }
         Changed?.Invoke();

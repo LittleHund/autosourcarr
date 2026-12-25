@@ -37,7 +37,7 @@ public static class HttpApiTests
             {
                 var context = new DefaultHttpContext();
                 foreach (var header in row.GetProperty("headers").EnumerateObject()) context.Request.Headers[header.Name] = header.Value.GetString();
-                var identity = UiIdentity.Resolve(context.Request, new AutoSourcarrSettings { AutheliaUserHeader = row.GetProperty("custom_header").GetString()! });
+                var identity = UiIdentity.Resolve(context.Request, new AutoSourcarrSettings { AutheliaUserHeader = row.GetProperty("custom_header").GetString()! }, trusted: true);
                 Check.JsonEqual(row.GetProperty("expected"), JsonSerializer.SerializeToElement(identity.Context()));
             }
             Console.WriteLine("UI identity parity cases " + document.RootElement.GetArrayLength());
@@ -52,6 +52,9 @@ public static class HttpApiTests
                 client.DefaultRequestHeaders.Add("Remote-User", "Straße");
                 Check.Equal(HttpStatusCode.Unauthorized, client.GetAsync("/api/admin/ui-preferences").GetAwaiter().GetResult().StatusCode);
                 client.DefaultRequestHeaders.Add("X-Admin-Token", "admin");
+                // 0.6.1 (audit p11c): the header names a profile only through the trusted proxy; anywhere else it is not read.
+                Check.Equal("Local user", Body(client.GetAsync("/api/admin/ui-preferences").GetAwaiter().GetResult())["user"]!.GetValue<string>());
+                client.DefaultRequestHeaders.Add("X-Test-Trusted-Proxy", "1");
                 var result = Body(client.PutAsync("/api/admin/ui-preferences", new StringContent("{\"values\":{\"theme\":\"dark\"}}", Encoding.UTF8, "application/json")).GetAwaiter().GetResult());
                 Check.Equal("Straße", result["user"]!.GetValue<string>());
                 result = Body(client.PutAsync("/api/admin/ui-preferences", new StringContent("{\"values\":{\"view\":\"grid\"}}", Encoding.UTF8, "application/json")).GetAwaiter().GetResult());
@@ -435,6 +438,12 @@ public static class HttpApiTests
             Errors = new(RuntimeIdentity.Create("0.5.0"), privacy);
             _host = new HostBuilder().ConfigureWebHost(builder => builder.UseTestServer().ConfigureServices(services => services.AddRouting()).Configure(app =>
             {
+                // This host has no access check: X-Test-Trusted-Proxy stands in for its decision "came through the trusted proxy".
+                app.Use(next => context =>
+                {
+                    if (context.Request.Headers.ContainsKey("X-Test-Trusted-Proxy")) context.Items[AutoSourcarr.Api.Security.AccessControlMiddleware.TrustedProxyItem] = true;
+                    return next(context);
+                });
                 app.UseAutoSourcarrHttp("0.5.0", () => Settings, (context, error) =>
                 {
                     Unexpected++;

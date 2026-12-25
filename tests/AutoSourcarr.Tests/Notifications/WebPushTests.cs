@@ -666,14 +666,19 @@ public static class WebPushTests
         Check.True(JsonNode.Parse(services)!["services"]!["app_install"]!["message"]!.GetValue<string>().StartsWith("No public address is set", StringComparison.Ordinal), services);
 
         // PUSH_ENABLED off: the worker that removes itself is served, and the overview says push is off.
-        Check.True(JsonNode.Parse(await admin.GetStringAsync("/api/v1/push"))!["enabled"]!.GetValue<bool>());
+        // 0.6.1 (audit p11c): push devices belong to a signed-in user; the admin token is refused there.
+        Check.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync("/api/v1/push")).StatusCode);
+        using var signedIn = host.GetTestClient();
+        signedIn.DefaultRequestHeaders.Add("Cookie", AccessControlMiddleware.SessionCookie + "=" + runtime.Access!.Accounts.IssueSession(runtime.Access.Accounts.CreateOwner("olga", "owner-password").Id));
+        signedIn.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");
+        Check.True(JsonNode.Parse(await signedIn.GetStringAsync("/api/v1/push"))!["enabled"]!.GetValue<bool>());
         Check.Equal("PUSH_ENABLED", AutoSourcarrSettings.Definitions.Single(definition => definition.Key == "PUSH_ENABLED").Key);
         Check.True(SettingsLoader.Load().PushEnabled && !SettingsLoader.Load(configuration: new Dictionary<string, string?> { ["PUSH_ENABLED"] = "false" }).PushEnabled, "on by default, settable by environment variable");
         using (var change = System.Text.Json.JsonDocument.Parse("false"))
             editor.Save(new Dictionary<string, System.Text.Json.JsonElement> { ["PUSH_ENABLED"] = change.RootElement }, editor.Revision());
         await Task.Delay(5200); // the setting is read at most every five seconds
         Check.Equal(PushV1Endpoints.RetiredWorker, await admin.GetStringAsync(PushV1Endpoints.WorkerPath));
-        Check.True(!JsonNode.Parse(await admin.GetStringAsync("/api/v1/push"))!["enabled"]!.GetValue<bool>());
+        Check.True(!JsonNode.Parse(await signedIn.GetStringAsync("/api/v1/push"))!["enabled"]!.GetValue<bool>());
         Check.Equal(HttpStatusCode.OK, (await admin.GetAsync(AppIcons.ManifestPath)).StatusCode); // installing does not depend on push
         await host.StopAsync();
     }

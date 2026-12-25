@@ -18,13 +18,13 @@ public static class UiPreferencesEndpoints
         var group = endpoints.MapGroup("/api/admin/ui-preferences").AddEndpointFilter(new AdminAuthorizationFilter(settings));
         group.MapGet("", (Func<HttpContext, Task<IResult>>)(async context =>
         {
-            var identity = UiIdentity.Resolve(context.Request, settings());
+            var identity = UiIdentity.Resolve(context, settings());
             var values = await io.RunAsync(() => preferences.UserPreferences(identity.Key), context.RequestAborted).ConfigureAwait(false);
             return Results.Json(identity.PreferenceResponse(values));
         }));
         group.MapPut("", (Func<HttpContext, Task<IResult>>)(async context =>
         {
-            var identity = UiIdentity.Resolve(context.Request, settings());
+            var identity = UiIdentity.Resolve(context, settings());
             var body = await ApiJson.ReadObjectAsync(context.Request, 512 * 1024).ConfigureAwait(false);
             var incoming = !body.ContainsKey("values") ? new JsonObject() : body["values"] as JsonObject ?? throw new ApiProblem(422, "values must be an object");
             JsonObject values;

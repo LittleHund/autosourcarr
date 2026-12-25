@@ -242,7 +242,7 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
             && services.Accounts.ValidateSession(session) is { } valid)
         {
             if (valid.Renew) IssueCookie(context, services.Accounts.IssueSession(valid.Account.Id));
-            return new Caller(valid.Account.Role, valid.Account.Name, "session", valid.Account.Id);
+            return new Caller(valid.Account.Role, valid.Account.Name, "session", valid.Account.Id, SessionEpoch: valid.Account.SessionEpoch);
         }
         return Caller.Anonymous;
     }
@@ -297,7 +297,7 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
             context.Items[RefusalItem] = BasicTwoFactorRefusal;
             return Caller.Anonymous;
         }
-        var caller = new Caller(account.Role, account.Name, "basic", account.Id);
+        var caller = new Caller(account.Role, account.Name, "basic", account.Id, SessionEpoch: account.SessionEpoch);
         _basic[fingerprint] = (caller, DateTimeOffset.UtcNow.AddMinutes(1), version);
         return caller;
     }

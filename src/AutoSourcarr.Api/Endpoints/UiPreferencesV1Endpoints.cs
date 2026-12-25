@@ -24,11 +24,15 @@ public sealed class UiPreferencesV1Services
 /// signed-in account, so every account (guests too) keeps its own layout. Guests may read and change only their own
 /// preferences; reader devices and scripts have no UI and are refused. Proxy headers never grant access here: they only
 /// name the profile when no account is signed in (admin token, admin key), exactly as in 0.4.x.
+/// 0.6.1 (audit p11c): and only on a request through the trusted proxy. Anywhere else the admin token works in the
+/// shared profile "local:default" and a key in a profile of its own ("key:" + its id): neither can be a person's.
 /// </summary>
 internal static class UiPreferencesV1Endpoints
 {
     /// <summary>The 0.4.x profile everyone shared without a proxy identity; the owner starts from it once.</summary>
     internal const string LegacyLocalKey = "local:default";
+    /// <summary>The profile of an API key that names no proxy identity: this and the key's id.</summary>
+    internal const string KeyPrefix = Core.Notifications.NotificationAccess.KeyPrefix;
 
     internal static void Map(RouteGroupBuilder group, ApiV1Services api, ApiJsonContext json, UiPreferencesV1Services? services)
     {
@@ -94,7 +98,7 @@ internal static class UiPreferencesV1Endpoints
     {
         var caller = AccessControlMiddleware.CallerOf(context);
         if (caller.Role is Role.Reader or Role.Script) return null;
-        var identity = UiIdentity.Resolve(context.Request, settings);
+        var identity = UiIdentity.Resolve(context, settings);
         return caller switch
         {
             // External sign-in: the same key 0.4.x used for this Remote-User, so their saved layout carries over.
@@ -102,8 +106,12 @@ internal static class UiPreferencesV1Endpoints
             // A signed-in account (forms or Basic): its own profile; the owner starts from the shared 0.4.x one.
             { KeyId: { Length: > 0 } id, Via: "session" or "basic" } =>
                 new Profile("account:" + id, caller.Name, false, caller.Role == Role.Owner, identity),
-            // Admin token or admin key (no account): the 0.4.x rule, proxy identity else the shared local profile.
-            _ => new Profile(identity.Key, identity.User, identity.Authelia, false, identity),
+            // Admin token or admin key (no account) through the trusted proxy: the 0.4.x rule, the proxy identity.
+            _ when identity.Authelia => new Profile(identity.Key, identity.User, true, false, identity),
+            // 0.6.1 (audit p11c): a key without a proxy identity has its own profile, which ends with the key.
+            { Via: "key", KeyId: { Length: > 0 } key } => new Profile(KeyPrefix + key, caller.Name, false, false, identity),
+            // The admin token: the shared local profile of 0.4.x (identity.Key is "local:default" here).
+            _ => new Profile(identity.Key, identity.User, false, false, identity),
         };
     }
 

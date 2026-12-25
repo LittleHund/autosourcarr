@@ -5,7 +5,10 @@ using Microsoft.AspNetCore.Http;
 
 namespace AutoSourcarr.Api.Security;
 
-/// <summary>Preference profile identity only; proxy headers never grant admin access.</summary>
+/// <summary>Preference profile identity only; proxy headers never grant admin access.
+/// 0.6.1 (audit p11c): identity headers (Remote-User and the like) name a profile only on a request that came through the
+/// trusted proxy (AUTH_TRUSTED_PROXIES, narrowed by AUTH_PROXY_SECRET). From any other address they are the caller's own
+/// to send, so they are not read: the holder of the admin token or a key could otherwise work in any user's profile.</summary>
 public sealed record UiIdentity(string Key, string User, string Header, bool Authelia, string Email,
     IReadOnlyList<string> Groups, IReadOnlyList<string> IdentityHeaders, bool ProxyDetected, IReadOnlyList<string> ProxyHeaders,
     string CustomHeader, string Host, bool DirectAccess)
@@ -16,14 +19,18 @@ public sealed record UiIdentity(string Key, string User, string Header, bool Aut
         ("x-forwarded-preferred-username", "X-Forwarded-Preferred-Username"), ("x-auth-request-preferred-username", "X-Auth-Request-Preferred-Username"),
         ("x-webauth-user", "X-Webauth-User"), ("x-user", "X-User"), ("x-username", "X-Username")];
 
-    public static UiIdentity Resolve(HttpRequest request, AutoSourcarrSettings settings)
+    public static UiIdentity Resolve(HttpContext context, AutoSourcarrSettings settings) => Resolve(context.Request, settings,
+        context.Items.TryGetValue(AccessControlMiddleware.TrustedProxyItem, out var trusted) && trusted is true);
+
+    /// <param name="trusted">The request came through the trusted proxy (what the access check decided); false reads no identity header.</param>
+    public static UiIdentity Resolve(HttpRequest request, AutoSourcarrSettings settings, bool trusted)
     {
         var custom = settings.AutheliaUserHeader.Trim();
         var primary = new List<(string Name, string Label)> { ("remote-user", "Remote-User") };
         if (custom.Length > 0 && !custom.Equals("remote-user", StringComparison.OrdinalIgnoreCase)) primary.Insert(0, (custom.ToLowerInvariant(), custom));
         var candidates = primary.Concat(FallbackHeaders).DistinctBy(header => header.Name, StringComparer.OrdinalIgnoreCase);
-        var email = Value(request, "remote-email");
-        var groups = request.Headers["remote-groups"].ToString().Trim().Split(',').Select(group => group.Trim()).Where(group => group.Length > 0).Take(64).ToArray();
+        var email = trusted ? Value(request, "remote-email") : "";
+        var groups = !trusted ? [] : request.Headers["remote-groups"].ToString().Trim().Split(',').Select(group => group.Trim()).Where(group => group.Length > 0).Take(64).ToArray();
         var present = new List<string>();
         foreach (var (name, label) in new[] { ("remote-user", "Remote-User"), ("remote-email", "Remote-Email"), ("remote-groups", "Remote-Groups") })
             if (request.Headers[name].ToString().Trim().Length > 0) present.Add(label);
@@ -32,6 +39,7 @@ public sealed record UiIdentity(string Key, string User, string Header, bool Aut
         var host = UnicodeCaseFold.Truncate(request.Headers.Host.ToString(), 256);
         foreach (var (name, label) in candidates)
         {
+            if (!trusted) break;
             if (request.Headers[name].ToString().Trim().Length == 0) continue;
             var value = Value(request, name);
             return new("authelia:" + UnicodeCaseFold.Fold(value), value, label, true, email, groups,
@@ -39,6 +47,7 @@ public sealed record UiIdentity(string Key, string User, string Header, bool Aut
         }
         foreach (var (name, label) in new[] { ("remote-email", "Remote-Email"), ("x-forwarded-email", "X-Forwarded-Email"), ("x-auth-request-email", "X-Auth-Request-Email") })
         {
+            if (!trusted) break;
             if (request.Headers[name].ToString().Trim().Length == 0) continue;
             var value = Value(request, name);
             return new("authelia-email:" + UnicodeCaseFold.Fold(value), value, label, true, value, groups,

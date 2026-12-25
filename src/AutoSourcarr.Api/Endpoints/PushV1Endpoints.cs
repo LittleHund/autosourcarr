@@ -49,12 +49,20 @@ internal static class PushV1Endpoints
         IResult Answer(JsonObject value) => Results.Json(value, json.JsonObject);
         IResult Unavailable() => Problem(503, "Push notifications are not available in this host.");
         const string NoProfile = "Reader and script keys have no push devices.";
+        // 0.6.1 (audit p11c): a device is tied to a sign-in, which ends it (sign-out, new password, removal, the sign-in
+        // portal). The admin token and keys have no sign-in to end: a device enabled with one would keep receiving
+        // after the token is regenerated or the key revoked. They cannot have devices; the other notification
+        // channels are not personal and stay open to them.
+        const string NoSignIn = "Push devices belong to a signed-in user. Sign in with your account, not with the admin token or an API key, to use notifications on a device.";
+        static bool SignedIn(HttpContext context, string profile) =>
+            Security.AccessControlMiddleware.CallerOf(context).Via is not ("admin-token" or "key") && NotificationAccess.HoldsDevices(profile);
 
         group.MapGet("/push", (Func<HttpContext, IResult>)(context =>
             {
                 context.Response.Headers.CacheControl = "no-store";
                 if (api.Push is not { } services) return Unavailable();
                 if (UiPreferencesV1Endpoints.Resolve(context, api.Settings()) is not { } profile) return Problem(403, NoProfile);
+                if (!SignedIn(context, profile.Key)) return Problem(403, NoSignIn);
                 var answer = Overview(services, profile.Key);
                 // The owner's page also offers the list of every user's devices (GET /push/devices).
                 answer["all_devices"] = Security.AccessControlMiddleware.CallerOf(context).Role == Core.Accounts.Role.Owner;
@@ -70,16 +78,22 @@ internal static class PushV1Endpoints
             {
                 if (api.Push is not { } services) return Unavailable();
                 if (UiPreferencesV1Endpoints.Resolve(context, api.Settings()) is not { } profile) return Problem(403, NoProfile);
+                if (!SignedIn(context, profile.Key)) return Problem(403, NoSignIn);
                 JsonObject body;
                 try { body = await ApiJson.ReadObjectAsync(context.Request, 8192).ConfigureAwait(false); }
                 catch (ApiProblem error) { return Problem(error.StatusCode, error.Message); }
                 if (!services.Channel.Enabled) return Problem(409, "Push is switched off (PUSH_ENABLED).");
                 var keys = body["keys"] as JsonObject;
                 PushDevice device;
+                // 0.6.1 (audit p11c): the device is tied to the sign-in this request was authenticated with (the epoch the
+                // access check validated), not one read now: a session ended while the request was on its way must not
+                // leave a device under the new epoch. An account profile without that value is refused the same way.
+                var session = NotificationAccess.IsAccount(profile.Key) ? Security.AccessControlMiddleware.CallerOf(context).SessionEpoch ?? long.MinValue : 0;
                 try
                 {
                     device = services.Channel.Subscriptions.Add(profile.Key, Text(body, "endpoint"), Text(keys, "p256dh"), Text(keys, "auth"),
-                        PushSubscriptions.DeviceName(context.Request.Headers.UserAgent.ToString()), DateTimeOffset.UtcNow, services.Channel.Access?.Session(profile.Key) ?? 0);
+                        PushSubscriptions.DeviceName(context.Request.Headers.UserAgent.ToString()), DateTimeOffset.UtcNow, session,
+                        services.Channel.Access is { } access ? () => access.Session(profile.Key) : null);
                     // Whose choices count is the admin accounts plus everyone who saved choices. A user without an account
                     // (external sign-in) who never saved any would get nothing, not even the urgent kinds that are on by
                     // default: saving their (unchanged, default) choices makes them a recipient.
@@ -87,6 +101,7 @@ internal static class PushV1Endpoints
                         services.Hub.Preferences.Save(profile.Key, NotificationPreferences.Json(services.Hub.Preferences.Of(profile.Key)));
                 }
                 catch (ArgumentException error) { return Problem(400, error.Message); }
+                catch (PushSignInEndedException error) { return Problem(409, error.Message); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return Problem(500, "The device could not be saved (" + error.GetType().Name + ")."); }
                 services.Hub.InvalidateTargets();
                 var answer = Overview(services, profile.Key);
@@ -106,6 +121,7 @@ internal static class PushV1Endpoints
             {
                 if (api.Push is not { } services) return Unavailable();
                 if (UiPreferencesV1Endpoints.Resolve(context, api.Settings()) is not { } profile) return Problem(403, NoProfile);
+                if (!SignedIn(context, profile.Key)) return Problem(403, NoSignIn);
                 try
                 {
                     // Another user's device answers exactly like one that does not exist.
@@ -126,6 +142,7 @@ internal static class PushV1Endpoints
             {
                 if (api.Push is not { } services) return Unavailable();
                 if (UiPreferencesV1Endpoints.Resolve(context, api.Settings()) is not { } profile) return Problem(403, NoProfile);
+                if (!SignedIn(context, profile.Key)) return Problem(403, NoSignIn);
                 JsonObject body;
                 try { body = await ApiJson.ReadObjectAsync(context.Request, 1024).ConfigureAwait(false); }
                 catch (ApiProblem error) { return Problem(error.StatusCode, error.Message); }

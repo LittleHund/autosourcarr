@@ -5,7 +5,8 @@ namespace AutoSourcarr.Core.Notifications;
 
 /// <summary>The accounts as the notifications need them: the profile key of every enabled admin and owner account with
 /// its session epoch, and the profile key of an owner who signs in through the sign-in portal (else null).</summary>
-public sealed record NotificationAccounts(IReadOnlyDictionary<string, long> Admins, string? ExternalOwner);
+/// <param name="Keys">0.6.1 (audit p11c): the profile keys ("key:id") of the admin keys that are not revoked; null in a host without keys.</param>
+public sealed record NotificationAccounts(IReadOnlyDictionary<string, long> Admins, string? ExternalOwner, IReadOnlySet<string>? Keys = null);
 
 /// <summary>
 /// 0.6.1 (audit p11b): who may still receive notifications. A notification tells of failed tasks, sign-in attempts
@@ -63,12 +64,24 @@ public sealed class NotificationAccess
 
     public static bool IsAccount(string user) => user.StartsWith("account:", StringComparison.Ordinal);
 
+    /// <summary>0.6.1 (audit p11c): the profile of an API key (the prefix and the key's id).</summary>
+    public const string KeyPrefix = "key:";
+
+    /// <summary>
+    /// 0.6.1 (audit p11c): only a person's profile holds push devices: an account, or a user of the sign-in portal.
+    /// The admin token and keys are credentials that can be regenerated or revoked without any sign-in to end, so a
+    /// device enabled under them would keep receiving; they cannot enable one, and one saved earlier is removed.
+    /// </summary>
+    public static bool HoldsDevices(string user) => IsAccount(user) || user.StartsWith("authelia:", StringComparison.Ordinal);
+
     /// <summary>True only for a current admin or owner (see the class text). Never throws.</summary>
     public bool MayReceive(string user)
     {
         if (string.IsNullOrEmpty(user) || Accounts() is not { } accounts) return false;
         if (IsAccount(user)) return accounts.Admins.ContainsKey(user);
         if (user == accounts.ExternalOwner) return true;
+        // A key's profile ends with the key (revoked or removed), whatever was seen of it.
+        if (user.StartsWith(KeyPrefix, StringComparison.Ordinal) && accounts.Keys?.Contains(user) != true) return false;
         lock (_gate) return _seen.TryGetValue(user, out var found) && _clock() - found.Seen <= Window;
     }
 

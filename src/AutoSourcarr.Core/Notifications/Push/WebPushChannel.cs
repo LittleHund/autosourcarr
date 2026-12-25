@@ -44,7 +44,7 @@ public sealed class WebPushChannel(PushSubscriptions subscriptions, VapidKeys ke
     {
         if (!enabled()) return [];
         Sweep();
-        return subscriptions.All().Where(found => access is null || access.MayReceive(found.User))
+        return subscriptions.All().Where(found => access is null || NotificationAccess.HoldsDevices(found.User) && access.MayReceive(found.User))
             .Select(found => new NotificationTarget(TargetId(found.User, found.Device.Id), Choice, ChannelType, "Push (" + found.Device.Name + ")", found.User)).ToArray();
     }
 
@@ -64,6 +64,10 @@ public sealed class WebPushChannel(PushSubscriptions subscriptions, VapidKeys ke
             foreach (var user in subscriptions.Users().Where(user => NotificationAccess.IsAccount(user) && !access.MayReceive(user)))
                 if (subscriptions.RemoveUser(user) is > 0 and var count)
                     Log(count.ToString(CultureInfo.InvariantCulture) + (count == 1 ? " push device was" : " push devices were") + " removed: the account was removed, disabled or is no longer an admin.");
+            // 0.6.1 (audit p11c): a device saved under the admin token's or a key's profile (possible before this rule) goes.
+            foreach (var user in subscriptions.Users().Where(user => !NotificationAccess.HoldsDevices(user)))
+                if (subscriptions.RemoveDevices(user) is > 0 and var count)
+                    Log(count.ToString(CultureInfo.InvariantCulture) + (count == 1 ? " push device was" : " push devices were") + " removed: enabled with the admin token or an API key, not by a signed-in user. Sign in and enable notifications on the device again.");
             foreach (var (_, device) in subscriptions.RemoveStale(access.Session))
                 Log("A push device (" + device.Name + ") was removed: its account signed out or changed its sign-in since the device was enabled. Enable notifications on the device again to keep them.");
         }
@@ -120,7 +124,7 @@ public sealed class WebPushChannel(PushSubscriptions subscriptions, VapidKeys ke
         // 0.6.1 (audit p11b): the message was made for the target's user. A device that now belongs to someone else gets nothing of it.
         if (target.User != owned.User || target.Id != TargetId(owned.User, id)) return ChannelResult.Fail("This device now belongs to another user.", permanent: true);
         // Checked again at send time, not only when the targets were listed: nothing is removed here, nothing is sent.
-        if (access is not null && !access.MayReceive(owned.User)) return ChannelResult.Fail("This device's user may no longer receive notifications.", permanent: true);
+        if (access is not null && !(NotificationAccess.HoldsDevices(owned.User) && access.MayReceive(owned.User))) return ChannelResult.Fail("This device's user may no longer receive notifications.", permanent: true);
         if (access is { Ready: true } && device.Session != access.Session(owned.User))
         {
             Sweep();
