@@ -52,3 +52,23 @@ public interface IConnectionType
     IReadOnlyList<ConnectionField> Fields { get; }
     Task<ConnectionTestResult> TestAsync(ConnectionConfig connection, HttpMessageHandler http, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// 0.6.1 (audit s41): the fields of every connection type this build ships, for code that handles saved connections
+/// without the running store (a restore merges config.json before anything starts). A connection's destination (where
+/// its secrets are sent) and its other secrets are one unit: see <see cref="IsDestination"/> and <see cref="IsAddress"/>.
+/// </summary>
+public static class ShippedConnectionTypes
+{
+    private static readonly Lazy<IReadOnlyDictionary<string, IReadOnlyList<ConnectionField>>> ByType = new(() =>
+        Types.SolverConnectionType.All.Concat(Types.IntegrationConnectionTypes.All).ToDictionary(type => type.Type, type => type.Fields, StringComparer.Ordinal));
+
+    /// <summary>The fields of a shipped type, or null for a type this build does not know (a newer version's).</summary>
+    public static IReadOnlyList<ConnectionField>? Fields(string? type) => type is not null && ByType.Value.TryGetValue(type, out var fields) ? fields : null;
+
+    /// <summary>A plain field that decides where the secrets go: an address, or a mail server's host, port and security.</summary>
+    public static bool IsDestination(ConnectionField field) => field.Kind == ConnectionFieldKind.Url || field.Destination;
+
+    /// <summary>A secret that is itself the destination (a webhook address).</summary>
+    public static bool IsAddress(ConnectionField field) => field.Kind == ConnectionFieldKind.Secret && field.Address;
+}

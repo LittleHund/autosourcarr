@@ -121,7 +121,7 @@ internal static partial class AccountsV1Endpoints
                 if (services.Access is not { } access) return Unavailable();
                 var caller = AccessControlMiddleware.CallerOf(context);
                 if (TwoFactorRefusal(caller) is { } reason) return Problem(409, reason);
-                var epoch = access.Accounts.EpochOf(caller.KeyId);
+                var epoch = caller.SessionEpoch;
                 var body = await Body(context).ConfigureAwait(false);
                 (string Secret, string Uri) made = default;
                 if (await Guarded(access, context, caller, epoch, "two-factor set-up", _ => made = access.Accounts.BeginTwoFactor(caller.KeyId!, Text(body["password"]))).ConfigureAwait(false) is { } refused) return refused;
@@ -140,7 +140,7 @@ internal static partial class AccountsV1Endpoints
                 if (services.Access is not { } access) return Unavailable();
                 var caller = AccessControlMiddleware.CallerOf(context);
                 if (TwoFactorRefusal(caller) is { } reason) return Problem(409, reason);
-                var epoch = access.Accounts.EpochOf(caller.KeyId);
+                var epoch = caller.SessionEpoch;
                 var body = await Body(context).ConfigureAwait(false);
                 IReadOnlyList<string> codes = [];
                 var session = "";
@@ -162,7 +162,7 @@ internal static partial class AccountsV1Endpoints
                 if (services.Access is not { } access) return Unavailable();
                 var caller = AccessControlMiddleware.CallerOf(context);
                 if (TwoFactorRefusal(caller) is { } reason) return Problem(409, reason);
-                var epoch = access.Accounts.EpochOf(caller.KeyId);
+                var epoch = caller.SessionEpoch;
                 var body = await Body(context).ConfigureAwait(false);
                 var session = "";
                 if (await Guarded(access, context, caller, epoch, "switching two-factor off", known => { access.Accounts.DisableTwoFactor(caller.KeyId!, Text(body["password"]), Text(body["code"]), known); session = access.Accounts.IssueSession(caller.KeyId!); }).ConfigureAwait(false) is { } refused) return refused;
@@ -184,7 +184,7 @@ internal static partial class AccountsV1Endpoints
                 if (services.Access is not { } access) return Unavailable();
                 var caller = AccessControlMiddleware.CallerOf(context);
                 if (TwoFactorRefusal(caller) is { } reason) return Problem(409, reason);
-                var epoch = access.Accounts.EpochOf(caller.KeyId);
+                var epoch = caller.SessionEpoch;
                 var body = await Body(context).ConfigureAwait(false);
                 IReadOnlyList<string> codes = [];
                 var session = "";
@@ -210,7 +210,7 @@ internal static partial class AccountsV1Endpoints
                 if (target is null) return Problem(404, "No such account.");
                 var had = false;
                 // 0.6.1 (audit s40): the owner role is checked again under the lock an owner handover takes.
-                try { if (OwnerOnly(access, caller, access.Accounts.EpochOf(caller.KeyId), () => had = access.Accounts.ResetTwoFactor(id)) is { } gone) return gone; }
+                try { if (OwnerOnly(access, caller, MaintenanceV1Endpoints.ArrivalEpoch(context, access.Accounts), () => had = access.Accounts.ResetTwoFactor(id)) is { } gone) return gone; }
                 catch (AccountException error) { return Problem(409, error.Message); }
                 if (!had) return Problem(409, target.Name + " has no two-factor sign-in.");
                 access.Log.Record("two-factor-reset", caller.Name, AccessControlMiddleware.Address(context), "for " + target.Name + " (" + Roles.Name(target.Role) + "); its sessions ended");
@@ -251,7 +251,7 @@ internal static partial class AccountsV1Endpoints
                 var caller = AccessControlMiddleware.CallerOf(context);
                 if (TransferRefusal(caller, services.Settings()) is { } reason) return Problem(409, reason);
                 if (caller.Role != Role.Owner) return Problem(403, "Only the owner hands ownership over.");
-                var epoch = access.Accounts.EpochOf(caller.KeyId);
+                var epoch = caller.SessionEpoch;
                 var body = await Body(context).ConfigureAwait(false);
                 OwnerTransfer? started = null;
                 if (await Guarded(access, context, caller, epoch, "owner handover",
@@ -280,10 +280,17 @@ internal static partial class AccountsV1Endpoints
                 // owner that was waiting, or an owner recovery with an old code, cannot run between the role swap and the new
                 // codes. The confirmation is not bound to this request's session epoch here: the handover itself is (it ends
                 // when the sign-in of either account changes), and it takes this account's current password.
+                // 0.6.1 (audit s41): and not after the role swap either, where a failure left the handover standing with the old
+                // owner's codes valid. The codes are prepared under the owner lock and saved inside the swap, before the roles
+                // are written: when they cannot be replaced the handover is refused (409) and nothing changed.
                 var regenerated = false;
-                void NewCodes() { if (access.RecoveryCodes is { Available: true } recovery) { recovery.Regenerate("owner transfer"); regenerated = true; } }
+                RecoveryCodeRotation? NewCodes()
+                {
+                    if (access.RecoveryCodes?.PrepareRotation() is not { } prepared) return null;
+                    return new(() => { prepared.Commit(); regenerated = true; }, prepared.After);
+                }
                 if (await Guarded(access, context, caller, null, HandoverConfirmation,
-                    known => done = access.Accounts.CompleteOwnerTransfer(caller.KeyId!, Text(body["password"]), Text(body["code"]), out rotated, NewCodes, known)).ConfigureAwait(false) is { } refused) return refused;
+                    known => done = access.Accounts.CompleteOwnerTransfer(caller.KeyId!, Text(body["password"]), Text(body["code"]), out rotated, null, known, NewCodes)).ConfigureAwait(false) is { } refused) return refused;
                 var address = AccessControlMiddleware.Address(context);
                 access.Log.Record("owner-transfer-completed", caller.Name, address,
                     done!.ToName + " is the owner now; " + done.FromName + " is an admin. Both were signed out everywhere.");
@@ -305,7 +312,7 @@ internal static partial class AccountsV1Endpoints
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("confirmOwnerTransfer")
-            .WithSummary("0.6.1: the admin the owner chose confirms the handover with their own password (and code, with two-factor sign-in). They become owner, the old owner becomes an admin, and every account is signed out everywhere. The automatic admin token is replaced in the same step (admin_token_regenerated; the new owner reads the new one under Keys); a token set as ADMIN_TOKEN in the configuration is not (configured_admin_token).")
+            .WithSummary("0.6.1: the admin the owner chose confirms the handover with their own password (and code, with two-factor sign-in). They become owner, the old owner becomes an admin, and every account is signed out everywhere. The automatic admin token is replaced in the same step (admin_token_regenerated; the new owner reads the new one under Keys); a token set as ADMIN_TOKEN in the configuration is not (configured_admin_token). The backup recovery codes are replaced inside the same step: when they cannot be saved the handover is refused (409) and nothing changed.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status409Conflict);

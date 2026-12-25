@@ -547,7 +547,7 @@
     "/api/v1/auth/owner-transfer/confirm": {
       "post": {
         "operationId": "confirmOwnerTransfer",
-        "summary": "0.6.1: the admin the owner chose confirms the handover with their own password (and code, with two-factor sign-in). They become owner, the old owner becomes an admin, and every account is signed out everywhere. The automatic admin token is replaced in the same step (admin_token_regenerated; the new owner reads the new one under Keys); a token set as ADMIN_TOKEN in the configuration is not (configured_admin_token).",
+        "summary": "0.6.1: the admin the owner chose confirms the handover with their own password (and code, with two-factor sign-in). They become owner, the old owner becomes an admin, and every account is signed out everywhere. The automatic admin token is replaced in the same step (admin_token_regenerated; the new owner reads the new one under Keys); a token set as ADMIN_TOKEN in the configuration is not (configured_admin_token). The backup recovery codes are replaced inside the same step: when they cannot be saved the handover is refused (409) and nothing changed.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2215,7 +2215,7 @@
       },
       "post": {
         "operationId": "addConnection",
-        "summary": "Add a connection: {revision, type, label?, enabled?, values}. Values are checked by field kind (URL, whole number, on/off, required); a type that allows one connection refuses a second, and a Suwayomi connection is refused (409) while MAIN_SUWAYOMI_URL is set in Settings. The answer\u0027s notice says what happens next (solver: the source host restarts; Suwayomi: the change feed reconnects; the first saved connection: how to roll back to 0.4.x).",
+        "summary": "Add a connection: {revision, type, label?, enabled?, values}. Values are checked by field kind (URL, whole number, on/off, required); a type that allows one connection refuses a second, and a Suwayomi connection is refused (409) while MAIN_SUWAYOMI_URL is set in Settings. The answer\u0027s notice says what happens next (solver: the source host restarts; Suwayomi: the change feed reconnects; the first saved connection: how to roll back to 0.4.x). 0.6.1: a notification channel (discord, webhook, email) needs the owner or an admin account; a script key is refused (403).",
         "requestBody": {
           "required": true,
           "content": {
@@ -2247,6 +2247,16 @@
               }
             }
           },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Error",
             "content": {
@@ -2266,7 +2276,7 @@
     "/api/v1/connections/test": {
       "post": {
         "operationId": "testConnectionValues",
-        "summary": "Test values that are not saved yet: {type, values, id?}. With id, the values are applied onto that connection first, so a kept secret is tested with its saved value, unless an address now points at another server (then the secret must be sent again). Nothing is saved.",
+        "summary": "Test values that are not saved yet: {type, values, id?}. With id, the values are applied onto that connection first, so a kept secret is tested with its saved value, unless an address now points at another server (then the secret must be sent again). Nothing is saved. 0.6.1: a notification channel (discord, webhook, email) needs the owner or an admin account; a script key is refused (403).",
         "requestBody": {
           "required": true,
           "content": {
@@ -2298,6 +2308,16 @@
               }
             }
           },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Error",
             "content": {
@@ -2317,7 +2337,7 @@
     "/api/v1/connections/{connectionId}": {
       "delete": {
         "operationId": "deleteConnection",
-        "summary": "Delete a saved connection (?revision= names the revision it is based on). Connections from Settings are cleared on the Settings page.",
+        "summary": "Delete a saved connection (?revision= names the revision it is based on). Connections from Settings are cleared on the Settings page. 0.6.1: a notification channel (discord, webhook, email) needs the owner or an admin account; a script key is refused (403).",
         "parameters": [
           {
             "name": "connectionId",
@@ -2335,6 +2355,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
                 }
               }
             }
@@ -2366,7 +2396,7 @@
       },
       "put": {
         "operationId": "updateConnection",
-        "summary": "Change a saved connection: {revision, label?, enabled?, values?}. Fields left out keep their value; a secret sent as {set:true} or empty text is kept unless an address now points at another server (then it must be entered again); null clears a field. The answer\u0027s notice says what happens next.",
+        "summary": "Change a saved connection: {revision, label?, enabled?, values?}. Fields left out keep their value; a secret sent as {set:true} or empty text is kept unless an address now points at another server (then it must be entered again); null clears a field. The answer\u0027s notice says what happens next. 0.6.1: a notification channel (discord, webhook, email) needs the owner or an admin account; a script key is refused (403).",
         "parameters": [
           {
             "name": "connectionId",
@@ -2399,6 +2429,16 @@
             }
           },
           "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "403": {
             "description": "Error",
             "content": {
               "application/json": {
@@ -2577,7 +2617,7 @@
     "/api/v1/connections/{connectionId}/test": {
       "post": {
         "operationId": "testConnection",
-        "summary": "Test a saved connection (or one from Settings) without changing anything on the remote side, within 15 seconds: ok, a short message and details such as the version. The result is kept as the connection\u0027s last test.",
+        "summary": "Test a saved connection (or one from Settings) without changing anything on the remote side, within 15 seconds: ok, a short message and details such as the version. The result is kept as the connection\u0027s last test. 0.6.1: a notification channel (discord, webhook, email) needs the owner or an admin account; a script key is refused (403).",
         "parameters": [
           {
             "name": "connectionId",
@@ -2595,6 +2635,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
                 }
               }
             }
@@ -5881,7 +5931,7 @@
       },
       "post": {
         "operationId": "createKey",
-        "summary": "Create a key (kind admin, reader or script; scripts are admin or guest). The secret is shown only in this answer.",
+        "summary": "Create a key (kind admin, reader or script; scripts are admin or guest). The secret is shown only in this answer. 0.6.1: for the owner or an admin who is signed in, or the admin token; never with a key (403). Only the owner makes the permanent admin key.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5904,6 +5954,16 @@
             }
           },
           "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "403": {
             "description": "Error",
             "content": {
               "application/json": {
@@ -5953,7 +6013,7 @@
     "/api/v1/keys/{keyId}": {
       "delete": {
         "operationId": "revokeKey",
-        "summary": "Revoke a key at once (a lost phone is cut off without touching other devices).",
+        "summary": "Revoke a key at once (a lost phone is cut off without touching other devices). 0.6.1: for the owner or an admin who is signed in, or the admin token; never with a key (403). Only the owner revokes the permanent admin key.",
         "parameters": [
           {
             "name": "keyId",
@@ -5971,6 +6031,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
                 }
               }
             }
@@ -9034,7 +9104,7 @@
     "/api/v1/recovery-codes/regenerate": {
       "post": {
         "operationId": "regenerateBackupRecoveryCodes",
-        "summary": "0.6.1, owner only: replace the 8 backup recovery codes (body {password, code?, confirm: true}). The backups kept by AutoSourcarr are wrapped for the new codes (only their key slots are rewritten; an interrupted pass is finished later); copies downloaded earlier still need the old codes. Everyone is signed out and the automatic admin token is replaced; still_valid names what a backup made with the old codes carried and this does not replace (passwords, authenticator secrets, tokens, connection secrets). 403 when the caller stopped being the owner while the request waited. 409 while locked.",
+        "summary": "0.6.1, owner only: replace the 8 backup recovery codes (body {password, code?, confirm: true}). The backups kept by AutoSourcarr are wrapped for the new codes (only their key slots are rewritten; an interrupted pass is finished later); copies downloaded earlier still need the old codes. Everyone is signed out and the automatic admin token is replaced; still_valid names what a backup made with the old codes carried and this does not replace (passwords, authenticator secrets, tokens, connection secrets). rotation_failed: true (with message) when the codes were made but the new session key and admin token could not be saved. 403 when the caller stopped being the owner while the request waited. 409 while locked.",
         "requestBody": {
           "required": true,
           "content": {

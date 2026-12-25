@@ -322,18 +322,39 @@ public sealed partial class AccountStore
     /// <param name="afterSwap">0.6.1 (audit s40): what belongs to the handover and must not be overtaken by a request of
     /// the old owner that was waiting: the new backup recovery codes. Runs after the roles were written, under the owner
     /// lock that <see cref="AsOwner"/> and owner recovery take, so nothing owner-only runs between the swap and it.</param>
-    public OwnerTransfer CompleteOwnerTransfer(string confirmerId, string password, string code, out string adminToken, Action? afterSwap, bool knownAddress = false)
+    /// <param name="rotation">0.6.1 (audit s41): prepares the new backup recovery codes (the slow part, nothing written),
+    /// asked under the owner lock and only for the admin the handover names. Its Commit runs inside the swap, after the
+    /// password and code were accepted and before the roles are written: when the codes cannot be saved the handover is
+    /// refused and nothing changed, so a handover never stands with the previous owner's codes still valid. Its After
+    /// runs when the roles are written.</param>
+    public OwnerTransfer CompleteOwnerTransfer(string confirmerId, string password, string code, out string adminToken, Action? afterSwap, bool knownAddress = false,
+        Func<RecoveryCodeRotation?>? rotation = null)
     {
         lock (_ownerGate)
         {
-            var done = SwapOwner(confirmerId, password, code, out adminToken, knownAddress);
-            try { afterSwap?.Invoke(); }
+            RecoveryCodeRotation? prepared = null;
+            if (rotation is not null && PendingOwnerTransfer() is { } open && open.ToId == confirmerId)
+            {
+                try { prepared = rotation(); }
+                catch (Exception error) when (error is not OutOfMemoryException) { throw new AccountException(CodesNotReplaced(error)); }
+            }
+            var done = SwapOwner(confirmerId, password, code, out adminToken, knownAddress, prepared?.Commit);
+            try
+            {
+                // The codes are saved; wrapping the kept backups again is retried by the backup store when this fails.
+                try { prepared?.After(); } catch (Exception error) when (error is not OutOfMemoryException) { _ = error; }
+                afterSwap?.Invoke();
+            }
             finally { OwnerChanged?.Invoke("ownership was handed over to " + done.ToName); }
             return done;
         }
     }
 
-    private OwnerTransfer SwapOwner(string confirmerId, string password, string code, out string adminToken, bool knownAddress)
+    private static string CodesNotReplaced(Exception error) => "The backup recovery codes could not be replaced (" + error.GetType().Name + "), so the handover was not made: "
+        + "the previous owner's codes would have stayed valid. Nothing changed. Check that the config folder is writable and confirm again"
+        + (error.Message.Contains("recovery-codes.json", StringComparison.Ordinal) ? " (" + error.Message + ")" : "") + ".";
+
+    private OwnerTransfer SwapOwner(string confirmerId, string password, string code, out string adminToken, bool knownAddress, Action? commitCodes = null)
     {
         lock (_gate)
         {
@@ -348,6 +369,9 @@ public sealed partial class AccountStore
                 throw new AccountException("The accounts changed since the handover was started. The owner starts it again.");
             }
             Check(target, password, code, allowRecoveryCode: true, knownAddress);
+            // 0.6.1 (audit s41): the new backup recovery codes are saved first. A failure refuses the handover with nothing changed.
+            try { commitCodes?.Invoke(); }
+            catch (Exception error) when (error is not OutOfMemoryException) { throw new AccountException(CodesNotReplaced(error)); }
             owner["role"] = Roles.Name(Role.Admin); target["role"] = Roles.Name(Role.Owner);
             owner["session_epoch"] = Epoch(owner) + 1; target["session_epoch"] = Epoch(target) + 1;
             _transfer = null;

@@ -101,6 +101,9 @@ public static class Totp
 /// unlock secrets in backups) is its own package and brings the implementation; until then nothing implements this,
 /// owner recovery by code answers "not available" and the server-side reset (AUTH_RESET_OWNER, AUTH-10) is the way back in.
 /// </summary>
+/// <summary>0.6.1 (audit s41): prepared new backup recovery codes, see <see cref="IInstanceRecoveryCodes.PrepareRotation"/>.</summary>
+public sealed record RecoveryCodeRotation(Action Commit, Action After);
+
 public interface IInstanceRecoveryCodes
 {
     /// <summary>Codes exist on this instance (false: recovery by code is not offered).</summary>
@@ -110,6 +113,13 @@ public interface IInstanceRecoveryCodes
     bool Verify(string code);
     /// <summary>The codes are replaced after ownership changed hands (AUTH-9); the new owner reads the new ones where SET-12 shows them.</summary>
     void Regenerate(string reason);
+    /// <summary>
+    /// 0.6.1 (audit s41): the replacement of the codes as two steps, so an owner handover can make it part of its own
+    /// write. This call does the slow part (new codes and their keys) and writes nothing; the answer's Commit saves them
+    /// (one file write; an exception means nothing was replaced) and After starts what follows (kept backups are
+    /// wrapped again). Null: there are no codes to replace. Throws when the codes exist but cannot be read or replaced.
+    /// </summary>
+    RecoveryCodeRotation? PrepareRotation() => Available ? new(() => Regenerate("owner transfer"), () => { }) : null;
     /// <summary>0.6.1 (audit s40): a code was used to recover the owner sign-in. The codes are not spent by that, so the
     /// owner is told to replace them until they do.</summary>
     void UsedForRecovery() { }

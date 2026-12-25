@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AutoSourcarr.Core.Accounts;
+using AutoSourcarr.Core.Connections;
 using AutoSourcarr.Core.Persistence;
 using AutoSourcarr.Core.Settings;
 
@@ -434,14 +435,73 @@ public static class BackupSecrets
         {
             if (payload["connections"]?[connection.Id] is not JsonObject saved || saved["type"]?.GetValue<string>() != connection.Type
                 || backup.Connections?.Any(other => other.Id == connection.Id && other.Type == connection.Type) != true) continue;
+            var theirs = new SortedDictionary<string, string>(StringComparer.Ordinal);
             foreach (var (field, node) in saved["fields"] as JsonObject ?? [])
+                if (node is JsonValue item && item.TryGetValue<string>(out var value)) theirs[field] = value;
+            string Label(string field) => "connections." + connection.Id + "." + field;
+            // The live secret of a field as text; Unreadable when this instance's config.key cannot read it (counts as different).
+            (bool Has, string? Value) Live(string field)
             {
-                if (node is not JsonValue item || !item.TryGetValue<string>(out var value)) continue;
-                if (!Take("connections." + connection.Id + "." + field, ConnectionName(connection.Id, field), connection.Secrets.GetValueOrDefault(field), null, value, opens: false)) continue;
-                connection.Values.Remove(field);
-                connection.Secrets[field] = secrets.Protect(ConnectionName(connection.Id, field), value);
-                restored.Add("connections." + connection.Id + "." + field);
+                if (!connection.Secrets.TryGetValue(field, out var cipher)) return (false, null);
+                try { return (true, secrets.Unprotect(ConnectionName(connection.Id, field), cipher)); }
+                catch (ConfigurationException error) { _ = error; return (true, null); }
             }
+            bool Differs(string field) => Live(field) is var (has, now) && (!has || !string.Equals(now, theirs[field], StringComparison.Ordinal));
+            void Write(string field)
+            {
+                connection.Values.Remove(field);
+                connection.Secrets[field] = secrets.Protect(ConnectionName(connection.Id, field), theirs[field]);
+                restored.Add(Label(field));
+            }
+            // The backup's secrets become the connection's secrets: every one of them is written and a live secret the
+            // backup does not have is dropped (it was entered for the address that is being replaced).
+            void TakeUnit()
+            {
+                foreach (var field in connection.Secrets.Keys.Where(field => !theirs.ContainsKey(field)).ToList()) connection.Secrets.Remove(field);
+                foreach (var field in theirs.Keys) Write(field);
+            }
+            // 0.6.1 (audit s41): a connection's destination and its other secrets are one unit. Field by field, a header value or
+            // signing secret of the backup could end up on a connection whose address (itself a secret for a webhook) is this
+            // instance's, or the backup's address could be combined with this instance's header value and signing secret:
+            // a secret would then be sent to a destination it was not entered for. Plain destinations (a Url, a mail host)
+            // are the backup's already, and BackupSettings.Merge dropped the live secrets when they differ. Here:
+            var fields = ShippedConnectionTypes.Fields(connection.Type);
+            var addresses = fields?.Where(ShippedConnectionTypes.IsAddress).Select(field => field.Key).ToArray() ?? [];
+            if (fields is not null && addresses.Length == 0)
+            {
+                // No secret address: the destination is the same for both, so each secret is decided on its own.
+                foreach (var field in theirs.Keys)
+                    if (Take(Label(field), ConnectionName(connection.Id, field), connection.Secrets.GetValueOrDefault(field), null, theirs[field], opens: false)) Write(field);
+                continue;
+            }
+            // The backup's address: in its secrets, or (a backup of a version that kept the address as a plain value) in its values.
+            string? Theirs(string address) => theirs.GetValueOrDefault(address) ?? connection.Values.GetValueOrDefault(address);
+            // A type this build does not know: any secret may be the address, so all of them are the unit.
+            var unit = fields is null ? theirs.Keys.Concat(connection.Secrets.Keys).Distinct(StringComparer.Ordinal).ToArray() : addresses;
+            var same = unit.All(field => Live(field) is var (has, now) && (has ? now is not null && string.Equals(now, Theirs(field), StringComparison.Ordinal) : Theirs(field) is null));
+            var liveHasAddress = unit.Any(field => Live(field).Has);
+            if (same && fields is not null)
+            {
+                // The same address on both sides: the other secrets go to the same place, each is decided on its own.
+                foreach (var field in theirs.Keys)
+                    if (Take(Label(field), ConnectionName(connection.Id, field), connection.Secrets.GetValueOrDefault(field), null, theirs[field], opens: false)) Write(field);
+                continue;
+            }
+            if (same) continue; // unknown type, nothing differs: nothing to write
+            if (!liveHasAddress && unit.Any(field => Theirs(field) is not null))
+            {
+                // This instance has no address for it (a new machine, or Merge dropped the live secrets because a value
+                // differs): the connection is the backup's, with the backup's secrets.
+                TakeUnit();
+                continue;
+            }
+            // The addresses differ (or this instance's cannot be read, or the backup has none). Every secret of the backup
+            // that is not what this instance has is listed; they come back together, and only when the owner chose the
+            // address (every address that differs; for an unknown type every secret that differs). Without that choice
+            // the connection keeps its own address and its own secrets, all of them.
+            var decide = unit.Where(field => theirs.ContainsKey(field) && Differs(field)).ToArray();
+            foreach (var field in theirs.Keys.Where(Differs)) differs?.Add(Label(field));
+            if (decide.Length > 0 && unit.All(field => Theirs(field) is not null || !Live(field).Has) && (chosen is null || decide.All(field => chosen.Contains(Label(field))))) TakeUnit();
         }
         return restored;
     }

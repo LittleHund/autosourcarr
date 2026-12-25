@@ -349,7 +349,12 @@ databases and the settings. Secrets (accounts, keys, passwords of connections)
 are left out unless the owner made **recovery codes** in the same place: then
 each backup carries them encrypted, the list shows "with secrets", and a restore
 asks for one of the 8 codes (leave it empty to restore without the secrets).
-Keep the codes outside the server. The list names each backup's kind
+Keep the codes outside the server. With AutoSourcarr's own login page, viewing
+or replacing the codes asks for the owner's password again; with sign-in through
+a portal (Authelia) there is no password to ask for, so the portal session is the
+only protection there: use the portal's second factor (see
+[Authelia](reverse-proxy/authelia.md#what-protects-the-owners-most-sensitive-actions-with-portal-sign-in-061)).
+The list names each backup's kind
 (manual, scheduled, automatic before an update, before a restore) and can be
 filtered by it. Scheduled backups are off by default: switch them on there, choose
 the time of day and how many daily, weekly and monthly ones to keep. Only

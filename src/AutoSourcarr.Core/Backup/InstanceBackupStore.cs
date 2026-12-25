@@ -988,6 +988,9 @@ public sealed partial class InstanceBackupStore
                     : "The recovery code opened the secrets. The restore brings back the secret settings and connection secrets; the accounts and keys of this instance stay.")
                     + (differs.Count > 0 ? " " + differs.Count.ToString(CultureInfo.InvariantCulture) + " secret settings of the backup differ from the current ones (" + string.Join(", ", differs.Take(12)) + (differs.Count > 12 ? ", ..." : "")
                         + "): they stay as they are now unless you tick them before you apply the restore." : "")
+                    // 0.6.1 (audit s41): never a secret on an address it was not entered for.
+                    + (differs.Any(name => name.StartsWith("connections.", StringComparison.Ordinal)) ? " A connection whose address differs keeps its own address and all its own secrets unless you tick the address: "
+                        + "then the backup's address comes back together with the backup's other secrets of that connection, and this instance's are dropped." : "")
                     + " Apply the restore within " + ((int)OpenedLifetime.TotalMinutes).ToString(CultureInfo.InvariantCulture) + " minutes; a change of the owner or of your sign-in cancels it.";
                 return described;
             }
@@ -1238,10 +1241,14 @@ public sealed partial class InstanceBackupStore
     /// background jobs to stop before it gets here; an owner handover in that time must count).</param>
     /// <param name="restoreSettings">0.6.1 (audit s40): the secrets of the backup that differ from the current ones and that
     /// the owner chose to bring back, by the names the unlock answer listed. All others stay as they are now.</param>
-    public JsonObject Arm(string stageId, string token, Func<bool> callerIsOwner, IReadOnlyCollection<string>? restoreSettings = null)
+    /// <param name="stillAllowed">0.6.1 (audit s41): the route's own rule (the owner or an admin account, with the sign-in the
+    /// request arrived with), asked under the lock at the moment of arming for every restore, not only one with opened secrets.</param>
+    public JsonObject Arm(string stageId, string token, Func<bool> callerIsOwner, IReadOnlyCollection<string>? restoreSettings = null, Func<bool>? stillAllowed = null)
     {
         lock (_gate)
         {
+            if (stillAllowed is not null && !stillAllowed())
+                throw new BackupRefusedException("Your account is no longer an admin, or your sign-in changed while this request was waiting. Nothing was armed. Sign in again.", 403);
             var stage = ReadStage(stageId, token, out var target);
             var secretsOpen = SecretsOpened(target, stage);
             if (secretsOpen && !callerIsOwner())

@@ -241,6 +241,39 @@ public sealed partial class AccountStore
     }
 
     /// <summary>
+    /// 0.6.1 (audit s41): <see cref="AsOwner"/> for a short write (saving owner-only settings). The account lock is held
+    /// too, so nothing that changes an account (a password change, a sign-out, a role change, a changed external owner)
+    /// runs between the check and the end of the action either. Only for an action that takes no time and never calls
+    /// back into a route. False: no longer the owner, or the sign-in changed; nothing ran.
+    /// </summary>
+    public bool AsOwnerNow(string accountId, long epoch, Action action)
+    {
+        lock (_ownerGate)
+            lock (_gate)
+            {
+                if (!StillOwner(accountId, epoch)) return false;
+                action();
+                return true;
+            }
+    }
+
+    /// <summary>
+    /// 0.6.1 (audit s41): the same for what needs the owner or an admin account (the backup schedule, the notification
+    /// switches and channels, creating and revoking keys): the account is enabled, still owner or admin, and its sign-in
+    /// is the one of <paramref name="epoch"/>, checked under the account lock the action runs under.
+    /// </summary>
+    public bool AsAdminNow(string accountId, long epoch, Action action)
+    {
+        lock (_gate)
+        {
+            if (Users().FirstOrDefault(row => Text(row, "id") == accountId) is not { } user || !Roles.IsAdmin(Roles.Parse(Text(user, "role")))
+                || Epoch(user) != epoch || user["disabled"]?.GetValue<bool>() == true) return false;
+            action();
+            return true;
+        }
+    }
+
+    /// <summary>
     /// Runs an account's own action that was authorized earlier in the request, under the account lock, only while the
     /// account's sign-in is still the one of <paramref name="epoch"/> (the session the request came with would no
     /// longer be accepted otherwise). The action's own checks (password, code, role) follow under the same lock.

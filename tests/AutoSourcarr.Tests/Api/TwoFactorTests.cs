@@ -519,6 +519,8 @@ public static partial class AccessControlTests
 
     private static async Task TwoFactorOtherMethods()
     {
+        // The machine running the tests may itself own the proxy address used here (a Docker bridge on the CI runner).
+        using var noOwnAddresses = new NoOwnAddresses();
         // The forms fallback next to external sign-in: the same two steps at the direct address.
         using var temp = new Sandbox();
         await using (var app = await Start(temp.Path, Settings(temp.Path, "external") with { AuthOwnerExternalUser = "boss", AuthTrustedProxies = Proxy, AuthFallbackMethod = "forms" }))
@@ -592,6 +594,8 @@ public static partial class AccessControlTests
 
     private static async Task OwnerTransferAndRecovery()
     {
+        // The machine running the tests may itself own the proxy address used here (a Docker bridge on the CI runner).
+        using var noOwnAddresses = new NoOwnAddresses();
         using var temp = new Sandbox();
         await using (var app = await Start(temp.Path, Settings(temp.Path)))
         {

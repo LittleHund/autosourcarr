@@ -224,7 +224,7 @@
     }
     return {
       /**
-       * Add a connection: {revision, type, label?, enabled?, values}. Values are checked by field kind (URL, whole number, on/off, required); a type that allows one connection refuses a second, and a Suwayomi connection is refused (409) while MAIN_SUWAYOMI_URL is set in Settings. The answer's notice says what happens next (solver: the source host restarts; Suwayomi: the change feed reconnects; the first saved connection: how to roll back to 0.4.x).
+       * Add a connection: {revision, type, label?, enabled?, values}. Values are checked by field kind (URL, whole number, on/off, required); a type that allows one connection refuses a second, and a Suwayomi connection is refused (409) while MAIN_SUWAYOMI_URL is set in Settings. The answer's notice says what happens next (solver: the source host restarts; Suwayomi: the change feed reconnects; the first saved connection: how to roll back to 0.4.x). 0.6.1: a notification channel (discord, webhook, email) needs the owner or an admin account; a script key is refused (403).
        * POST /api/v1/connections
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -540,7 +540,7 @@
        */
       clearTaskHistory(options) { return call('POST', '/api/v1/tasks/clear-history', undefined, options); },
       /**
-       * 0.6.1: the admin the owner chose confirms the handover with their own password (and code, with two-factor sign-in). They become owner, the old owner becomes an admin, and every account is signed out everywhere. The automatic admin token is replaced in the same step (admin_token_regenerated; the new owner reads the new one under Keys); a token set as ADMIN_TOKEN in the configuration is not (configured_admin_token).
+       * 0.6.1: the admin the owner chose confirms the handover with their own password (and code, with two-factor sign-in). They become owner, the old owner becomes an admin, and every account is signed out everywhere. The automatic admin token is replaced in the same step (admin_token_regenerated; the new owner reads the new one under Keys); a token set as ADMIN_TOKEN in the configuration is not (configured_admin_token). The backup recovery codes are replaced inside the same step: when they cannot be saved the handover is refused (409) and nothing changed.
        * POST /api/v1/auth/owner-transfer/confirm
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -587,7 +587,7 @@
        */
       createBackup(body, options) { return call('POST', '/api/v1/backups', body, options); },
       /**
-       * Create a key (kind admin, reader or script; scripts are admin or guest). The secret is shown only in this answer.
+       * Create a key (kind admin, reader or script; scripts are admin or guest). The secret is shown only in this answer. 0.6.1: for the owner or an admin who is signed in, or the admin token; never with a key (403). Only the owner makes the permanent admin key.
        * POST /api/v1/keys
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -652,7 +652,7 @@
        */
       deleteCatalogueEntry(entryId, body, options) { return call('DELETE', `/api/v1/entries/${encodeURIComponent(entryId)}`, body, options); },
       /**
-       * Delete a saved connection (?revision= names the revision it is based on). Connections from Settings are cleared on the Settings page.
+       * Delete a saved connection (?revision= names the revision it is based on). Connections from Settings are cleared on the Settings page. 0.6.1: a notification channel (discord, webhook, email) needs the owner or an admin account; a script key is refused (403).
        * DELETE /api/v1/connections/{connectionId}
        * @param {string} connectionId
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1965,7 +1965,7 @@
        */
       regenerateAdminToken(options) { return call('POST', '/api/v1/keys/admin-token/regenerate', undefined, options); },
       /**
-       * 0.6.1, owner only: replace the 8 backup recovery codes (body {password, code?, confirm: true}). The backups kept by AutoSourcarr are wrapped for the new codes (only their key slots are rewritten; an interrupted pass is finished later); copies downloaded earlier still need the old codes. Everyone is signed out and the automatic admin token is replaced; still_valid names what a backup made with the old codes carried and this does not replace (passwords, authenticator secrets, tokens, connection secrets). 403 when the caller stopped being the owner while the request waited. 409 while locked.
+       * 0.6.1, owner only: replace the 8 backup recovery codes (body {password, code?, confirm: true}). The backups kept by AutoSourcarr are wrapped for the new codes (only their key slots are rewritten; an interrupted pass is finished later); copies downloaded earlier still need the old codes. Everyone is signed out and the automatic admin token is replaced; still_valid names what a backup made with the old codes carried and this does not replace (passwords, authenticator secrets, tokens, connection secrets). rotation_failed: true (with message) when the codes were made but the new session key and admin token could not be saved. 403 when the caller stopped being the owner while the request waited. 409 while locked.
        * POST /api/v1/recovery-codes/regenerate
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -2232,7 +2232,7 @@
        */
       reviewTags(body, options) { return call('POST', '/api/v1/tags/review', body, options); },
       /**
-       * Revoke a key at once (a lost phone is cut off without touching other devices).
+       * Revoke a key at once (a lost phone is cut off without touching other devices). 0.6.1: for the owner or an admin who is signed in, or the admin token; never with a key (403). Only the owner revokes the permanent admin key.
        * DELETE /api/v1/keys/{keyId}
        * @param {string} keyId
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -2550,7 +2550,7 @@
        */
       syncSources(options) { return call('POST', '/api/v1/source-settings/sync', undefined, options); },
       /**
-       * Test a saved connection (or one from Settings) without changing anything on the remote side, within 15 seconds: ok, a short message and details such as the version. The result is kept as the connection's last test.
+       * Test a saved connection (or one from Settings) without changing anything on the remote side, within 15 seconds: ok, a short message and details such as the version. The result is kept as the connection's last test. 0.6.1: a notification channel (discord, webhook, email) needs the owner or an admin account; a script key is refused (403).
        * POST /api/v1/connections/{connectionId}/test
        * @param {string} connectionId
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -2558,7 +2558,7 @@
        */
       testConnection(connectionId, options) { return call('POST', `/api/v1/connections/${encodeURIComponent(connectionId)}/test`, undefined, options); },
       /**
-       * Test values that are not saved yet: {type, values, id?}. With id, the values are applied onto that connection first, so a kept secret is tested with its saved value, unless an address now points at another server (then the secret must be sent again). Nothing is saved.
+       * Test values that are not saved yet: {type, values, id?}. With id, the values are applied onto that connection first, so a kept secret is tested with its saved value, unless an address now points at another server (then the secret must be sent again). Nothing is saved. 0.6.1: a notification channel (discord, webhook, email) needs the owner or an admin account; a script key is refused (403).
        * POST /api/v1/connections/test
        * @param {JsonObject} body
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -2629,7 +2629,7 @@
        */
       updateAllSourceExtensions(options) { return call('POST', '/api/v1/source-extensions/update-all', undefined, options); },
       /**
-       * Change a saved connection: {revision, label?, enabled?, values?}. Fields left out keep their value; a secret sent as {set:true} or empty text is kept unless an address now points at another server (then it must be entered again); null clears a field. The answer's notice says what happens next.
+       * Change a saved connection: {revision, label?, enabled?, values?}. Fields left out keep their value; a secret sent as {set:true} or empty text is kept unless an address now points at another server (then it must be entered again); null clears a field. The answer's notice says what happens next. 0.6.1: a notification channel (discord, webhook, email) needs the owner or an admin account; a script key is refused (403).
        * PUT /api/v1/connections/{connectionId}
        * @param {string} connectionId
        * @param {JsonObject} body

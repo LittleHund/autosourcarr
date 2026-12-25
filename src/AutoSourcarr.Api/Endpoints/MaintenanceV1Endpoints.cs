@@ -49,6 +49,41 @@ internal static class MaintenanceV1Endpoints
     internal static bool OwnerOrAdmin(HttpContext context) => !context.Items.ContainsKey(AccessControlMiddleware.CallerItem)
         || AccessControlMiddleware.CallerOf(context).Role is Role.Owner or Role.Admin;
 
+    /// <summary>
+    /// 0.6.1 (audit s41): the session epoch this request was authenticated under, to be read before the body. For a
+    /// session or Basic caller it is the one the access check saw; the owner behind a sign-in portal has no session, so
+    /// the account's epoch is read here (a changed owner or an owner reset raises it). Null for keys, tokens and an
+    /// admin the portal's groups name: nothing of theirs is tied to an account.
+    /// </summary>
+    internal static long? ArrivalEpoch(HttpContext context, AutoSourcarr.Core.Accounts.AccountStore? accounts)
+    {
+        var caller = AccessControlMiddleware.CallerOf(context);
+        return caller.SessionEpoch ?? (caller is { Via: "external", KeyId: not null } ? accounts?.EpochOf(caller.KeyId) : null);
+    }
+
+    /// <summary>
+    /// 0.6.1 (audit s41): <see cref="OwnerOrAdmin"/> decided together with the write. The first check ran when the request
+    /// arrived; the body came after it (a body can be sent slowly). For an account the role and the sign-in
+    /// (<paramref name="epoch"/> from <see cref="ArrivalEpoch"/>) are checked again under the account lock and
+    /// <paramref name="write"/> runs under it, so a role change, a handover, a password change or a sign-out happens
+    /// completely before it or after it. The admin token, an admin key and an admin named by the portal's groups have
+    /// no account to check again. False: refused, nothing ran. Only for a short write.
+    /// </summary>
+    internal static bool AsOwnerOrAdmin(HttpContext context, AutoSourcarr.Core.Accounts.AccountStore? accounts, long? epoch, Action write)
+    {
+        if (!OwnerOrAdmin(context)) return false;
+        var caller = AccessControlMiddleware.CallerOf(context);
+        if (accounts is not null && caller is { Via: "session" or "basic" or "external", KeyId: { } id })
+            return epoch is { } at && accounts.AsAdminNow(id, at, write);
+        write();
+        return true;
+    }
+
+    /// <summary>0.6.1 (audit s41): the owner-or-admin rule asked again after a request body or another wait, immediately before the effect.</summary>
+    internal static bool StillOwnerOrAdmin(HttpContext context, AutoSourcarr.Core.Accounts.AccountStore? accounts, long? epoch) => AsOwnerOrAdmin(context, accounts, epoch, () => { });
+
+    internal const string NoLongerAdmin = "Your account is no longer an admin, or your sign-in changed while this request was waiting. Nothing was done. Sign in again.";
+
     internal static void Map(RouteGroupBuilder group, ApiV1Services services, ApiJsonContext json, MaintenanceV1Services? maintenance)
     {
         IResult Problem(int status, string detail) => Results.Json(new ProblemResponse(detail), json.ProblemResponse, statusCode: status);
@@ -87,9 +122,12 @@ internal static class MaintenanceV1Endpoints
                 {
                     if (maintenance is null) return Unavailable();
                     if (!OwnerOrAdmin(context)) return Forbidden();
+                    var arrived = ArrivalEpoch(context, services.Access?.Accounts);
                     JsonObject body;
                     try { body = await Body(context).ConfigureAwait(false); }
                     catch (ApiProblem error) { return Problem(error.StatusCode, error.Message); }
+                    // 0.6.1 (audit s41): the body came after the owner-or-admin check; asked again for the sign-in the request arrived with.
+                    if (!StillOwnerOrAdmin(context, services.Access?.Accounts, arrived)) return Problem(403, NoLongerAdmin);
                     // Never automatic: an explicit confirm plus the token of the preview the user saw (0.4.5 sent it as revision).
                     var token = BodyText(body, "preview_token") is { Length: > 0 } given ? given : BodyText(body, "revision");
                     if (!BodyFlag(body, "confirm") || token.Length == 0)
@@ -134,9 +172,12 @@ internal static class MaintenanceV1Endpoints
                 {
                     if (maintenance is null) return Unavailable();
                     if (!OwnerOrAdmin(context)) return Forbidden();
+                    var arrived = ArrivalEpoch(context, services.Access?.Accounts);
                     JsonObject body;
                     try { body = await Body(context).ConfigureAwait(false); }
                     catch (ApiProblem error) { return Problem(error.StatusCode, error.Message); }
+                    // 0.6.1 (audit s41): the body came after the owner-or-admin check; asked again for the sign-in the request arrived with.
+                    if (!StillOwnerOrAdmin(context, services.Access?.Accounts, arrived)) return Problem(403, NoLongerAdmin);
                     var token = BodyText(body, "preview_token");
                     if (!BodyFlag(body, "confirm") || token.Length == 0)
                         return Problem(400, "Confirm the reset: send {\"confirm\": true, \"preview_token\": \"...\"} from its preview.");
@@ -210,9 +251,12 @@ internal static class MaintenanceV1Endpoints
                 if (maintenance is null) return Unavailable();
                 if (!OwnerOrAdmin(context)) return Problem(403, "Only the owner or an admin account can delete an entry.");
                 if (!TryRouteLong(context, "entryId", out var entryId)) return Problem(400, "Invalid entry id.");
+                var arrived = ArrivalEpoch(context, services.Access?.Accounts);
                 JsonObject body;
                 try { body = await Body(context).ConfigureAwait(false); }
                 catch (ApiProblem error) { return Problem(error.StatusCode, error.Message); }
+                // 0.6.1 (audit s41): the body came after the owner-or-admin check; asked again for the sign-in the request arrived with.
+                if (!StillOwnerOrAdmin(context, services.Access?.Accounts, arrived)) return Problem(403, NoLongerAdmin);
                 if (!BodyFlag(body, "force"))
                 {
                     // Deleting must not walk main Suwayomi: use the completed snapshot, refresh it when stale and fail safely.

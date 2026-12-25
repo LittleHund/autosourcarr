@@ -173,6 +173,38 @@ With external sign-in a request that does not come from a trusted proxy has no u
   named in `AUTH_OWNER_EXTERNAL_USER`; change that setting to the new owner's portal name and restart.
 - The default is `none`: nothing changes until you set it.
 
+### What protects the owner's most sensitive actions with portal sign-in (0.6.1)
+
+With AutoSourcarr's own login page, three actions ask for the owner's password again (and a code, with two-factor
+sign-in): viewing, generating, replacing, locking and unlocking the **backup recovery codes**; opening a backup's
+secrets for a **restore that takes the backup's accounts**; and **handing ownership over**.
+
+Through the sign-in portal AutoSourcarr has no password to ask for, and it cannot ask the portal to ask again:
+
+| Action | Through the portal (`AUTH_METHOD=external`) |
+|---|---|
+| Backup recovery codes: view, generate, replace, lock, unlock | No second question. Protected by the portal session alone (the request must come from the trusted proxy, with `AUTH_PROXY_SECRET` when set, and name the owner). |
+| Restore with the accounts of a backup | No password question. One of the 8 backup recovery codes is still needed to open the backup's secrets, and only the owner can do it. |
+| Handing ownership over | Not offered. The owner is the account named in `AUTH_OWNER_EXTERNAL_USER`. |
+
+Why nothing more can be demanded: Authelia tells the application who is signed in with four headers (`Remote-User`,
+`Remote-Groups`, `Remote-Name`, `Remote-Email`). None of them says how or when the user signed in, and there is no
+request an application behind the proxy can make to have the user sign in again. So whoever holds the owner's portal
+session (an unlocked computer, a stolen session cookie) can read the recovery codes.
+
+What you can do, all in Authelia:
+
+- Keep `policy: two_factor` on the AutoSourcarr host (rule 3 above), so a password alone never opens it. A rule
+  for `'^/api/v1/recovery-codes([/?].*)?$'` and `'^/api/v1/backups/restore/.*$'` with `policy: two_factor` does the same
+  for these actions alone when the rest of the host is `one_factor`.
+- Keep the portal session short (`session.inactivity` and `session.expiration`); it applies to every application
+  under the same cookie domain.
+- After generating the recovery codes, **lock** them (Settings > Backup & restore): a locked set cannot be viewed
+  or replaced until it is unlocked. Through the portal the lock is a switch, not a password (there is none), so it
+  stops an accident, not somebody who holds your session.
+- To have a password asked for these actions, set `AUTH_FALLBACK_METHOD=forms`, give the owner a login-page password
+  and do them at the LAN address: there AutoSourcarr asks for the password (and a two-factor code when set up).
+
 ## Checking it
 
 ```sh
