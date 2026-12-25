@@ -147,6 +147,8 @@ if command -v node >/dev/null 2>&1; then
   node autosourcarr/tests/ui_v061_recovery_codes.js
   node --check autosourcarr/app/static/theme.js
   node autosourcarr/tests/ui_v050_theme_contrast.js
+  # 0.6.2: the ready-made themes, the migration of older stored choices, the picker and the first paint.
+  node autosourcarr/tests/ui_v062_theme_presets.js
   node --check autosourcarr/app/static/app.js
   node --check autosourcarr/app/static/navigation-state.js
   node --check autosourcarr/app/static/live-events.js

@@ -84,6 +84,9 @@ let uiPreferencesState = {loaded:false,user:'',authelia:false,identityHeader:'',
 const UI_PREF_LOCAL_KEYS = {
   theme:'autosourcarr.theme',
   themeStyle:'autosourcarr.themeStyle',
+  // 0.6.2: the ready-made theme, and the marker that the stored choice is of the 0.6.2 model (theme.js resolveThemeChoice).
+  themePreset:'autosourcarr.themePreset',
+  themeModel:'autosourcarr.themeModel',
   cardFill:'autosourcarr.cardFill',
   accentStrength:'autosourcarr.accentStrength',
   thumbnailScale:'autosourcarr.thumbnailScale',
@@ -209,6 +212,7 @@ function applyUiPreferences(values){
   writeLocalUiPreference('secondaryColor',normalizeHexColor(prefs.secondaryColor||readLocalUiPreference('secondaryColor'))||'#EEB392');
   writeLocalUiPreference('tertiaryColor',normalizeHexColor(prefs.tertiaryColor||readLocalUiPreference('tertiaryColor'))||'#EEB392');
   if(prefs.colorRolesVersion!==undefined)writeLocalUiPreference('colorRolesVersion',prefs.colorRolesVersion);
+  for(const key of ['themePreset','themeModel'])if(prefs[key]!==undefined)writeLocalUiPreference(key,prefs[key]);
   if(prefs.colorMode!==undefined)writeLocalUiPreference('colorMode',prefs.colorMode);
   if(prefs.customizationSections!==undefined)writeLocalUiPreference('customizationSections',prefs.customizationSections);
   applyCustomizationSections();
@@ -238,7 +242,7 @@ async function loadUiPreferences(){
   const switched=!!previousOwner&&previousOwner!==owner;
   if(switched)globalThis.AutoSourcarrNavigation?.identityChanged(owner);
   if(switched){for(const key of Object.keys(UI_PREF_LOCAL_KEYS)){writeLocalUiPreference(key,null);delete local[key];}}
-  const merged={...(switched?{theme:'blue',themeStyle:'neutral',cardFill:'accent',accentStrength:25,thumbnailScale:100,matchedThumbnailScale:125,secondaryColor:'#EEB392',customColor:DEFAULT_CUSTOM_COLOR,density:'comfortable',duplicateScope:'subbed',sourcesSubtab:'installed',sourceSections:{},settingsSubtab:'customization',customizationSections:{},browsePageSize:'50'}:{}),...server};const migrate={};
+  const merged={...(switched?{theme:'blue',themePreset:'slate',themeModel:3,themeStyle:'neutral',cardFill:'neutral',accentStrength:25,thumbnailScale:100,matchedThumbnailScale:125,secondaryColor:'#EEB392',customColor:DEFAULT_CUSTOM_COLOR,density:'comfortable',duplicateScope:'subbed',sourcesSubtab:'installed',sourceSections:{},settingsSubtab:'customization',customizationSections:{},browsePageSize:'50'}:{}),...server};const migrate={};
   try{localStorage.setItem('autosourcarr.preferenceOwner',owner);}catch(_){}
   for(const [key,value] of Object.entries(local)){if(merged[key]===undefined){merged[key]=value;migrate[key]=value;}}
   if(Number(merged.colorRolesVersion)<2||merged.colorRolesVersion===undefined){const colors=migrateColorRoles(merged);for(const key of ['secondaryColor','tertiaryColor','colorRolesVersion']){merged[key]=colors[key];migrate[key]=colors[key];}}
@@ -3933,7 +3937,7 @@ $('#refreshStatus').onclick=()=>{health().catch(e=>toast(e.message));loadApkDown
 $('#refreshFeeds').onclick=async()=>{const b=$('#refreshFeeds');b.disabled=true;try{const r=await api('/api/v1/maintenance/refresh-feeds',{method:'POST'});toast(`Browse refresh scheduled (${r.scheduled||0} feed jobs)`);setTimeout(()=>health().catch(()=>{}),1000);}catch(e){toast('Unable to schedule feed refresh: '+e.message);}finally{b.disabled=false;}};
 $('#scanAdditionalRecords').onclick=async()=>{const b=$('#scanAdditionalRecords');b.disabled=true;try{const r=await api('/api/v1/maintenance/discover-additional',{method:'POST',body:JSON.stringify({limit:5000})});toast(r.already_running?'Additional-record scan is already running':`Background scan queued for ${r.entries||0} entries`);loadTasks().catch(()=>{});setTimeout(()=>health().catch(()=>{}),1000);}catch(e){toast('Unable to start additional-record scan: '+e.message);}finally{b.disabled=false;}};
 
-document.querySelectorAll('.themeChoice').forEach(b=>b.onclick=()=>{const theme=b.dataset.theme||'blue';applyTheme(theme,readLocalUiPreference('customColor')||DEFAULT_CUSTOM_COLOR);queueUiPreferenceSave('theme',theme);});
+document.querySelectorAll('.themeChoice').forEach(b=>b.onclick=()=>{const theme=b.dataset.theme||'blue';ensureThemeModel(true);applyTheme(theme,readLocalUiPreference('customColor')||DEFAULT_CUSTOM_COLOR);queueUiPreferenceSave('theme',theme);});
 if($('#applyCustomTheme'))$('#applyCustomTheme').onclick=()=>commitCustomThemeColor($('#customThemeHex')?.value||'');
 if($('#customThemeHex'))$('#customThemeHex').addEventListener('change',()=>commitCustomThemeColor($('#customThemeHex').value));
 for(const id of ['customThemeR','customThemeG','customThemeB'])if($(`#${id}`))$(`#${id}`).addEventListener('change',()=>{const hex=rgbToHex($('#customThemeR').value,$('#customThemeG').value,$('#customThemeB').value);syncCustomColorInputs(hex);commitCustomThemeColor(hex);});

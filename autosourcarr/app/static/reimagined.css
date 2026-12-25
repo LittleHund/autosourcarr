@@ -31,15 +31,15 @@ html[data-ui=reimagined] .appHeader.riHeader{display:flex;position:fixed;inset:0
 .riBrandLink{display:inline-flex;align-items:center;gap:10px;white-space:nowrap;color:var(--header-text)!important;text-decoration:none!important}
 .riBrandLink>.riAppIcon{width:32px;height:32px;object-fit:contain;flex:0 0 32px}
 html[data-ui=reimagined] .riBrand h1{font-size:15px;letter-spacing:-.025em;font-weight:600;margin:0;color:inherit}
-html[data-ui=reimagined] .riHeader button.riGlobalSearch{display:flex;align-items:center;gap:9px;width:320px;max-width:38vw;min-height:32px;padding:5px 10px;border:1px solid transparent!important;border-radius:6px;background:#00000033!important;color:var(--header-muted)!important;font-size:12px;font-weight:400;text-align:left}
+html[data-ui=reimagined] .riHeader button.riGlobalSearch{display:flex;align-items:center;gap:9px;width:320px;max-width:38vw;min-height:32px;padding:5px 10px;border:1px solid transparent!important;border-radius:6px;background:var(--header-control)!important;color:var(--header-muted)!important;font-size:12px;font-weight:400;text-align:left}
 .riGlobalSearch .riIcon{width:16px;height:16px;opacity:.85}
-.riGlobalSearch kbd{margin-left:auto;border:1px solid #ffffff45;border-radius:4px;min-width:19px;height:20px;text-align:center;font:11px/18px Inter,sans-serif;color:var(--header-muted)}
-html[data-ui=reimagined] .riHeader button.riGlobalSearch:hover{background:#0000004d!important}
+.riGlobalSearch kbd{margin-left:auto;border:1px solid var(--header-outline);border-radius:4px;min-width:19px;height:20px;text-align:center;font:11px/18px Inter,sans-serif;color:var(--header-muted)}
+html[data-ui=reimagined] .riHeader button.riGlobalSearch:hover{background:var(--header-control-hover)!important}
 .riHeaderRight{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex:1;min-width:0;margin-left:20px}
-.riExperiment{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--header-muted);border:1px solid #ffffff30;border-radius:5px;padding:3px 7px}
+.riExperiment{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--header-muted);border:1px solid var(--header-outline);border-radius:5px;padding:3px 7px}
 html[data-ui=reimagined] .riHeader .riIconButton{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-height:32px;padding:0;color:inherit;border:0;background:transparent!important}
-html[data-ui=reimagined] .riHeader .riIconButton:hover{background:#ffffff1a!important}
-html[data-ui=reimagined] #health{margin:0;padding:5px 8px;min-height:28px;max-width:160px;border:0!important;border-radius:5px;background:#00000020!important;color:var(--header-text)!important;font-size:11px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-ui=reimagined] .riHeader .riIconButton:hover{background:var(--header-control-hover)!important}
+html[data-ui=reimagined] #health{margin:0;padding:5px 8px;min-height:28px;max-width:160px;border:0!important;border-radius:5px;background:var(--header-control)!important;color:var(--header-text)!important;font-size:11px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #riPreviewBadge{font-size:10px;white-space:nowrap;color:var(--header-muted)}
 html[data-ui=reimagined] #riMenuToggle{display:none}
 
@@ -343,7 +343,7 @@ html[data-ui=reimagined] .settingsGroup>summary{font-size:15px;font-weight:600}
 html[data-ui=reimagined] .notice{font-size:13px;padding:12px 16px}
 
 /* Task cards and their state chips */
-html[data-ui=reimagined] .taskCard{box-shadow:none;padding:16px;border:1px solid var(--line);border-left:3px solid var(--accent)}
+html[data-ui=reimagined] .taskCard{box-shadow:none;padding:16px;border:1px solid var(--line);border-left:3px solid var(--card-border)}
 html[data-ui=reimagined] .taskCard h3,html[data-ui=reimagined] .taskCardHead strong{font-size:14px;font-weight:600}
 html[data-ui=reimagined] .taskCard .muted{font-size:12px}
 html[data-ui=reimagined] .taskSectionHead h3{font-size:15px;font-weight:600}
@@ -426,7 +426,7 @@ html[data-ui=reimagined] .activityCell,html[data-ui=reimagined] .activityCell st
   .riGlobalSearch kbd{display:none}
   .riHeaderRight{flex:0 0 auto;margin-left:0!important;gap:5px}
   html[data-ui=reimagined] #health{width:25px;height:25px;min-height:25px;font-size:0;padding:0}
-  html[data-ui=reimagined] #health::after{content:'';display:block;width:6px;height:6px;border-radius:50%;background:#d5edea;margin:auto}
+  html[data-ui=reimagined] #health::after{content:'';display:block;width:6px;height:6px;border-radius:50%;background:var(--header-muted);margin:auto}
   .riSidebar{top:56px;width:250px;transform:translateX(-100%);transition:transform 180ms;z-index:80;box-shadow:14px 0 40px #0004}
   .riSidebarOpen .riSidebar{transform:translateX(0)}
   #riSidebarScrim{position:fixed;inset:56px 0 0;background:#080d17aa;z-index:75;backdrop-filter:blur(3px)}

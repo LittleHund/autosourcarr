@@ -273,7 +273,7 @@
     {label:'Discover sources',group:'Sources',icon:'source',route:'/sources/manage',words:'install extensions updates'},
     {label:'Repositories',group:'Sources',icon:'source',route:'/sources/repositories',words:'extension repository repo'},
     {label:'Repair AI',group:'Sources',icon:'tool',route:'/sources/ai',words:'provider account login'},
-    {label:'Customization',group:'Settings',icon:'settings',route:'/settings',words:'theme colours colors dark light appearance density accent icon app icon logo install app home screen phone tablet pwa add to home screen'},
+    {label:'Customization',group:'Settings',icon:'settings',route:'/settings',words:'theme themes ready-made color combinations presets slate graphite black oled sepia paper violet forest rose colours colors dark light appearance density accent advanced icon app icon logo install app home screen phone tablet pwa add to home screen'},
     {label:'Application settings',group:'Settings',icon:'settings',route:'/settings/configuration',words:'configuration environment variables options'},
     {label:'Services',group:'Settings',icon:'settings',route:'/settings/services',words:'internal services source engine webview repair runner translation provider titles'},
     {label:'Source browser',group:'Settings',icon:'settings',route:'/settings/browser',words:'captcha cloudflare user agent cookies webview'},
