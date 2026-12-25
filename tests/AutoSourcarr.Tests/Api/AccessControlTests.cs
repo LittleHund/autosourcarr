@@ -77,6 +77,7 @@ public static partial class AccessControlTests
         suite.Add("accounts: a damaged accounts.json never reopens owner setup; a missing config.key is not recreated over saved secrets", Damage);
         RegisterGuests(suite); // 0.6.2 (GST-1, GST-2, PERF-11): AccessControlTests.Guests.cs
         RegisterReports(suite); // 0.6.2 (GST-5, GST-8): AccessControlTests.Reports.cs
+        RegisterRequests(suite); // 0.6.2 (GST-3, GST-4): AccessControlTests.Requests.cs
     }
 
     private static async Task ExternalOwner()

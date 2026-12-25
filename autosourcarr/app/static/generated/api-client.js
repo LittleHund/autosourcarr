@@ -341,6 +341,14 @@
        */
       applyServingUpgrade(entryId, body, options) { return call('POST', `/api/v1/serving-upgrades/${encodeURIComponent(entryId)}/apply`, body, options); },
       /**
+       * 0.6.2, for admins: approve pending guest requests (body {ids: [..]}, at most 500). They go to the normal backup import as one run with you as its actor (import_id, task_id): titles the import's automatic rules accept are added to the main library, the others wait in the Imports review like any import. Each request follows its row: completed when it is in the library, declined when you skip the row. 409 when none was pending, 503 when the import cannot start (MAIN_SUWAYOMI_URL not set); then nothing was approved.
+       * POST /api/v1/requests/approve
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      approveGuestRequests(body, options) { return call('POST', '/api/v1/requests/approve', body, options); },
+      /**
        * Keep the original APK of an installed source as repair evidence (headers confirm the original and its version).
        * POST /api/v1/source-maintenance/original-apk/{pkgName}
        * @param {string} pkgName
@@ -643,6 +651,14 @@
        * @returns {Promise<JsonObject>}
        */
       createSourceRepairJob(body, options) { return call('POST', '/api/v1/source-maintenance/jobs', body, options); },
+      /**
+       * 0.6.2, for admins: decline guest requests that are pending, or approved and not finished (body {ids: [..], note: a short reason the guest reads}). The request stays declined for its requesters: the same title is not queued for them again. An import run that was already started is left as it is.
+       * POST /api/v1/requests/decline
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      declineGuestRequests(body, options) { return call('POST', '/api/v1/requests/decline', body, options); },
       /**
        * Owner only: remove an account (not the owner); its sessions end.
        * DELETE /api/v1/accounts/{accountId}
@@ -1632,6 +1648,13 @@
        */
       listGuestReports(options) { return call('GET', '/api/v1/reports', undefined, options); },
       /**
+       * 0.6.2, for admins: the open guest requests (pending first, oldest first; at most 200), each with every requester (identity, name, requested_at), what the guest's file said (source_name, author, description), its import run once approved, counts per status, and rules: the request settings in force (GUEST_REQUESTS, GUEST_REQUEST_LIMIT, _LIMIT_DAYS, _LIMITS, _AUTO_APPROVE, _AUTO_APPROVE_UNLIMITED) and import_ready (false: MAIN_SUWAYOMI_URL is not set, so nothing can be approved).
+       * GET /api/v1/requests
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      listGuestRequests(options) { return call('GET', '/api/v1/requests', undefined, options); },
+      /**
        * Saved entries with their provider link and saved identity review counts. Optional query for the UI: search, offset, limit (1-50).
        * GET /api/v1/identity-review
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1675,6 +1698,13 @@
        * @returns {Promise<JsonObject>}
        */
       listMyGuestItems(options) { return call('GET', '/api/v1/guest/mine', undefined, options); },
+      /**
+       * 0.6.2, for a guest: the guest's OWN requests, newest first (id, title, status pending / approved / completed / declined, requested_at, updated_at, finished_at, an admin's note on a decline, progress while approved, entry_id once it is in the library, other_requesters as a number) and allowance (enabled, limit, days, used, remaining, unlimited, auto_approve). Never another guest's request or name. Admins read all requests at /api/v1/requests.
+       * GET /api/v1/guest/requests
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      listMyGuestRequests(options) { return call('GET', '/api/v1/guest/requests', undefined, options); },
       /**
        * Every reviewed tag pair (same or separate), newest first.
        * GET /api/v1/tags/reviews
@@ -1796,6 +1826,14 @@
        * @returns {Promise<JsonObject>}
        */
       overrideEntryMetadataField(entryId, field, body, options) { return call('PUT', `/api/v1/entries/${encodeURIComponent(entryId)}/metadata/${encodeURIComponent(field)}`, body, options); },
+      /**
+       * 0.6.2, for admins: one page of guest requests ({status: open, pending, approved, completed or declined; limit up to 500; offset} in the body). Finished ones newest first.
+       * POST /api/v1/requests/list
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      pageGuestRequests(body, options) { return call('POST', '/api/v1/requests/list', body, options); },
       /**
        * Duplicate review badges for the entries in {"ids": [...]} (at most 500) from the completed snapshot, never rescoring.
        * POST /api/v1/duplicate-candidates
@@ -2108,6 +2146,14 @@
        * @returns {Promise<JsonObject>}
        */
       renewGuestInviteLink(inviteId, options) { return call('POST', `/api/v1/guests/invites/${encodeURIComponent(inviteId)}/link`, undefined, options); },
+      /**
+       * 0.6.2, for admins: take a decline back (body {ids: [..]}): the requests are pending again for all their requesters, unless the same title has an open request meanwhile.
+       * POST /api/v1/requests/reopen
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      reopenGuestRequests(body, options) { return call('POST', '/api/v1/requests/reopen', body, options); },
       /**
        * Repair entries missing a cover, summary, creators, genres or status (body {limit}, default 500, at most 5000): provider identity first, then the detail of their best source records, paced, as one cancellable job.
        * POST /api/v1/maintenance/refresh-metadata
@@ -2504,6 +2550,13 @@
        */
       searchManualGroupCandidates(groupId, body, options) { return call('POST', `/api/v1/manual-groups/${encodeURIComponent(groupId)}/candidates`, body, options); },
       /**
+       * 0.6.2, for a guest: send a Mihon .tachibk or Tachiyomi .proto.gz backup (raw body with X-Filename / X-Filename-Utf8, or multipart field "file"; at most 16 MiB and 5,000 titles). Every library title of it becomes a request; the file is not kept and nothing is searched or imported until an admin approves (or the guest is auto-approved). Same answer and refusals as sending titles.
+       * POST /api/v1/guest/requests/mihon-backup
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      sendGuestBackupRequests(options) { return call('POST', '/api/v1/guest/requests/mihon-backup', undefined, options); },
+      /**
        * 0.6.2, for guests: mark a chapter or a whole entry as incorrect. Body {chapter_id} for one chapter or {entry_id} for the entry, and an optional note (plain text, at most 500 characters; it is shown to admins as text and never trusted). A report changes nothing by itself: an admin confirms or dismisses it. Reports of the same item by several guests are one item; reporting it again yourself answers 200 with already_reported_by_you. 201 when the report was added. 403 for a caller who is not a guest or whose guest access ended meanwhile, 404 for an entry or chapter that does not exist, 409 while GUEST_REPORTS_PER_DAY is 0, 429 over the limits (5 tries a minute; GUEST_REPORTS_PER_DAY new reports in 24 hours), 503 with Retry-After while the catalogue is busy.
        * POST /api/v1/guest/reports
        * @param {JsonObject} body
@@ -2511,6 +2564,14 @@
        * @returns {Promise<JsonObject>}
        */
       sendGuestReport(body, options) { return call('POST', '/api/v1/guest/reports', body, options); },
+      /**
+       * 0.6.2, for a guest: ask for titles (body {title} or {titles: [{title, author, description} or "title"]}, at most 50). Only stores requests; nothing is searched or imported until an admin approves (or the guest is auto-approved, GUEST_REQUEST_AUTO_APPROVE). The answer says per title: requested, joined (somebody asked already; you are listed too), already, available (in the library), declined (an admin declined it for you; not queued again), over-limit (GUEST_REQUEST_LIMIT) or queue-full, with the counts and what is left of the limit. 409 while GUEST_REQUESTS is off, 429 after 10 sends in 10 minutes, 403 when the guest access ended meanwhile.
+       * POST /api/v1/guest/requests
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      sendGuestRequests(body, options) { return call('POST', '/api/v1/guest/requests', body, options); },
       /**
        * Feedback on the current installed repair (action fixed, retry or revert; installed_sha256 must match). Fixed (user-confirmed working, hard rule 6) and retry (not working) are kept per package for that jar across restarts; revert queues a rollback. Also kept in feedback.jsonl (bounded).
        * POST /api/v1/source-maintenance/jobs/{jobId}/feedback

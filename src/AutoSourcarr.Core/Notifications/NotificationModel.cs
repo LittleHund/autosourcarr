@@ -8,16 +8,18 @@ public sealed record NotificationKind(string Id, string Title, bool Urgent, stri
 /// <summary>
 /// 0.6.1 (SET-11): the event kinds the app raises today. Ids are stable (they are stored in each user's choices and sent in
 /// the webhook body). Urgent kinds (owner decision Q14: failed-login burst, failed update, failed restore) are sent at
-/// once, also during quiet hours, and are on for every channel until a user turns them off. 0.6.2 (GST-5) added the guest
-/// report; guest requests do not exist yet, so they have no kind here: a kind in this list shows on the Notifications
-/// tab, in the guide and in the tests, and a row that can never fire would mislead.
+/// once, also during quiet hours, and are on for every channel until a user turns them off. 0.6.2 added the guest
+/// report (GST-5) and the two kinds of guest requests (GST-3). A kind in this list shows on the Notifications tab,
+/// in the guide and in the tests, so a kind is added only when something can raise it.
 /// </summary>
 public static class NotificationKinds
 {
     public const string TaskFailed = "task-failed", BackupFailed = "backup-failed", RestoreFailed = "restore-failed",
         RestoreFinished = "restore-finished", UpdateFailed = "update-failed", UpdateFinished = "update-finished",
         UpdateAvailable = "update-available", SourceAttention = "source-attention", LoginBurst = "login-burst",
-        ExtensionIncompatible = "extension-incompatible", RepairProposal = "repair-proposal", GuestReport = "guest-report";
+        ExtensionIncompatible = "extension-incompatible", RepairProposal = "repair-proposal", GuestReport = "guest-report",
+        // 0.6.2 (GST-3): a guest sent requests that wait for an admin; a request is finished (its title is in the library).
+        RequestNew = "request-new", RequestDone = "request-done";
     /// <summary>Not selectable: the "Send a test notification" button and the count of dropped notifications.</summary>
     public const string Test = "test", Dropped = "dropped";
 
@@ -35,6 +37,8 @@ public static class NotificationKinds
         new(ExtensionIncompatible, "An extension needs a newer AutoSourcarr", false, "An installed extension cannot run on this version."),
         new(RepairProposal, "A repair proposal is waiting", false, "A source repair found a new address and waits for your confirmation under Tasks, Repairs."),
         new(GuestReport, "A guest reported something as incorrect", false, "A guest marked a chapter or an entry as incorrect. Once per reported item, not per guest who reports it again; nothing changes until an admin confirms or dismisses it."),
+        new(RequestNew, "A guest request is waiting", false, "A guest asked for titles; approve or decline them under Requests. Not sent for guests whose requests are auto-approved."),
+        new(RequestDone, "A guest request is finished", false, "A requested title is in the library; the message names everyone who asked for it."),
     ];
 
     public static NotificationKind? Find(string? id) => All.FirstOrDefault(kind => kind.Id == id);

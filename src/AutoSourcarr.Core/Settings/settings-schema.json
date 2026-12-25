@@ -820,7 +820,7 @@
     },
     "GUEST_ACCESS": {
       "group": "Security",
-      "description": "Guest access by invite (new in 0.6.2). off (the default): nobody is a guest through an invite. invite: an admin makes an invite under Settings, Security, Guests, one per person or device, and gives it out as a link or QR code; opening it on the login page's address makes that device a guest. Guests only read: the catalogue, entries and chapter lists; they change nothing and never get a reader key by themselves. There is no open guest button. Only the owner changes this. Switching it off ends every invite and every guest device at once, and they do not come back when it is switched on again. With sign-in through a portal (AUTH_METHOD=external) the portal's guests are the members of AUTH_GUEST_GROUPS, with or without this; invite links then only work at the address that shows the AutoSourcarr login page (AUTH_FALLBACK_METHOD=forms). With AUTH_METHOD=basic there are no guest invites. Applies without a restart.",
+      "description": "Guest access by invite (new in 0.6.2). off (the default): nobody is a guest through an invite. invite: an admin makes an invite under Settings, Security, Guests, one per person or device, and gives it out as a link or QR code; opening it on the login page's address makes that device a guest. Guests read the catalogue, entries and chapter lists and can send requests for titles (GUEST_REQUESTS; an admin approves or declines them); they change nothing else and never get a reader key by themselves. There is no open guest button. Only the owner changes this. Switching it off ends every invite and every guest device at once, and they do not come back when it is switched on again. With sign-in through a portal (AUTH_METHOD=external) the portal's guests are the members of AUTH_GUEST_GROUPS, with or without this; invite links then only work at the address that shows the AutoSourcarr login page (AUTH_FALLBACK_METHOD=forms). With AUTH_METHOD=basic there are no guest invites. Applies without a restart.",
       "compose": "allowed"
     },
     "GUEST_TOKEN_IDLE_DAYS": {
@@ -831,6 +831,36 @@
     "GUEST_REPORTS_PER_DAY": {
       "group": "Security",
       "description": "Guest reports (new in 0.6.2): how many new reports one guest may send in 24 hours (0 to 500, default 20). A guest marks a chapter or a whole entry as incorrect; a report changes nothing until an admin confirms or dismisses it on the Reports page. Reporting something the same guest reported already does not count. 0 switches guest reports off. Besides this, one guest can try at most 5 reports a minute. Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_REQUESTS": {
+      "group": "Security",
+      "description": "Guest requests (new in 0.6.2), like Overseerr for Sonarr. On (the default): a guest can ask for titles, by typing them or by sending a Mihon or Tachiyomi backup. That only stores requests: nothing is searched or imported until an admin approves a request under Requests (it then runs as a normal backup import with that admin as its actor) or declines it. Several guests asking for the same title share one request. Off: guests only read. Admins change this (not a script key). Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_REQUEST_LIMIT": {
+      "group": "Security",
+      "description": "How many titles one guest may request within GUEST_REQUEST_LIMIT_DAYS (default 20; 0 = no limit; at most 100000). Titles over the limit are refused, the rest of a backup is still taken. A title that is already in the library does not count. Other limits for single users or groups: GUEST_REQUEST_LIMITS. Admins change this. Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_REQUEST_LIMIT_DAYS": {
+      "group": "Security",
+      "description": "The number of days the request limit is counted over (1 to 365, default 7: a week). It is a moving window: a title stops counting that many days after it was requested. Admins change this. Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_REQUEST_LIMITS": {
+      "group": "Security",
+      "description": "Request limits for single users or groups, as a comma-separated list of name=number, for example sam=50, group:family=10, kim=0 (0 = no limit). A guest is named by the name shown for it (the invite's label, the account name, the portal's user name; case does not matter), by its identity as the Requests list shows it (guest:..., account:..., authelia:...), or, for guests of a sign-in portal, by a group written as group:name. An entry for the user wins over entries for groups; of several groups the most generous counts; everyone else has GUEST_REQUEST_LIMIT. Empty (the default): one limit for all. Admins change this. Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_REQUEST_AUTO_APPROVE": {
+      "group": "Security",
+      "description": "Guests whose requests skip the admin queue, as a comma-separated list, for example sam, group:family. A guest is named by the name shown for it (the invite's label, the account name, the portal's user name; case does not matter), by its identity as the Requests list shows it (guest:..., account:..., authelia:...), or, for guests of a sign-in portal, by a group written as group:name. Their requests go straight to the backup import, which accepts a title only by its own automatic rules: never below the title floor (AUTO_MATCH_THRESHOLD, at least 0.94), always with the edition and identity checks. Whatever those rules do not accept waits for an admin in the Imports review, as with an admin's own import. This lets the named guests start source searches and add to the main library, so name only people you trust. Empty (the default): every request waits for an admin. Admins change this. Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_REQUEST_AUTO_APPROVE_UNLIMITED": {
+      "group": "Security",
+      "description": "On (the default): guests named in GUEST_REQUEST_AUTO_APPROVE have no request limit. Off: they keep the limit of GUEST_REQUEST_LIMIT or GUEST_REQUEST_LIMITS. Admins change this. Applies without a restart.",
       "compose": "allowed"
     },
     "AUTH_OWNER_EXTERNAL_USER": {

@@ -75,8 +75,8 @@ What to check on your proxy:
 
 ## Guests (0.6.2): no new rule, and nothing to bypass
 
-Guests are people who may look at the catalogue and change nothing. Behind Authelia there are two kinds, and neither
-needs a bypass:
+Guests are people who may look at the catalogue and ask for titles (guest requests); they change nothing else.
+Behind Authelia there are two kinds, and neither needs a bypass:
 
 | Guest | How they get in | What you set |
 |---|---|---|
@@ -103,6 +103,9 @@ If rule 3 names subjects, add the guest group to it, with the same or a stronger
   a bypass would only put an unauthenticated path on the internet and still not work.
 - A guest never gets a reader key by themselves. For Mihon an admin makes a reader key per guest under
   **Settings → Security → Keys**; the reader rule above stays the only path a phone uses without the portal.
+- Guest requests (0.6.2) use the same groups: `GUEST_REQUEST_LIMITS` and `GUEST_REQUEST_AUTO_APPROVE` take
+  `group:name` entries, compared with the groups the proxy names for each request (for example
+  `GUEST_REQUEST_LIMITS=group:family=10`). A portal guest's requests are listed under the portal's user name.
 
 ## Sign-in settings in AutoSourcarr 0.5.0
 

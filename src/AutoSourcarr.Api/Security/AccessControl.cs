@@ -59,12 +59,14 @@ public static class AccessPolicy
     /// Only a guest (a person: device token, guest account, guest of the sign-in portal) or a caller with admin reach
     /// gets them; a reader or script key does not (<see cref="Allows(Caller, string, string)"/>).</summary>
     public const string GuestPrefix = "/api/v1/guest/";
-    /// <summary>0.6.2 (GST-5): the one write a guest has: sending a report that something is incorrect. It changes nothing in
-    /// the catalogue (an admin confirms or dismisses it), is counted against the guest's report limits, and the route
-    /// asks again inside the write whether the guest still stands (<c>AccountStore.WhileGuest</c>). Also for a guest
-    /// device token, which otherwise only reads.</summary>
+    /// <summary>0.6.2 (GST-5): sending a report that something is incorrect. It changes nothing in the catalogue (an admin
+    /// confirms or dismisses it) and is counted against the guest's report limits.</summary>
     public const string GuestReportPath = GuestPrefix + "reports";
-    private static bool GuestWrite(string method, string path) => method == "POST" && path == GuestReportPath;
+    /// <summary>0.6.2 (GST-3, GST-5): the writes a guest has, each a POST of exactly this path: sending requests (typed titles,
+    /// or a Mihon backup) and sending a report. They store a request or a report and start nothing; each route asks the
+    /// guest's credential again with the write (<c>AccountStore.WhileGuest</c>). Also for a guest device token.</summary>
+    public static readonly IReadOnlyList<string> GuestWrites = [GuestPrefix + "requests", GuestPrefix + "requests/mihon-backup", GuestReportPath];
+    private static bool GuestWrite(string method, string path) => method == "POST" && GuestWrites.Contains(path);
     private static readonly string[] GuestReadPrefixes =
     [
         "/api/v1/sources", "/api/v1/browse/", "/api/v1/search", "/api/v1/entries/", "/api/v1/chapters/", "/api/v1/pages/",
@@ -112,7 +114,8 @@ public static class AccessPolicy
         // 0.6.1 (SET-12, AUTH-2): the backup recovery codes are the owner's alone.
         if (path == "/api/v1/recovery-codes" || path.StartsWith("/api/v1/recovery-codes/", StringComparison.Ordinal)) return AccessLevel.Owner;
         if (!path.StartsWith("/api/", StringComparison.Ordinal)) return AccessLevel.Guest;
-        if (method is "GET" or "HEAD" && (GuestRead(path) || path.StartsWith(GuestPrefix, StringComparison.Ordinal)) || GuestWrite(method, path)) return AccessLevel.Guest;
+        if (method is "GET" or "HEAD" && (GuestRead(path) || path.StartsWith(GuestPrefix, StringComparison.Ordinal))) return AccessLevel.Guest;
+        if (GuestWrite(method, path)) return AccessLevel.Guest;
         return AccessLevel.Admin;
     }
 
@@ -124,7 +127,8 @@ public static class AccessPolicy
     /// <item>The guest routes (<see cref="GuestPrefix"/>) are for guests and callers with admin reach, not for reader or script keys.</item>
     /// <item>No guest starts work at the sources with a read (<see cref="GuestQueueReads"/>).</item>
     /// <item>A guest device token only reads: GET and HEAD of pages, of /api/v1/auth/me, of the guest read prefixes and of
-    /// the guest routes, and the one guest write (<see cref="GuestReportPath"/>). Everything else under /api/ is refused, also routes that are open to guest accounts (the own
+    /// the guest routes; its only writes are <see cref="GuestWrites"/> (sending requests and reports). Everything else under /api/
+    /// is refused, also routes that are open to guest accounts (the own
     /// password, two-factor sign-in, UI preferences): a device token is not a person's sign-in. Public routes (sign-out,
     /// the invite exchange) stay public.</item>
     /// </list>
@@ -136,7 +140,7 @@ public static class AccessPolicy
         if (!Allows(caller, level)) return false;
         if (level == AccessLevel.Public || caller.AdminReach) return true;
         var read = method is "GET" or "HEAD";
-        if (path.StartsWith(GuestPrefix, StringComparison.Ordinal)) return (read || GuestWrite(method, path)) && caller.Role == Role.Guest;
+        if (path.StartsWith(GuestPrefix, StringComparison.Ordinal)) return caller.Role == Role.Guest && (read || GuestWrite(method, path));
         if (caller.Role != Role.Guest) return true;
         if (path.StartsWith("/api/v1/entries/", StringComparison.Ordinal) && GuestQueueReads.Any(suffix => path.EndsWith(suffix, StringComparison.Ordinal))) return false;
         if (caller.Via != AccountStore.GuestVia) return true;
@@ -361,14 +365,22 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
             return new Caller(Role.Owner, name, "external", owner.Id);
         // Groups come from AUTH_GROUPS_HEADER; Remote-Groups only with Authelia's own user header. A custom user header
         // without a groups header gives no groups (another proxy may pass Remote-Groups through from the user).
-        var groupsHeader = settings.AuthGroupsHeader.Trim() is { Length: > 0 } named ? named
-            : string.Equals(header, "Remote-User", StringComparison.OrdinalIgnoreCase) ? "Remote-Groups" : "";
-        var groups = (groupsHeader.Length == 0 ? "" : request.Headers[groupsHeader].ToString()).Split(',').Select(group => group.Trim()).Where(group => group.Length > 0)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var groups = PortalGroups(request, settings);
         static IEnumerable<string> List(string value) => value.Split(',').Select(item => item.Trim()).Where(item => item.Length > 0);
         if (List(settings.AuthAdminGroups).Any(groups.Contains)) return new Caller(Role.Admin, name, "external");
         if (List(settings.AuthGuestGroups).Any(groups.Contains)) return new Caller(Role.Guest, name, "external");
         return new Caller(Role.None, name, "external");
+    }
+
+    /// <summary>The groups the sign-in portal named for this request (the one reading of them: roles above, and 0.6.2 the
+    /// request limits and auto-approve rules per group). Only meaningful on a request from the trusted proxy.</summary>
+    internal static HashSet<string> PortalGroups(HttpRequest request, AutoSourcarrSettings settings)
+    {
+        var header = settings.AutheliaUserHeader.Trim().Length > 0 ? settings.AutheliaUserHeader.Trim() : "Remote-User";
+        var groupsHeader = settings.AuthGroupsHeader.Trim() is { Length: > 0 } named ? named
+            : string.Equals(header, "Remote-User", StringComparison.OrdinalIgnoreCase) ? "Remote-Groups" : "";
+        return (groupsHeader.Length == 0 ? "" : request.Headers[groupsHeader].ToString()).Split(',').Select(group => group.Trim()).Where(group => group.Length > 0)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     // Basic sends the password with every request: a verified pair is remembered for a minute (by fingerprint only).

@@ -258,6 +258,8 @@ AutoSourcarr can tell you when something needs you, without you opening the app 
 | An extension needs a newer AutoSourcarr | `extension-incompatible` | no |
 | A repair proposal is waiting | `repair-proposal` | no |
 | A guest reported something as incorrect (once per reported chapter or entry, not per guest) | `guest-report` | no |
+| A guest request is waiting (0.6.2; not for auto-approved guests) | `request-new` | no |
+| A guest request is finished (0.6.2; the title is in the library, with everyone who asked) | `request-done` | no |
 
 How messages are sent:
 
@@ -335,8 +337,9 @@ Not in this version: push to the installed app, and messages to guests.
 
 ## Guests (0.6.2)
 
-Guests may look at the catalogue and change nothing. Guest access is off until the owner switches it on, and nobody
-becomes a guest by themselves: there is no guest button on the login page.
+Guests may look at the catalogue and ask for titles (see "Guest requests" below); they change nothing else. Guest
+access is off until the owner switches it on, and nobody becomes a guest by themselves: there is no guest button on
+the login page.
 
 1. The owner sets **Guest access** to `invite` (Settings → Application settings → Security, `GUEST_ACCESS`).
 2. An admin opens **Settings → Security → Guests**, enters who the invite is for (for example "Sam's tablet") and
@@ -355,7 +358,7 @@ becomes a guest by themselves: there is no guest button on the login page.
 
 What a guest can do: read the catalogue list, search it, open an entry and its chapter list, see covers and the
 status counts. These reads come from cached copies that are renewed after a change, so any number of guests does not
-slow down your own pages or background tasks. What a guest cannot do: change anything, start a refresh, see settings,
+slow down your own pages or background tasks. A guest can also send requests. What a guest cannot do: change anything else, start a refresh, see settings,
 keys, the security log, how something was matched, or the addresses of your sources' servers. A guest never gets a
 reader key for Mihon by themselves; make one for them under **Keys** if you want that.
 
@@ -367,7 +370,41 @@ reader key for Mihon by themselves; make one for them under **Keys** if you want
 - Guest invites and guest devices are never part of a backup. After a restore that takes the accounts from the
   backup, make new invites.
 - Not in this version: the pages made for guests (a guest sees the normal pages, of which only the reads above
-  answer), requests and votes.
+  answer; requests and reports work through the API until those pages exist) and votes.
+
+### Guest requests (0.6.2)
+
+Like Overseerr for Sonarr: a guest asks, an admin decides.
+
+1. A guest asks for titles: typed, or by sending a Mihon `.tachibk` or Tachiyomi `.proto.gz` backup (at most 16 MiB
+   and 5,000 titles; every library title of it becomes a request and the file is not kept).
+2. That only stores requests. Nothing is searched, no source is asked and nothing is imported.
+3. An admin approves or declines. Approving hands the titles to the normal backup import, as one run under
+   **Imports** with that admin as its actor: titles the import's own automatic rules accept are added to the main
+   library; the others wait in the Imports review like any import. Approving needs `MAIN_SUWAYOMI_URL`.
+4. Each request follows its import row: **completed** when the title is in the library, **declined** when you skip
+   the row, and still **approved** while it waits for your match. A source that did not answer never declines a request.
+
+| What | How it works |
+| --- | --- |
+| Several guests ask for one title | One request that lists everyone who asked. The guests see only that others asked too, not who. |
+| A request is finished | The notification "A guest request is finished" names everyone who asked. Guests have no notification channel: each guest sees the status in its own list. |
+| A declined request | Stays declined for the guests who asked: the same title is not queued for them again, and they read your note. Another guest may ask. **Reopen** takes a decline back. |
+| A title that is already in the library through an earlier request | Answered "available" at once; no request, not counted. |
+| Limits (`GUEST_REQUEST_LIMIT`, `GUEST_REQUEST_LIMIT_DAYS`) | 20 titles in 7 days per guest by default; 0 = no limit. Titles over the limit are refused, the rest of a backup is taken. |
+| Other limits per user or group (`GUEST_REQUEST_LIMITS`) | `sam=50, group:family=10, kim=0`. A user's entry wins over groups; of several groups the most generous counts. |
+| No queue for trusted guests (`GUEST_REQUEST_AUTO_APPROVE`) | `sam, group:family`: their requests go straight to the import. The import still accepts a title only by its own rules (never below the 0.94 title floor, always with the edition and identity checks); the rest waits for you under Imports. These guests can start source searches, so name only people you trust. `GUEST_REQUEST_AUTO_APPROVE_UNLIMITED` (default on) also frees them from the limit. |
+| Switch requests off | `GUEST_REQUESTS=false`: guests only read. |
+
+- A guest is named in these lists by the name shown for it (the invite's label, the account name, the portal's user
+  name), by its identity as the request list shows it (`guest:…`, `account:…`, `authelia:…`), or by a portal group
+  (`group:name`). Admins change these settings (not a script key); they apply without a restart, and each change is
+  in the security log, as is who sent requests and who decided them.
+- Requests are part of a backup (they are in the catalogue database) and are kept over a catalogue reset and a full
+  reset. Guest invites are not in a backup: after a restore with the accounts a new invite is a new guest, and the
+  requests of the old invite stay in the list under its name.
+- Not in this version: the Requests page and the guests' own page (the routes are `/api/v1/requests` for admins and
+  `/api/v1/guest/requests` for guests), and removing old finished requests.
 
 ### Reports from guests (0.6.2)
 

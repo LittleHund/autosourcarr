@@ -224,6 +224,8 @@ public sealed class ApiV1Services
     public GuestsV1Services? Guests { get; set; }
     /// <summary>0.6.2 guest reports and "my requests and reports" (GST-5, GST-8); null answers 503. Settable for the same reason.</summary>
     public ReportsV1Services? Reports { get; set; }
+    /// <summary>0.6.2 guest requests and request limits (GST-3, GST-4); null answers 503. Settable for the same reason.</summary>
+    public RequestsV1Services? Requests { get; set; }
     public JobQueue? Jobs { get; init; }
     public EventStream? Events { get; init; }
     public ErrorRegistry? Errors { get; init; }
@@ -402,6 +404,7 @@ public static class ApiV1Endpoints
                 {
                     var result = services.Editor.Save(body.Values, body.Revision);
                     NotificationSwitchLog(context, services, result.ChangedKeys);
+                    RequestsV1Endpoints.SettingsLog(context, services, result.ChangedKeys); // 0.6.2 (GST-3, GST-4)
                     var message = result.ChangedKeys.Count == 0 ? "Nothing changed."
                         : "Saved to config.json. Restart AutoSourcarr to apply the changes."
                           + (result.OverriddenByEnvironment.Count > 0 ? " Some of them are overridden by Compose variables and stay without effect until those are removed: " + string.Join(", ", result.OverriddenByEnvironment) + "." : "");
@@ -685,6 +688,7 @@ public static class ApiV1Endpoints
         PushV1Endpoints.Map(group, services, json);
         GuestsV1Endpoints.Map(group, services, json); // 0.6.2 (GST-1, GST-2, PERF-11)
         ReportsV1Endpoints.Map(group, services, json); // 0.6.2 (GST-5, GST-8)
+        RequestsV1Endpoints.Map(group, services, json); // 0.6.2 (GST-3, GST-4)
 
         group.MapGet("/openapi.json", (Func<HttpContext, IResult>)(context =>
                 Results.Text(OpenApiDocumentBuilder.Build(context.RequestServices.GetRequiredService<EndpointDataSource>()).ToJsonString(),
@@ -911,6 +915,7 @@ public static class ApiV1Endpoints
     internal const string ReaderTokenKey = "AUTOSOURCARR_READER_API_TOKEN";
 
     private static string AccountSettingRefusal(string key) => key + (key == ReaderTokenKey ? " is a credential every reader device can use"
+        : AutoSourcarr.Core.Guests.Requests.GuestRequestOptions.Keys.Contains(key, StringComparer.Ordinal) ? " decides what guests may request and whose requests skip the admin queue"
         : NotificationSettingKeys.Contains(key, StringComparer.Ordinal)
         ? " decides whether and when the admins are told about failed sign-ins, failed backups and failed updates"
         : " decides which backups are made and removed") + ": only the owner or an admin account can change it, not a script key. Nothing was saved.";
@@ -969,7 +974,8 @@ public static class ApiV1Endpoints
         var effective = editor.Effective();
         foreach (var (key, value) in changes)
         {
-            if (!AutoSourcarr.Core.Backup.BackupScheduleOptions.Keys.Contains(key, StringComparer.Ordinal) && !NotificationSettingKeys.Contains(key, StringComparer.Ordinal) && key != ReaderTokenKey) continue;
+            if (!AutoSourcarr.Core.Backup.BackupScheduleOptions.Keys.Contains(key, StringComparer.Ordinal) && !NotificationSettingKeys.Contains(key, StringComparer.Ordinal) && key != ReaderTokenKey
+                && !AutoSourcarr.Core.Guests.Requests.GuestRequestOptions.Keys.Contains(key, StringComparer.Ordinal)) continue; // 0.6.2 (GST-4): request rules are set by admins
             if (!SettingsSchema.ByKey.TryGetValue(key, out var field)) return key;
             string? normalized;
             try { normalized = SettingsEditor.Normalize(field, value); }

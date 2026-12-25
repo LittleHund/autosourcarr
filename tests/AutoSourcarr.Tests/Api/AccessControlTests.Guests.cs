@@ -49,11 +49,13 @@ public static partial class AccessControlTests
         "^/api/v1/covers/1$", "^/api/v1/source-covers/1$", "^/api/v1/source-icon/1$", "^/api/v1/source-extension-icon/1$",
         "^/api/v1/status/stats$", "^/api/v1/health$", "^/api/v1/guest/catalogue/entries$",
         "^/api/v1/guest/mine$", // 0.6.2 (GST-8): the caller's own requests and reports
+        "^/api/v1/guest/requests$", // 0.6.2 (GST-3): a guest's own requests
     }.Select(pattern => new Regex(pattern, RegexOptions.CultureInvariant)).ToArray();
 
     /// <summary>
     /// What a guest may use besides the public routes, written out route by route and not taken from the policy code.
-    /// A guest device token: pages, and GET or HEAD of the reads above; nothing else. A guest account also has what
+    /// A guest device token: pages, GET or HEAD of the reads above, and the two POST routes that send requests (0.6.2,
+    /// GST-3); nothing else. A guest account also has what
     /// belongs to a person's own sign-in: the own password, two-factor sign-in, an owner handover addressed to it (the
     /// routes refuse a guest themselves) and its UI preferences. Neither may GET /entries/{id}/refresh (it starts work
     /// at the sources), /history or /manual-search.
@@ -64,6 +66,8 @@ public static partial class AccessControlTests
         if (!path.StartsWith("/api/", StringComparison.Ordinal)) return true; // pages (the policy has no stricter page level)
         if (read && GuestReads.Any(pattern => pattern.IsMatch(path))) return true;
         if (method == "POST" && path == "/api/v1/guest/reports") return true; // 0.6.2 (GST-5): the one guest write, also for a device
+        // 0.6.2 (GST-3): the only writes a guest has, with a device token too: sending requests (typed titles, a backup).
+        if (method == "POST" && path is "/api/v1/guest/requests" or "/api/v1/guest/requests/mihon-backup") return true;
         if (device) return false;
         return path == "/api/v1/auth/password" || path.StartsWith("/api/v1/auth/two-factor", StringComparison.Ordinal) || path.StartsWith("/api/v1/auth/owner-transfer", StringComparison.Ordinal)
             || path == "/api/v1/ui-preferences" && method is "GET" or "HEAD" or "PUT";

@@ -84,7 +84,7 @@ not affected. Lost phone and codes: the owner switches it off for another accoun
 own account use one of the instance's backup recovery codes on the login page ("Owner recovery", see below), or start
 once with `AUTH_RESET_OWNER=true` (clears the owner's password and two-factor, keeps all data).
 
-Guests (0.6.2, optional, off by default): people who may look at the catalogue and change nothing. The owner sets
+Guests (0.6.2, optional, off by default): people who may look at the catalogue and ask for titles. The owner sets
 `GUEST_ACCESS=invite` (Settings → Application settings → Security); then an admin makes an invite per person or
 device under **Settings → Security → Guests** and gives out its link or QR code. The link works once, for 7 days;
 opening it makes that device a guest (a cookie on the device, no account, no password). There is no open "guest"
@@ -98,6 +98,16 @@ confirms or dismisses it ([User guide: Reports from guests](docs/USER_GUIDE.md#r
 login page of `AUTH_FALLBACK_METHOD=forms`); with external sign-in the portal's guests are the members of
 `AUTH_GUEST_GROUPS`, and with `basic` there are no invites. Guest invites and devices are never in a backup: after a
 restore with the accounts, make new invites.
+Guest requests (0.6.2, like Overseerr for Sonarr): a guest can ask for titles, by typing them or by sending a Mihon
+or Tachiyomi backup. That only stores requests; nothing is searched or imported until an admin approves a request
+(it then runs as a normal backup import with that admin as its actor) or declines it. Several guests asking for the
+same title share one request, and a declined title is not queued again for the same guest. `GUEST_REQUEST_LIMIT`
+(default 20) titles per `GUEST_REQUEST_LIMIT_DAYS` (default 7) per guest; `GUEST_REQUEST_LIMITS` sets other limits
+per user or group (`sam=50, group:family=10`, 0 = no limit); `GUEST_REQUEST_AUTO_APPROVE` names guests whose requests
+skip the queue (the import still accepts a title only by its own automatic rules, never below the 0.94 title floor;
+the rest waits for an admin under Imports); `GUEST_REQUEST_AUTO_APPROVE_UNLIMITED` (default on) frees them from the
+limit; `GUEST_REQUESTS=false` switches requests off. Admins change these (not a script key), in Settings or as
+Compose variables. Requests are part of a backup (they are in the catalogue database) and are kept over a reset.
 The owner can also hand ownership to an admin on the same page (**Hand over ownership**): that admin confirms with
 their own password within 15 minutes, then they are the owner and the old owner is an admin. With external sign-in
 the owner is the account named in `AUTH_OWNER_EXTERNAL_USER` instead.

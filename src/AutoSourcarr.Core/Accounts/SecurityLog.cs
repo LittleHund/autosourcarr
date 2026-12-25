@@ -24,7 +24,9 @@ public sealed class SecurityLog
         // 0.6.1 (audit s40): NOTIFICATIONS_ENABLED, PUSH_ENABLED, quiet hours or the grouping time were changed
         "notifications-changed",
         // 0.6.2 (GST-2): guest access by invite
-        "guest-invite-created", "guest-invite-revoked", "guest-device-joined", "guest-join-failed", "guest-device-revoked", "guest-access-changed"
+        "guest-invite-created", "guest-invite-revoked", "guest-device-joined", "guest-join-failed", "guest-device-revoked", "guest-access-changed",
+        // 0.6.2 (GST-3, GST-4): a guest sent requests; an admin approved, declined or reopened some; a request rule was changed
+        "guest-request-sent", "guest-request-decided", "guest-requests-changed"
     ];
 
     private readonly string _path;

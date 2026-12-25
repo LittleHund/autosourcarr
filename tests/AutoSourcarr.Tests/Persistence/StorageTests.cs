@@ -527,7 +527,7 @@ public static class StorageTests
             database.Read(file, session =>
             {
                 var contract = expected.GetProperty(name);
-                var tables = session.Query("SELECT name FROM sqlite_master WHERE type='table' AND name<>'VersionInfo' ORDER BY name").Select(r => r.Text("name")).ToArray();
+                var tables = session.Query("SELECT name FROM sqlite_master WHERE type='table' AND name<>'VersionInfo' ORDER BY name").Select(r => r.Text("name")).Where(table => !AddedTables.Contains(table)).ToArray();
                 Check.Equal(contract.GetProperty("columns").EnumerateObject().Count(), tables.Length);
                 foreach (var table in tables)
                 {
@@ -539,7 +539,7 @@ public static class StorageTests
                             .Select(row => row.Where(pair => !(Added(table, pair.Key) && pair.Value is "open" or 0L)).ToDictionary(pair => pair.Key, pair => pair.Value))), name + ".rows." + table);
                     Check.JsonEqual(contract.GetProperty("foreignKeys").GetProperty(table), JsonSerializer.SerializeToElement(session.Query($"PRAGMA foreign_key_list(\"{table}\")")), name + ".foreignKeys." + table);
                 }
-                Check.JsonEqual(contract.GetProperty("indexes"), JsonSerializer.SerializeToElement(session.Query("SELECT name,tbl_name FROM sqlite_master WHERE type='index' AND tbl_name<>'VersionInfo' ORDER BY name")));
+                Check.JsonEqual(contract.GetProperty("indexes"), JsonSerializer.SerializeToElement(session.Query("SELECT name,tbl_name FROM sqlite_master WHERE type='index' AND tbl_name<>'VersionInfo' ORDER BY name").Where(index => !AddedTables.Contains(index.Text("tbl_name")))));
                 Check.Equal("ok", session.Scalar("PRAGMA integrity_check") as string);
                 Check.Equal(0, session.Query("PRAGMA foreign_key_check").Count);
                 return 0;
@@ -550,6 +550,13 @@ public static class StorageTests
     // 0.6.1: the released snapshot predates the chapter access columns (origins migration 2026122411); they are compared
     // apart from it: present, and at their defaults ("open", 0) on every released row.
     private static bool Added(string table, string column) => table == "chapter_candidates" && column is "content_access" or "unlock_at";
+
+    // Tables added after the released snapshot, each by its own migration and with its own tests; the snapshot is
+    // compared without them (one line per package, so the lines of two packages merge).
+    private static readonly HashSet<string> AddedTables = new(StringComparer.Ordinal)
+    {
+        "guest_requests", "guest_request_requesters", // 0.6.2 (GST-3, GST-4): catalog migration 2026122611
+    };
 
     private sealed class FixtureFailure : Exception;
 }

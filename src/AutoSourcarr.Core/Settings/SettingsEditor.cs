@@ -356,6 +356,9 @@ public sealed partial class SettingsEditor
                 // 0.6.2: and for the guests' daily report limit.
                 if (Guests.Reports.GuestReports.DailyLimitProblem(key, number) is { } reports)
                     throw new SettingsValidationException(reports);
+                // 0.6.2 (GST-4): and for the guest request limit and its days.
+                if (Guests.Requests.GuestRequestOptions.NumberProblem(key, number) is { } requests)
+                    throw new SettingsValidationException(requests);
                 return field.Type == "integer"
                     ? ((long)number).ToString(CultureInfo.InvariantCulture)
                     : number.ToString("R", CultureInfo.InvariantCulture);
@@ -418,6 +421,9 @@ public sealed partial class SettingsEditor
                 return string.Join(',', parts);
             }
         }
+        // 0.6.2 (GST-3, GST-4): an entry of the two guest request lists that would be ignored is refused in plain words.
+        if (Guests.Requests.GuestRequestOptions.TextProblem(key, text) is { } requestList)
+            throw new SettingsValidationException(requestList);
         switch (key)
         {
             case "TZ":
