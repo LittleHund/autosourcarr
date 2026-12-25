@@ -1,121 +1,121 @@
 T http://127.0.0.1:8899/ http/1.1
-19:45:15.542 [DefaultDispatcher-worker-1] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.all.mangadex-v1.6.7.jar
-19:45:15.543 [source-host-http] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- <-- HTTP FAILED: java.io.IOException: unexpected end of stream on http://127.0.0.1:8899/.... http://127.0.0.1:8899/ (1ms)
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (all) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (af) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (sq) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ar) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (az) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (eu) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (be) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (bn) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (bg) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (my) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ca) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (zh-Hans) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (zh-Hant) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (cv) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (hr) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (cs) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (da) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (nl) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (en) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (eo) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (et) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (fil) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (fi) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (fr) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ka) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (de) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (el) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (he) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (hi) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (hu) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ga) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (id) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (it) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ja) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (jv) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (kk) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ko) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (la) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (lt) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ms) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (mn) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ne) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (no) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (fa) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (pl) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.544 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (pt-BR) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (pt) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ro) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ru) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (sr) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (sk) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (es-419) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (es) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (sv) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ta) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (te) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (th) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (tr) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (uk) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ur) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (uz) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (vi) of eu.kanade.tachiyomi.extension.all.mangadex
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.mangapill-v1.6.1.jar
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaPill (en) of eu.kanade.tachiyomi.extension.en.mangapill
-19:45:15.545 [DefaultDispatcher-worker-1] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.weebcentral-v1.6.28.jar
-19:45:15.546 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Weeb Central (en) of eu.kanade.tachiyomi.extension.en.weebcentral
-19:45:15.546 [DefaultDispatcher-worker-1] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.mangatown-v1.6.3.jar
-19:45:15.546 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Mangatown (en) of eu.kanade.tachiyomi.extension.en.mangatown
-19:45:15.546 [source-host-http] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- --> GET http://127.0.0.1:8899/ http/1.1
-19:45:15.546 [DefaultDispatcher-worker-1] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.all.webtoons-v1.6.7.jar
-19:45:15.547 [source-host-http] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- <-- 200 OK http://127.0.0.1:8899/ (0ms, 76-byte body)
-19:45:15.547 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Webtoons.com (en) of eu.kanade.tachiyomi.extension.all.webtoons
-19:45:15.547 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Webtoons.com (id) of eu.kanade.tachiyomi.extension.all.webtoons
-19:45:15.547 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Webtoons.com (th) of eu.kanade.tachiyomi.extension.all.webtoons
-19:45:15.547 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Webtoons.com (es) of eu.kanade.tachiyomi.extension.all.webtoons
-19:45:15.547 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Webtoons.com (fr) of eu.kanade.tachiyomi.extension.all.webtoons
-19:45:15.547 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Webtoons.com (zh-Hant) of eu.kanade.tachiyomi.extension.all.webtoons
-19:45:15.547 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Webtoons.com (de) of eu.kanade.tachiyomi.extension.all.webtoons
-19:45:15.547 [DefaultDispatcher-worker-1] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.all.mangaplus-v1.6.70.jar
-19:45:15.547 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (en) of eu.kanade.tachiyomi.extension.all.mangaplus
-19:45:15.548 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (es) of eu.kanade.tachiyomi.extension.all.mangaplus
-19:45:15.548 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (fr) of eu.kanade.tachiyomi.extension.all.mangaplus
-19:45:15.548 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (id) of eu.kanade.tachiyomi.extension.all.mangaplus
-19:45:15.548 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (pt-BR) of eu.kanade.tachiyomi.extension.all.mangaplus
-19:45:15.548 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (ru) of eu.kanade.tachiyomi.extension.all.mangaplus
-19:45:15.548 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (th) of eu.kanade.tachiyomi.extension.all.mangaplus
-19:45:15.548 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (vi) of eu.kanade.tachiyomi.extension.all.mangaplus
-19:45:15.548 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (de) of eu.kanade.tachiyomi.extension.all.mangaplus
-19:45:15.548 [DefaultDispatcher-worker-1] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.mangakakalot-v1.6.32.jar
-19:45:15.549 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Mangakakalot (en) of eu.kanade.tachiyomi.extension.en.mangakakalot
-19:45:15.550 [DefaultDispatcher-worker-1] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.mangabuddy-v1.6.45.jar
-19:45:15.550 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaK (en) of eu.kanade.tachiyomi.extension.en.mangabuddy
-19:45:15.550 [DefaultDispatcher-worker-1] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.mangahere-v1.6.4.jar
-19:45:15.550 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Mangahere (en) of eu.kanade.tachiyomi.extension.en.mangahere
-19:45:15.551 [DefaultDispatcher-worker-1] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.mangafox-v1.6.3.jar
-19:45:15.551 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaFox (en) of eu.kanade.tachiyomi.extension.en.mangafox
-19:45:15.551 [DefaultDispatcher-worker-1] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.asurascans-v1.6.72.jar
-19:45:15.551 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Asura Scans (en) of eu.kanade.tachiyomi.extension.en.asurascans
-19:45:15.552 [DefaultDispatcher-worker-1] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.flamecomics-v1.6.3.jar
-19:45:15.552 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Flame Comics (en) of eu.kanade.tachiyomi.extension.en.flamecomics
-19:45:15.552 [DefaultDispatcher-worker-1] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.mangago-v1.6.46.jar
-19:45:15.552 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Mangago (en) of eu.kanade.tachiyomi.extension.en.mangago
-19:45:15.552 [DefaultDispatcher-worker-1] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.all.komga-v1.4.50.jar
-19:45:15.553 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Komga (all) of eu.kanade.tachiyomi.extension.all.komga
-19:45:15.553 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Komga (2) (all) of eu.kanade.tachiyomi.extension.all.komga
-19:45:15.553 [DefaultDispatcher-worker-1] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Komga (3) (all) of eu.kanade.tachiyomi.extension.all.komga
-19:45:15.554 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- --> GET https://demo.komga.org/api/v1/libraries h2
-19:45:15.803 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- <-- 304 https://demo.komga.org/api/v1/libraries (249ms, 0-byte body)
-19:45:15.806 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- --> GET https://demo.komga.org/api/v1/collections?unpaged=true h2
-19:45:16.049 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- <-- 304 https://demo.komga.org/api/v1/collections?unpaged=true (243ms, 0-byte body)
-19:45:16.052 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- --> GET https://demo.komga.org/api/v1/genres h2
-19:45:16.289 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- <-- 304 https://demo.komga.org/api/v1/genres (236ms, 0-byte body)
-19:45:16.292 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- --> GET https://demo.komga.org/api/v1/tags h2
-19:45:16.568 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- <-- 304 https://demo.komga.org/api/v1/tags (276ms, 0-byte body)
-19:45:16.571 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- --> GET https://demo.komga.org/api/v1/publishers h2
-19:45:16.862 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- <-- 304 https://demo.komga.org/api/v1/publishers (291ms, 0-byte body)
-19:45:16.864 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- --> GET https://demo.komga.org/api/v1/authors h2
-19:45:17.095 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- <-- 304 https://demo.komga.org/api/v1/authors (231ms, 0-byte body)
+13:15:23.975 [DefaultDispatcher-worker-2] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.all.mangadex-v1.6.8.jar
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (all) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (af) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (sq) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ar) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (az) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (eu) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (be) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (bn) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (bg) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (my) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ca) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (zh-Hans) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (zh-Hant) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (cv) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (hr) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (cs) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (da) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (nl) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (en) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (eo) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (et) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (fil) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (fi) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (fr) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ka) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (de) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (el) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (he) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (hi) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (hu) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ga) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (id) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (it) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ja) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (jv) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (kk) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ko) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (la) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (lt) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ms) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (mn) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ne) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (no) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (fa) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (pl) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (pt-BR) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (pt) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ro) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ru) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (sr) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (sk) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (es-419) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (es) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (sv) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ta) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (te) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (th) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (tr) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (uk) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (ur) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (uz) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.976 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaDex (vi) of eu.kanade.tachiyomi.extension.all.mangadex
+13:15:23.977 [DefaultDispatcher-worker-2] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.mangapill-v1.6.1.jar
+13:15:23.977 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaPill (en) of eu.kanade.tachiyomi.extension.en.mangapill
+13:15:23.977 [DefaultDispatcher-worker-2] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.weebcentral-v1.6.29.jar
+13:15:23.977 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Weeb Central (en) of eu.kanade.tachiyomi.extension.en.weebcentral
+13:15:23.977 [DefaultDispatcher-worker-2] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.mangatown-v1.6.3.jar
+13:15:23.977 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Mangatown (en) of eu.kanade.tachiyomi.extension.en.mangatown
+13:15:23.977 [DefaultDispatcher-worker-2] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.all.webtoons-v1.6.8.jar
+13:15:23.977 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Webtoons.com (en) of eu.kanade.tachiyomi.extension.all.webtoons
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Webtoons.com (id) of eu.kanade.tachiyomi.extension.all.webtoons
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Webtoons.com (th) of eu.kanade.tachiyomi.extension.all.webtoons
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Webtoons.com (es) of eu.kanade.tachiyomi.extension.all.webtoons
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Webtoons.com (fr) of eu.kanade.tachiyomi.extension.all.webtoons
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Webtoons.com (zh-Hant) of eu.kanade.tachiyomi.extension.all.webtoons
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Webtoons.com (de) of eu.kanade.tachiyomi.extension.all.webtoons
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.all.mangaplus-v1.6.70.jar
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (en) of eu.kanade.tachiyomi.extension.all.mangaplus
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (es) of eu.kanade.tachiyomi.extension.all.mangaplus
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (fr) of eu.kanade.tachiyomi.extension.all.mangaplus
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (id) of eu.kanade.tachiyomi.extension.all.mangaplus
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (pt-BR) of eu.kanade.tachiyomi.extension.all.mangaplus
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (ru) of eu.kanade.tachiyomi.extension.all.mangaplus
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (th) of eu.kanade.tachiyomi.extension.all.mangaplus
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (vi) of eu.kanade.tachiyomi.extension.all.mangaplus
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MANGA Plus by SHUEISHA (de) of eu.kanade.tachiyomi.extension.all.mangaplus
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.mangakakalot-v1.6.33.jar
+13:15:23.978 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Mangakakalot (en) of eu.kanade.tachiyomi.extension.en.mangakakalot
+13:15:23.980 [source-host-http] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- <-- HTTP FAILED: java.io.IOException: unexpected end of stream on http://127.0.0.1:8899/.... http://127.0.0.1:8899/ (5ms)
+13:15:23.981 [DefaultDispatcher-worker-2] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.mangabuddy-v1.6.46.jar
+13:15:23.982 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaK (en) of eu.kanade.tachiyomi.extension.en.mangabuddy
+13:15:23.982 [source-host-http] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- --> GET http://127.0.0.1:8899/ http/1.1
+13:15:23.982 [DefaultDispatcher-worker-2] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.mangahere-v1.6.5.jar
+13:15:23.982 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Mangahere (en) of eu.kanade.tachiyomi.extension.en.mangahere
+13:15:23.982 [DefaultDispatcher-worker-2] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.mangafox-v1.6.3.jar
+13:15:23.982 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source MangaFox (en) of eu.kanade.tachiyomi.extension.en.mangafox
+13:15:23.982 [source-host-http] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- <-- 200 OK http://127.0.0.1:8899/ (0ms, 76-byte body)
+13:15:23.982 [DefaultDispatcher-worker-2] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.asurascans-v1.6.73.jar
+13:15:23.983 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Asura Scans (en) of eu.kanade.tachiyomi.extension.en.asurascans
+13:15:23.983 [DefaultDispatcher-worker-2] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.flamecomics-v1.6.4.jar
+13:15:23.983 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Flame Comics (en) of eu.kanade.tachiyomi.extension.en.flamecomics
+13:15:23.983 [DefaultDispatcher-worker-2] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.en.mangago-v1.6.47.jar
+13:15:23.983 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Mangago (en) of eu.kanade.tachiyomi.extension.en.mangago
+13:15:23.983 [DefaultDispatcher-worker-2] DEBUG suwayomi.tachidesk.manga.impl.util.PackageTools -- loading jar with path: /home/runner/work/_temp/source-host-data/extensions/eu.kanade.tachiyomi.extension.all.komga-v1.4.50.jar
+13:15:23.983 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Komga (all) of eu.kanade.tachiyomi.extension.all.komga
+13:15:23.983 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Komga (2) (all) of eu.kanade.tachiyomi.extension.all.komga
+13:15:23.983 [DefaultDispatcher-worker-2] DEBUG autosourcarr.host.ExtensionStore -- Loaded source Komga (3) (all) of eu.kanade.tachiyomi.extension.all.komga
+13:15:23.986 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- --> GET https://demo.komga.org/api/v1/libraries h2
+13:15:24.218 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- <-- 304 https://demo.komga.org/api/v1/libraries (232ms, 0-byte body)
+13:15:24.221 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- --> GET https://demo.komga.org/api/v1/collections?unpaged=true h2
+13:15:24.503 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- <-- 304 https://demo.komga.org/api/v1/collections?unpaged=true (282ms, 0-byte body)
+13:15:24.505 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- --> GET https://demo.komga.org/api/v1/genres h2
+13:15:24.740 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- <-- 304 https://demo.komga.org/api/v1/genres (234ms, 0-byte body)
+13:15:24.742 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- --> GET https://demo.komga.org/api/v1/tags h2
+13:15:24.992 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- <-- 304 https://demo.komga.org/api/v1/tags (249ms, 0-byte body)
+13:15:24.993 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- --> GET https://demo.komga.org/api/v1/publishers h2
+13:15:25.238 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- <-- 304 https://demo.komga.org/api/v1/publishers (244ms, 0-byte body)
+13:15:25.240 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- --> GET https://demo.komga.org/api/v1/authors h2
+13:15:25.491 [RxIoScheduler-5] DEBUG eu.kanade.tachiyomi.network.NetworkHelper -- <-- 304 https://demo.komga.org/api/v1/authors (251ms, 0-byte body)

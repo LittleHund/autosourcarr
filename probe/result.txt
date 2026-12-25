@@ -1,7 +1,7 @@
-sha=16a63fc80b166193f3615f177598b59cf50a6503
+sha=f8ad57426d5dcd4e89bd831e7b73f3ac59d234a6
 restore=0
 build=0
-test=0
+test=1
 openapi=0
 client=0
 source_host_build=0
@@ -17,5 +17,5 @@ sandbox_check=0
 linux_runtime=0
 benchmark=0
 image_build=0
-boot_seconds=7.6
+boot_seconds=6.2
 image_playwright=0
