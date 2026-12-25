@@ -1030,7 +1030,7 @@ html[data-ui=reimagined] :is(.sourceSubtab,.taskSubtabs button,.settingsSectionI
 html[data-ui=reimagined] :is(.sourceSubtab,.taskSubtabs button,.manualActionSubtab,.importStateFilter,.scopeChips button,.browseModeBar button).active{background:var(--accent-soft)!important;border-color:var(--accent-border)!important;color:var(--text)!important;font-weight:600}
 /* 0.6.2 Settings: the sections are sidebar pages. Customization starts with an index of its panels (chips that jump);
    Backup & tools is a grid of cards, one per tool, each with one button. */
-html[data-ui=reimagined] .settingsSectionIndex{margin:0 0 16px}
+html[data-ui=reimagined] .settingsSectionIndex{margin:0 0 16px;position:static}
 .settingsSectionIndex button[hidden]{display:none}
 html[data-ui=reimagined] .appearanceSettingsPanel{scroll-margin-top:72px}
 html[data-ui=reimagined] .settingsToolGrid{margin:0}
@@ -1524,7 +1524,7 @@ html[data-ui=reimagined] .apkDownloadPanel>div{flex:1 1 16rem;min-width:0}html[d
 .themeRow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:8px 0}
 .themeRow>h4{flex:0 0 64px;margin:0}
 .themeRow>.muted{margin:0;font-size:12px}
-.themeRow .colorModePicker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:0 1 300px;min-width:0;margin:0}
+html[data-ui=reimagined] .themeRow .colorModePicker,.themeRow .colorModePicker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:0 1 300px;min-width:0;margin:0}
 .themeRow .colorModeChoice{min-height:44px;padding:8px 12px;text-align:center}
 .themeRow .themePicker{flex:1 1 240px;min-width:0}
 .themeRow .themeChoice{min-height:44px}
