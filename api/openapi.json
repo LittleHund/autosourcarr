@@ -335,7 +335,7 @@
     "/api/v1/auth/logout": {
       "post": {
         "operationId": "logout",
-        "summary": "Sign out. Ends every session of the account, on all devices.",
+        "summary": "Sign out. Ends every session of the account, on all devices. 0.6.2: a guest device is forgotten (its token is removed; the invite and the guest\u0027s other devices stay).",
         "responses": {
           "200": {
             "description": "Success",
@@ -356,7 +356,7 @@
     "/api/v1/auth/me": {
       "get": {
         "operationId": "getMe",
-        "summary": "Who is calling: name, role and how they signed in.",
+        "summary": "Who is calling: name, role and how they signed in (via: session, basic, external, admin-token, key, or guest for a guest device token; then user is the invite\u0027s label and guest_identity is guest:\u003Cinvite id\u003E).",
         "responses": {
           "200": {
             "description": "Success",
@@ -690,7 +690,7 @@
     "/api/v1/auth/status": {
       "get": {
         "operationId": "getAuthStatus",
-        "summary": "Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). Admins also get request: the address this request came from, whether it is a trusted proxy, whether it sent the identity header, and whether a proxy secret (AUTH_PROXY_SECRET) is set and this request carried it (never the value).",
+        "summary": "Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). 0.6.2: guest_device says that this device is a guest by invite (the login page still offers its form). Admins also get request: the address this request came from, whether it is a trusted proxy, whether it sent the identity header, and whether a proxy secret (AUTH_PROXY_SECRET) is set and this request carried it (never the value).",
         "responses": {
           "200": {
             "description": "Success",
@@ -4832,6 +4832,353 @@
             }
           },
           "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/guest/catalogue/entries": {
+      "get": {
+        "operationId": "listGuestCatalogueEntries",
+        "summary": "0.6.2: the catalogue list as guests read it: cards (title, description, people, genre, status, kind, cover address, source names) newest first in pages of \u0027limit\u0027 (default 50, at most 100) continued with \u0027cursor\u0027, or matching \u0027search\u0027 (local titles, one page). Guests are answered from a cached snapshot that is rebuilt after a change; nothing about matching, source addresses or settings is in it. For guests and admins; not for reader or script keys.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/guests": {
+      "get": {
+        "operationId": "getGuests",
+        "summary": "0.6.2: guest access by invite. mode (off or invite: GUEST_ACCESS), idle_days (GUEST_TOKEN_IDLE_DAYS), invites_work (login-page, fallback-login-page or none: where an invite link can be used with the sign-in in force), portal_guest_groups (external sign-in: AUTH_GUEST_GROUPS), the invites (id, label, identity guest:\u003Cid\u003E, created, created_by, link_pending, link_expires, devices) and the guest devices (id, invite_id, label, name, created, last_used, expires). Never a link code or a device token.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/guests/devices/{deviceId}": {
+      "delete": {
+        "operationId": "revokeGuestDevice",
+        "summary": "0.6.2: revoke one guest device at once (a lost phone); the invite and its other devices stay. Same callers as creating an invite.",
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/guests/exchange": {
+      "post": {
+        "operationId": "exchangeGuestInvite",
+        "summary": "0.6.2, no sign-in needed: exchange the code of a guest invite link (body {code, device: a short name for this device}) for a guest device token. The token is set as an HttpOnly cookie and is in no answer; the code works once. 400 for a link that does not work, 409 where there is no login page, 429 after 10 tries in 15 minutes from one address.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonObject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/guests/invites": {
+      "post": {
+        "operationId": "createGuestInvite",
+        "summary": "0.6.2: make a guest invite for one person or device (body {label}: who it is for, 1 to 64 characters, unique). The answer carries link.path, the one-time link (/guest/join#code, valid 7 days), only here: put the address of the AutoSourcarr login page in front of it and give it to the guest as a link or QR code. For the owner or an admin who is signed in, or the admin token; never with a key (403). 409 while GUEST_ACCESS is off or the sign-in has no login page.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonObject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/guests/invites/{inviteId}": {
+      "delete": {
+        "operationId": "revokeGuestInvite",
+        "summary": "0.6.2: revoke a guest invite at once: its unused link and every device made from it stop working. Same callers as creating an invite.",
+        "parameters": [
+          {
+            "name": "inviteId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token"
+          }
+        }
+      }
+    },
+    "/api/v1/guests/invites/{inviteId}/link": {
+      "post": {
+        "operationId": "renewGuestInviteLink",
+        "summary": "0.6.2: a new one-time link for an invite that exists (another device of the same person, at most 5, or a link that was lost or is older than 7 days). An unused older link of the invite stops working. Same callers as creating an invite.",
+        "parameters": [
+          {
+            "name": "inviteId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Error",
             "content": {
               "application/json": {

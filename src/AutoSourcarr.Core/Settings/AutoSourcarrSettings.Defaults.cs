@@ -530,6 +530,14 @@ public sealed partial record AutoSourcarrSettings
     [System.Text.Json.Serialization.JsonPropertyName("auth_guest_groups")]
     public string AuthGuestGroups { get; init; } = "";
 
+    /// <summary>0.6.2 (GST-1, GST-2; owner decision: invite only): off, or invite (an admin makes a link per person or device).</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("guest_access")]
+    public string GuestAccess { get; init; } = "off";
+
+    /// <summary>0.6.2 (GST-2): days without use after which a guest device token stops working (1 to 365).</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("guest_token_idle_days")]
+    public int GuestTokenIdleDays { get; init; } = 30;
+
     [System.Text.Json.Serialization.JsonPropertyName("auth_owner_external_user")]
     public string AuthOwnerExternalUser { get; init; } = "";
 
@@ -730,6 +738,8 @@ public sealed partial record AutoSourcarrSettings
         new("AUTH_METHOD", nameof(AuthMethod), SettingKind.Text, false, ["forms", "basic", "external"]),
         new("AUTH_ADMIN_GROUPS", nameof(AuthAdminGroups), SettingKind.Text, false, []),
         new("AUTH_GUEST_GROUPS", nameof(AuthGuestGroups), SettingKind.Text, false, []),
+        new("GUEST_ACCESS", nameof(GuestAccess), SettingKind.Text, false, ["off", "invite"]),
+        new("GUEST_TOKEN_IDLE_DAYS", nameof(GuestTokenIdleDays), SettingKind.Integer, false, []),
         new("AUTH_OWNER_EXTERNAL_USER", nameof(AuthOwnerExternalUser), SettingKind.Text, false, []),
         new("AUTH_TRUSTED_PROXIES", nameof(AuthTrustedProxies), SettingKind.Text, false, []),
         new("AUTH_FALLBACK_METHOD", nameof(AuthFallbackMethod), SettingKind.Text, false, ["none", "forms"]),

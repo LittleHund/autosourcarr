@@ -75,6 +75,7 @@ public static partial class AccessControlTests
         suite.Add("sign-in: the optional proxy secret (AUTH_PROXY_SECRET): unset changes nothing; set, a trusted address is the proxy only with the matching header, and the value is never answered or logged", () => ProxySecret().GetAwaiter().GetResult());
         suite.Add("accounts: rebinding the owner ends its sessions; a forms password stays, a password set under another external name goes", Rebind);
         suite.Add("accounts: a damaged accounts.json never reopens owner setup; a missing config.key is not recreated over saved secrets", Damage);
+        RegisterGuests(suite); // 0.6.2 (GST-1, GST-2, PERF-11): AccessControlTests.Guests.cs
     }
 
     private static async Task ExternalOwner()
@@ -770,11 +771,18 @@ public static partial class AccessControlTests
     private static async Task RouteMatrix()
     {
         using var temp = new Sandbox();
-        await using var app = await Start(temp.Path, Settings(temp.Path));
+        await using var app = await Start(temp.Path, Settings(temp.Path) with { GuestAccess = "invite" });
         var accounts = app.Runtime.Access!.Accounts;
         accounts.CreateOwner("owner", "owner-password");
         accounts.CreateUser("guest", "guest-password", Role.Guest);
         var guestSession = accounts.IssueSession(accounts.FindByName("guest")!.Id);
+        // 0.6.2 (GST-2): a guest device token, made the way a guest gets one (invite, then the exchange of its link code).
+        var (invite, inviteCode) = accounts.CreateGuestInvite("Sam", "owner");
+        var (device, deviceToken) = accounts.ExchangeGuestInvite(inviteCode, "Phone")!.Value;
+        var deviceCaller = new Caller(Role.Guest, "Sam", AccountStore.GuestVia, invite.Id, DeviceId: device.Id);
+        // The matrix sends far more guest requests than the guest limits allow in a minute (they have their own test).
+        app.Runtime.GuestRequestsForTests!.PerGuest = new(1_000_000, TimeSpan.FromMinutes(1));
+        app.Runtime.GuestRequestsForTests.PerAddress = new(1_000_000, TimeSpan.FromMinutes(1));
         var (_, readerKey) = accounts.CreateKey("Phone", "reader", Role.Reader);
         var (_, scriptKey) = accounts.CreateKey("Viewer", "script", Role.Guest);
         var routes = app.Host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
@@ -786,6 +794,7 @@ public static partial class AccessControlTests
         {
             ("anonymous", Caller.Anonymous, []),
             ("guest", new Caller(Role.Guest, "guest", "session"), [("Cookie", AccessControlMiddleware.SessionCookie + "=" + guestSession)]),
+            ("guest-device", deviceCaller, [("Cookie", AccessControlMiddleware.GuestCookie + "=" + deviceToken)]),
             ("reader", new Caller(Role.Reader, "Phone", "key"), [("X-Api-Key", readerKey)]),
             ("script-guest", new Caller(Role.Script, "Viewer", "key"), [("X-Api-Key", scriptKey)]),
         };
@@ -794,10 +803,25 @@ public static partial class AccessControlTests
         foreach (var (method, path) in routes)
         {
             var level = AccessPolicy.Required(method, path);
-            if (level != AccessLevel.Owner) Check.True(AccessPolicy.Allows(admin, level), "admin reaches " + method + " " + path);
+            if (level != AccessLevel.Owner) Check.True(AccessPolicy.Allows(admin, method, path), "admin reaches " + method + " " + path);
+            // 0.6.2: every route has its guest expectation written out (GuestMay, in AccessControlTests.Guests.cs), for a
+            // guest account and for a guest device token; the policy must give exactly that, route by route.
+            var isPublic = level == AccessLevel.Public;
+            Check.True(AccessPolicy.Allows(callers[1].Caller, method, path) == (isPublic || GuestMay(method, path, device: false)), "guest account, " + method + " " + path + ": the policy and the written expectation differ");
+            Check.True(AccessPolicy.Allows(deviceCaller, method, path) == (isPublic || GuestMay(method, path, device: true)), "guest device, " + method + " " + path + ": the policy and the written expectation differ");
             foreach (var (name, caller, headers) in callers)
             {
-                if (AccessPolicy.Allows(caller, level)) continue;
+                if (AccessPolicy.Allows(caller, method, path))
+                {
+                    // What a guest device may read is really answered (never 401 or 403 from a second check further in).
+                    if (name == "guest-device" && !isPublic && path.StartsWith("/api/", StringComparison.Ordinal))
+                    {
+                        using var allowedClient = app.Client(headers);
+                        using var allowed = await allowedClient.SendAsync(new HttpRequestMessage(new HttpMethod(method), path));
+                        Check.True(allowed.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden), $"{name} {method} {path} is allowed by the policy but answered {(int)allowed.StatusCode}");
+                    }
+                    continue;
+                }
                 using var client = app.Client(headers);
                 client.DefaultRequestHeaders.TryAddWithoutValidation("Sec-Fetch-Site", "same-origin");
                 using var request = new HttpRequestMessage(new HttpMethod(method), path);

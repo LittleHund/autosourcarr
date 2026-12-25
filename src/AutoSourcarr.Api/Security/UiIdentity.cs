@@ -88,6 +88,7 @@ public sealed record UiIdentity(string Key, string User, string Header, bool Aut
 /// <item><term>A signed-in account (forms session or Basic)</term><description>"account:" + its id, whatever headers the request carries. Push devices for an admin or owner. Not in the seen table (the account store is asked).</description></item>
 /// <item><term>External sign-in (only ever through the trusted proxy)</term><description>"authelia:" + the folded name the access check read from the configured user header. Push devices for an admin or owner. The only caller that notes an "authelia:" profile as seen: with admin reach it refreshes, without it ends it.</description></item>
 /// <item><term>External sign-in without a role</term><description>the same key for the seen note only (it ends the profile's notifications); no route answers.</description></item>
+/// <item><term>A guest device token (0.6.2)</term><description>"guest:" + its invite id, the invite's label as the name. It is the guest's identity (who sent a request or a report, in later packages) and nothing else: no per-user route answers (no UI preferences, no notification choices), no push devices, never noted as seen. Decided before the rows of people: a device token is a credential, not a person's sign-in.</description></item>
 /// <item><term>Anonymous; a request through the reader alias</term><description>no profile.</description></item>
 /// <item><term>A host without the access check (tests, tools)</term><description>"local:default": there the admin token is the only credential.</description></item>
 /// </list>
@@ -103,6 +104,8 @@ internal sealed record RequestProfile(string Key, string User, bool Authelia, bo
 {
     /// <summary>The 0.4.x profile everyone shared without a proxy identity; now the admin token's.</summary>
     public const string LocalKey = NotificationHub.DefaultUser;
+    /// <summary>0.6.2: the identity of a guest device token is "guest:" + its invite id.</summary>
+    public const string GuestPrefix = "guest:";
     /// <summary>HttpContext.Items: <see cref="NotificationAccess.Stamp"/> as it was before this request was authenticated.</summary>
     public const string StampItem = "AutoSourcarr.NotificationAccessStamp";
 
@@ -124,6 +127,7 @@ internal sealed record RequestProfile(string Key, string User, bool Authelia, bo
             // A credential is never a person: decided before anything the proxy says, and the same with or without it.
             { Via: "key", Role: Role.Admin, KeyId: { Length: > 0 } id } => new(NotificationAccess.KeyPrefix + id, caller.Name, false, false, true, false, true),
             { Via: "admin-token", Role: Role.Admin } => local with { SeenAdmin = true },
+            { Via: AccountStore.GuestVia } => caller is { Role: Role.Guest, KeyId: { Length: > 0 } invite } ? new(GuestPrefix + invite, caller.Name, false, false, false, false, null) : null,
             { Via: "session" or "basic", KeyId: { Length: > 0 } id } when person => new("account:" + id, caller.Name, false, caller.Role == Role.Owner, true, admin, null),
             // The same key 0.4.x used for this Remote-User, so a saved layout carries over. The name is the one the access
             // check took from the configured user header of a trusted-proxy request; no header is read here.

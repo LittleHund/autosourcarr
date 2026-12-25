@@ -370,9 +370,12 @@ internal static partial class AccountsV1Endpoints
                 var keys = access.Accounts.Keys().Count(key => !key.Revoked);
                 var admins = access.Accounts.Accounts().Where(account => account.Role == Role.Admin && !account.Disabled).Select(account => account.Name).ToArray();
                 var configured = services.Settings().AdminToken.Trim().Length > 0;
+                // 0.6.2: guest invites are credentials too (read-only reach); whoever held the owner account could have made one.
+                var guestInvites = access.Accounts.Guests().Invites.Count;
                 var stays = keys.ToString(CultureInfo.InvariantCulture) + " API key" + (keys == 1 ? "" : "s") + ", " + admins.Length.ToString(CultureInfo.InvariantCulture) + " other admin account" + (admins.Length == 1 ? "" : "s")
                     + (admins.Length > 0 ? " (" + string.Join(", ", admins.Take(10)) + ")" : "") + " and all 8 backup recovery codes (the one used too) still work"
-                    + (configured ? ", and so does the ADMIN_TOKEN set in the configuration" : "");
+                    + (configured ? ", and so does the ADMIN_TOKEN set in the configuration" : "")
+                    + (guestInvites > 0 ? ", and so " + (guestInvites == 1 ? "does 1 guest invite" : "do " + guestInvites.ToString(CultureInfo.InvariantCulture) + " guest invites") + " (read-only)" : "");
                 access.Log.Record("owner-recovered", owner.Name, address, "a backup recovery code set a new owner password and switched the owner's two-factor sign-in off. Not ended by this: " + stays + ".");
                 access.Log.Record("admin-token-regenerated", owner.Name, address, "replaced with the owner recovery");
                 access.Burst?.Invoke("The owner sign-in (" + owner.Name + ") was recovered with a backup recovery code from " + address + ": a new password was set and the owner's two-factor sign-in is off. "
@@ -380,8 +383,8 @@ internal static partial class AccountsV1Endpoints
                 return Results.Json(new JsonObject
                 {
                     ["recovered"] = true, ["user"] = owner.Name,
-                    ["still_valid"] = new JsonObject { ["api_keys"] = keys, ["admin_accounts"] = new JsonArray(admins.Select(item => (JsonNode?)item).ToArray()), ["backup_recovery_codes"] = 8, ["configured_admin_token"] = configured },
-                    ["next_steps"] = new JsonArray("Sign in with the new password.", "Settings > Security: remove API keys and admin accounts you do not know.",
+                    ["still_valid"] = new JsonObject { ["api_keys"] = keys, ["admin_accounts"] = new JsonArray(admins.Select(item => (JsonNode?)item).ToArray()), ["backup_recovery_codes"] = 8, ["configured_admin_token"] = configured, ["guest_invites"] = guestInvites },
+                    ["next_steps"] = new JsonArray("Sign in with the new password.", "Settings > Security: remove API keys, admin accounts and guest invites you do not know.",
                         "Settings > Backup & restore: make new backup recovery codes (the old ones can repeat this recovery).", "Switch two-factor sign-in on again."),
                     ["message"] = "Every account is signed out and the automatic admin token was replaced: scripts need the new one from Settings → Security. An ADMIN_TOKEN set in your Compose file or settings is not changed by this; replace it yourself. "
                         + "Not ended by the recovery: " + stays + ". After signing in, remove the keys and admin accounts you do not know, and make new backup recovery codes: whoever holds one of the old codes can repeat this recovery.",

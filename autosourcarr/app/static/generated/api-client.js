@@ -587,6 +587,14 @@
        */
       createBackup(body, options) { return call('POST', '/api/v1/backups', body, options); },
       /**
+       * 0.6.2: make a guest invite for one person or device (body {label}: who it is for, 1 to 64 characters, unique). The answer carries link.path, the one-time link (/guest/join#code, valid 7 days), only here: put the address of the AutoSourcarr login page in front of it and give it to the guest as a link or QR code. For the owner or an admin who is signed in, or the admin token; never with a key (403). 409 while GUEST_ACCESS is off or the sign-in has no login page.
+       * POST /api/v1/guests/invites
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      createGuestInvite(body, options) { return call('POST', '/api/v1/guests/invites', body, options); },
+      /**
        * Create a key (kind admin, reader or script; scripts are admin or guest). The secret is shown only in this answer. 0.6.1: for the owner or an admin who is signed in, or the admin token; never with a key (403). Only the owner makes the permanent admin key.
        * POST /api/v1/keys
        * @param {JsonObject} body
@@ -803,6 +811,14 @@
        */
       downloadSourceRepairInputs(jobId, options) { return call('GET', `/api/v1/source-maintenance/jobs/${encodeURIComponent(jobId)}/inputs`, undefined, options); },
       /**
+       * 0.6.2, no sign-in needed: exchange the code of a guest invite link (body {code, device: a short name for this device}) for a guest device token. The token is set as an HttpOnly cookie and is in no answer; the code works once. 400 for a link that does not work, 409 where there is no login page, 429 after 10 tries in 15 minutes from one address.
+       * POST /api/v1/guests/exchange
+       * @param {JsonObject} body
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      exchangeGuestInvite(body, options) { return call('POST', '/api/v1/guests/exchange', body, options); },
+      /**
        * One catalogue file (versioned header, engine-neutral JSON, portable IDs) of up to limit entries after the cursor, with saved manual decisions. Body: after, limit (1-5000), include_decisions. next_cursor names the next part.
        * POST /api/v1/catalog-sharing/export
        * @param {JsonObject} body
@@ -871,7 +887,7 @@
        */
       getAttention(options) { return call('GET', '/api/v1/attention', undefined, options); },
       /**
-       * Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). Admins also get request: the address this request came from, whether it is a trusted proxy, whether it sent the identity header, and whether a proxy secret (AUTH_PROXY_SECRET) is set and this request carried it (never the value).
+       * Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). 0.6.2: guest_device says that this device is a guest by invite (the login page still offers its form). Admins also get request: the address this request came from, whether it is a trusted proxy, whether it sent the identity header, and whether a proxy secret (AUTH_PROXY_SECRET) is set and this request carried it (never the value).
        * GET /api/v1/auth/status
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1020,6 +1036,13 @@
        */
       getGalleryPolicy(sourceId, options) { return call('GET', `/api/v1/gallery-policies/${encodeURIComponent(sourceId)}`, undefined, options); },
       /**
+       * 0.6.2: guest access by invite. mode (off or invite: GUEST_ACCESS), idle_days (GUEST_TOKEN_IDLE_DAYS), invites_work (login-page, fallback-login-page or none: where an invite link can be used with the sign-in in force), portal_guest_groups (external sign-in: AUTH_GUEST_GROUPS), the invites (id, label, identity guest:<id>, created, created_by, link_pending, link_expires, devices) and the guest devices (id, invite_id, label, name, created, last_used, expires). Never a link code or a device token.
+       * GET /api/v1/guests
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      getGuests(options) { return call('GET', '/api/v1/guests', undefined, options); },
+      /**
        * Status page: version, databases, catalogue counts, active errors and dependency checks.
        * GET /api/v1/health
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1148,7 +1171,7 @@
        */
       getMatrixChapterStats(body, options) { return call('POST', '/api/v1/matrix/chapter-stats', body, options); },
       /**
-       * Who is calling: name, role and how they signed in.
+       * Who is calling: name, role and how they signed in (via: session, basic, external, admin-token, key, or guest for a guest device token; then user is the invite's label and guest_identity is guest:<invite id>).
        * GET /api/v1/auth/me
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -1569,6 +1592,13 @@
        */
       listDuplicates(options) { return call('GET', '/api/v1/duplicates', undefined, options); },
       /**
+       * 0.6.2: the catalogue list as guests read it: cards (title, description, people, genre, status, kind, cover address, source names) newest first in pages of 'limit' (default 50, at most 100) continued with 'cursor', or matching 'search' (local titles, one page). Guests are answered from a cached snapshot that is rebuilt after a change; nothing about matching, source addresses or settings is in it. For guests and admins; not for reader or script keys.
+       * GET /api/v1/guest/catalogue/entries
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      listGuestCatalogueEntries(options) { return call('GET', '/api/v1/guest/catalogue/entries', undefined, options); },
+      /**
        * Saved entries with their provider link and saved identity review counts. Optional query for the UI: search, offset, limit (1-50).
        * GET /api/v1/identity-review
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
@@ -1658,7 +1688,7 @@
        */
       loginTwoFactor(body, options) { return call('POST', '/api/v1/auth/login/two-factor', body, options); },
       /**
-       * Sign out. Ends every session of the account, on all devices.
+       * Sign out. Ends every session of the account, on all devices. 0.6.2: a guest device is forgotten (its token is removed; the invite and the guest's other devices stay).
        * POST /api/v1/auth/logout
        * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
        * @returns {Promise<JsonObject>}
@@ -2031,6 +2061,14 @@
        */
       removeSourceRepository(body, options) { return call('DELETE', '/api/v1/source-repositories', body, options); },
       /**
+       * 0.6.2: a new one-time link for an invite that exists (another device of the same person, at most 5, or a link that was lost or is older than 7 days). An unused older link of the invite stops working. Same callers as creating an invite.
+       * POST /api/v1/guests/invites/{inviteId}/link
+       * @param {string} inviteId
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      renewGuestInviteLink(inviteId, options) { return call('POST', `/api/v1/guests/invites/${encodeURIComponent(inviteId)}/link`, undefined, options); },
+      /**
        * Repair entries missing a cover, summary, creators, genres or status (body {limit}, default 500, at most 5000): provider identity first, then the detail of their best source records, paced, as one cancellable job.
        * POST /api/v1/maintenance/refresh-metadata
        * @param {JsonObject} body
@@ -2231,6 +2269,22 @@
        * @returns {Promise<JsonObject>}
        */
       reviewTags(body, options) { return call('POST', '/api/v1/tags/review', body, options); },
+      /**
+       * 0.6.2: revoke one guest device at once (a lost phone); the invite and its other devices stay. Same callers as creating an invite.
+       * DELETE /api/v1/guests/devices/{deviceId}
+       * @param {string} deviceId
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      revokeGuestDevice(deviceId, options) { return call('DELETE', `/api/v1/guests/devices/${encodeURIComponent(deviceId)}`, undefined, options); },
+      /**
+       * 0.6.2: revoke a guest invite at once: its unused link and every device made from it stop working. Same callers as creating an invite.
+       * DELETE /api/v1/guests/invites/{inviteId}
+       * @param {string} inviteId
+       * @param {{signal?: AbortSignal}} [options] per-call options, passed through to `request`
+       * @returns {Promise<JsonObject>}
+       */
+      revokeGuestInvite(inviteId, options) { return call('DELETE', `/api/v1/guests/invites/${encodeURIComponent(inviteId)}`, undefined, options); },
       /**
        * Revoke a key at once (a lost phone is cut off without touching other devices). 0.6.1: for the owner or an admin who is signed in, or the admin token; never with a key (403). Only the owner revokes the permanent admin key.
        * DELETE /api/v1/keys/{keyId}

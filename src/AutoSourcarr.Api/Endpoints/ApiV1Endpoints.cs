@@ -220,6 +220,8 @@ public sealed class ApiV1Services
     public NotificationsV1Services? Notifications { get; set; }
     /// <summary>0.6.1 web push (SET-11 part 2, UI-15); null answers 503. Settable for the same reason.</summary>
     public PushV1Services? Push { get; set; }
+    /// <summary>0.6.2 guest access by invite and the cached guest reads (GST-1, GST-2, PERF-11); null answers 503. Settable for the same reason.</summary>
+    public GuestsV1Services? Guests { get; set; }
     public JobQueue? Jobs { get; init; }
     public EventStream? Events { get; init; }
     public ErrorRegistry? Errors { get; init; }
@@ -679,6 +681,7 @@ public static class ApiV1Endpoints
         NotificationsV1Endpoints.Map(group, services, json);
         RecoveryCodesV1Endpoints.Map(group, services, json, services.Backups); // 0.6.1 (SET-12)
         PushV1Endpoints.Map(group, services, json);
+        GuestsV1Endpoints.Map(group, services, json); // 0.6.2 (GST-1, GST-2, PERF-11)
 
         group.MapGet("/openapi.json", (Func<HttpContext, IResult>)(context =>
                 Results.Text(OpenApiDocumentBuilder.Build(context.RequestServices.GetRequiredService<EndpointDataSource>()).ToJsonString(),
@@ -941,8 +944,15 @@ public static class ApiV1Endpoints
             if (caller.Role != AutoSourcarr.Core.Accounts.Role.Owner)
                 return Problem(403, ownerKey + " decides who signs in and who is the owner: only the owner can change it. Nothing was saved.");
             if (accounts is null) return save();
-            return MaintenanceV1Endpoints.AsOwner(context, accounts, epoch, () => saved = save()) ? saved!
-                : Problem(403, ownerKey + " decides who signs in and who is the owner. " + RecoveryCodesV1Endpoints.NoLongerOwner + " Nothing was saved.");
+            // 0.6.2 (GST-2): the two guest settings are owner-only. What the save means for the invites and device tokens
+            // (off ends them all; a shorter idle time ends the ones past it) happens inside the same locked step as the
+            // save, so no guest request runs between "switched off" and "tokens gone".
+            var guestsBefore = services.Guests?.Options();
+            string? guestLine = null;
+            if (!MaintenanceV1Endpoints.AsOwner(context, accounts, epoch, () => { saved = save(); if (guestsBefore is not null) guestLine = GuestsV1Endpoints.SettingsSaved(services, guestsBefore); }))
+                return Problem(403, ownerKey + " decides who signs in and who is the owner. " + RecoveryCodesV1Endpoints.NoLongerOwner + " Nothing was saved.");
+            if (guestLine is not null) services.Access?.Log.Record("guest-access-changed", caller.Name, AccessControlMiddleware.Address(context), guestLine);
+            return saved!;
         }
         if (AccountSettingChanged(services.Editor, changes) is { } accountKey)
             return MaintenanceV1Endpoints.AsOwnerOrAdmin(context, accounts, epoch, () => saved = save()) ? saved!

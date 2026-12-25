@@ -73,6 +73,37 @@ What to check on your proxy:
   (port 443) to the browser makers' push services (`fcm.googleapis.com`, `updates.push.services.mozilla.com`,
   `web.push.apple.com`, `*.notify.windows.com`). Nothing new comes in from outside.
 
+## Guests (0.6.2): no new rule, and nothing to bypass
+
+Guests are people who may look at the catalogue and change nothing. Behind Authelia there are two kinds, and neither
+needs a bypass:
+
+| Guest | How they get in | What you set |
+|---|---|---|
+| A user of your portal | They sign in at Authelia like everyone else. AutoSourcarr makes them a guest when the proxy's group header names one of the groups in `AUTH_GUEST_GROUPS`; the portal's user name is who they are. No invite, no device token. | `AUTH_GUEST_GROUPS` (for example `family`) in AutoSourcarr, and an Authelia rule that lets that group reach the host (below). |
+| Somebody without a portal account | An invite link from **Settings → Security → Guests**, opened at the address that shows AutoSourcarr's own login page. | `GUEST_ACCESS=invite` and `AUTH_FALLBACK_METHOD=forms`; the link must use the direct address (for example `http://nas:8282/guest/join#...`), not the Authelia address. |
+
+The rule for the guest group is your normal rule 3: the group must be allowed to sign in for the AutoSourcarr host.
+If rule 3 names subjects, add the guest group to it, with the same or a stronger policy:
+
+```yaml
+    - domain: autosourcarr.example.com
+      subject:
+        - 'group:admins'
+        - 'group:family'      # the group named in AUTH_GUEST_GROUPS
+      policy: two_factor
+```
+
+- Authelia decides who may reach the host; AutoSourcarr decides what they are. A portal user in neither
+  `AUTH_ADMIN_GROUPS` nor `AUTH_GUEST_GROUPS` is refused by AutoSourcarr.
+- Taking a user out of the group at the portal ends their guest access with their next request: nothing is stored
+  for them in AutoSourcarr.
+- **Do not bypass** `/guest/join`, `/api/v1/guests/` or `/api/v1/guest/`. Through the proxy AutoSourcarr never reads a
+  guest device cookie and refuses the invite exchange (409), exactly as it never reads a login-page session there:
+  a bypass would only put an unauthenticated path on the internet and still not work.
+- A guest never gets a reader key by themselves. For Mihon an admin makes a reader key per guest under
+  **Settings → Security → Keys**; the reader rule above stays the only path a phone uses without the portal.
+
 ## Sign-in settings in AutoSourcarr 0.5.0
 
 To keep Authelia as the only sign-in, set both in AutoSourcarr (Settings, `config.json` or the Compose
@@ -159,6 +190,7 @@ With external sign-in a request that does not come from a trusted proxy has no u
 - The owner sets the password once: open AutoSourcarr through the sign-in portal, Settings > Security, "Password
   for the login page". Until then the owner cannot sign in at the LAN address. Other people use accounts the owner
   adds on the same page. Users who exist only at the sign-in portal (group admins and guests) have no local account.
+  0.6.2: guest invites (`GUEST_ACCESS=invite`) are used on this login page's address too; see "Guests" above.
 - Everyone who can reach the port can then try passwords on the login page; attempts are slowed, refused after too
   many, and written to the security log. `AUTH_LOCAL_NETWORKS` (for example `192.168.1.0/24`) limits the login
   page to those addresses; others are refused as before.

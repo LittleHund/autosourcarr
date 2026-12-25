@@ -754,7 +754,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         // Phase 12: in safe mode, and while a restore is armed for the next start, changes are refused.
         app.Use(next => context => WriteGateAsync(context, next));
         app.UseAutoSourcarrHttp(Version, () => Settings, RecordUnexpected, Admission, Lanes, Tasks, Privacy,
-            prefix => Errors.ResolvePrefix(prefix), _access);
+            prefix => Errors.ResolvePrefix(prefix), _access, OpenGuests()); // 0.6.2: guest invites, limits and cached guest reads
         app.UseStaticFiles(new StaticFileOptions { RequestPath = "/static", FileProvider = _static });
         app.UseEndpoints(endpoints =>
         {
@@ -773,6 +773,9 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             // 0.6.0: the full-page first-boot setup. The page itself is public like /login (no owner exists yet on a
             // fresh install); every API call it makes keeps its own access check.
             endpoints.MapGet("/setup", (HttpContext context) => Page(context, "setup.html"));
+            // 0.6.2 (GST-2): the page a guest invite link opens. Public like /login; the link's code stays in the address
+            // fragment (never sent to the server in a URL) and is exchanged by the page with POST /api/v1/guests/exchange.
+            endpoints.MapGet(AutoSourcarr.Api.Security.AccessPolicy.GuestJoinPage, (HttpContext context) => Page(context, "guest-join.html"));
             endpoints.MapMethods("/favicon.ico", ["GET", "HEAD"], (HttpContext context) => AutoSourcarr.Api.Http.AppIcons.Result(context, _static.Root, IconSet(), "favicon.ico"));
             endpoints.MapMethods("/app-icon/{file}", ["GET", "HEAD"], (HttpContext context, string file) => AutoSourcarr.Api.Http.AppIcons.Result(context, _static.Root, IconSet(), file));
             MapInstallRoutes(endpoints, IconSet); // 0.6.1 (UI-15): the web manifest and the service worker
@@ -1247,6 +1250,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         // Background identity lookups finish (or stop) before the provider clients and the database close.
         if (_metadataIdentity is not null) await Attempt("Metadata identity", () => _metadataIdentity.DisposeAsync().AsTask()).ConfigureAwait(false);
         await Attempt("Task lanes", () => Lanes.DisposeAsync().AsTask()).ConfigureAwait(false);
+        if (_guestSnapshots is { } guestSnapshots) await Attempt("Guest snapshots", () => { guestSnapshots.Dispose(); return Task.CompletedTask; }).ConfigureAwait(false);
         if (_catalogue is not null) await Attempt("Catalogue lifetime", () => _catalogue.DisposeAsync().AsTask()).ConfigureAwait(false);
         if (_attention is not null) await Attempt("Source attention", () => _attention.DisposeAsync().AsTask()).ConfigureAwait(false);
         if (_health is not null) await Attempt("Source health", () => _health.DisposeAsync().AsTask()).ConfigureAwait(false);

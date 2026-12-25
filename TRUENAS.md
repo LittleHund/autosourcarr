@@ -48,6 +48,11 @@
    (`AUTOSOURCARR_PUBLIC_URL: https://...`), no new proxy rule (the signed-in browser fetches `/manifest.webmanifest`,
    `/app-icon/...` and `/service-worker.js`), and for push outbound HTTPS from the container to the browser makers'
    push services. The push keys are in `push-keys.json` in the config dataset. `PUSH_ENABLED: "false"` switches push off.
+   Guests (0.6.2, optional, default off): `GUEST_ACCESS: invite` lets an admin make invite links under
+   **Settings → Security → Guests** (one per person or device, as a link or QR code; read-only; no open guest button).
+   `GUEST_TOKEN_IDLE_DAYS: "30"` is how long a guest device stays valid without use. Behind Authelia the guests are the
+   members of `AUTH_GUEST_GROUPS`, and invite links work only at `http://NAS:8282` with `AUTH_FALLBACK_METHOD=forms`.
+   No new proxy rule; never bypass `/guest/join` or `/api/v1/guests/`.
 6. Readers: a new reader key (**Settings → Security**) comes with two cards, each a QR code plus a link to tap on
    the phone itself: one adds the repository (`https://<your address>/api/reader/repo/index.min.json`) to Mihon, the
    other opens "Connect Mihon", which hands the slot's address and key to the extension; Mihon saves them only after
@@ -73,6 +78,7 @@ without the web UI. Nothing here touches your catalogue or settings.
 | The owner's password, or the phone for two-factor | Add `AUTH_RESET_OWNER: "true"` to `environment:`, start once, read the setup code in the container log, enter it on the login page with a new password, then remove the line. It also switches the owner's two-factor off and cancels a restore that was waiting. |
 | Access through your sign-in portal (Authelia down or changed) | The owner is the account named in `AUTH_OWNER_EXTERNAL_USER`; change it there and restart. To get in without the portal, set `AUTH_FALLBACK_METHOD: forms` and use the LAN address with the owner's password (set that password once under Settings → Security while the portal still works). |
 | The admin token or the permanent admin key | Set `ADMIN_TOKEN: "<a long random value>"` in `environment:` and restart: that value is the admin token until you remove the line. Then sign in as the owner and make a new permanent admin key under Settings → Security; the old one can be revoked there. |
+| Control over who is a guest (a guest device or an invite link is out of your hands and you cannot reach Settings → Security → Guests) | Set `GUEST_ACCESS: "off"` in `environment:` and restart: that start removes every guest invite and every guest device, and none of them works again. Remove the line (or set `invite`) when you want to make new invites. Guests of the sign-in portal are ended at the portal: take them out of the group named in `AUTH_GUEST_GROUPS`, or empty that setting. |
 | The backup recovery codes, or they are locked and the password changed | Sign in as the owner (first row if needed) and choose **Regenerate** under Settings → Backup & restore. Backups AutoSourcarr keeps follow the new codes; copies you downloaded earlier still need the old ones. |
 
 Anyone who can edit the Compose file and read the container log can do all of this, so that access is the real key

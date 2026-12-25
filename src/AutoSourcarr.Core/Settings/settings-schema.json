@@ -818,6 +818,16 @@
       "description": "External sign-in: comma-separated provider groups whose members get the read-only guest role. Leave empty to refuse users who are in no admin group.",
       "compose": "allowed"
     },
+    "GUEST_ACCESS": {
+      "group": "Security",
+      "description": "Guest access by invite (new in 0.6.2). off (the default): nobody is a guest through an invite. invite: an admin makes an invite under Settings, Security, Guests, one per person or device, and gives it out as a link or QR code; opening it on the login page's address makes that device a guest. Guests only read: the catalogue, entries and chapter lists; they change nothing and never get a reader key by themselves. There is no open guest button. Only the owner changes this. Switching it off ends every invite and every guest device at once, and they do not come back when it is switched on again. With sign-in through a portal (AUTH_METHOD=external) the portal's guests are the members of AUTH_GUEST_GROUPS, with or without this; invite links then only work at the address that shows the AutoSourcarr login page (AUTH_FALLBACK_METHOD=forms). With AUTH_METHOD=basic there are no guest invites. Applies without a restart.",
+      "compose": "allowed"
+    },
+    "GUEST_TOKEN_IDLE_DAYS": {
+      "group": "Security",
+      "description": "How many days a guest device stays valid without being used (1 to 365, default 30). Every use starts the time again. After it the device is removed and needs a new link from its invite. A shorter value applies at once to devices that are already past it. Only the owner changes this. Applies without a restart.",
+      "compose": "allowed"
+    },
     "AUTH_OWNER_EXTERNAL_USER": {
       "group": "Security",
       "description": "External sign-in: the provider user name that is the owner. It is bound at start, also when an owner account exists already or the name changed (the security log records it). Only this account can become owner; group mappings never can.",

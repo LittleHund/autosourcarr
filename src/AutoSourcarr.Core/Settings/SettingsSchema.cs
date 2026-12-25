@@ -48,6 +48,8 @@ public static class SettingsSchema
     {
         "ADMIN_TOKEN", "AUTH_METHOD", "AUTH_TRUSTED_PROXIES", "AUTH_ADMIN_GROUPS", "AUTH_GUEST_GROUPS", "AUTH_OWNER_EXTERNAL_USER",
         "AUTHELIA_USER_HEADER", "AUTH_GROUPS_HEADER", "AUTH_FALLBACK_METHOD", "AUTH_LOCAL_NETWORKS", "AUTH_PROXY_SECRET",
+        // 0.6.2 (GST-2): who gets in as a guest, and for how long a guest device stays valid without use.
+        "GUEST_ACCESS", "GUEST_TOKEN_IDLE_DAYS",
     };
 
     /// <summary>Wizard-only fields that are not AutoSourcarr settings (EXTENSION_STORES lives in the source_host section).</summary>

@@ -332,6 +332,42 @@ lower-case hex HMAC-SHA256 of the exact body bytes, keyed with the secret: compu
 
 Not in this version: push to the installed app, and messages to guests.
 
+## Guests (0.6.2)
+
+Guests may look at the catalogue and change nothing. Guest access is off until the owner switches it on, and nobody
+becomes a guest by themselves: there is no guest button on the login page.
+
+1. The owner sets **Guest access** to `invite` (Settings → Application settings → Security, `GUEST_ACCESS`).
+2. An admin opens **Settings → Security → Guests**, enters who the invite is for (for example "Sam's tablet") and
+   chooses **Make invite**. The link and its QR code are shown once. "Address guests open" is the address in front of
+   the link: it must be the address that shows AutoSourcarr's own login page.
+3. The guest opens the link on the device that should become a guest, gives the device a name and chooses **Join**.
+   The link works once and for 7 days. The device then holds a cookie; there is no account and no password.
+
+| You want to | Do this |
+| --- | --- |
+| Give the same person a second device | **New link** next to their invite (at most 5 devices per invite). An older unused link of that invite stops working. |
+| Cut off one device (lost phone) | **Revoke** in the "Guest devices" list. The invite and its other devices stay. |
+| Cut off a person | **Revoke** next to the invite: its link and all its devices stop working at once. |
+| End all guest access | The owner sets Guest access to `off`. Every invite and device is removed and does not come back when it is switched on again. |
+| Let a guest device expire by itself | It is removed when it was not used for `GUEST_TOKEN_IDLE_DAYS` days (default 30, 1 to 365). Every use starts the time again. |
+
+What a guest can do: read the catalogue list, search it, open an entry and its chapter list, see covers and the
+status counts. These reads come from cached copies that are renewed after a change, so any number of guests does not
+slow down your own pages or background tasks. What a guest cannot do: change anything, start a refresh, see settings,
+keys, the security log, how something was matched, or the addresses of your sources' servers. A guest never gets a
+reader key for Mihon by themselves; make one for them under **Keys** if you want that.
+
+- Requests of one guest are limited (600 a minute), and so are tries of invite links from one address (10 in 15
+  minutes). Invites, devices joining, failed links and revocations are in the security log.
+- With sign-in through a portal (Authelia) the portal's guests are the members of `AUTH_GUEST_GROUPS`: they need no
+  invite and are named by the portal. Invite links then work only at the direct address with
+  `AUTH_FALLBACK_METHOD=forms`. With `AUTH_METHOD=basic` there are no invites.
+- Guest invites and guest devices are never part of a backup. After a restore that takes the accounts from the
+  backup, make new invites.
+- Not in this version: the pages made for guests (a guest sees the normal pages, of which only the reads above
+  answer), requests, reports and votes.
+
 ## Diagnostics and recovery
 
 Open **Status → Download diagnostic logs** for one redacted file with bounded app,

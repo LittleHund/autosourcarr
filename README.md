@@ -71,6 +71,9 @@ Behind a reverse proxy ([Authelia](docs/reverse-proxy/authelia.md), [Nginx Proxy
   `/manifest.webmanifest`, `/app-icon/...` and `/service-worker.js` through your normal rule. They need the https
   address in `AUTOSOURCARR_PUBLIC_URL` and, for push, outbound HTTPS from the container to the browser makers' push
   services. `PUSH_ENABLED=false` switches push off.
+- guests (0.6.2) need no new proxy rule and no bypass: with external sign-in the guests are the members of
+  `AUTH_GUEST_GROUPS`, signed in at the portal like everyone else. Never bypass `/guest/join` or
+  `/api/v1/guests/`: invite links are for the address that shows AutoSourcarr's own login page.
 
 Two-factor sign-in (0.6.1, optional, per account): **Settings → Security → Two-factor sign-in**. Scan the code with an
 authenticator app, enter the first 6-digit code, and keep the 8 recovery codes that are shown once. From then on the
@@ -80,6 +83,19 @@ refused, and with external sign-in the sign-in portal's own two-factor applies. 
 not affected. Lost phone and codes: the owner switches it off for another account under **Accounts**; for the owner's
 own account use one of the instance's backup recovery codes on the login page ("Owner recovery", see below), or start
 once with `AUTH_RESET_OWNER=true` (clears the owner's password and two-factor, keeps all data).
+
+Guests (0.6.2, optional, off by default): people who may look at the catalogue and change nothing. The owner sets
+`GUEST_ACCESS=invite` (Settings → Application settings → Security); then an admin makes an invite per person or
+device under **Settings → Security → Guests** and gives out its link or QR code. The link works once, for 7 days;
+opening it makes that device a guest (a cookie on the device, no account, no password). There is no open "guest"
+button. A guest device that is not used for `GUEST_TOKEN_IDLE_DAYS` (default 30) is removed; an admin can revoke a
+device or a whole invite at any time, and `GUEST_ACCESS=off` ends all of them at once, for good. Guests read the
+catalogue list, entries, chapter lists and covers from cached copies, so many guests do not slow the app down; they
+cannot start a refresh, change the queue or matches, or read settings. A guest never gets a reader key for Mihon by
+themselves: an admin makes one under **Keys**. Invite links belong to the login page (`AUTH_METHOD=forms`, and the
+login page of `AUTH_FALLBACK_METHOD=forms`); with external sign-in the portal's guests are the members of
+`AUTH_GUEST_GROUPS`, and with `basic` there are no invites. Guest invites and devices are never in a backup: after a
+restore with the accounts, make new invites.
 The owner can also hand ownership to an admin on the same page (**Hand over ownership**): that admin confirms with
 their own password within 15 minutes, then they are the owner and the old owner is an admin. With external sign-in
 the owner is the account named in `AUTH_OWNER_EXTERNAL_USER` instead.

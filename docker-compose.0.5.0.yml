@@ -107,6 +107,11 @@ services:
       # trusted proxy get the login page and a local account's password; identity headers are ignored there.
       # AUTH_FALLBACK_METHOD: forms          # default none = such requests are refused
       # AUTH_LOCAL_NETWORKS: 192.168.1.0/24  # optional: only these addresses get the login page (default: every address)
+      # Guests (0.6.2): read-only access by invite. An admin makes a link or QR code per person or device under
+      # Settings → Security → Guests; there is no open guest button. off here ends every invite and guest device at the next start.
+      # GUEST_ACCESS: invite                 # default off
+      # GUEST_TOKEN_IDLE_DAYS: "30"          # a guest device not used for this many days is removed (1 to 365)
+      # AUTH_GUEST_GROUPS: family            # external sign-in: members of these portal groups are guests (no invite needed)
       # Update notice (0.5.4): say how the image is named above, so the notice shows only your update step.
       # UPDATE_IMAGE_TAG: pinned               # pinned = a version such as :0.5.4 (change the tag); latest = :latest (restart)
       # Scheduled backups (0.6.1; also in Settings, Backup & restore). One backup a day into /data/instance-backups; only

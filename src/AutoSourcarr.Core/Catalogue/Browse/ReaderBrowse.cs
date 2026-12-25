@@ -88,6 +88,14 @@ public sealed class ReaderBrowse(SqliteDatabase database, object sourceWriteGate
         return io.RunAsync(() => Browse(request), cancellationToken);
     }
 
+    /// <summary>0.6.2 (GST-1: a guest cannot change the queue): the same answer from stored data only. A feed that is
+    /// missing or old is never a reason to queue the Popular/Latest crawl here; a missing one is still "preparing".</summary>
+    public Task<JsonObject> BrowseStoredAsync(ReaderBrowseRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return io.RunAsync(() => Browse(request, schedule: false), cancellationToken);
+    }
+
     /// <summary>The admin catalogue browse: {mode, q, page, min_matches, match_count, sources, sort, page_size}.</summary>
     public Task<JsonObject> BrowseAsync(JsonObject request, CancellationToken cancellationToken)
     {
@@ -101,7 +109,7 @@ public sealed class ReaderBrowse(SqliteDatabase database, object sourceWriteGate
         return io.RunAsync(() => Browse(specification, Math.Clamp(Number("page_size", _freshness().PageSize), 1, 500)), cancellationToken);
     }
 
-    private JsonObject Browse(ReaderBrowseRequest request, int? pageSize = null)
+    private JsonObject Browse(ReaderBrowseRequest request, int? pageSize = null, bool schedule = true)
     {
         var size = Math.Clamp(pageSize ?? _freshness().PageSize, 1, 500);
         var mode = request.Mode.ToUpperInvariant();
@@ -123,11 +131,11 @@ public sealed class ReaderBrowse(SqliteDatabase database, object sourceWriteGate
                 ["items"] = new JsonArray(), ["page_size"] = size, ["has_next_page"] = false, ["source_errors"] = new JsonArray(), ["cache_hit"] = true,
                 ["persistent_cache"] = true, ["cache_updated_at"] = null, ["cache_age_seconds"] = null, ["refreshing"] = false, ["cataloged_entries"] = 0,
             };
-            ScheduleFeedRefresh?.Invoke();
+            if (schedule) ScheduleFeedRefresh?.Invoke();
             throw new ReaderBrowsePendingException();
         }
         var age = Age(saved.Text("updated_at"));
-        var refreshing = age > _freshness().Feeds && ScheduleFeedRefresh?.Invoke() == true;
+        var refreshing = schedule && age > _freshness().Feeds && ScheduleFeedRefresh?.Invoke() == true;
         IReadOnlyList<long> ids = Canonical(Ids(saved.Text("entry_ids_json")));
         if (request.SourceIds is { Count: > 0 }) ids = Queries.SourceScopedEntryIds(ids, request.SourceIds);
         var items = Filter(Queries.Summaries(ids), request).Take(size).ToArray();

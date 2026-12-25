@@ -50,6 +50,9 @@ internal static partial class AccountsV1Endpoints
                     ["setup_code_required"] = access.Accounts.SetupCodeRequired,
                     ["signed_in"] = caller.Role != Role.None,
                     ["user"] = caller.Name, ["role"] = Roles.Name(caller.Role),
+                    // 0.6.2 (GST-2): this device is a guest by invite. The login page still shows its form then: an account
+                    // that signs in on a guest device wins over the guest cookie, and nobody is locked into being a guest.
+                    ["guest_device"] = caller.Via == AccountStore.GuestVia,
                     // Phase 13 audit: external sign-in without AUTH_TRUSTED_PROXIES trusts nobody; the login page says why.
                     ["notice"] = problem,
                     ["owner"] = Roles.IsAdmin(caller.Role) ? owner?.Name : null,
@@ -78,7 +81,7 @@ internal static partial class AccountsV1Endpoints
                 return Results.Json(answer, json.JsonObject);
             }))
             .WithName("getAuthStatus")
-            .WithSummary("Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). Admins also get request: the address this request came from, whether it is a trusted proxy, whether it sent the identity header, and whether a proxy secret (AUTH_PROXY_SECRET) is set and this request carried it (never the value).")
+            .WithSummary("Sign-in method, whether the owner account still has to be created, and who is signed in. fallback: this request gets the login page although sign-in is external (AUTH_FALLBACK_METHOD). 0.6.2: guest_device says that this device is a guest by invite (the login page still offers its form). Admins also get request: the address this request came from, whether it is a trusted proxy, whether it sent the identity header, and whether a proxy secret (AUTH_PROXY_SECRET) is set and this request carried it (never the value).")
             .Produces<JsonObject>(StatusCodes.Status200OK);
 
         auth.MapPost("/setup", (Func<HttpContext, Task<IResult>>)(async context =>
@@ -143,13 +146,21 @@ internal static partial class AccountsV1Endpoints
                 {
                     // Sessions are signed tokens: signing out ends every session of the account (a copied cookie stops working).
                     if (caller.Via == "session" && caller.KeyId is not null) access.Accounts.EndSessions(caller.KeyId);
+                    // 0.6.2 (GST-2): a guest who signs out forgets this device: its token is removed (the invite and the
+                    // guest's other devices stay), so a copied cookie stops working too.
+                    if (caller is { Via: AccountStore.GuestVia, DeviceId: { } device })
+                    {
+                        try { if (access.Accounts.RevokeGuestDevice(device) is { } gone) access.Log.Record("guest-device-revoked", caller.Name, AccessControlMiddleware.Address(context), gone.DeviceName + " (signed out on the device)"); }
+                        catch (AccountException error) { return Problem(503, error.Message); }
+                        AccessControlMiddleware.ClearGuestCookie(context);
+                    }
                     access.Log.Record("logout", caller.Name, AccessControlMiddleware.Address(context));
                 }
                 AccessControlMiddleware.ClearCookie(context);
                 return Results.Json(new JsonObject { ["signed_in"] = false }, json.JsonObject);
             }))
             .WithName("logout")
-            .WithSummary("Sign out. Ends every session of the account, on all devices.")
+            .WithSummary("Sign out. Ends every session of the account, on all devices. 0.6.2: a guest device is forgotten (its token is removed; the invite and the guest's other devices stay).")
             .Produces<JsonObject>(StatusCodes.Status200OK);
 
         auth.MapGet("/me", (Func<HttpContext, IResult>)(context =>
@@ -158,12 +169,14 @@ internal static partial class AccountsV1Endpoints
                 return Results.Json(new JsonObject
                 {
                     ["user"] = caller.Name, ["role"] = Roles.Name(caller.Role), ["via"] = caller.Via,
+                    // 0.6.2 (GST-2): who a guest is in requests and reports: guest:<invite id> for a device token; null for everyone else here.
+                    ["guest_identity"] = caller is { Via: AccountStore.GuestVia, KeyId: { } invite } ? RequestProfile.GuestPrefix + invite : null,
                     // 0.6.0: the externally signed-in owner may set the password the fallback login page asks for.
                     ["can_set_password"] = ExternalOwnerSetsPassword(caller, services.Settings()),
                 }, json.JsonObject);
             }))
             .WithName("getMe")
-            .WithSummary("Who is calling: name, role and how they signed in.")
+            .WithSummary("Who is calling: name, role and how they signed in (via: session, basic, external, admin-token, key, or guest for a guest device token; then user is the invite's label and guest_identity is guest:<invite id>).")
             .Produces<JsonObject>(StatusCodes.Status200OK);
 
         auth.MapPost("/password", (Func<HttpContext, Task<IResult>>)(async context =>

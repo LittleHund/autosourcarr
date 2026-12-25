@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AutoSourcarr.Core.Catalogue;
+using AutoSourcarr.Core.Guests;
 using AutoSourcarr.Core.Jobs;
 using AutoSourcarr.Core.Persistence;
 using AutoSourcarr.Core.Settings;
@@ -16,6 +17,8 @@ namespace AutoSourcarr.Tests.Benchmarks;
 /// keyset pages and a title search through <see cref="CatalogueQueries"/> (the code behind /api/v1/catalogue/entries).</item>
 /// <item>Job queue under load: 5,000 short jobs of five types (one with a minimum share) on the default three workers;
 /// throughput, how long a High job and a share-holding Low job wait while the flood runs.</item>
+/// <item>0.6.2 (PERF-11), reported only: the first page again while 50 simulated guests read the catalogue through the
+/// guest snapshot cache (<see cref="GuestLoad"/>). It has no budget key of its own yet; making it a gate is a later step.</item>
 /// </list>
 /// Prints one JSON object (also written to the file when given). With <c>--gate</c> the exit code is 1 when a number is
 /// over its budget (<see cref="Budgets"/>), so the pipeline can stop a release that got slower.
@@ -63,12 +66,87 @@ public static class PerformanceBenchmark
         return gate && failed.Count > 0 ? 1 : 0;
     }
 
-    private static void Library(JsonObject result, int entries)
+    /// <summary>
+    /// 0.6.2 (PERF-11) guest load hook: <paramref name="guests"/> simulated guests read catalogue pages and entries through
+    /// a <see cref="GuestSnapshotCache"/> (about 60 reads a second each, more than the guest rate limit allows) while
+    /// change events keep arriving four times a second, and an admin's first page (the same query, read directly) is
+    /// timed during it. Writes page_first_under_guests_p95_ms (compare with the page_first_p95_ms budget), guest_reads,
+    /// guest_builds and guest_concurrent_builds_max into <paramref name="result"/>.
+    /// </summary>
+    public static void GuestLoad(JsonObject result, int entries = 50_000, int guests = 50, int seconds = 5)
     {
         using var sandbox = new Sandbox();
         using var database = new SqliteDatabase(new AutoSourcarrSettings { DataDir = sandbox.Path });
         new SchemaMigrator(database).Initialize();
-        var watch = Stopwatch.StartNew();
+        Generate(database, entries);
+        GuestLoad(result, database, entries, guests, seconds);
+    }
+
+    private static void GuestLoad(JsonObject result, SqliteDatabase database, int entries, int guests, int seconds)
+    {
+        var queries = new CatalogueQueries(database, new object(), _ => false);
+        queries.ListPage(null, 50);
+        using var cache = new GuestSnapshotCache();
+        var running = 0; var most = 0; long reads = 0;
+        GuestSnapshot Built(Func<JsonObject> read)
+        {
+            var now = Interlocked.Increment(ref running);
+            int seen; while (now > (seen = Volatile.Read(ref most)) && Interlocked.CompareExchange(ref most, now, seen) != seen) { }
+            try { return new GuestSnapshot(200, System.Text.Encoding.UTF8.GetBytes(read().ToJsonString())); }
+            finally { Interlocked.Decrement(ref running); }
+        }
+        var cursors = new List<string?> { null };
+        for (var page = 0; page < 7 && queries.ListPage(cursors[^1], 50).NextCursor is { } next; page++) cursors.Add(next);
+        using var stop = new CancellationTokenSource();
+        var minute = TimeSpan.FromMinutes(1); var wait = TimeSpan.FromSeconds(10);
+        var readers = Enumerable.Range(0, guests).Select(guest => Task.Run(async () =>
+        {
+            for (var round = guest; !stop.IsCancellationRequested; round++)
+            {
+                if (round % 3 == 0)
+                {
+                    var cursor = cursors[round % cursors.Count];
+                    await cache.GetAsync("list|" + cursor, minute, _ => Task.FromResult(Built(() =>
+                    {
+                        var page = queries.ListPage(cursor, 50);
+                        return GuestProjection.List(new JsonObject { ["items"] = new JsonArray(page.Items.Select(row => (JsonNode)row).ToArray()), ["next_cursor"] = page.NextCursor, ["has_more"] = page.NextCursor is not null });
+                    })), wait, CancellationToken.None).ConfigureAwait(false);
+                }
+                else
+                {
+                    var id = 1 + (long)(round * 7919L % Math.Min(entries, 40));
+                    await cache.GetAsync("entry|" + id.ToString(CultureInfo.InvariantCulture), minute, _ => Task.FromResult(Built(() => GuestProjection.Entry(queries.Entry(id)))), wait, CancellationToken.None).ConfigureAwait(false);
+                }
+                Interlocked.Increment(ref reads);
+                try { await Task.Delay(15, stop.Token).ConfigureAwait(false); } catch (OperationCanceledException) { }
+            }
+        })).ToArray();
+        var changes = Task.Run(async () =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                cache.Changed();
+                try { await Task.Delay(250, stop.Token).ConfigureAwait(false); } catch (OperationCanceledException) { }
+            }
+        });
+        var samples = new List<double>();
+        var total = Stopwatch.StartNew();
+        while (total.Elapsed.TotalSeconds < seconds)
+        {
+            var watch = Stopwatch.StartNew(); queries.ListPage(null, 50); samples.Add(watch.Elapsed.TotalMilliseconds);
+            Thread.Sleep(10);
+        }
+        stop.Cancel();
+        Task.WaitAll([.. readers, changes], TimeSpan.FromSeconds(30));
+        samples.Sort();
+        result["guests"] = guests;
+        result["page_first_under_guests_p95_ms"] = Math.Round(samples[Math.Min(samples.Count - 1, (int)Math.Ceiling(samples.Count * 0.95) - 1)], 2);
+        result["guest_reads"] = Interlocked.Read(ref reads);
+        result["guest_builds"] = cache.Builds;
+        result["guest_concurrent_builds_max"] = most;
+    }
+
+    private static void Generate(SqliteDatabase database, int entries) =>
         database.Write(DatabaseFile.Catalog, session =>
         {
             session.Execute("INSERT INTO source_config(source_id,name,lang,last_seen) VALUES('1','Alpha','en','2026-01-01'),('2','Beta','en','2026-01-01')");
@@ -83,6 +161,14 @@ public static class PerformanceBenchmark
             }
             return 0;
         });
+
+    private static void Library(JsonObject result, int entries)
+    {
+        using var sandbox = new Sandbox();
+        using var database = new SqliteDatabase(new AutoSourcarrSettings { DataDir = sandbox.Path });
+        new SchemaMigrator(database).Initialize();
+        var watch = Stopwatch.StartNew();
+        Generate(database, entries);
         result["generate_seconds"] = Math.Round(watch.Elapsed.TotalSeconds, 2);
         var queries = new CatalogueQueries(database, new object(), _ => false);
         // Warm-up (first statements compile, pages fault in), then measured runs.
@@ -99,6 +185,7 @@ public static class PerformanceBenchmark
         result["page_walk_ms_per_200"] = Math.Round(walk.Elapsed.TotalMilliseconds / pages, 2);
         var term = 0;
         result["search_p95_ms"] = P95(10, () => queries.List("Generated Title " + (1000 + 3_917 * term++ % Math.Max(1, entries - 1000)).ToString(CultureInfo.InvariantCulture), 50));
+        GuestLoad(result, database, entries, guests: 50, seconds: 5);
     }
 
     private static void Queue(JsonObject result)

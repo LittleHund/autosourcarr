@@ -350,6 +350,9 @@ public sealed partial class SettingsEditor
                 // 0.6.1: the scheduled-backup counts are not wizard fields, so their limits are checked here.
                 if (Backup.BackupScheduleOptions.CountProblem(key, number) is { } count)
                     throw new SettingsValidationException(count);
+                // 0.6.2: the same for the guest device expiry.
+                if (Accounts.GuestOptions.IdleDaysProblem(key, number) is { } idle)
+                    throw new SettingsValidationException(idle);
                 return field.Type == "integer"
                     ? ((long)number).ToString(CultureInfo.InvariantCulture)
                     : number.ToString("R", CultureInfo.InvariantCulture);
