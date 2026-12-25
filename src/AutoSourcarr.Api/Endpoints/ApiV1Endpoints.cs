@@ -941,11 +941,12 @@ public static class ApiV1Endpoints
             if (caller.Role != AutoSourcarr.Core.Accounts.Role.Owner)
                 return Problem(403, ownerKey + " decides who signs in and who is the owner: only the owner can change it. Nothing was saved.");
             if (accounts is null) return save();
-            return caller.KeyId is { } id && epoch is { } at && accounts.AsOwnerNow(id, at, () => saved = save()) ? saved!
+            return MaintenanceV1Endpoints.AsOwner(context, accounts, epoch, () => saved = save()) ? saved!
                 : Problem(403, ownerKey + " decides who signs in and who is the owner. " + RecoveryCodesV1Endpoints.NoLongerOwner + " Nothing was saved.");
         }
         if (AccountSettingChanged(services.Editor, changes) is { } accountKey)
-            return MaintenanceV1Endpoints.AsOwnerOrAdmin(context, accounts, epoch, () => saved = save()) ? saved! : Problem(403, AccountSettingRefusal(accountKey));
+            return MaintenanceV1Endpoints.AsOwnerOrAdmin(context, accounts, epoch, () => saved = save()) ? saved!
+                : Problem(MaintenanceV1Endpoints.RefusalStatus(context), MaintenanceV1Endpoints.RefusalText(context, AccountSettingRefusal(accountKey)));
         return save();
     }
 

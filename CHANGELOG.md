@@ -56,7 +56,10 @@
   change the shared reader token, or add, redirect, switch off or delete notification channels; the permanent admin
   key is made and revoked by the owner only. Owner-only settings are saved in the same step that checks the owner,
   an ownership handover only goes through when the new backup recovery codes were saved, and a restore never puts a
-  connection's saved secret on a different address than the one it was entered for.
+  connection's saved secret on a different address than the one it was entered for. A request made with the admin
+  token or an API key is refused if the token was regenerated or the key revoked while the request was waiting, and
+  when the accounts file cannot be written during a handover, an owner recovery or any other account change,
+  nothing changes.
 - **With sign-in through a portal** (Authelia and similar) the portal session is what protects viewing or replacing
   the backup recovery codes: AutoSourcarr has no password to ask again there. Switch on two-factor at the portal;
   the reverse proxy guide says more.

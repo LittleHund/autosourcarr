@@ -51,14 +51,14 @@ internal static class ConnectionsV1Endpoints
         {
             if (!NotificationConnectionTypes.IsNotification(type)) return write().Result;
             (IResult Result, string? Label) done = (Problem(403, ChannelRefusal), null);
-            if (!MaintenanceV1Endpoints.AsOwnerOrAdmin(context, services.Access?.Accounts, epoch, () => done = write())) return Problem(403, ChannelRefusal);
+            if (!MaintenanceV1Endpoints.AsOwnerOrAdmin(context, services.Access?.Accounts, epoch, () => done = write())) return Problem(MaintenanceV1Endpoints.RefusalStatus(context), MaintenanceV1Endpoints.RefusalText(context, ChannelRefusal));
             if (done.Label is { } label)
                 services.Access?.Log.Record("notifications-changed", Security.AccessControlMiddleware.CallerOf(context).Name, Security.AccessControlMiddleware.Address(context),
                     "notification channel " + type + " \"" + label + "\" " + action);
             return done.Result;
         }
         IResult? ChannelRefused(HttpContext context, string? type, long? epoch) =>
-            NotificationConnectionTypes.IsNotification(type) && !MaintenanceV1Endpoints.AsOwnerOrAdmin(context, services.Access?.Accounts, epoch, () => { }) ? Problem(403, ChannelRefusal) : null;
+            NotificationConnectionTypes.IsNotification(type) && !MaintenanceV1Endpoints.AsOwnerOrAdmin(context, services.Access?.Accounts, epoch, () => { }) ? Problem(MaintenanceV1Endpoints.RefusalStatus(context), MaintenanceV1Endpoints.RefusalText(context, ChannelRefusal)) : null;
 
         group.MapGet("/connections", (Func<HttpContext, IResult>)(context =>
             {

@@ -16,8 +16,10 @@ public sealed record Account(string Id, string Name, Role Role, string Source, l
 /// <param name="Role">The rights the key carries: admin or guest for scripts, reader for devices, admin for the admin key.</param>
 public sealed record ApiKey(string Id, string Name, string Kind, Role Role, string Prefix, long Created, long? LastUsed, bool Revoked);
 
-public sealed class AccountException(string message) : Exception(message)
+public sealed class AccountException(string message, Exception? inner = null) : Exception(message, inner)
 {
+    /// <summary>0.6.1 (audit s42): accounts.json could not be written; the accounts in memory are as they were before the change.</summary>
+    public bool NotSaved { get; init; }
     /// <summary>0.6.1: a wrong password or code (counted by the sign-in slow-down), not another refusal.</summary>
     public bool Credentials { get; init; }
     /// <summary>0.6.1 (audit s40): the account's authenticator codes are paused after too many wrong ones; the code was not looked at.</summary>
@@ -47,6 +49,7 @@ public sealed partial class AccountStore
         _documents = new PrivateDocumentStore(Path.Combine(configurationRoot, "accounts"));
         _clock = clock ?? (() => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         _data = Load();
+        _written = Serialized();
         lock (_gate)
             if (Text(_data, "admin_token").Length == 0 || Text(_data, "session_key").Length == 0)
             {
@@ -273,6 +276,83 @@ public sealed partial class AccountStore
         }
     }
 
+    // ---- 0.6.1 (audit s42): every kind of credential is asked again with the write --------------------------------
+
+    // Made new at every start and never written: a proof says nothing outside this process.
+    private readonly byte[] _proofKey = RandomNumberGenerator.GetBytes(32);
+
+    /// <summary>Which admin token a request was authenticated with, for <see cref="Caller.Proof"/>: HMAC-SHA256 under a key
+    /// only this process has. Not the token and of no use without the key; still never logged or answered.</summary>
+    public string TokenProof(string token) => Convert.ToHexStringLower(HMACSHA256.HashData(_proofKey, Encoding.UTF8.GetBytes(token)));
+
+    /// <summary>
+    /// 0.6.1 (audit s42): "is this caller's credential still valid, then run the write", for every kind of caller and
+    /// under the account lock, so a change of the credential happens completely before the write or after it. Before,
+    /// only a signed-in account was asked again (<see cref="AsAdminNow"/>, <see cref="AsOwnerNow"/>); the admin token
+    /// and a key just wrote, also when the token had been regenerated or the key revoked while the request waited.
+    /// <list type="bullet">
+    /// <item>Session or Basic: the account exists, is enabled, has the role, and its sign-in is <paramref name="epoch"/>.</item>
+    /// <item>The admin token: <see cref="Caller.Proof"/> is the proof of a token in force now: the automatic one, or the
+    /// configured ADMIN_TOKEN as <paramref name="configuredAdminToken"/> reads it at this moment.</item>
+    /// <item>A key: the row of <see cref="Caller.KeyId"/> exists, is not revoked and has the kind and role it was authenticated with.</item>
+    /// <item>A user of the sign-in portal: their rights came from headers of this one request and the portal cannot be
+    /// asked again. What can be asked is asked: <paramref name="portalStands"/> (the request would be authenticated the
+    /// same way under the settings in force now, and its profile was not seen without admin reach since it arrived);
+    /// for the owner also that the account is still the owner, bound to that external name, under <paramref name="epoch"/>.</item>
+    /// </list>
+    /// <paramref name="ownerOnly"/>: only the owner account passes (never a token or a key), and the owner lock is held too.
+    /// False: the credential no longer stands; nothing ran. Only for a short write that never calls back into a route.
+    /// </summary>
+    public bool WhileValid(Caller caller, long? epoch, bool ownerOnly, Func<string>? configuredAdminToken, Func<bool>? portalStands, Action write)
+    {
+        bool Run()
+        {
+            lock (_gate)
+            {
+                if (!ValidNow(caller, epoch, ownerOnly, configuredAdminToken, portalStands)) return false;
+                write();
+                return true;
+            }
+        }
+        if (!ownerOnly) return Run();
+        lock (_ownerGate) return Run();
+    }
+
+    // Under _gate.
+    private bool ValidNow(Caller caller, long? epoch, bool ownerOnly, Func<string>? configuredAdminToken, Func<bool>? portalStands)
+    {
+        bool Account(bool external) => caller.KeyId is { } id && epoch is { } at && Users().FirstOrDefault(row => Text(row, "id") == id) is { } user
+            && user["disabled"]?.GetValue<bool>() != true && Epoch(user) == at
+            && (ownerOnly || external ? Roles.Parse(Text(user, "role")) == Role.Owner : Roles.IsAdmin(Roles.Parse(Text(user, "role"))))
+            && (!external || Text(user, "source") == "external" && string.Equals(Text(user, "name"), caller.Name, StringComparison.OrdinalIgnoreCase));
+        static bool Same(string proof, string other) => CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(proof), Encoding.ASCII.GetBytes(other));
+        switch (caller.Via)
+        {
+            case "session" or "basic":
+                return Account(external: false);
+            case "external":
+                // The owner is the one external caller with an account; an admin the portal's groups name has none.
+                if (portalStands is null || !portalStands()) return false;
+                return caller.KeyId is null ? !ownerOnly && caller.Role == Role.Admin : caller.Role == Role.Owner && Account(external: true);
+            case "admin-token":
+                if (ownerOnly || caller.Role != Role.Admin || caller.Proof is not { Length: > 0 } proof) return false;
+                var configured = configuredAdminToken?.Invoke().Trim() ?? "";
+                return Same(proof, TokenProof(Text(_data, "admin_token"))) | (configured.Length > 0 && Same(proof, TokenProof(configured)));
+            case "key":
+                if (ownerOnly || caller.KeyId is not { } key || KeyRows().FirstOrDefault(row => Text(row, "id") == key) is not { } found
+                    || found["revoked"]?.GetValue<bool>() == true) return false;
+                // The same table the access check reads a key with.
+                return (Text(found, "kind"), Roles.Parse(Text(found, "role"))) switch
+                {
+                    ("admin", _) => caller.Role == Role.Admin,
+                    ("script", var role) => caller.Role == Role.Script && caller.ScriptAdmin == (role == Role.Admin),
+                    _ => caller.Role == Role.Reader,
+                };
+            default:
+                return false;
+        }
+    }
+
     /// <summary>
     /// Runs an account's own action that was authorized earlier in the request, under the account lock, only while the
     /// account's sign-in is still the one of <paramref name="epoch"/> (the session the request came with would no
@@ -392,11 +472,12 @@ public sealed partial class AccountStore
                 owner["password_hash"] = ""; owner["source"] = "local";
                 owner["session_epoch"] = Epoch(owner) + 1;
                 Clear(owner);
-                _transfer = null;
                 code = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
                 _data["setup_code"] = code;
                 _data["reset_applied"] = true;
                 Save();
+                // 0.6.1 (audit s42): after the write, like everything that is not in the file: a failed write changes nothing.
+                _transfer = null;
             }
             OwnerChanged?.Invoke("the owner sign-in was reset on the server (AUTH_RESET_OWNER)");
             return code;
@@ -612,11 +693,43 @@ public sealed partial class AccountStore
         return data;
     }
 
+    private byte[] Serialized() => Encoding.UTF8.GetBytes(_data.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+
+    // 0.6.1 (audit s42): what accounts.json holds (the last write that went through, or what was loaded).
+    private byte[] _written;
+    /// <summary>Test seam: runs immediately before accounts.json is written; an exception from it is a failed write.</summary>
+    internal Action? BeforeWrite { get; set; }
+
+    // 0.6.1 (audit s42): every change is made in memory first and then written (the write is atomic: a new file is
+    // flushed and renamed over the old one, AtomicSourceFiles.Write). Before, a write that failed left the change in
+    // memory only: roles swapped, a token or session key replaced, two-factor switched off, until the next restart
+    // took it all back. Now a failed write puts memory back to what the file holds and is an AccountException, so
+    // the routes answer it in plain words and nothing half-done is live. The one exception: the rename went through
+    // and only what follows it failed (the folder's flush); then the file holds the change and so does memory.
+    // References into the old document that a caller still holds are detached after a failure; every caller lets
+    // the exception pass.
     private void Save()
     {
         _version++;
-        var bytes = Encoding.UTF8.GetBytes(_data.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        _documents.Locked(FileName, document => { document.Write(bytes); return 0; });
+        var bytes = Serialized();
+        try
+        {
+            BeforeWrite?.Invoke();
+            _documents.Locked(FileName, document => { document.Write(bytes); return 0; });
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            byte[]? found = null;
+            try { found = _documents.Locked(FileName, document => document.Read(4 * 1024 * 1024)); }
+            catch (Exception second) when (second is not OutOfMemoryException) { _ = second; }
+            if (found is null || !found.AsSpan().SequenceEqual(bytes))
+            {
+                _data = (JsonObject)JsonNode.Parse(_written)!;
+                throw new AccountException("The accounts file (config/accounts/accounts.json) could not be written (" + error.GetType().Name
+                    + "). Nothing was changed. Check that the config folder is writable and has free space, then try again.", error) { NotSaved = true };
+            }
+        }
+        _written = bytes;
     }
 
     public override string ToString() => "Accounts (" + Accounts().Count.ToString(CultureInfo.InvariantCulture) + ")";

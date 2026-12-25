@@ -287,7 +287,8 @@ internal static partial class AccountsV1Endpoints
                 RecoveryCodeRotation? NewCodes()
                 {
                     if (access.RecoveryCodes?.PrepareRotation() is not { } prepared) return null;
-                    return new(() => { prepared.Commit(); regenerated = true; }, prepared.After);
+                    // 0.6.1 (audit s42): the rotation keeps its id and its way back (Undo, Settle); taken back means not regenerated.
+                    return prepared with { Commit = () => { prepared.Commit(); regenerated = true; }, Undo = prepared.Undo is { } undo ? () => { undo(); regenerated = false; } : null };
                 }
                 if (await Guarded(access, context, caller, null, HandoverConfirmation,
                     known => done = access.Accounts.CompleteOwnerTransfer(caller.KeyId!, Text(body["password"]), Text(body["code"]), out rotated, null, known, NewCodes)).ConfigureAwait(false) is { } refused) return refused;

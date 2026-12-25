@@ -1035,6 +1035,20 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         var accounts = new AutoSourcarr.Core.Accounts.AccountStore(startup.ConfigurationRoot);
         var log = new AutoSourcarr.Core.Accounts.SecurityLog(owner._dataDirectory!);
         owner.Privacy.Register(new Dictionary<string, string?> { ["automatic_admin_token"] = accounts.AutomaticAdminToken });
+        // 0.6.1 (audit s42): an owner handover writes the backup recovery codes and then the accounts. One that stopped
+        // between the two (the app was stopped, or a write failed) is finished or taken back here, before anything is served.
+        try
+        {
+            if (new AutoSourcarr.Core.Backup.RecoveryCodes(startup.ConfigurationRoot).SettleHandover(accounts.LastHandover) == "undone")
+            {
+                log.Record("owner-transfer-cancelled", "server", "", "An owner handover did not finish before the app stopped: the owner is unchanged and the previous backup recovery codes are back.");
+                Console.WriteLine("AutoSourcarr: an owner handover did not finish before the app stopped. The owner is unchanged and the previous backup recovery codes are valid again.");
+            }
+        }
+        catch (Exception error) when (error is AutoSourcarr.Core.Backup.BackupRefusedException or IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Console.WriteLine("AutoSourcarr: the backup recovery codes file could not be checked for an unfinished owner handover (" + error.GetType().Name + "); it is checked again at the next start.");
+        }
         // Applied once per use of the variable (not on every restart while it stays set); the one-time setup code
         // goes to the server log only, so a visitor cannot claim the owner account while it has no password.
         if (!settings.AuthResetOwner) accounts.ClearResetMarker();
@@ -1084,7 +1098,8 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
             Accounts = accounts, Log = log, Settings = () => owner.Settings,
             RecoveryCodes = owner._backups?.Codes, // 0.6.1 (SET-12): owner recovery by code, new codes after an owner transfer
             RegisterSecret = secret => owner.Privacy.Register(new Dictionary<string, string?> { ["automatic_admin_token"] = secret }),
-            Burst = message => owner.Errors.Record("Security", message, "failed-login-burst", severity: "warning")
+            Burst = message => owner.Errors.Record("Security", message, "failed-login-burst", severity: "warning"),
+            ProfileCurrent = (user, stamp) => owner._notificationAccess?.Current(user, stamp) ?? true
         };
     }
 

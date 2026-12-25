@@ -23,7 +23,19 @@ public sealed class AccessControlServices
     public Action<string>? RegisterSecret { get; init; }
     /// <summary>Called once per burst of failed sign-ins (admins are told: error registry now, notifications in SET-11).</summary>
     public Action<string>? Burst { get; init; }
+    /// <summary>0.6.1 (audit s42): <c>NotificationAccess.Current</c>: false when the profile (a user of the sign-in portal) was
+    /// seen without admin reach after the stamp was taken. Null in a host without notifications.</summary>
+    public Func<string, long, bool>? ProfileCurrent { get; set; }
 }
+
+/// <summary>
+/// 0.6.1 (audit s42): what <c>AccountStore.WhileValid</c> cannot know itself when a gated write asks whether the
+/// caller's credential still stands; made by the access check for the request it authenticated (HttpContext.Items).
+/// </summary>
+/// <param name="ConfiguredAdminToken">ADMIN_TOKEN as the settings have it at the moment of the call.</param>
+/// <param name="PortalStands">For external sign-in: this request would be authenticated as the same caller under the settings
+/// in force at the moment of the call, and its profile was not seen without admin reach since the request arrived.</param>
+public sealed record CredentialRecheck(Func<string> ConfiguredAdminToken, Func<bool> PortalStands);
 
 /// <summary>The level a route needs (AUTH-6), decided in one place for every page, API call, live update and asset.</summary>
 public enum AccessLevel { Public, Guest, Admin, Owner }
@@ -107,6 +119,7 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
         if (context.Items.ContainsKey(ApiAuthorization.ReaderRequestItem)) { await next(context).ConfigureAwait(false); return; }
         var caller = await ResolveAsync(context).ConfigureAwait(false);
         context.Items[CallerItem] = caller;
+        context.Items[RecheckItem] = new CredentialRecheck(() => services.Settings().AdminToken, () => PortalStands(context, caller));
         var level = AccessPolicy.Required(context.Request.Method, path);
         if (AccessPolicy.Allows(caller, level)) { await next(context).ConfigureAwait(false); return; }
         // 0.6.0: a request the fallback applies to (AUTH_FALLBACK_METHOD) is answered exactly as under forms sign-in.
@@ -130,6 +143,26 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
         var detail = context.Items.TryGetValue(RefusalItem, out var refusal) && refusal is string reason ? reason
             : method == "external" ? "Sign in through your sign-in portal." : "Sign in to AutoSourcarr.";
         await context.Response.WriteAsync("{\"detail\":\"" + detail + "\",\"login\":\"" + (method == "forms" ? "/login" : "") + "\"}").ConfigureAwait(false);
+    }
+
+    public const string RecheckItem = "AutoSourcarr.CredentialRecheck";
+
+    // 0.6.1 (audit s42): a user of the sign-in portal has no session, key or token of ours to ask again: the proxy named
+    // them in headers of this one request. Asked again with a gated write is everything this side decides: external
+    // sign-in is still the method, the request's address (and AUTH_PROXY_SECRET) is still a trusted proxy, the user
+    // header and the groups it carried still give the same caller (owner binding, AUTH_ADMIN_GROUPS), and no request
+    // under the same name arrived without admin reach meanwhile (the profile's revocation generation). Whether the
+    // portal itself would still name this user or these groups cannot be asked.
+    private bool PortalStands(HttpContext context, Caller caller)
+    {
+        var settings = services.Settings();
+        var trusted = FromTrustedProxy(context.Connection.RemoteIpAddress, settings.AuthTrustedProxies);
+        if (settings.AuthProxySecret.Trim().Length > 0) trusted = trusted && ProxySecretMatches(context.Request, settings);
+        if (caller.Via != "external" || settings.AuthMethod != "external" || !trusted) return false;
+        var now = External(context.Request, settings);
+        if (now.Role != caller.Role || now.KeyId != caller.KeyId || !string.Equals(now.Name, caller.Name, StringComparison.Ordinal)) return false;
+        return services.ProfileCurrent is not { } current || !context.Items.TryGetValue(RequestProfile.StampItem, out var taken) || taken is not long stamp
+            || current(AutoSourcarr.Core.Notifications.NotificationAccess.Portal(caller.Name), stamp);
     }
 
     public const string LoginPageItem = "AutoSourcarr.LoginPage";
@@ -220,8 +253,10 @@ public sealed class AccessControlMiddleware(RequestDelegate next, AccessControlS
         foreach (var candidate in new[] { token.Trim(), apiKey, readerKey })
         {
             if (candidate.Length == 0) continue;
+            // 0.6.1 (audit s42): which token matched goes with the caller as a keyed hash (never the token), so a gated
+            // write can ask under the account lock whether that token is still one in force.
             if (Same(candidate, settings.AdminToken.Trim()) || Same(candidate, services.Accounts.AutomaticAdminToken))
-                return new Caller(Role.Admin, "admin token", "admin-token");
+                return new Caller(Role.Admin, "admin token", "admin-token", Proof: services.Accounts.TokenProof(candidate));
             if (services.Accounts.FindKey(candidate) is { } key)
                 return key.Kind switch
                 {
