@@ -390,13 +390,11 @@ public static class ApiV1Endpoints
 
         group.MapPut("/settings", (Func<HttpContext, Task<IResult>>)(async context =>
             {
+                // 0.6.1 (audit s41): read before the body, which can be sent slowly; the gate below compares it under the account lock.
+                var epoch = MaintenanceV1Endpoints.ArrivalEpoch(context, services.Access?.Accounts);
                 var body = await Read(context, json.SettingsSaveRequest).ConfigureAwait(false);
                 if (body?.Values is null || body.Revision is null) return Problem(400, "Send the revision and the changed values.");
-                if (OwnerSettingChanged(context, services.Editor, body.Values, services.Access?.Accounts) is { } ownerKey)
-                    return Problem(403, ownerKey + " decides who signs in and who is the owner: only the owner can change it. Nothing was saved.");
-                if (AccountSettingChanged(context, services.Editor, body.Values) is { } accountKey)
-                    return Problem(403, AccountSettingRefusal(accountKey));
-                return Guarded(() =>
+                return GatedSave(context, services, epoch, body.Values, () => Guarded(() =>
                 {
                     var result = services.Editor.Save(body.Values, body.Revision);
                     NotificationSwitchLog(context, services, result.ChangedKeys);
@@ -405,7 +403,7 @@ public static class ApiV1Endpoints
                           + (result.OverriddenByEnvironment.Count > 0 ? " Some of them are overridden by Compose variables and stay without effect until those are removed: " + string.Join(", ", result.OverriddenByEnvironment) + "." : "");
                     return Results.Json(new SettingsSaveResponse(result.Revision, Changes(result), result.ChangedKeys, result.RestartRequired,
                         result.OverriddenByEnvironment, message), json.SettingsSaveResponse);
-                });
+                }));
             }))
             .WithName("saveSettings")
             .WithSummary("Save changed settings to config.json. Null resets a setting to its default; an empty secret removes it.")
@@ -513,17 +511,13 @@ public static class ApiV1Endpoints
         group.MapPost("/setup/finish", (Func<HttpContext, Task<IResult>>)(async context =>
             {
                 context.Response.Headers.CacheControl = "no-store";
+                var epoch = MaintenanceV1Endpoints.ArrivalEpoch(context, services.Access?.Accounts);
                 var body = await Read(context, json.SetupFinishRequest).ConfigureAwait(false);
                 if (body?.Revision is null || body.Transaction is null) return Problem(400, "Send the revision, a request id and the changes.");
-                return Guarded(() =>
+                var changes = body.Changes ?? new Dictionary<string, JsonElement>();
+                if (changes.Keys.Any(key => !SetupFields.ByKey.ContainsKey(key))) return Problem(400, "Setup contains an unsupported setting.");
+                return GatedSave(context, services, epoch, changes, () => Guarded(() =>
                 {
-                    var changes = body.Changes ?? new Dictionary<string, JsonElement>();
-                    if (changes.Keys.Any(key => !SetupFields.ByKey.ContainsKey(key)))
-                        throw new SettingsValidationException("Setup contains an unsupported setting.");
-                    if (OwnerSettingChanged(context, services.Editor, changes, services.Access?.Accounts) is { } ownerKey)
-                        return Problem(403, ownerKey + " decides who signs in and who is the owner: only the owner can change it. Nothing was saved.");
-                    if (AccountSettingChanged(context, services.Editor, changes) is { } accountKey)
-                        return Problem(403, AccountSettingRefusal(accountKey));
                     var result = services.Editor.Save(changes, body.Revision, body.Transaction);
                     NotificationSwitchLog(context, services, result.ChangedKeys);
                     // SET-3: the 0.4.x cleanup_after_setup; the app's own old files move to the trash (never blocks setup).
@@ -535,7 +529,7 @@ public static class ApiV1Endpoints
                     }
                     return Results.Json(new SetupFinishResponse(true, result.ChangedKeys, result.RestartRequired, body.Transaction,
                         services.Reader(services.Editor.Effective()), services.CanRestart, Changes(result)), json.SetupFinishResponse);
-                });
+                }));
             }))
             .WithName("finishSetup")
             .WithSummary("Save the wizard's changes to config.json in one step; a repeated request id returns the first result.")
@@ -903,7 +897,15 @@ public static class ApiV1Endpoints
     /// </remarks>
     internal static readonly string[] NotificationSettingKeys = ["NOTIFICATIONS_ENABLED", "NOTIFICATION_GROUP_SECONDS", "NOTIFICATION_QUIET_HOURS", "PUSH_ENABLED"];
 
-    private static string AccountSettingRefusal(string key) => key + (NotificationSettingKeys.Contains(key, StringComparer.Ordinal)
+    /// <summary>
+    /// 0.6.1 (audit s41): the shared reader token is a credential like a reader key. Keys are no longer made or revoked
+    /// with a script key (AccountsV1Endpoints.KeyChange); setting this token was the same effect through the settings
+    /// and setup routes, so it follows the account gate too. ADMIN_TOKEN is owner-only already.
+    /// </summary>
+    internal const string ReaderTokenKey = "AUTOSOURCARR_READER_API_TOKEN";
+
+    private static string AccountSettingRefusal(string key) => key + (key == ReaderTokenKey ? " is a credential every reader device can use"
+        : NotificationSettingKeys.Contains(key, StringComparer.Ordinal)
         ? " decides whether and when the admins are told about failed sign-ins, failed backups and failed updates"
         : " decides which backups are made and removed") + ": only the owner or an admin account can change it, not a script key. Nothing was saved.";
 
@@ -916,13 +918,44 @@ public static class ApiV1Endpoints
             string.Join(", ", NotificationSettingKeys.Where(key => changed.Contains(key, StringComparer.Ordinal)).Select(key => key + " = " + (now.GetValueOrDefault(key) is { Length: > 0 } value ? value : "(default)"))));
     }
 
-    private static string? AccountSettingChanged(HttpContext context, SettingsEditor editor, IReadOnlyDictionary<string, JsonElement> changes)
+    /// <summary>
+    /// 0.6.1 (audit s41): the two settings gates, decided together with the write. Before, the owner role and the
+    /// "owner or admin account" rule were checked once, after the body and before <c>Editor.Save</c>: a handover, an owner
+    /// recovery or a password change between the check and the save let a former owner change owner-only settings.
+    /// Now a save that changes an owner-only setting runs inside <c>AccountStore.AsOwnerNow</c> (the lock a handover, owner
+    /// recovery and AUTH_RESET_OWNER take, and the account lock), for the owner the request was authenticated as
+    /// (<paramref name="epoch"/>, read before the body); one that changes a backup or notification setting runs inside
+    /// <see cref="MaintenanceV1Endpoints.AsOwnerOrAdmin"/>. Which keys change is compared with the saved values first; the
+    /// revision the save names keeps that comparison true (config.json changed in between: 409, nothing saved).
+    /// </summary>
+    private static IResult GatedSave(HttpContext context, ApiV1Services services, long? epoch, IReadOnlyDictionary<string, JsonElement> changes, Func<IResult> save) =>
+        Guarded(() => GatedSaveCore(context, services, epoch, changes, save));
+
+    private static IResult GatedSaveCore(HttpContext context, ApiV1Services services, long? epoch, IReadOnlyDictionary<string, JsonElement> changes, Func<IResult> save)
     {
-        if (MaintenanceV1Endpoints.OwnerOrAdmin(context)) return null;
+        var accounts = services.Access?.Accounts;
+        var caller = AccessControlMiddleware.CallerOf(context);
+        IResult? saved = null;
+        if (OwnerSettingChanged(services.Editor, changes) is { } ownerKey)
+        {
+            if (caller.Role != AutoSourcarr.Core.Accounts.Role.Owner)
+                return Problem(403, ownerKey + " decides who signs in and who is the owner: only the owner can change it. Nothing was saved.");
+            if (accounts is null) return save();
+            return caller.KeyId is { } id && epoch is { } at && accounts.AsOwnerNow(id, at, () => saved = save()) ? saved!
+                : Problem(403, ownerKey + " decides who signs in and who is the owner. " + RecoveryCodesV1Endpoints.NoLongerOwner + " Nothing was saved.");
+        }
+        if (AccountSettingChanged(services.Editor, changes) is { } accountKey)
+            return MaintenanceV1Endpoints.AsOwnerOrAdmin(context, accounts, epoch, () => saved = save()) ? saved! : Problem(403, AccountSettingRefusal(accountKey));
+        return save();
+    }
+
+    /// <summary>The first backup-schedule or notification setting the request changes (a value equal to the current one is no change), else null.</summary>
+    private static string? AccountSettingChanged(SettingsEditor editor, IReadOnlyDictionary<string, JsonElement> changes)
+    {
         var effective = editor.Effective();
         foreach (var (key, value) in changes)
         {
-            if (!AutoSourcarr.Core.Backup.BackupScheduleOptions.Keys.Contains(key, StringComparer.Ordinal) && !NotificationSettingKeys.Contains(key, StringComparer.Ordinal)) continue;
+            if (!AutoSourcarr.Core.Backup.BackupScheduleOptions.Keys.Contains(key, StringComparer.Ordinal) && !NotificationSettingKeys.Contains(key, StringComparer.Ordinal) && key != ReaderTokenKey) continue;
             if (!SettingsSchema.ByKey.TryGetValue(key, out var field)) return key;
             string? normalized;
             try { normalized = SettingsEditor.Normalize(field, value); }
@@ -932,13 +965,9 @@ public static class ApiV1Endpoints
         return null;
     }
 
-    private static string? OwnerSettingChanged(HttpContext context, SettingsEditor editor, IReadOnlyDictionary<string, JsonElement> changes, AutoSourcarr.Core.Accounts.AccountStore? accounts = null)
+    /// <summary>The first owner-only setting the request changes, whoever asks, else null.</summary>
+    private static string? OwnerSettingChanged(SettingsEditor editor, IReadOnlyDictionary<string, JsonElement> changes)
     {
-        // 0.6.1 (audit s40): the request body was read after the access check (a body can be sent slowly); whether the
-        // caller's account is the owner is read again here, so a request held open over an owner handover is an admin's.
-        var caller = AccessControlMiddleware.CallerOf(context);
-        if (caller.Role == AutoSourcarr.Core.Accounts.Role.Owner
-            && (accounts is null || caller.KeyId is not { } id || accounts.Accounts().Any(account => account.Id == id && account.Role == AutoSourcarr.Core.Accounts.Role.Owner))) return null;
         var effective = editor.Effective();
         foreach (var (key, value) in changes)
         {

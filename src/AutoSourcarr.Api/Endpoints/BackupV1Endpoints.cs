@@ -82,6 +82,11 @@ internal static class BackupV1Endpoints
         IResult Forbidden() => Problem(403, "Only the owner or an admin account can create, download, delete or restore backups.");
         IResult Answer(JsonObject value, int status = 200) => Results.Json(value, json.JsonObject, statusCode: status);
         bool Allowed(HttpContext context) => MaintenanceV1Endpoints.OwnerOrAdmin(context);
+        // 0.6.1 (audit s41): the owner-or-admin check ran when the request arrived; the body (or an upload of gigabytes) came
+        // after it. Asked again, for the sign-in the request arrived with, immediately before the effect.
+        long? Arrived(HttpContext context) => MaintenanceV1Endpoints.ArrivalEpoch(context, services.Access?.Accounts);
+        bool Still(HttpContext context, long? epoch) => MaintenanceV1Endpoints.StillOwnerOrAdmin(context, services.Access?.Accounts, epoch);
+        IResult Changed() => Problem(403, MaintenanceV1Endpoints.NoLongerAdmin);
         IResult NotAccount() => Problem(403, "Sign in with the owner or an admin account to make this choice; the admin token and API keys cannot.");
         async Task<IResult> Guard(Func<Task<IResult>> action)
         {
@@ -155,7 +160,9 @@ internal static class BackupV1Endpoints
                 if (backups is null) return Unavailable();
                 if (!Allowed(context)) return Forbidden();
                 if (services.Jobs is not { } jobs) return Problem(503, "Backups are created as jobs; the job queue is not running (safe mode). The automatic backup is listed.");
+                var arrived = Arrived(context);
                 var body = await Body(context).ConfigureAwait(false);
+                if (!Still(context, arrived)) return Changed();
                 // Never stored or logged: it lives in this job's closure until the file is written.
                 var passphrase = body["passphrase"] is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0 ? text : null;
                 if (passphrase is not null) BackupCrypto.CheckPassphrase(passphrase);
@@ -219,6 +226,7 @@ internal static class BackupV1Endpoints
                 if (!Allowed(context)) return Forbidden();
                 context.Response.Headers.CacheControl = "no-store";
                 // 0.5.3: a running backup holds the store; answer at once instead of waiting for it to finish.
+                var arrived = Arrived(context);
                 if (backups.Store.Creating) return Problem(409, "A backup is being created; wait until it finishes or cancel it in Tasks, then preview the restore.");
                 if (!await PreviewGate.WaitAsync(0).ConfigureAwait(false)) return Problem(409, "Another backup preview is running; wait until it finishes.");
                 try
@@ -229,6 +237,7 @@ internal static class BackupV1Endpoints
                     if (type.StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
                     {
                         var body = await Body(context).ConfigureAwait(false);
+                        if (!Still(context, arrived)) return Changed();
                         var id = BodyText(body, "backup_id");
                         if (id.Length == 0) return Problem(400, "Send {backup_id} of a saved backup, or upload a backup file.");
                         var passphrase = body["passphrase"] is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0 ? text : null;
@@ -240,6 +249,7 @@ internal static class BackupV1Endpoints
                         try
                         {
                             var passphrase = await ReceiveAsync(context, upload).ConfigureAwait(false);
+                            if (!Still(context, arrived)) return Changed();
                             if (new FileInfo(upload).Length == 0) return Problem(400, "Choose a backup file.");
                             preview = await Task.Run(() => store.Stage(upload, passphrase, "upload", consume: true)).ConfigureAwait(false);
                         }
@@ -263,7 +273,9 @@ internal static class BackupV1Endpoints
                 if (backups is null) return Unavailable();
                 if (!Allowed(context)) return Forbidden();
                 if (!AccountChoice(context, services)) return NotAccount();
+                var arrived = Arrived(context);
                 var body = await Body(context).ConfigureAwait(false);
+                if (!Still(context, arrived)) return Changed();
                 var stage = BodyText(body, "stage_id"); var token = BodyText(body, "preview_token");
                 // Hard rule 1: never automatic; the confirm flag and the token of the preview the admin saw.
                 if (!BodyFlag(body, "confirm") || stage.Length == 0 || token.Length == 0)
@@ -281,7 +293,7 @@ internal static class BackupV1Endpoints
                 // request that was waiting during an owner handover does not arm a restore that replaces the accounts.
                 var asked = AccessControlMiddleware.CallerOf(context);
                 var isOwner = asked.Role == Role.Owner;
-                var epoch = isOwner && asked.KeyId is not null ? services.Access?.Accounts.EpochOf(asked.KeyId) : null;
+                var epoch = isOwner && asked.KeyId is not null ? arrived : null;
                 bool StillOwner() => isOwner && asked.KeyId is not null && epoch is { } at && services.Access is { } access && access.Accounts.StillOwner(asked.KeyId, at);
                 if (!isOwner && backups.Store.StagedSecretsOpen(stage))
                     return Problem(403, "The owner opened this backup's secrets with a recovery code; only the owner can apply this restore.");
@@ -289,7 +301,7 @@ internal static class BackupV1Endpoints
                 JsonObject armed;
                 // 0.6.1 (audit s40): the secrets of the backup that differ from the current ones come back only when named here.
                 var chosen = (body["restore_settings"] as JsonArray)?.Select(node => node is JsonValue item && item.TryGetValue<string>(out var name) ? name : "").Where(name => name.Length is > 0 and <= 200).Take(500).ToArray() ?? [];
-                try { armed = await Task.Run(() => backups.Store.Arm(stage, token, StillOwner, chosen)).ConfigureAwait(false); }
+                try { armed = await Task.Run(() => backups.Store.Arm(stage, token, StillOwner, chosen, () => Still(context, arrived))).ConfigureAwait(false); }
                 catch { services.Jobs?.ResumeBackground(); throw; }
                 backups.RestoreArmed?.Invoke(true);
                 Publish("restore-armed");
@@ -339,7 +351,9 @@ internal static class BackupV1Endpoints
                 if (backups is null) return Unavailable();
                 if (!Allowed(context)) return Forbidden();
                 if (!AccountChoice(context, services)) return NotAccount();
+                var arrived = Arrived(context);
                 var body = await Body(context).ConfigureAwait(false);
+                if (!Still(context, arrived)) return Changed();
                 if (!BodyFlag(body, "confirm")) return Problem(400, "Confirm the retry: send {\"confirm\": true}.");
                 if (services.Jobs is not { } jobs) return Problem(503, "The job queue is not available in this host.");
                 if (UpgradeGuard.Marker(backups.Store) is null) return Problem(409, "No update is waiting to be retried.");
@@ -404,7 +418,9 @@ internal static class BackupV1Endpoints
             {
                 if (backups?.Cleanup is not { } cleanup) return Unavailable();
                 if (!Allowed(context)) return Forbidden();
+                var arrived = Arrived(context);
                 var body = await Body(context).ConfigureAwait(false);
+                if (!Still(context, arrived)) return Changed();
                 var token = BodyText(body, "preview_token");
                 if (!BodyFlag(body, "confirm") || token.Length == 0)
                     return Problem(400, "Confirm the cleanup: send {\"confirm\": true, \"preview_token\": \"...\"} from its preview.");

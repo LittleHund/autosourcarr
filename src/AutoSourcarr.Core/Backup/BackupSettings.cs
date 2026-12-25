@@ -110,7 +110,12 @@ public static class BackupSettings
             var mine = current?.Connections?.FirstOrDefault(other => other.Id == connection.Id && other.Type == connection.Type);
             if (mine is null) { added.Add(connection.Id); continue; }
             // Same rule for a connection: its secrets stay only when every other value (address included) is unchanged.
-            var same = connection.Values.Count == mine.Values.Count && connection.Values.All(pair => mine.Values.GetValueOrDefault(pair.Key) == pair.Value);
+            // 0.6.1 (audit s41): a field that is a secret here and a plain value in the backup (the webhook address, which
+            // versions before 0.6.1 kept plain) is a destination this instance cannot compare with its own without
+            // config.key, which a restore never reads for this: it counts as a different destination, whatever else
+            // matches. The backup's address is used then and this instance's header value and signing secret are dropped.
+            var same = connection.Values.Count == mine.Values.Count && connection.Values.All(pair => mine.Values.GetValueOrDefault(pair.Key) == pair.Value)
+                && !connection.Values.Keys.Any(mine.Secrets.ContainsKey);
             foreach (var (field, cipher) in mine.Secrets)
             {
                 if (!same) { dropped.Add("connections." + connection.Id + "." + field); continue; }

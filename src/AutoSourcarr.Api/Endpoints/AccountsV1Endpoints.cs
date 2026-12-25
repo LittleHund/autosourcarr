@@ -181,7 +181,7 @@ internal static partial class AccountsV1Endpoints
                 }
                 if (caller.Via is not ("session" or "basic") || caller.KeyId is null) return Problem(409, "Only accounts with a password can change it here.");
                 // 0.6.1 (audit s40): the sign-in the request came with; checked again after the body and the wait, under the lock that changes the password.
-                var epoch = access.Accounts.EpochOf(caller.KeyId);
+                var epoch = caller.SessionEpoch;
                 var body = await Body(context).ConfigureAwait(false);
                 var address = AccessControlMiddleware.Address(context);
                 var wait = access.Throttle.Before(address, caller.Name);
@@ -239,10 +239,13 @@ internal static partial class AccountsV1Endpoints
         admin.MapPost("/keys", (Func<HttpContext, Task<IResult>>)(async context =>
             {
                 if (services.Access is not { } access) return Unavailable();
+                var epoch = MaintenanceV1Endpoints.ArrivalEpoch(context, access.Accounts);
                 var body = await Body(context).ConfigureAwait(false);
                 try
                 {
-                    var (key, secret) = access.Accounts.CreateKey(Text(body["name"]), Text(body["kind"]), Roles.Parse(Text(body["role"])));
+                    (ApiKey Key, string Secret) made = default!;
+                    if (KeyChange(access, context, epoch, Text(body["kind"]) == "admin", () => made = access.Accounts.CreateKey(Text(body["name"]), Text(body["kind"]), Roles.Parse(Text(body["role"])))) is { } refused) return refused;
+                    var key = made.Key!; var secret = made.Secret;
                     access.Log.Record("key-created", AccessControlMiddleware.CallerOf(context).Name, AccessControlMiddleware.Address(context), key.Kind + " key " + key.Name);
                     var result = KeyJson(key).AsObject();
                     result["secret"] = secret;
@@ -252,21 +255,26 @@ internal static partial class AccountsV1Endpoints
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("createKey")
-            .WithSummary("Create a key (kind admin, reader or script; scripts are admin or guest). The secret is shown only in this answer.")
+            .WithSummary("Create a key (kind admin, reader or script; scripts are admin or guest). The secret is shown only in this answer. 0.6.1: for the owner or an admin who is signed in, or the admin token; never with a key (403). Only the owner makes the permanent admin key.")
             .Produces<JsonObject>(StatusCodes.Status201Created)
-            .Produces<ProblemResponse>(StatusCodes.Status400BadRequest);
+            .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemResponse>(StatusCodes.Status403Forbidden);
 
         admin.MapDelete("/keys/{keyId}", (Func<HttpContext, IResult>)(context =>
             {
                 if (services.Access is not { } access) return Unavailable();
                 var id = context.Request.RouteValues["keyId"]?.ToString() ?? "";
-                if (!access.Accounts.RevokeKey(id)) return Problem(404, "No such live key.");
+                var revoked = false;
+                var adminKey = access.Accounts.Keys().Any(key => key.Id == id && key.Kind == "admin");
+                if (KeyChange(access, context, MaintenanceV1Endpoints.ArrivalEpoch(context, access.Accounts), adminKey, () => revoked = access.Accounts.RevokeKey(id)) is { } refused) return refused;
+                if (!revoked) return Problem(404, "No such live key.");
                 access.Log.Record("key-revoked", AccessControlMiddleware.CallerOf(context).Name, AccessControlMiddleware.Address(context), id);
                 return Results.Json(new JsonObject { ["revoked"] = id }, json.JsonObject);
             }))
             .WithName("revokeKey")
-            .WithSummary("Revoke a key at once (a lost phone is cut off without touching other devices).")
+            .WithSummary("Revoke a key at once (a lost phone is cut off without touching other devices). 0.6.1: for the owner or an admin who is signed in, or the admin token; never with a key (403). Only the owner revokes the permanent admin key.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
+            .Produces<ProblemResponse>(StatusCodes.Status403Forbidden)
             .Produces<ProblemResponse>(StatusCodes.Status404NotFound);
 
         admin.MapPost("/keys/admin-token/regenerate", (Func<HttpContext, IResult>)(context =>
@@ -275,7 +283,7 @@ internal static partial class AccountsV1Endpoints
                 if (AccessControlMiddleware.CallerOf(context).Role != Role.Owner) return Problem(403, "Only the owner can regenerate the admin token.");
                 var token = "";
                 var asked = AccessControlMiddleware.CallerOf(context);
-                if (OwnerOnly(access, asked, access.Accounts.EpochOf(asked.KeyId), () => token = access.Accounts.RegenerateAdminToken()) is { } gone) return gone;
+                if (OwnerOnly(access, asked, MaintenanceV1Endpoints.ArrivalEpoch(context, access.Accounts), () => token = access.Accounts.RegenerateAdminToken()) is { } gone) return gone;
                 access.RegisterSecret?.Invoke(token);
                 access.Log.Record("admin-token-regenerated", AccessControlMiddleware.CallerOf(context).Name, AccessControlMiddleware.Address(context));
                 return Results.Json(new JsonObject { ["admin_token"] = token }, json.JsonObject);
@@ -302,7 +310,7 @@ internal static partial class AccountsV1Endpoints
                 var caller = AccessControlMiddleware.CallerOf(context);
                 if (caller.Role != Role.Owner) return Problem(403, "Only the owner manages accounts.");
                 // 0.6.1 (audit s40): a body can be sent slowly; the owner role is checked again when the account is made.
-                var epoch = access.Accounts.EpochOf(caller.KeyId);
+                var epoch = MaintenanceV1Endpoints.ArrivalEpoch(context, access.Accounts);
                 var body = await Body(context).ConfigureAwait(false);
                 try
                 {
@@ -328,7 +336,7 @@ internal static partial class AccountsV1Endpoints
                 try
                 {
                     var deleted = false;
-                    if (OwnerOnly(access, caller, access.Accounts.EpochOf(caller.KeyId), () => { deleted = access.Accounts.DeleteUser(id); if (deleted) access.Accounts.EndSessions(id); }) is { } gone) return gone;
+                    if (OwnerOnly(access, caller, MaintenanceV1Endpoints.ArrivalEpoch(context, access.Accounts), () => { deleted = access.Accounts.DeleteUser(id); if (deleted) access.Accounts.EndSessions(id); }) is { } gone) return gone;
                     if (!deleted) return Problem(404, "No such account.");
                 }
                 catch (AccountException error) { return Problem(409, error.Message); }
@@ -362,6 +370,26 @@ internal static partial class AccountsV1Endpoints
                 + "Set AUTH_METHOD=forms and restart: the login page asks for the code. To stay with basic sign-in, the owner first switches two-factor off under "
                 + "Settings > Security while AUTH_METHOD=forms is set; with the phone lost, start once with AUTH_RESET_OWNER=true."
             : null;
+
+    /// <summary>
+    /// 0.6.1 (audit s41): who makes and revokes keys. A key is a credential: a script key with admin rights that could
+    /// call these routes minted itself a permanent admin key (which passes every "owner or admin account, not a script
+    /// key" gate), or revoked the keys of everyone else. The rule: the owner or an admin who is signed in (login page,
+    /// browser sign-in window or sign-in portal), or the admin token; never a key of any kind (admin, script, reader).
+    /// The permanent admin key (kind admin: an admin's full reach, belonging to no account) is made and revoked by the
+    /// owner only. Decided again together with the write, for the sign-in the request arrived with. Null when it ran.
+    /// </summary>
+    internal static IResult? KeyChange(AccessControlServices access, HttpContext context, long? epoch, bool adminKey, Action change)
+    {
+        var caller = AccessControlMiddleware.CallerOf(context);
+        if (caller.Via is not ("session" or "basic" or "external" or "admin-token") || !Roles.IsAdmin(caller.Role))
+            return Problem(403, "Keys are made and revoked by the owner or an admin who is signed in, or with the admin token: not with a key. Nothing was changed.");
+        if (adminKey)
+            return caller.Role != Role.Owner ? Problem(403, "Only the owner makes or revokes the permanent admin key: it has an admin's full reach and belongs to no account. Nothing was changed.")
+                : caller.KeyId is { } id && epoch is { } at && access.Accounts.AsOwnerNow(id, at, change) ? null : Problem(403, RecoveryCodesV1Endpoints.NoLongerOwner);
+        return MaintenanceV1Endpoints.AsOwnerOrAdmin(context, access.Accounts, epoch, change) ? null
+            : Problem(403, "Your account is no longer an admin, or your sign-in changed while this request was waiting. Nothing was done. Sign in again.");
+    }
 
     private static bool ExternalOwnerSetsPassword(Caller caller, AutoSourcarr.Core.Settings.AutoSourcarrSettings settings) =>
         caller is { Via: "external", Role: Role.Owner, KeyId: not null } && settings.AuthMethod == "external" && settings.AuthFallbackMethod == "forms";

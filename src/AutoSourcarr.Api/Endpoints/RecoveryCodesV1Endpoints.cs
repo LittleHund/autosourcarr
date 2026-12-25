@@ -64,6 +64,9 @@ internal static class RecoveryCodesV1Endpoints
             if (caller.Role != Role.Owner || caller.KeyId is null || caller.Via is not ("session" or "basic" or "external"))
                 return Problem(403, "Only the owner, signed in with their own account, can use the backup recovery codes.");
             account = access.Accounts.Accounts().FirstOrDefault(item => item.Id == caller.KeyId && item.Role == Role.Owner);
+            // 0.6.1 (audit s41): the sign-in the request was authenticated under, not one read a few instructions later
+            // (the owner behind a sign-in portal has no session: the account's epoch as read here stands for it).
+            if (account is not null && caller.SessionEpoch is { } arrived) account = account with { SessionEpoch = arrived };
             return account is null ? Problem(403, "Only the owner can use the backup recovery codes.") : null;
         }
 
@@ -210,11 +213,29 @@ internal static class RecoveryCodesV1Endpoints
                 IReadOnlyList<string> list = [];
                 (string AdminToken, string? Session) rotated = ("", null);
                 var bySession = AccessControlMiddleware.CallerOf(context).Via == "session";
+                string? rotationFailed = null;
                 if (await AsOwner(account!, () =>
                 {
                     list = store.Codes.RegenerateCodes();
-                    rotated = services.Access!.Accounts.RotateInstanceSecrets(account!.Id, account.SessionEpoch, bySession);
+                    // 0.6.1 (audit s41): the codes are new from here and are shown only in this answer. When the session key and
+                    // the admin token cannot be saved with them, that is said in the answer, the log and a notification;
+                    // it is not an error that hides the new codes, and not a rotation skipped without a word.
+                    try { rotated = services.Access!.Accounts.RotateInstanceSecrets(account!.Id, account.SessionEpoch, bySession); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException) { rotationFailed = error.GetType().Name; }
                 }).ConfigureAwait(false) is { } gone) return gone;
+                if (rotationFailed is not null)
+                {
+                    const string Unsaved = "The new backup recovery codes were made, but the new session key and the new automatic admin token could not be saved";
+                    services.Access!.Log.Record("admin-token-regenerated", account!.Name, AccessControlMiddleware.Address(context), "NOT saved with the new backup recovery codes (" + rotationFailed + "): after a restart the old token and the old sessions work again");
+                    Record(context, "regenerated", "new backup recovery codes; the session key and the admin token could not be saved (" + rotationFailed + ")");
+                    services.Access.Burst?.Invoke(Unsaved + " (" + rotationFailed + "). After a restart the old sessions and the old admin token work again. Check that the config folder is writable, then regenerate the admin token under Settings, Security.");
+                    services.Events?.Publish("backups", new JsonObject { ["change"] = "recovery-codes" });
+                    var partial = Shown(list, Status(context, account));
+                    partial["rotation_failed"] = true;
+                    partial["message"] = Unsaved + " (" + rotationFailed + "). Keep these codes. Until it is fixed a restart brings the old sessions and the old admin token back: check that the config folder is writable, "
+                        + "then regenerate the admin token under Settings, Security, and sign out to end the other sessions. " + CarriedStaysValid;
+                    return Answer(partial);
+                }
                 // 0.6.1 (audit p5b): new codes are for the moment somebody else may hold the old ones, and with them what an
                 // earlier backup carried. The key that signs sessions is replaced too, so every session ends, everybody's;
                 // the owner who did this keeps theirs (a new one, signed with the new key).
@@ -240,7 +261,7 @@ internal static class RecoveryCodesV1Endpoints
             })))
             .Accepts<JsonObject>("application/json")
             .WithName("regenerateBackupRecoveryCodes")
-            .WithSummary("0.6.1, owner only: replace the 8 backup recovery codes (body {password, code?, confirm: true}). The backups kept by AutoSourcarr are wrapped for the new codes (only their key slots are rewritten; an interrupted pass is finished later); copies downloaded earlier still need the old codes. Everyone is signed out and the automatic admin token is replaced; still_valid names what a backup made with the old codes carried and this does not replace (passwords, authenticator secrets, tokens, connection secrets). 403 when the caller stopped being the owner while the request waited. 409 while locked.")
+            .WithSummary("0.6.1, owner only: replace the 8 backup recovery codes (body {password, code?, confirm: true}). The backups kept by AutoSourcarr are wrapped for the new codes (only their key slots are rewritten; an interrupted pass is finished later); copies downloaded earlier still need the old codes. Everyone is signed out and the automatic admin token is replaced; still_valid names what a backup made with the old codes carried and this does not replace (passwords, authenticator secrets, tokens, connection secrets). rotation_failed: true (with message) when the codes were made but the new session key and admin token could not be saved. 403 when the caller stopped being the owner while the request waited. 409 while locked.")
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status403Forbidden)

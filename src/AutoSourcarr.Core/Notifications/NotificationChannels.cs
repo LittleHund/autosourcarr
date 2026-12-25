@@ -301,10 +301,13 @@ public static class EmailNotifier
         catch (OperationCanceledException) { throw; }
         catch (MailKit.Security.AuthenticationException) { return ChannelResult.Fail("The mail server refused the user name or password.", permanent: true); }
         catch (MailKit.Security.SslHandshakeException) { return ChannelResult.Fail("The secure connection to the mail server failed: its certificate is not trusted or it does not speak TLS on this port (587 is usually STARTTLS, 465 TLS)."); }
-        catch (MailKit.Net.Smtp.SmtpCommandException error) { return ChannelResult.Fail("The mail server refused the message (" + ((int)error.StatusCode).ToString(CultureInfo.InvariantCulture) + " " + error.Message + ").", permanent: (int)error.StatusCode >= 500); }
-        catch (NotSupportedException error) { return ChannelResult.Fail("The mail server does not support this: " + error.Message, permanent: true); }
+        catch (MailKit.Net.Smtp.SmtpCommandException error) { return ChannelResult.Fail("The mail server refused the message (SMTP status " + ((int)error.StatusCode).ToString(CultureInfo.InvariantCulture) + ").", permanent: (int)error.StatusCode >= 500); }
+        // 0.6.1 (audit s41): never the server's own words (banner, error text): the address is the admin's to choose, also
+        // one inside the network, and the answer reaches the test result and the notification history. The protocol's
+        // status number and the kind of failure are enough to act on.
+        catch (NotSupportedException) { return ChannelResult.Fail("The mail server does not support what this connection asks for (the sign-in method, or the chosen security).", permanent: true); }
         catch (Exception error) when (error is MailKit.ProtocolException or MailKit.ServiceNotConnectedException or MailKit.ServiceNotAuthenticatedException
             or IOException or System.Net.Sockets.SocketException or TimeoutException or InvalidOperationException)
-        { return ChannelResult.Fail("The mail server could not be reached or answered unexpectedly (" + error.GetType().Name + ": " + error.Message + ")."); }
+        { return ChannelResult.Fail("The mail server could not be reached or answered unexpectedly (" + error.GetType().Name + ")."); }
     }
 }

@@ -52,6 +52,14 @@
   key you replaced since the backup only comes back if you tick it. Wrong two-factor codes are limited per account
   across all addresses. Webhook addresses are stored as secrets. You get an urgent notification when the owner
   sign-in is recovered, ownership is handed over or new backup recovery codes are made.
+- **Script keys are kept in their lane.** A script key with admin rights can no longer create or revoke keys,
+  change the shared reader token, or add, redirect, switch off or delete notification channels; the permanent admin
+  key is made and revoked by the owner only. Owner-only settings are saved in the same step that checks the owner,
+  an ownership handover only goes through when the new backup recovery codes were saved, and a restore never puts a
+  connection's saved secret on a different address than the one it was entered for.
+- **With sign-in through a portal** (Authelia and similar) the portal session is what protects viewing or replacing
+  the backup recovery codes: AutoSourcarr has no password to ask again there. Switch on two-factor at the portal;
+  the reverse proxy guide says more.
 - **Current extensions open titles and chapters again.** Extensions rebuilt upstream on 22 December use new parts
   of the extension API; with 0.6.0 they listed titles but failed on details with "needs a newer AutoSourcarr". The
   source host now has those parts. It also records whether a source marks a chapter as locked or scheduled; the

@@ -205,7 +205,7 @@ public sealed class RecoveryCodes : IInstanceRecoveryCodes
 
     // 0.6.1 (audit p5b): "no codes yet" is checked under the same lock that saves the new ones, so two generate calls at
     // once make one set (the second is refused), never a set that replaces the one just shown.
-    private IReadOnlyList<string> Replace(bool requireUnlocked, bool requireExisting, bool requireAbsent)
+    private IReadOnlyList<string> Replace(bool requireUnlocked, bool requireExisting, bool requireAbsent, (string[] Codes, RecoveryCodeSet Set)? made = null)
     {
         string[] codes;
         lock (_gate)
@@ -216,8 +216,8 @@ public sealed class RecoveryCodes : IInstanceRecoveryCodes
             if (requireExisting && !existing) throw new BackupRefusedException("There are no recovery codes yet. Generate them first.", 409);
             if (requireUnlocked && state["locked"]?.GetValue<bool>() == true) throw Locked();
             var secrets = Secrets(create: true);
-            codes = Enumerable.Range(0, BackupSecrets.CodeCount).Select(_ => BackupSecrets.NewCode()).ToArray();
-            var set = BackupSecrets.NewSet(codes);
+            codes = made?.Codes ?? Enumerable.Range(0, BackupSecrets.CodeCount).Select(_ => BackupSecrets.NewCode()).ToArray();
+            var set = made?.Set ?? BackupSecrets.NewSet(codes);
             var previous = state["previous"] as JsonArray ?? [];
             // The replaced set's keys stay until the kept backups are wrapped again (they open those backups' data keys).
             if (existing) previous.Add(new JsonObject { ["set"] = Text(state, "set"), ["iterations"] = state["iterations"]?.DeepClone(), ["salt"] = Text(state, "salt"), ["keys"] = Text(state, "keys") });
@@ -231,8 +231,26 @@ public sealed class RecoveryCodes : IInstanceRecoveryCodes
             if (previous.Count > 0) { previous.Parent?.AsObject().Remove("previous"); next["previous"] = previous; }
             Save(next);
         }
-        Replaced?.Invoke();
+        // Prepared codes are saved inside the handover's write; what follows runs after it (RecoveryCodeRotation.After).
+        if (made is null) Replaced?.Invoke();
         return codes;
+    }
+
+    /// <summary>
+    /// 0.6.1 (audit s41): new codes for an owner handover, in two steps (<see cref="IInstanceRecoveryCodes.PrepareRotation"/>).
+    /// The eight key derivations happen here; Commit only saves. Before, the handover swapped the roles first and made
+    /// the codes afterwards: when that failed (a full disk, an unreadable config.key) the handover stood and the
+    /// previous owner's codes still reset the new owner's password. A damaged recovery-codes.json is refused here, so
+    /// the handover does not happen over it.
+    /// </summary>
+    public RecoveryCodeRotation? PrepareRotation()
+    {
+        lock (_gate)
+            if (Text(Load(), "set").Length == 0) return null;
+        _ = Secrets(create: true);
+        var codes = Enumerable.Range(0, BackupSecrets.CodeCount).Select(_ => BackupSecrets.NewCode()).ToArray();
+        var made = (codes, BackupSecrets.NewSet(codes));
+        return new(() => Replace(requireUnlocked: false, requireExisting: false, requireAbsent: false, made), () => Replaced?.Invoke());
     }
 
     private static BackupRefusedException Locked() => new("The recovery codes are locked. Unlock them first.", 409);

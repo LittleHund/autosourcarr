@@ -41,6 +41,25 @@ internal static class ConnectionsV1Endpoints
         IResult Unavailable() => Problem(503, "Connections are not available in this host.");
         string Id(HttpContext context) => context.Request.RouteValues["connectionId"]?.ToString() ?? "";
 
+        // 0.6.1 (audit s41): a notification channel (Discord, webhook, email) decides who hears of failed sign-ins, failed
+        // backups and failed updates. The settings gate already keeps NOTIFICATIONS_ENABLED and PUSH_ENABLED from a script
+        // key with admin rights; through these routes such a key could still add, redirect, switch off or delete the
+        // channels themselves. Add, change, delete and test of a notification type therefore follow the same rule (the
+        // owner or an admin account, decided again together with the write: MaintenanceV1Endpoints.AsOwnerOrAdmin), and
+        // each change is written to the security log. Every other connection type is as before.
+        IResult Channel(HttpContext context, string? type, long? epoch, string action, Func<(IResult Result, string? Label)> write)
+        {
+            if (!NotificationConnectionTypes.IsNotification(type)) return write().Result;
+            (IResult Result, string? Label) done = (Problem(403, ChannelRefusal), null);
+            if (!MaintenanceV1Endpoints.AsOwnerOrAdmin(context, services.Access?.Accounts, epoch, () => done = write())) return Problem(403, ChannelRefusal);
+            if (done.Label is { } label)
+                services.Access?.Log.Record("notifications-changed", Security.AccessControlMiddleware.CallerOf(context).Name, Security.AccessControlMiddleware.Address(context),
+                    "notification channel " + type + " \"" + label + "\" " + action);
+            return done.Result;
+        }
+        IResult? ChannelRefused(HttpContext context, string? type, long? epoch) =>
+            NotificationConnectionTypes.IsNotification(type) && !MaintenanceV1Endpoints.AsOwnerOrAdmin(context, services.Access?.Accounts, epoch, () => { }) ? Problem(403, ChannelRefusal) : null;
+
         group.MapGet("/connections", (Func<HttpContext, IResult>)(context =>
             {
                 context.Response.Headers.CacheControl = "no-store";
@@ -56,6 +75,7 @@ internal static class ConnectionsV1Endpoints
         group.MapPost("/connections", (Func<HttpContext, Task<IResult>>)(async context =>
             {
                 if (services.Connections is not { } connections) return Unavailable();
+                var epoch = MaintenanceV1Endpoints.ArrivalEpoch(context, services.Access?.Accounts);
                 JsonObject body;
                 try { body = await ApiJson.ReadObjectAsync(context.Request, 65536).ConfigureAwait(false); }
                 catch (ApiProblem error) { return Problem(error.StatusCode, error.Message); }
@@ -63,15 +83,21 @@ internal static class ConnectionsV1Endpoints
                     return Problem(400, "Send the revision and the connection type.");
                 if (!OptionalText(body, "label", out var label) || !OptionalBool(body, "enabled", out var enabled) || !OptionalObject(body, "values", out var values))
                     return Problem(400, "label must be text, enabled true or false and values an object.");
-                return Guarded(Problem, () =>
+                return Channel(context, type, epoch, "added", () =>
                 {
-                    var change = connections.Store.Add(revision, type, label, enabled ?? true, values);
-                    return Answer(Change(change, Notice(change.Connection?.Type, true, change.FirstSaved)), 201);
+                    string? saved = null;
+                    return (Guarded(Problem, () =>
+                    {
+                        var change = connections.Store.Add(revision, type, label, enabled ?? true, values);
+                        saved = change.Connection?.Label + (change.Connection?.Enabled == false ? " (switched off)" : "");
+                        return Answer(Change(change, Notice(change.Connection?.Type, true, change.FirstSaved)), 201);
+                    }), saved);
                 });
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("addConnection")
-            .WithSummary("Add a connection: {revision, type, label?, enabled?, values}. Values are checked by field kind (URL, whole number, on/off, required); a type that allows one connection refuses a second, and a Suwayomi connection is refused (409) while MAIN_SUWAYOMI_URL is set in Settings. The answer's notice says what happens next (solver: the source host restarts; Suwayomi: the change feed reconnects; the first saved connection: how to roll back to 0.4.x).")
+            .WithSummary("Add a connection: {revision, type, label?, enabled?, values}. Values are checked by field kind (URL, whole number, on/off, required); a type that allows one connection refuses a second, and a Suwayomi connection is refused (409) while MAIN_SUWAYOMI_URL is set in Settings. The answer's notice says what happens next (solver: the source host restarts; Suwayomi: the change feed reconnects; the first saved connection: how to roll back to 0.4.x). 0.6.1: a notification channel (discord, webhook, email) needs the owner or an admin account; a script key is refused (403).")
+            .Produces<ProblemResponse>(StatusCodes.Status403Forbidden)
             .Produces<JsonObject>(StatusCodes.Status201Created)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status409Conflict);
@@ -79,6 +105,7 @@ internal static class ConnectionsV1Endpoints
         group.MapPut("/connections/{connectionId}", (Func<HttpContext, Task<IResult>>)(async context =>
             {
                 if (services.Connections is not { } connections) return Unavailable();
+                var epoch = MaintenanceV1Endpoints.ArrivalEpoch(context, services.Access?.Accounts);
                 JsonObject body;
                 try { body = await ApiJson.ReadObjectAsync(context.Request, 65536).ConfigureAwait(false); }
                 catch (ApiProblem error) { return Problem(error.StatusCode, error.Message); }
@@ -86,15 +113,24 @@ internal static class ConnectionsV1Endpoints
                 if (!OptionalText(body, "label", out var label) || !OptionalBool(body, "enabled", out var enabled) || !OptionalObject(body, "values", out var values))
                     return Problem(400, "label must be text, enabled true or false and values an object.");
                 var id = Id(context);
-                return Guarded(Problem, () =>
+                string? kind;
+                try { kind = connections.Store.TypeOf(id); }
+                catch (Exception error) when (error is ConfigurationException or IOException or UnauthorizedAccessException) { _ = error; kind = null; } // the update below reports it
+                return Channel(context, kind, epoch, "changed", () =>
                 {
-                    var change = connections.Store.Update(id, revision, label, enabled, values);
-                    return Answer(Change(change, Notice(change.Connection?.Type, change.Effective, false)));
+                    string? saved = null;
+                    return (Guarded(Problem, () =>
+                    {
+                        var change = connections.Store.Update(id, revision, label, enabled, values);
+                        saved = change.Connection?.Label + (change.Connection?.Enabled == false ? " (switched off)" : "");
+                        return Answer(Change(change, Notice(change.Connection?.Type, change.Effective, false)));
+                    }), saved);
                 });
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("updateConnection")
-            .WithSummary("Change a saved connection: {revision, label?, enabled?, values?}. Fields left out keep their value; a secret sent as {set:true} or empty text is kept unless an address now points at another server (then it must be entered again); null clears a field. The answer's notice says what happens next.")
+            .WithSummary("Change a saved connection: {revision, label?, enabled?, values?}. Fields left out keep their value; a secret sent as {set:true} or empty text is kept unless an address now points at another server (then it must be entered again); null clears a field. The answer's notice says what happens next. 0.6.1: a notification channel (discord, webhook, email) needs the owner or an admin account; a script key is refused (403).")
+            .Produces<ProblemResponse>(StatusCodes.Status403Forbidden)
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status404NotFound)
@@ -109,12 +145,22 @@ internal static class ConnectionsV1Endpoints
                 return Guarded(Problem, () =>
                 {
                     var type = connections.Store.TypeOf(id);
-                    var next = connections.Store.Delete(id, revision);
-                    return Answer(new JsonObject { ["revision"] = next, ["deleted"] = id, ["notice"] = Notice(type, true, false) });
+                    return Channel(context, type, MaintenanceV1Endpoints.ArrivalEpoch(context, services.Access?.Accounts), "deleted", () =>
+                    {
+                        string? gone = null;
+                        return (Guarded(Problem, () =>
+                        {
+                            var label = NotificationConnectionTypes.IsNotification(type) ? connections.Store.Find(id)?.Label ?? id : id;
+                            var next = connections.Store.Delete(id, revision);
+                            gone = label;
+                            return Answer(new JsonObject { ["revision"] = next, ["deleted"] = id, ["notice"] = Notice(type, true, false) });
+                        }), gone);
+                    });
                 });
             }))
             .WithName("deleteConnection")
-            .WithSummary("Delete a saved connection (?revision= names the revision it is based on). Connections from Settings are cleared on the Settings page.")
+            .WithSummary("Delete a saved connection (?revision= names the revision it is based on). Connections from Settings are cleared on the Settings page. 0.6.1: a notification channel (discord, webhook, email) needs the owner or an admin account; a script key is refused (403).")
+            .Produces<ProblemResponse>(StatusCodes.Status403Forbidden)
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status404NotFound)
             .Produces<ProblemResponse>(StatusCodes.Status409Conflict);
@@ -122,18 +168,22 @@ internal static class ConnectionsV1Endpoints
         group.MapPost("/connections/test", (Func<HttpContext, Task<IResult>>)(async context =>
             {
                 if (services.Connections is not { } connections) return Unavailable();
+                var epoch = MaintenanceV1Endpoints.ArrivalEpoch(context, services.Access?.Accounts);
                 JsonObject body;
                 try { body = await ApiJson.ReadObjectAsync(context.Request, 65536).ConfigureAwait(false); }
                 catch (ApiProblem error) { return Problem(error.StatusCode, error.Message); }
                 if (Text(body, "type") is not { } type) return Problem(400, "Send the connection type and its values.");
                 if (!OptionalObject(body, "values", out var values) || !OptionalText(body, "id", out var basedOn))
                     return Problem(400, "values must be an object and id text.");
+                // A test sends to the address (and with an id, the saved secrets of that channel): the same callers as a change.
+                if (ChannelRefused(context, type, epoch) is { } refused) return refused;
                 return await GuardedAsync(Problem, async () =>
                     Answer(Result(await connections.Store.TestValuesAsync(type, values, basedOn, context.RequestAborted).ConfigureAwait(false), null))).ConfigureAwait(false);
             }))
             .Accepts<JsonObject>("application/json")
             .WithName("testConnectionValues")
-            .WithSummary("Test values that are not saved yet: {type, values, id?}. With id, the values are applied onto that connection first, so a kept secret is tested with its saved value, unless an address now points at another server (then the secret must be sent again). Nothing is saved.")
+            .WithSummary("Test values that are not saved yet: {type, values, id?}. With id, the values are applied onto that connection first, so a kept secret is tested with its saved value, unless an address now points at another server (then the secret must be sent again). Nothing is saved. 0.6.1: a notification channel (discord, webhook, email) needs the owner or an admin account; a script key is refused (403).")
+            .Produces<ProblemResponse>(StatusCodes.Status403Forbidden)
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status400BadRequest)
             .Produces<ProblemResponse>(StatusCodes.Status404NotFound);
@@ -142,6 +192,10 @@ internal static class ConnectionsV1Endpoints
             {
                 if (services.Connections is not { } connections) return Unavailable();
                 var id = Id(context);
+                string? kind;
+                try { kind = connections.Store.TypeOf(id); }
+                catch (Exception error) when (error is ConfigurationException or IOException or UnauthorizedAccessException) { _ = error; kind = null; } // the test below reports it
+                if (ChannelRefused(context, kind, MaintenanceV1Endpoints.ArrivalEpoch(context, services.Access?.Accounts)) is { } refused) return refused;
                 return await GuardedAsync(Problem, async () =>
                 {
                     var result = await connections.Store.TestAsync(id, context.RequestAborted).ConfigureAwait(false);
@@ -149,7 +203,8 @@ internal static class ConnectionsV1Endpoints
                 }).ConfigureAwait(false);
             }))
             .WithName("testConnection")
-            .WithSummary("Test a saved connection (or one from Settings) without changing anything on the remote side, within 15 seconds: ok, a short message and details such as the version. The result is kept as the connection's last test.")
+            .WithSummary("Test a saved connection (or one from Settings) without changing anything on the remote side, within 15 seconds: ok, a short message and details such as the version. The result is kept as the connection's last test. 0.6.1: a notification channel (discord, webhook, email) needs the owner or an admin account; a script key is refused (403).")
+            .Produces<ProblemResponse>(StatusCodes.Status403Forbidden)
             .Produces<JsonObject>(StatusCodes.Status200OK)
             .Produces<ProblemResponse>(StatusCodes.Status404NotFound);
 
@@ -232,6 +287,9 @@ internal static class ConnectionsV1Endpoints
             return main;
         }
     }
+
+    internal const string ChannelRefusal = "A notification channel decides who is told about failed sign-ins, failed backups and failed updates: "
+        + "only the owner or an admin account can add, change, test or delete one, not a script key. Nothing was changed.";
 
     /// <summary>The CON-5 notice of a change: what restarts, and (first saved connection) how to roll back to 0.4.x.</summary>
     internal static string? Notice(string? type, bool effective, bool firstSaved)
