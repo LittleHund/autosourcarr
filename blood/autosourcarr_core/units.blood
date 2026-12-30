@@ -1,0 +1,166 @@
+namespace autosourcarr_core
+
+/// Why a call was refused without a result. `BadInput`: the request is not well-formed (UTF-8 or framing).
+/// `Limit`: the input is larger, or an expression needed more steps, than the library accepts.
+@derive(Copy, Eq, Show)
+pub enum Refusal { BadInput, Limit }
+
+/// Decodes UTF-8 into UTF-16 code units, the form .NET strings have: every length, index and character test of the
+/// C# code this library replaces is defined on these units. Strict: overlong forms, surrogates and values above
+/// U+10FFFF are refused.
+fn utf16_from_utf8(bytes: [u8]) -> Vec<u16> fails { Refusal } {
+    let out: Vec<u16> = Vec.with_capacity(bytes.len())
+    let n = bytes.len()
+    let i: u64 = 0
+    while i < n {
+        let b = bytes[i].to_u32()
+        if b < 0x80 {
+            out.push(b.to_u16())
+            i += 1
+            continue
+        }
+        let need: u64 = if b >= 0xC2 && b <= 0xDF { 1 } else if b >= 0xE0 && b <= 0xEF { 2 } else if b >= 0xF0 && b <= 0xF4 { 3 } else { 0 }
+        if need == 0 || n - i <= need { fail .BadInput }
+        let cp: u32 = if need == 1 { b & 0x1F } else if need == 2 { b & 0x0F } else { b & 0x07 }
+        for k in 1..=need {
+            let c = bytes[i + k].to_u32()
+            if c & 0xC0 != 0x80 { fail .BadInput }
+            cp = (cp << 6) | (c & 0x3F)
+        }
+        if need == 2 && (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF)) { fail .BadInput }
+        if need == 3 && (cp < 0x10000 || cp > 0x10FFFF) { fail .BadInput }
+        push_code_point(mut out, cp)
+        i += need + 1
+    }
+    out
+}
+
+fn push_code_point(mut out: Vec<u16>, cp: u32) {
+    if cp < 0x10000 {
+        out.push(cp.to_u16())
+    } else {
+        let v = cp - 0x10000
+        out.push((0xD800 + (v >> 10)).to_u16())
+        out.push((0xDC00 + (v & 0x3FF)).to_u16())
+    }
+}
+
+fn is_high_surrogate(unit: u16) -> bool { unit >= 0xD800 && unit <= 0xDBFF }
+fn is_low_surrogate(unit: u16) -> bool { unit >= 0xDC00 && unit <= 0xDFFF }
+
+/// The code point that starts at `at` and how many units it takes. A surrogate without its partner reads as U+FFFD,
+/// as `string.EnumerateRunes` does.
+fn rune_at(units: [u16], at: u64) -> (u32, u64) {
+    let u = units[at]
+    if is_high_surrogate(u) && at + 1 < units.len() && is_low_surrogate(units[at + 1]) {
+        return (0x10000 + ((u.to_u32() - 0xD800) << 10) + (units[at + 1].to_u32() - 0xDC00), 2)
+    }
+    if u >= 0xD800 && u <= 0xDFFF { return (0xFFFD, 1) }
+    (u.to_u32(), 1)
+}
+
+/// Encodes UTF-16 units as UTF-8. A surrogate without its partner becomes U+FFFD; the ported operations never
+/// produce one from well-formed input.
+fn push_utf8(mut out: std.bytes.Bytes, units: [u16]) {
+    let i: u64 = 0
+    while i < units.len() {
+        let r = rune_at(units, i)
+        let cp = r.0
+        if cp < 0x80 {
+            out.push_byte(cp.to_u8())
+        } else if cp < 0x800 {
+            out.push_byte((0xC0 | (cp >> 6)).to_u8())
+            out.push_byte((0x80 | (cp & 0x3F)).to_u8())
+        } else if cp < 0x10000 {
+            out.push_byte((0xE0 | (cp >> 12)).to_u8())
+            out.push_byte((0x80 | ((cp >> 6) & 0x3F)).to_u8())
+            out.push_byte((0x80 | (cp & 0x3F)).to_u8())
+        } else {
+            out.push_byte((0xF0 | (cp >> 18)).to_u8())
+            out.push_byte((0x80 | ((cp >> 12) & 0x3F)).to_u8())
+            out.push_byte((0x80 | ((cp >> 6) & 0x3F)).to_u8())
+            out.push_byte((0x80 | (cp & 0x3F)).to_u8())
+        }
+        i += r.1
+    }
+}
+
+/// ASCII text as units (for expressions applied to normalized text).
+fn units_of_ascii(text: str) -> Vec<u16> {
+    let bytes: [u8] = text
+    let out: Vec<u16> = Vec.with_capacity(bytes.len())
+    for b in bytes { out.push(b.to_u16()) }
+    out
+}
+
+/// True when the unit is in the numbered character class of gen_patterns.blood.
+fn class_has(class: u64, unit: u16) -> bool {
+    let c = unit.to_u64()
+    if c < 64 { return (CLASS_ASCII_LOW[class] >> c) & 1 == 1 }
+    if c < 128 { return (CLASS_ASCII_HIGH[class] >> (c - 64)) & 1 == 1 }
+    let end = CLASS_OFFSETS[class + 1].to_u64()
+    let lo = CLASS_OFFSETS[class].to_u64()
+    let hi = end
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if CLASS_RANGES[mid * 2 + 1] < unit { lo = mid + 1 } else { hi = mid }
+    }
+    lo < end && CLASS_RANGES[lo * 2] <= unit
+}
+
+fn is_white(unit: u16) -> bool { class_has(CLASS_WHITESPACE, unit) }
+
+/// `string.Trim()`: the range without leading and trailing `char.IsWhiteSpace` units.
+fn trim_range(units: [u16]) -> (u64, u64) {
+    let lo: u64 = 0
+    let hi = units.len()
+    while lo < hi && is_white(units[lo]) { lo += 1 }
+    while hi > lo && is_white(units[hi - 1]) { hi -= 1 }
+    (lo, hi)
+}
+
+fn trimmed(units: [u16]) -> Vec<u16> {
+    let r = trim_range(units)
+    units[r.0..r.1].to_vec()
+}
+
+fn in_set(set: [u16], unit: u16) -> bool {
+    for s in set {
+        if s == unit { return true }
+    }
+    false
+}
+
+/// `string.Trim(char[])`.
+fn trimmed_of(units: [u16], set: [u16]) -> Vec<u16> {
+    let lo: u64 = 0
+    let hi = units.len()
+    while lo < hi && in_set(set, units[lo]) { lo += 1 }
+    while hi > lo && in_set(set, units[hi - 1]) { hi -= 1 }
+    units[lo..hi].to_vec()
+}
+
+fn same_units(a: [u16], b: [u16]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+/// Membership in sorted inclusive code point ranges (unicode-properties.json).
+fn in_ranges(ranges: [u32], cp: u32) -> bool {
+    let lo: u64 = 0
+    let hi = ranges.len() / 2
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if ranges[mid * 2 + 1] < cp { lo = mid + 1 } else { hi = mid }
+    }
+    lo < ranges.len() / 2 && ranges[lo * 2] <= cp
+}
+
+/// `UnicodeProperties.IsLetter`.
+fn property_letter(cp: u32) -> bool { in_ranges(PROPERTY_LETTERS, cp) }
+
+/// `UnicodeProperties.IsAlphanumeric`.
+fn property_alphanumeric(cp: u32) -> bool { in_ranges(PROPERTY_ALPHANUMERIC, cp) }

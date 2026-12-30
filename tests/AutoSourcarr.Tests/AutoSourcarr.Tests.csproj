@@ -12,6 +12,13 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
     <None Update="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Blood core library (blood/README.md): the tests load it from their own folder when it has been built on this
+         machine (blood/out); without it the Blood parity tests report "skipped". The app projects never copy it: the
+         release image takes the Linux library from its own pinned build stage (docker/Dockerfile). -->
+    <None Include="../../blood/out/autosourcarr_core.dll" Link="autosourcarr_core.dll" CopyToOutputDirectory="PreserveNewest" Visible="false"
+          Condition="Exists('../../blood/out/autosourcarr_core.dll') And $([MSBuild]::IsOSPlatform('Windows'))" />
+    <None Include="../../blood/out/libautosourcarr_core.so" Link="libautosourcarr_core.so" CopyToOutputDirectory="PreserveNewest" Visible="false"
+          Condition="Exists('../../blood/out/libautosourcarr_core.so') And $([MSBuild]::IsOSPlatform('Linux'))" />
     <None Include="../../config/autosourcarr.env.example" Link="Fixtures/env/autosourcarr.env.example" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../config/source-host.env.example" Link="Fixtures/env/source-host.env.example" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

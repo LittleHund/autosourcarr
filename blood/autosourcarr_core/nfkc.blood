@@ -1,0 +1,135 @@
+namespace autosourcarr_core
+
+// Unicode Normalization Form KC, as `string.Normalize(NormalizationForm.FormKC)` gives it with the ICU of the release
+// image (Unicode 15.1 data, gen_nfkc.blood). Hangul syllables are handled by arithmetic, everything else by table.
+
+const HANGUL_BASE: u32 = 0xAC00
+const HANGUL_COUNT: u32 = 11172
+const JAMO_L: u32 = 0x1100
+const JAMO_V: u32 = 0x1161
+const JAMO_T: u32 = 0x11A7
+
+fn nfkd_index(cp: u32) -> Option<u64> {
+    let lo: u64 = 0
+    let hi: u64 = NFKD_KEYS.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if NFKD_KEYS[mid] < cp { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < NFKD_KEYS.len() && NFKD_KEYS[lo] == cp { .Some(lo) } else { .None }
+}
+
+fn combining_class(cp: u32) -> u8 {
+    if cp < 0x300 { return 0 }
+    let lo: u64 = 0
+    let hi: u64 = CCC_KEYS.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if CCC_KEYS[mid] < cp { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < CCC_KEYS.len() && CCC_KEYS[lo] == cp { CCC_VALUES[lo] } else { 0 }
+}
+
+fn composed(first: u32, second: u32) -> Option<u32> {
+    if first >= JAMO_L && first < JAMO_L + 19 && second >= JAMO_V && second < JAMO_V + 21 {
+        return .Some(HANGUL_BASE + ((first - JAMO_L) * 21 + (second - JAMO_V)) * 28)
+    }
+    if first >= HANGUL_BASE && first < HANGUL_BASE + HANGUL_COUNT && (first - HANGUL_BASE) % 28 == 0 && second > JAMO_T && second < JAMO_T + 28 {
+        return .Some(first + (second - JAMO_T))
+    }
+    let key = (first.to_u64() << 32) | second.to_u64()
+    let lo: u64 = 0
+    let hi: u64 = COMPOSE_KEYS.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if COMPOSE_KEYS[mid] < key { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < COMPOSE_KEYS.len() && COMPOSE_KEYS[lo] == key { .Some(COMPOSE_VALUES[lo]) } else { .None }
+}
+
+fn push_decomposed(mut out: Vec<u32>, cp: u32) {
+    if cp < NFKC_PLAIN_BELOW {
+        out.push(cp)
+        return
+    }
+    if cp >= HANGUL_BASE && cp < HANGUL_BASE + HANGUL_COUNT {
+        let s = cp - HANGUL_BASE
+        out.push(JAMO_L + s / 588)
+        out.push(JAMO_V + (s % 588) / 28)
+        if s % 28 != 0 { out.push(JAMO_T + s % 28) }
+        return
+    }
+    if nfkd_index(cp) is .Some(at) {
+        let from = NFKD_OFFSETS[at].to_u64()
+        let to = NFKD_OFFSETS[at + 1].to_u64()
+        for k in from..to { out.push(NFKD_POOL[k]) }
+        return
+    }
+    out.push(cp)
+}
+
+/// `value.Normalize(NormalizationForm.FormKC)` on UTF-16 units. A surrogate without its partner is kept as it is
+/// (.NET refuses such text; the C# side never sends it).
+fn nfkc(units: [u16]) -> Vec<u16> {
+    let plain = for u in units {
+        if u.to_u32() >= NFKC_PLAIN_BELOW { break false }
+    } else { true }
+    if plain { return units.to_vec() }
+
+    let points: Vec<u32> = Vec.with_capacity(units.len() + 8)
+    let i: u64 = 0
+    while i < units.len() {
+        let u = units[i]
+        if is_high_surrogate(u) && i + 1 < units.len() && is_low_surrogate(units[i + 1]) {
+            push_decomposed(mut points, 0x10000 + ((u.to_u32() - 0xD800) << 10) + (units[i + 1].to_u32() - 0xDC00))
+            i += 2
+        } else if u >= 0xD800 && u <= 0xDFFF {
+            points.push(u.to_u32())
+            i += 1
+        } else {
+            push_decomposed(mut points, u.to_u32())
+            i += 1
+        }
+    }
+
+    // Canonical ordering: a stable sort of each run of non-starters by combining class.
+    for k in 1..points.len() {
+        let class = combining_class(points[k])
+        if class == 0 { continue }
+        let j = k
+        while j > 0 && combining_class(points[j - 1]) > class {
+            points.swap(j, j - 1)
+            j -= 1
+        }
+    }
+
+    // Canonical composition.
+    let out: Vec<u32> = Vec.with_capacity(points.len())
+    let has_starter = false
+    let starter: u64 = 0
+    let last_class: u8 = 0
+    for c in points {
+        let class = combining_class(c)
+        if has_starter {
+            let adjacent = out.len() == starter + 1
+            if adjacent || last_class < class {
+                if composed(out[starter], c) is .Some(pair) {
+                    out[starter] = pair
+                    continue
+                }
+            }
+        }
+        if class == 0 {
+            starter = out.len()
+            has_starter = true
+        }
+        last_class = class
+        out.push(c)
+    }
+
+    let result: Vec<u16> = Vec.with_capacity(out.len() + 8)
+    for c in out {
+        if c >= 0xD800 && c <= 0xDFFF { result.push(c.to_u16()) } else { push_code_point(mut result, c) }
+    }
+    result
+}

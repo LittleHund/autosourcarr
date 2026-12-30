@@ -6,7 +6,7 @@
 # The Python 0.4.5 image stays autosourcarr/Dockerfile (context ./autosourcarr) until the cutover (phase 14).
 #
 # Stages: ui (Web UI bundle) · app (.NET 10 ReadyToRun) · source-host (Kotlin host jar) · jre (jlink Java 25) ·
-# jcef (JetBrains JCEF build for the WebView) · native (repair runner, launcher, source host sandbox) · reader-extension (APK/JAR repo) ·
+# jcef (JetBrains JCEF build for the WebView) · native (repair runner, launcher, source host sandbox) · blood (Blood core library) · reader-extension (APK/JAR repo) ·
 # runtime (final). `source-host` and `reader-extension` are plain file stages, so the release pipeline can hand in
 # prebuilt copies with --build-context source-host=DIR / --build-context reader-extension=DIR (Kotlin host only
 # rebuilt when its files change; extension signed with the owner's secrets outside the image build). A plain
@@ -133,6 +133,22 @@ RUN set -eu; mkdir /out; \
     done
 
 # ---------------------------------------------------------------------------------------------------------------
+# Blood core library (blood/README.md): title normalization and match scoring as a C dynamic library the app loads
+# when BLOOD_CORE=blood or compare (the default is csharp, and a missing library always means C#). The pinned Blood
+# toolchain (release archive, SHA-256 in blood/tools/install-blood.sh) and Clang exist only in this stage; the image
+# gets the one .so file. BLOOD_CPU=generic: no AVX, the target may be an older CPU (checked by check-library.sh).
+FROM ${UBUNTU} AS blood
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean \
+    && apt-get update && apt-get install -y --no-install-recommends ca-certificates curl clang lld libc6-dev binutils
+COPY blood/tools/install-blood.sh /src/blood/tools/install-blood.sh
+RUN BLOOD_HOME=/opt/blood sh /src/blood/tools/install-blood.sh
+COPY blood /src/blood
+RUN set -eu; cd /src/blood; export PATH=/opt/blood:$PATH BLOOD_DB=/tmp/blood-db BLOOD_OFFLINE=1 BLOOD_CPU=generic; \
+    sh build.sh; sh tools/check-library.sh out/libautosourcarr_core.so; \
+    mkdir /out; cp out/libautosourcarr_core.so /out/; cp -r autosourcarr_core/NOTICES /out/blood-notices
+
+# ---------------------------------------------------------------------------------------------------------------
 # Reader extension repository (READ-1) built by scripts/build-reader-extension.sh. Without the signing secrets the
 # build is UNSIGNED-FOR-RELEASE (throwaway key); the release pipeline normally builds it outside and hands it in.
 FROM ${JDK21} AS jdk21
@@ -197,6 +213,9 @@ COPY --from=native /out/repair-runner /out/repair-launcher /out/source-host-sand
 COPY --from=source-host /autosourcarr-source-host.jar /app/source-host/autosourcarr-source-host.jar
 COPY docker/source-host-java.sh /opt/source-host/bin/java
 COPY --from=app /out/ /app/
+# Blood core library and the licences of its generated tables; only loaded when BLOOD_CORE is blood or compare.
+COPY --from=blood /out/libautosourcarr_core.so /app/libautosourcarr_core.so
+COPY --from=blood /out/blood-notices /app/blood-notices
 COPY autosourcarr/app/static /app/static
 COPY --from=ui /src/autosourcarr/app/static/dist /app/static/dist
 COPY --from=reader-extension / /app/reader-extension/

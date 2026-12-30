@@ -767,6 +767,11 @@
       "description": "How long a database write waits for a lock before failing, in milliseconds.",
       "compose": "allowed"
     },
+    "BLOOD_CORE": {
+      "group": "Performance & resilience",
+      "description": "Which implementation runs title normalization and match scoring. csharp (the default) is the built-in C# code. blood uses the Blood library that ships beside the app; anything it cannot answer is answered by C#. compare lets C# answer, also runs the Blood library and writes every difference to the log (for checking, slower). If the library is missing or does not load, C# is used and System, Status says so. Applies after a restart.",
+      "compose": "allowed"
+    },
     "SOURCE_LANGUAGES": {
       "group": "Connections & languages",
       "compose": "allowed"

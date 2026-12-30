@@ -32,6 +32,7 @@ internal sealed partial class ApplicationRuntime
             ["suwayomi"] = SuwayomiService(settings),
             ["builder"] = ReaderExtensionService(),
             ["app_install"] = InstallService(), // 0.6.1 (UI-15)
+            ["blood_core"] = BloodCoreService(),
         };
         return new JsonObject
         {
@@ -54,6 +55,18 @@ internal sealed partial class ApplicationRuntime
 
     private static JsonObject Service(string label, string state, string message) =>
         new() { ["label"] = label, ["state"] = state, ["message"] = message };
+
+    /// <summary>Blood boundary: which implementation runs title normalization and match scoring (setting BLOOD_CORE).</summary>
+    private static JsonObject BloodCoreService()
+    {
+        var status = Core.BloodCore.BloodCoreSwitch.Status();
+        var counts = status.Active == Core.BloodCore.BloodCoreSwitch.CSharpName ? ""
+            : " Blood calls: " + status.BloodCalls.ToString(CultureInfo.InvariantCulture) + ", answered by C# instead: " + status.Fallbacks.ToString(CultureInfo.InvariantCulture)
+              + ", traps: " + status.Traps.ToString(CultureInfo.InvariantCulture) + ", differences: " + status.Mismatches.ToString(CultureInfo.InvariantCulture) + ".";
+        var state = status.Requested != status.Active || status.Traps > 0 || status.Mismatches > 0 ? "degraded"
+            : status.Active == Core.BloodCore.BloodCoreSwitch.CSharpName ? "ready" : "running";
+        return Service("Matching core", state, status.Message + counts);
+    }
 
     private JsonObject SourceHostService()
     {

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using AutoSourcarr.Core.BloodCore;
 using AutoSourcarr.Core.Collections;
 
 namespace AutoSourcarr.Core.Matching;
@@ -9,9 +10,10 @@ public static partial class TextMatcher
     private static readonly BoundedLruCache<string, string> Summaries = new(8192);
     private static readonly BoundedLruCache<string, string> Descriptions = new(8192);
 
-    public static string CleanSummary(string? value) => Summaries.GetOrAdd(value ?? "", CleanSummaryCore);
+    public static string CleanSummary(string? value) => Summaries.GetOrAdd(value ?? "", raw =>
+        BloodCoreSwitch.Text(BloodOperation.CleanSummary, raw, CleanSummaryCore));
 
-    private static string CleanSummaryCore(string value)
+    internal static string CleanSummaryCore(string value)
     {
         value = Nfkc(value);
         if (value.Trim().Length == 0) return "";
@@ -55,7 +57,10 @@ public static partial class TextMatcher
         return text;
     }
 
-    public static bool IsMeaningfulSummary(string? value)
+    public static bool IsMeaningfulSummary(string? value) =>
+        BloodCoreSwitch.Flag(BloodOperation.IsMeaningfulSummary, value ?? "", IsMeaningfulSummaryCSharp);
+
+    internal static bool IsMeaningfulSummaryCSharp(string value)
     {
         var text = CleanSummary(value);
         if (UnicodeProperties.Length(text) < 40) return false;
@@ -70,10 +75,13 @@ public static partial class TextMatcher
     }
 
     public static string NormalizeDescription(string? value) => Descriptions.GetOrAdd(value ?? "", raw =>
+        BloodCoreSwitch.Text(BloodOperation.NormalizeDescription, raw, NormalizeDescriptionCSharp));
+
+    internal static string NormalizeDescriptionCSharp(string raw)
     {
         var text = CleanSummary(raw);
         return text.Length == 0 ? "" : Collapse(Pattern("PUNCT_RE").Replace(Ascii(text), " "));
-    });
+    }
 
     public static double DescriptionSimilarity(string? left, string? right)
     {

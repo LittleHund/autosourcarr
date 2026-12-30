@@ -35,6 +35,16 @@ is covered by the [Unicode data terms](https://www.unicode.org/license.txt).
 The full Unicode license is retained under `src/AutoSourcarr.Core/Unicode/Notices/`
 and copied into the build/publish output with the character tables.
 
+The Blood core library (`blood/autosourcarr_core`, shipped as `libautosourcarr_core.so`)
+contains generated tables: Unicode 15.1 normalization data and Unicode 16.0 character
+classes (Unicode License v3), and the transliteration table of Unidecode.NET 2.2.1 (MIT;
+the table attribution above applies to it as well). The licence texts are kept next to
+the generated files in `blood/autosourcarr_core/NOTICES/` and copied into the image as
+`/app/blood-notices`. The library is built with the Blood toolchain 0.0.26 (Copyright 2026
+Anomaly; MIT; [upstream](https://github.com/anomalyco/blood)); the toolchain is used at
+build time only, and its runtime support code is linked into the library
+(`Blood-LICENSE.txt` in the same folder).
+
 SharpCompress retains the existing BZIP2 and LZMA raw-ZIP formats alongside stored
 and Deflate entries. Its license and incorporated Bouncy Castle notice are under
 `src/AutoSourcarr.Core/Repair/Notices/` and copied to build/publish output.

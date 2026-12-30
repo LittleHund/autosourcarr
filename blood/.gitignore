@@ -1,0 +1,13 @@
+# Blood store, build output and downloaded Unicode data: never committed.
+.blood/
+out/
+.ucd/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+*.so
+*.dylib

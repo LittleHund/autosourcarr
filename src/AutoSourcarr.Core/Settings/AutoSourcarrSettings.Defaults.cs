@@ -510,6 +510,13 @@ public sealed partial record AutoSourcarrSettings
     [System.Text.Json.Serialization.JsonPropertyName("sqlite_busy_timeout_ms")]
     public int SqliteBusyTimeoutMs { get; init; } = 15000;
 
+    /// <summary>
+    /// Which implementation answers the code that exists both in C# and in the Blood library (blood/README.md): csharp
+    /// (default), blood, or compare (C# answers, Blood is computed too and differences are logged).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonPropertyName("blood_core")]
+    public string BloodCore { get; init; } = "csharp";
+
     [System.Text.Json.Serialization.JsonPropertyName("source_languages")]
     public string SourceLanguages { get; init; } = "en,all";
 
@@ -767,6 +774,7 @@ public sealed partial record AutoSourcarrSettings
         new("BACKGROUND_IDLE_SECONDS", nameof(BackgroundIdleSeconds), SettingKind.Number, false, []),
         new("SQLITE_CACHE_MB", nameof(SqliteCacheMb), SettingKind.Integer, false, []),
         new("SQLITE_BUSY_TIMEOUT_MS", nameof(SqliteBusyTimeoutMs), SettingKind.Integer, false, []),
+        new("BLOOD_CORE", nameof(BloodCore), SettingKind.Text, false, ["csharp", "blood", "compare"]),
         new("SOURCE_LANGUAGES", nameof(SourceLanguages), SettingKind.Text, false, []),
         new("ADMIN_TOKEN", nameof(AdminToken), SettingKind.Text, true, []),
         new("AUTOSOURCARR_READER_API_TOKEN", nameof(AutosourcarrReaderApiToken), SettingKind.Text, true, []),

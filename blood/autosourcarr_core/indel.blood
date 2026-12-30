@@ -1,0 +1,98 @@
+namespace autosourcarr_core
+
+// Ports of AutoSourcarr.Core.Matching.IndelSimilarity and of the System.Math helpers the scorer uses. The floating
+// point operations are the same operations in the same order as the C# code, so results are bit-identical.
+
+/// `Math.Max(double, double)` including its treatment of signed zero and NaN.
+fn dotnet_max(a: f64, b: f64) -> f64 {
+    if a != b {
+        if !std.f64.is_nan(a) { return if b < a { a } else { b } }
+        return a
+    }
+    if std.f64.to_bits(b) >> 63 == 1 { a } else { b }
+}
+
+/// `Math.Min(double, double)`.
+fn dotnet_min(a: f64, b: f64) -> f64 {
+    if a != b {
+        if !std.f64.is_nan(a) { return if a < b { a } else { b } }
+        return a
+    }
+    if std.f64.to_bits(a) >> 63 == 1 { a } else { b }
+}
+
+/// `Math.Clamp(double, double, double)` for `low <= high`.
+fn dotnet_clamp(value: f64, low: f64, high: f64) -> f64 {
+    if value < low { low } else if value > high { high } else { value }
+}
+
+/// `IndelSimilarity.Ratio`: normalized insertion/deletion similarity (bit-parallel longest common subsequence).
+/// Both texts must be ASCII, which normalized text always is; a byte above 127 gives 0 instead of the C# exception.
+@overflow(wrap)
+fn indel_ratio(first: str, second: str) -> f64 {
+    if first == second { return 1.0 }
+    if first.len() == 0 || second.len() == 0 { return 0.0 }
+    let swap = first.len() > second.len()
+    let left: [u8] = if swap { second } else { first }
+    let right: [u8] = if swap { first } else { second }
+    let words = (left.len() + 63) / 64
+    let masks: Vec<u64> = Vec.filled(128 * words, 0)
+    let state: Vec<u64> = Vec.filled(words, 0)
+    for i in 0..left.len() {
+        if left[i] > 127 { return 0.0 }
+        let at = left[i].to_u64() * words + i / 64
+        masks[at] = masks[at] | (1 << (i % 64))
+    }
+    for k in 0..right.len() {
+        if right[k] > 127 { return 0.0 }
+        let row = right[k].to_u64() * words
+        let shifted: u64 = 1
+        let borrow: u64 = 0
+        for word in 0..words {
+            let old = state[word]
+            let x = old | masks[row + word]
+            let y = (old << 1) | shifted
+            shifted = old >> 63
+            let difference = x - y
+            let subtracted = difference - borrow
+            let next_borrow = x < y || difference < borrow
+            state[word] = x & ~subtracted
+            borrow = if next_borrow { 1 } else { 0 }
+        }
+    }
+    let common: u64 = 0
+    for word in 0..words { common += std.u64.popcount(state[word]) }
+    let sum = left.len() + right.len()
+    // Preserve the percent -> fraction round trip of rapidfuzz.fuzz.ratio.
+    (100.0 * (1.0 - (sum - 2 * common).to_f64() / sum.to_f64())) / 100.0
+}
+
+/// The non-empty space-separated words of a normalized text (`Split(' ', RemoveEmptyEntries)`).
+fn words(text: str) -> Vec<str> {
+    text.split(" ").filter { part => part.len() > 0 }
+}
+
+fn sorted_distinct(text: str) -> Vec<str> {
+    let out = words(text)
+    out.sort()
+    out.dedup()
+    out
+}
+
+/// `IndelSimilarity.TokenSet`.
+fn token_set(left: str, right: str) -> f64 {
+    let a = sorted_distinct(left)
+    let b = sorted_distinct(right)
+    if a.len() == 0 || b.len() == 0 { return 0.0 }
+    let common = a.filter { x => b.contains(x) }
+    let combined_a = common.clone()
+    combined_a.append_move(move a.filter { x => !b.contains(x) })
+    let combined_b = common.clone()
+    combined_b.append_move(move b.filter { x => !a.contains(x) })
+    let shared = std.text.join(common, " ")
+    let joined_a = std.text.join(combined_a, " ")
+    let joined_b = std.text.join(combined_b, " ")
+    let both = indel_ratio(joined_a, joined_b)
+    if common.len() == 0 { return both }
+    dotnet_max(both, dotnet_max(indel_ratio(shared, joined_a), indel_ratio(shared, joined_b)))
+}
