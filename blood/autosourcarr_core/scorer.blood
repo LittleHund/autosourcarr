@@ -1,0 +1,527 @@
+namespace autosourcarr_core
+
+// Port of AutoSourcarr.Core.Matching.Scoring.MatchScorer (MatchScorer.cs). The order of every comparison and of every
+// floating point operation is the order of the C# code. Hard rule: the title floor never goes below 0.94 and edition
+// and identity checks always apply; `Options.normalized` enforces the floor here as well as in C#.
+
+const MINIMUM_FLOOR: f64 = 0.94
+const GENERIC_TITLE_FLOOR: f64 = 0.985
+
+/// One side of a comparison (`MatchCandidate`). `year <= 0` and `animated == 2` mean unknown.
+struct Candidate {
+    titles: Vec<Vec<u16>> = []
+    authors: Vec<Vec<u16>> = []
+    year: i64 = 0
+    perceptual_hash: Vec<u16> = []
+    color_hint: Vec<u16> = []
+    media_hint: Vec<u16> = []
+    animated: u8 = 2
+    description: Vec<u16> = []
+}
+
+/// `MatchScoringOptions`, as sent (not yet clamped).
+struct Options {
+    floor: f64 = 0.94
+    generic_floor: f64 = 0.985
+    always_require_identity_evidence: bool = false
+    year_tolerance: i64 = 1
+    author_agreement: f64 = 0.85
+    author_conflict: f64 = 0.5
+    cover_agreement_distance: i64 = 8
+    cover_conflict_distance: i64 = 22
+    summary_corroboration: f64 = 0.82
+    has_required_author: bool = false
+    required_author: f64 = 0.0
+    has_required_summary: bool = false
+    required_summary: f64 = 0.0
+    author_weight: f64 = 0.01
+    year_weight: f64 = 0.005
+    cover_weight: f64 = 0.01
+    summary_weight: f64 = 0.005
+}
+
+fn clamp_or(value: f64, low: f64, high: f64, fallback: f64) -> f64 {
+    if std.f64.is_finite(value) { dotnet_clamp(value, low, high) } else { fallback }
+}
+
+/// `MatchScoringOptions.Normalized`.
+fn Options.normalized(o: Options) -> Options {
+    let floor = clamp_or(o.floor, MINIMUM_FLOOR, 1.0, MINIMUM_FLOOR)
+    let author_required = o.has_required_author && std.f64.is_finite(o.required_author)
+    let summary_required = o.has_required_summary && std.f64.is_finite(o.required_summary)
+    Options {
+        floor,
+        generic_floor: dotnet_max(dotnet_max(floor, GENERIC_TITLE_FLOOR), clamp_or(o.generic_floor, 0.0, 1.0, GENERIC_TITLE_FLOOR)),
+        always_require_identity_evidence: o.always_require_identity_evidence,
+        year_tolerance: std.num.clamp(o.year_tolerance, 0, 1),
+        author_agreement: clamp_or(o.author_agreement, 0.7, 1.0, 0.85),
+        author_conflict: clamp_or(o.author_conflict, 0.35, 0.7, 0.5),
+        cover_agreement_distance: std.num.clamp(o.cover_agreement_distance, 0, 12),
+        cover_conflict_distance: std.num.clamp(o.cover_conflict_distance, 16, 32),
+        summary_corroboration: clamp_or(o.summary_corroboration, 0.7, 1.0, 0.82),
+        has_required_author: author_required,
+        required_author: if author_required { dotnet_clamp(o.required_author, 0.01, 1.0) } else { 0.0 },
+        has_required_summary: summary_required,
+        required_summary: if summary_required { dotnet_clamp(o.required_summary, 0.01, 1.0) } else { 0.0 },
+        author_weight: clamp_or(o.author_weight, 0.0, 0.05, 0.01),
+        year_weight: clamp_or(o.year_weight, 0.0, 0.05, 0.005),
+        cover_weight: clamp_or(o.cover_weight, 0.0, 0.05, 0.01),
+        summary_weight: clamp_or(o.summary_weight, 0.0, 0.05, 0.005),
+    }
+}
+
+/// One piece of evidence or one blocker (`MatchEvidence`). `format == 1`: the detail is
+/// `Percent(value) + " is below " + Percent(aux)`; the C# side writes it, because number formatting stays in .NET.
+struct Evidence {
+    kind: str
+    detail: Vec<u8> = []
+    format: u8 = 0
+    value: f64 = 0.0
+    aux: f64 = 0.0
+}
+
+/// `ScoredMatchDecision`; the matched titles are positions in the candidates' title lists (-1: none).
+struct Decision {
+    score: f64
+    floor_passed: bool
+    title_score: f64
+    floor: f64
+    matched_left: i64
+    matched_right: i64
+    evidence: Vec<Evidence>
+    blockers: Vec<Evidence>
+}
+
+fn note(kind: str, detail: str, value: f64) -> Evidence {
+    Evidence { kind: kind.clone(), detail: std.bytes.of_str(detail), value }
+}
+
+fn is_stopword(token: str) -> bool {
+    let list: Vec<str> = ["the", "a", "an", "of", "no", "wa", "ga", "o", "to", "ni", "de", "and", "x"]
+    list.contains(token)
+}
+
+fn is_marker_word(token: str) -> bool {
+    let list: Vec<str> = [
+        "part", "season", "vol", "volume", "side", "story", "gaiden", "spin", "off", "sequel", "ex", "re", "colored", "color", "colour",
+        "coloured", "webtoon", "novel", "anthology", "remake", "ii", "iii", "iv", "vi", "vii", "viii", "ix", "next", "generations",
+        "after", "before", "zero", "origin", "final", "special", "extra", "returns", "chapter", "arc", "movie", "animated", "motion",
+    ]
+    list.contains(token)
+}
+
+fn distinct(values: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for value in values {
+        if !out.contains(value) { out.push(value.clone()) }
+    }
+    out
+}
+
+/// `MatchScorer.Fold`: romanisation fold of one ASCII token (Hepburn long vowels and the "wo" particle).
+fn fold(token: str) -> str {
+    if token == "wo" { return "o" }
+    token.replace("ou", "o").replace("oo", "o").replace("uu", "u").replace("aa", "a")
+}
+
+fn tokens(normalized: str) -> Vec<str> {
+    distinct(words(normalized)).map { token => fold(token) }
+}
+
+fn is_number(token: str) -> bool {
+    if token.len() == 0 { return false }
+    let bytes: [u8] = token
+    for b in bytes {
+        if b < '0' || b > '9' { return false }
+    }
+    true
+}
+
+fn is_marker(token: str) -> bool {
+    is_number(token) || is_marker_word(token)
+}
+
+fn weight(token: str) -> f64 {
+    if is_marker(token) { 0.08 } else if is_stopword(token) { 0.01 } else { 0.03 }
+}
+
+fn covered(token: str, other: Vec<str>, other_compact: str) -> bool {
+    if other.contains(token) { return true }
+    if is_marker(token) { return false }
+    if token.len() < 4 { return false }
+    if other_compact.contains(token) { return true }
+    for candidate in other {
+        if candidate.len() >= 4 && !is_number(candidate) && indel_ratio(token, candidate) >= 0.8 { return true }
+    }
+    false
+}
+
+/// `MatchScorer.MissingWordPenalty`.
+fn missing_word_penalty(normalized_left: str, normalized_right: str) -> f64 {
+    let a = tokens(normalized_left)
+    let b = tokens(normalized_right)
+    let compact_a = std.text.join(a, "")
+    let compact_b = std.text.join(b, "")
+    let penalty = 0.0
+    for token in a {
+        if !covered(token, b, compact_b) { penalty += weight(token) }
+    }
+    for token in b {
+        if !covered(token, a, compact_a) { penalty += weight(token) }
+    }
+    penalty
+}
+
+/// `MatchScorer.EditionBaseTitle`: the title without colour, media, novel or animation labels.
+fn edition_base_title(title: [u16]) -> Vec<u16> fails { Refusal } {
+    let raw = title.to_vec()
+    if title_color_variant(raw)? != 0 {
+        let base = color_base_title(raw)?
+        if base.len() > 0 { raw = base }
+    }
+    if title_media_variant(raw)? != 0 {
+        let base = media_base_title(raw)?
+        if base.len() > 0 { raw = base }
+    }
+    let stripped = replace_all(P_ANIMATION_LABEL, replace_all(P_NOVEL_LABEL, raw, SPACE, false)?, SPACE, false)?
+    let cleaned = edition_trimmed(stripped)?
+    if cleaned.len() > 0 { cleaned } else { raw }
+}
+
+/// What the scorer needs to know about one title, worked out once per call.
+struct TitleFacts {
+    /// `TextMatcher.IsMeaningfulTitle(title)`.
+    meaningful: bool
+    /// `TextMatcher.NormalizeTitle(EditionBaseTitle(title))`.
+    base: str
+}
+
+fn title_facts(title: [u16]) -> TitleFacts fails { Refusal } {
+    TitleFacts { meaningful: is_meaningful_title(title)?, base: normalize_title(edition_base_title(title)?) }
+}
+
+/// `MatchScorer.TitleScore` on prepared titles.
+fn title_score(left: TitleFacts, right: TitleFacts) -> f64 {
+    if !left.meaningful || !right.meaningful { return 0.0 }
+    if left.base.len() == 0 || right.base.len() == 0 { return 0.0 }
+    if left.base == right.base { return 1.0 }
+    let ratio = indel_ratio(left.base, right.base)
+    // Spacing / punctuation only ("SPY×FAMILY", "Onepunch-Man", "DAN DA DAN").
+    if left.base.replace(" ", "") == right.base.replace(" ", "") { return dotnet_max(ratio, 0.99) }
+    dotnet_max(0.0, ratio - missing_word_penalty(left.base, right.base))
+}
+
+/// `MatchScorer.IsDistinctive`: three or more words, or 18+ normalized characters.
+fn TitleFacts.distinctive(facts: TitleFacts) -> bool {
+    facts.base.len() > 0 && (words(facts.base).len() >= 3 || facts.base.len() >= 18)
+}
+
+fn units_are(units: [u16], text: str) -> bool {
+    let bytes: [u8] = text
+    if units.len() != bytes.len() { return false }
+    for i in 0..bytes.len() {
+        if units[i] != bytes[i].to_u16() { return false }
+    }
+    true
+}
+
+/// The single edition the titles name: 0 when none or more than one.
+fn only_variant(found: Vec<u8>) -> u8 {
+    let single: u8 = 0
+    for variant in found {
+        if variant == 0 { continue }
+        if single != 0 && single != variant { return 0 }
+        single = variant
+    }
+    single
+}
+
+/// `MatchScorer.ColorEdition`: 0 unknown, 1 monochrome, 2 colored.
+fn color_edition(candidate: Candidate) -> u8 fails { Refusal } {
+    if units_are(candidate.color_hint, "colored") { return 2 }
+    if units_are(candidate.color_hint, "monochrome") { return 1 }
+    let found: Vec<u8> = []
+    for title in candidate.titles { found.push(title_color_variant(title)?) }
+    only_variant(found)
+}
+
+/// `MatchScorer.MediaEdition`: 0 unknown, 1 webtoon, 2 manga, 3 novel.
+fn media_edition(candidate: Candidate) -> u8 fails { Refusal } {
+    if units_are(candidate.media_hint, "manga") { return 2 }
+    if units_are(candidate.media_hint, "webtoon") { return 1 }
+    if units_are(candidate.media_hint, "novel") { return 3 }
+    for title in candidate.titles {
+        if is_match(P_NOVEL_LABEL, title)? { return 3 }
+    }
+    let found: Vec<u8> = []
+    for title in candidate.titles { found.push(title_media_variant(title)?) }
+    only_variant(found)
+}
+
+fn media_edition_name(edition: u8) -> str {
+    if edition == 3 { "novel" } else { media_variant_name(edition) }
+}
+
+/// `MatchScorer.IsAnimated`.
+fn is_animated(candidate: Candidate) -> bool fails { Refusal } {
+    if candidate.animated != 2 { return candidate.animated == 1 }
+    for title in candidate.titles {
+        if is_match(P_ANIMATION_LABEL, title)? { return true }
+    }
+    false
+}
+
+/// One creator name after `SplitNames`: the Latin-script test, the name parts (`Parts`) and the order-tolerant key
+/// (`AuthorKey`).
+struct Name {
+    latin: bool
+    parts: Vec<str>
+    key: str
+}
+
+/// `MatchScorer.LatinName`: at least 85% of the `char.IsLetter` units are below U+0250.
+fn latin_name(name: [u16]) -> bool {
+    let letters: u64 = 0
+    let latin: u64 = 0
+    for u in name {
+        if class_has(CLASS_LETTER, u) {
+            letters += 1
+            if u < 0x250 { latin += 1 }
+        }
+    }
+    letters > 0 && latin.to_f64() / letters.to_f64() >= 0.85
+}
+
+fn split_names(names: Vec<Vec<u16>>) -> Vec<Name> fails { Refusal } {
+    let out: Vec<Name> = []
+    for name in names {
+        for piece in split_all(P_NAME_SEPARATOR, name)? {
+            let one = trimmed(piece)
+            if one.len() == 0 { continue }
+            let parts = words(normalize_title(one)).filter { token => token != "sensei" }.map { token => fold(token) }
+            let ordered = parts.clone()
+            ordered.sort()
+            out.push(Name { latin: latin_name(one), parts, key: std.text.join(ordered, " ") })
+        }
+    }
+    out
+}
+
+/// `MatchScorer.AuthorEvidence`: (0 missing, 1 agree, 2 conflict, 3 neutral) and the best name similarity.
+fn author_evidence(a: Vec<Name>, b: Vec<Name>, settings: Options) -> (u8, f64) {
+    if a.len() == 0 || b.len() == 0 { return (0, 0.0) }
+    let best = 0.0
+    let comparable = false
+    for x in a {
+        for y in b {
+            if x.key.len() == 0 || y.key.len() == 0 { continue }
+            best = dotnet_max(best, indel_ratio(x.key, y.key))
+            if x.latin && y.latin { comparable = true }
+        }
+    }
+    if best >= settings.author_agreement { return (1, best) }
+    if comparable && best < settings.author_conflict { return (2, best) }
+    (3, best)
+}
+
+/// `MatchScorer.SamePerson`.
+fn same_person(left: Name, right: Name) -> bool {
+    if left.parts.len() == 0 || right.parts.len() == 0 { return false }
+    if indel_ratio(std.text.join(left.parts, ""), std.text.join(right.parts, "")) >= 0.9 { return true }
+    let left_shorter = left.parts.len() <= right.parts.len()
+    let free = if left_shorter { right.parts.clone() } else { left.parts.clone() }
+    let shorter = if left_shorter { left.parts.clone() } else { right.parts.clone() }
+    for part in shorter {
+        let at = free.len()
+        for k in 0..free.len() {
+            if free[k] == part || (part.len() >= 4 && free[k].len() >= 4 && indel_ratio(part, free[k]) >= 0.8) {
+                at = k
+                break
+            }
+        }
+        if at == free.len() { return false }
+        free.remove(at) catch { NotFound { .. } => return false }
+    }
+    true
+}
+
+fn unmatched(from: Vec<Name>, to: Vec<Name>) -> bool {
+    for name in to {
+        if !name.latin { return false }
+    }
+    for x in from {
+        if !x.latin { continue }
+        let known = for y in to {
+            if same_person(x, y) { break true }
+        } else { false }
+        if !known { return true }
+    }
+    false
+}
+
+/// `MatchScorer.CreatorsDiverge`.
+fn creators_diverge(a: Vec<Name>, b: Vec<Name>) -> bool {
+    if a.len() == 0 || b.len() == 0 { return false }
+    unmatched(a, b) && unmatched(b, a)
+}
+
+/// `ulong.TryParse(text, NumberStyles.AllowHexSpecifier, InvariantCulture)` for at most 16 units: hex digits, then
+/// nothing but NUL units (which .NET ignores at the end of a number).
+fn parse_hex(text: [u16]) -> Option<u64> {
+    if text.len() == 0 || text.len() > 16 { return .None }
+    let value: u64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        let u = text[i]
+        let digit: u64 = if u >= 0x30 && u <= 0x39 { (u - 0x30).to_u64() } else if u >= 0x61 && u <= 0x66 { (u - 0x61).to_u64() + 10 } else if u >= 0x41 && u <= 0x46 { (u - 0x41).to_u64() + 10 } else { 16 }
+        if digit == 16 { break }
+        value = (value << 4) | digit
+        i += 1
+    }
+    if i == 0 { return .None }
+    while i < text.len() {
+        if text[i] != 0 { return .None }
+        i += 1
+    }
+    .Some(value)
+}
+
+/// `MatchScorer.CoverDistance`.
+fn cover_distance(left: [u16], right: [u16]) -> Option<i64> {
+    let .Some(a) = parse_hex(left) else { return .None }
+    let .Some(b) = parse_hex(right) else { return .None }
+    .Some(std.u64.popcount(a ^ b).to_i64())
+}
+
+fn animated_word(animated: bool) -> str {
+    if animated { "animated" } else { "still" }
+}
+
+/// `MatchScorer.Score`. `covers_identical` is the C# side's answer to "the exact cover fingerprints are present and
+/// equal ignoring case" (`string.Equals(..., OrdinalIgnoreCase)`, a .NET string comparison that stays in .NET).
+fn score(left: Candidate, right: Candidate, covers_identical: bool, options: Options) -> Decision fails { Refusal } {
+    let settings = options.normalized()
+    let blockers: Vec<Evidence> = []
+    let evidence: Vec<Evidence> = []
+
+    // Editions first: they are a property of the record, not of the score.
+    let left_color = color_edition(left)?
+    let right_color = color_edition(right)?
+    if left_color != right_color && (left_color == 2 || right_color == 2) {
+        blockers.push(note("edition-colour", "${color_variant_name(left_color)} / ${color_variant_name(right_color)}", 0.0))
+    }
+    let left_media = media_edition(left)?
+    let right_media = media_edition(right)?
+    if left_media != right_media {
+        blockers.push(note("edition-media", "${media_edition_name(left_media)} / ${media_edition_name(right_media)}", 0.0))
+    }
+    let left_animated = is_animated(left)?
+    let right_animated = is_animated(right)?
+    if left_animated != right_animated {
+        blockers.push(note("edition-animated", "${animated_word(left_animated)} / ${animated_word(right_animated)}", 0.0))
+    }
+
+    let left_facts: Vec<TitleFacts> = []
+    for title in left.titles { left_facts.push(title_facts(title)?) }
+    let right_facts: Vec<TitleFacts> = []
+    for title in right.titles { right_facts.push(title_facts(title)?) }
+    let best = 0.0
+    let matched_left: i64 = -1
+    let matched_right: i64 = -1
+    for i in 0..left_facts.len() {
+        for j in 0..right_facts.len() {
+            let value = title_score(left_facts[i], right_facts[j])
+            if value > best {
+                best = value
+                matched_left = i.to_i64()
+                matched_right = j.to_i64()
+            }
+        }
+    }
+    let title_detail = std.bytes.Bytes.new()
+    if matched_left < 0 {
+        title_detail.push_str("no comparable titles")
+    } else {
+        push_utf8(mut title_detail, left.titles[matched_left.to_u64()])
+        title_detail.push_str(" ↔ ")
+        push_utf8(mut title_detail, right.titles[matched_right.to_u64()])
+    }
+    evidence.push(Evidence { kind: "title", detail: std.bytes.Bytes.into_vec(move title_detail), value: best })
+
+    let agreements: u64 = 0
+    let boost = 0.0
+    let left_names = split_names(left.authors)?
+    let right_names = split_names(right.authors)?
+    let author = author_evidence(left_names, right_names, settings)
+    if author.0 == 1 {
+        agreements += 1
+        boost += settings.author_weight
+        evidence.push(note("author", "creators agree", author.1))
+    } else if author.0 == 2 {
+        blockers.push(note("author", "different creators", author.1))
+    }
+    // Two adaptations of one novel share its author but not their artists (MAT-2): each side naming a creator the
+    // other lacks is a different work; one side merely naming fewer creators is not.
+    if author.0 != 2 && creators_diverge(left_names, right_names) {
+        blockers.push(note("author", "different creators: each side names someone the other does not", author.1))
+    }
+    if settings.has_required_author {
+        if author.0 == 0 {
+            blockers.push(note("author-required", "creator evidence missing", 0.0))
+        } else if author.1 + 1e-12 < settings.required_author {
+            blockers.push(Evidence { kind: "author-required", format: 1, value: author.1, aux: settings.required_author })
+        }
+    }
+
+    if left.year > 0 && right.year > 0 {
+        let gap = if left.year > right.year { left.year - right.year } else { right.year - left.year }
+        if gap > settings.year_tolerance {
+            blockers.push(note("year", "${left.year} / ${right.year}", gap.to_f64()))
+        } else {
+            agreements += 1
+            boost += settings.year_weight
+            evidence.push(note("year", "years agree", gap.to_f64()))
+        }
+    }
+
+    if covers_identical {
+        agreements += 1
+        boost += settings.cover_weight
+        evidence.push(note("cover", "identical cover", 1.0))
+    } else if cover_distance(left.perceptual_hash, right.perceptual_hash) is .Some(distance) {
+        if distance <= settings.cover_agreement_distance {
+            agreements += 1
+            boost += settings.cover_weight
+            evidence.push(note("cover", "similar cover", distance.to_f64()))
+        } else if distance >= settings.cover_conflict_distance {
+            blockers.push(note("cover", "different cover", distance.to_f64()))
+        }
+    }
+
+    let has_summary = left.description.len() > 0 && right.description.len() > 0
+    let summary = if has_summary { description_similarity(left.description, right.description)? } else { 0.0 }
+    if has_summary && summary >= settings.summary_corroboration {
+        agreements += 1
+        boost += settings.summary_weight
+        evidence.push(note("summary", "summaries agree", summary))
+    }
+    if settings.has_required_summary {
+        if !has_summary {
+            blockers.push(note("summary-required", "summary evidence missing", 0.0))
+        } else if summary + 1e-12 < settings.required_summary {
+            blockers.push(Evidence { kind: "summary-required", format: 1, value: summary, aux: settings.required_summary })
+        }
+    }
+
+    let distinctive = matched_left >= 0 && left_facts[matched_left.to_u64()].distinctive() && right_facts[matched_right.to_u64()].distinctive()
+    let floor = if distinctive { settings.floor } else { settings.generic_floor }
+    let floor_passed = best + 1e-12 >= floor
+    if floor_passed && agreements == 0 && (!distinctive || settings.always_require_identity_evidence) {
+        blockers.push(note("identity-evidence", if distinctive { "this profile needs agreeing author, year, cover or summary evidence" }
+            else { "a generic title needs agreeing author, year, cover or summary evidence" }, 0.0))
+    }
+    Decision {
+        score: dotnet_min(1.0, best + if best > 0.0 { boost } else { 0.0 }),
+        floor_passed, title_score: best, floor, matched_left, matched_right, evidence, blockers,
+    }
+}

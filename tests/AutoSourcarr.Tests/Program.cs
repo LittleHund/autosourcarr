@@ -12,14 +12,34 @@ if (args.Length == 2 && args[0] == "--raster-scratch-reject-probe") return Raste
 if (args is ["--score-pairs", var pairFile]) return AutoSourcarr.Tests.Matching.PairScoringTool.Run(pairFile, Console.Out);
 if (args.Length == 2 && args[0] == "--duplicate-test-set") return AutoSourcarr.Tests.Matching.DuplicateTestSet.Run(args[1], Console.Out);
 // Phase 13 PIPE-8 / PERF-2: large-library page load and job queue under load (--gate fails over budget).
+// Blood core library (blood/README.md): regenerate its data tables, measure it, and the child process of the missing-library test.
+if (args is ["--blood-missing-probe"]) return AutoSourcarr.Tests.BloodCore.BloodParityTests.MissingLibraryProbe();
+if (args is ["--blood-measure"]) return AutoSourcarr.Tests.BloodCore.BloodParityTests.Measure(Console.Out);
+if (args is ["--write-blood-tables", var ucdDirectory, var bloodDirectory]) return AutoSourcarr.Tests.BloodCore.BloodTableGenerator.Run(ucdDirectory, bloodDirectory);
 if (args.Length >= 1 && args[0] == "--benchmark") return AutoSourcarr.Tests.Benchmarks.PerformanceBenchmark.Run(args[1..], Console.Out);
+
+// Blood boundary: "--blood-core blood|compare" in front of the filters runs the selected tests with that implementation
+// forced for the whole process; the BLOOD-CORE line at the end reports how many calls the library answered.
+AutoSourcarr.Core.BloodCore.BloodCoreMode? bloodCore = null;
+if (args is ["--blood-core", var bloodMode, ..])
+{
+    bloodCore = AutoSourcarr.Core.BloodCore.BloodCoreSwitch.Parse(bloodMode);
+    AutoSourcarr.Core.BloodCore.BloodCoreSwitch.Force(bloodCore);
+    if (AutoSourcarr.Core.BloodCore.BloodCoreSwitch.Active != bloodCore)
+    {
+        Console.Error.WriteLine("--blood-core " + bloodMode + " is not possible: " + AutoSourcarr.Core.BloodCore.BloodCoreSwitch.Status().Message);
+        return 2;
+    }
+    AutoSourcarr.Tests.BloodCore.BloodParityTests.ForcedByRunner = bloodCore;
+    args = args[2..];
+}
 
 var filters = new List<string>();
 for (var index = 0; index < args.Length; index += 2)
 {
     if (args[index] != "--filter" || index + 1 >= args.Length || string.IsNullOrWhiteSpace(args[index + 1]))
     {
-        Console.Error.WriteLine("Usage: AutoSourcarr.Tests [--filter name-fragment] ...");
+        Console.Error.WriteLine("Usage: AutoSourcarr.Tests [--blood-core csharp|blood|compare] [--filter name-fragment] ...");
         return 2;
     }
     filters.Add(args[index + 1]);
@@ -181,4 +201,13 @@ SourceResultTrackerTests.Register(suite);
 PageFirstTests.Register(suite);
 LiveTopicTests.Register(suite);
 AutoSourcarr.Tests.Cutover.CutoverTests.Register(suite);
-return suite.Run(filters);
+AutoSourcarr.Tests.BloodCore.BloodParityTests.Register(suite);
+var exitCode = suite.Run(filters);
+if (bloodCore is not null)
+{
+    var blood = AutoSourcarr.Core.BloodCore.BloodCoreSwitch.Status();
+    Console.WriteLine($"BLOOD-CORE requested={blood.Requested} active={blood.Active} calls={blood.BloodCalls} answered-by-csharp={blood.Fallbacks} traps={blood.Traps} differences={blood.Mismatches}");
+    // A difference or a trap fails the run even when every test passed.
+    if (blood.Mismatches > 0 || blood.Traps > 0) exitCode = 1;
+}
+return exitCode;

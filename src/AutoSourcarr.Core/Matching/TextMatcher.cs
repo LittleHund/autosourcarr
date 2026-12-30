@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using AutoSourcarr.Core.BloodCore;
 using AutoSourcarr.Core.Collections;
 using Unidecode.NET;
 
@@ -25,10 +26,24 @@ public static partial class TextMatcher
     private static string Ascii(string value) => Unidecoder.Unidecode(value, UnidecodeAlgorithm.Complete, null).ToLowerInvariant();
     private static string Collapse(string value) => Pattern("SPACE_RE").Replace(value, " ").Trim();
 
-    public static string NormalizeTitle(string? value) => Titles.GetOrAdd(value ?? "", raw =>
-        Collapse(Pattern("PUNCT_RE").Replace(Ascii(Nfkc(raw)).Replace("&", " and ", StringComparison.Ordinal), " ")));
+    // Blood boundary (blood/README.md): the public methods below go through BloodCoreSwitch; the *CSharp methods are
+    // the C# implementation, which stays in place and is the default (BLOOD_CORE=csharp).
+    private static readonly string[] MediaVariants = ["unknown", "webtoon", "manga"];
+    private static readonly string[] ColorVariants = ["unknown", "monochrome", "colored"];
 
-    public static string TitleMediaVariant(string? value)
+    /// <summary>Empties the result caches; called when the implementation behind them changes.</summary>
+    internal static void ClearCaches() { Titles.Clear(); Summaries.Clear(); Descriptions.Clear(); }
+
+    public static string NormalizeTitle(string? value) => Titles.GetOrAdd(value ?? "", raw =>
+        BloodCoreSwitch.Text(BloodOperation.NormalizeTitle, raw, NormalizeTitleCSharp));
+
+    internal static string NormalizeTitleCSharp(string raw) =>
+        Collapse(Pattern("PUNCT_RE").Replace(Ascii(Nfkc(raw)).Replace("&", " and ", StringComparison.Ordinal), " "));
+
+    public static string TitleMediaVariant(string? value) =>
+        BloodCoreSwitch.Choice(BloodOperation.TitleMediaVariant, value ?? "", MediaVariants, TitleMediaVariantCSharp);
+
+    internal static string TitleMediaVariantCSharp(string value)
     {
         var raw = Nfkc(value);
         var webtoon = Pattern("WEBTOON_TITLE_RE").IsMatch(raw);
@@ -36,7 +51,10 @@ public static partial class TextMatcher
         return webtoon == manga ? "unknown" : webtoon ? "webtoon" : "manga";
     }
 
-    public static string MediaBaseTitle(string? value)
+    public static string MediaBaseTitle(string? value) =>
+        BloodCoreSwitch.Text(BloodOperation.MediaBaseTitle, value ?? "", MediaBaseTitleCSharp);
+
+    internal static string MediaBaseTitleCSharp(string value)
     {
         var raw = Pattern("MEDIA_SUFFIX_RE").Replace(Nfkc(value), "");
         raw = Pattern("WEBTOON_TITLE_RE").Replace(raw, " ");
@@ -46,7 +64,10 @@ public static partial class TextMatcher
 
     public static string NormalizedMediaBase(string? value) => NormalizeTitle(MediaBaseTitle(value));
 
-    public static string TitleColorVariant(string? value)
+    public static string TitleColorVariant(string? value) =>
+        BloodCoreSwitch.Choice(BloodOperation.TitleColorVariant, value ?? "", ColorVariants, TitleColorVariantCSharp);
+
+    internal static string TitleColorVariantCSharp(string value)
     {
         var raw = Nfkc(value);
         var mono = Pattern("MONO_BRACKET_RE").IsMatch(raw) || Pattern("MONO_SUFFIX_RE").IsMatch(raw);
@@ -54,7 +75,10 @@ public static partial class TextMatcher
         return mono == color ? "unknown" : mono ? "monochrome" : "colored";
     }
 
-    public static string ColorBaseTitle(string? value)
+    public static string ColorBaseTitle(string? value) =>
+        BloodCoreSwitch.Text(BloodOperation.ColorBaseTitle, value ?? "", ColorBaseTitleCSharp);
+
+    internal static string ColorBaseTitleCSharp(string value)
     {
         var raw = Nfkc(value);
         if (TitleColorVariant(raw) == "unknown") return raw.Trim();

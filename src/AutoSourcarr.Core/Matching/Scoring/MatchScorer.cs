@@ -82,6 +82,13 @@ public static partial class MatchScorer
     public static ScoredMatchDecision Score(MatchCandidate left, MatchCandidate right, MatchScoringOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(left); ArgumentNullException.ThrowIfNull(right);
+        // Blood boundary (blood/README.md): BLOOD_CORE=csharp (the default) runs the C# code below unchanged.
+        return BloodCore.BloodScorer.Score(left, right, options);
+    }
+
+    /// <summary>The C# implementation of <see cref="Score"/>; it stays in place and is the default.</summary>
+    internal static ScoredMatchDecision ScoreCSharp(MatchCandidate left, MatchCandidate right, MatchScoringOptions? options = null)
+    {
         var settings = (options ?? MatchScoringOptions.Default).Normalized();
         var blockers = new List<MatchEvidence>();
         var evidence = new List<MatchEvidence>();
@@ -151,7 +158,10 @@ public static partial class MatchScorer
     }
 
     /// <summary>Whole-title similarity on edition-free titles: indel ratio minus the symmetric missing-word penalty.</summary>
-    public static double TitleScore(string? left, string? right)
+    public static double TitleScore(string? left, string? right) => left is null || right is null ? TitleScoreCSharp(left, right)
+        : BloodCore.BloodCoreSwitch.Number(BloodCore.BloodOperation.TitleScore, left, right, TitleScoreCSharp);
+
+    internal static double TitleScoreCSharp(string? left, string? right)
     {
         if (!TextMatcher.IsMeaningfulTitle(left) || !TextMatcher.IsMeaningfulTitle(right)) return 0;
         var a = TextMatcher.NormalizeTitle(EditionBaseTitle(left!)); var b = TextMatcher.NormalizeTitle(EditionBaseTitle(right!));

@@ -1,0 +1,24 @@
+namespace autosourcarr_core
+
+fn utf8_of(units: [u16]) -> str fails { std.Malformed } {
+    let out = std.bytes.Bytes.new()
+    push_utf8(mut out, units)
+    out.to_str()?
+}
+
+test "utf-16 round trip" {
+    let units = utf16_from_utf8("aé漢😀")?
+    assert units.len() == 5
+    assert utf8_of(units)? == "aé漢😀"
+}
+
+test "nfkc composes, decomposes and reorders" {
+    assert utf8_of(nfkc(utf16_from_utf8("ＡＢＣ ｶﾞ ㍍ e\u{301} 한")?))? == "ABC ガ メートル é 한"
+    assert utf8_of(nfkc(utf16_from_utf8("a\u{315}\u{300}\u{5ae}\u{300}b")?))? == "\u{e0}\u{5ae}\u{300}\u{315}b"
+}
+
+test "normalize title" {
+    assert normalize_title(utf16_from_utf8("  SPY×FAMILY & Co. — ワンパンマン!  ")?) == "spyxfamily and co wanpanman"
+    assert normalize_title(utf16_from_utf8("&")?) == "and"
+    assert normalize_title(utf16_from_utf8("…")?) == ""
+}

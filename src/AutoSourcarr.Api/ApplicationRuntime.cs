@@ -99,6 +99,8 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
     private ApplicationRuntime(AutoSourcarrSettings settings)
     {
         Settings = settings; Identity = RuntimeIdentity.Create(Version);
+        // Blood boundary (blood/README.md): BLOOD_CORE picks the implementation; a missing or unusable library means C#.
+        Core.BloodCore.BloodCoreSwitch.Configure(settings.BloodCore);
         Tasks = new(); Lanes = new(settings, Tasks); Errors = new(Identity, Privacy, recordLog: row =>
         {
             // 0.6.0: every recorded error also reaches the support log and docker logs with its type and chain. The log store
@@ -391,6 +393,8 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                     // 0.5.1: the image sets AUTOSOURCARR_LOG_STDOUT=true so docker logs shows the app's log; "false" in Compose turns it off.
                     Mirror = StdoutLogging() ? Console.Out : null,
                 };
+                var bloodLog = owner._logs;
+                Core.BloodCore.BloodCoreSwitch.SetLog(line => bloodLog.Record("blood-core", line));
                 return 0;
             }, cancellationToken).ConfigureAwait(false);
             // 0.6.1 (SET-11): notifications are built before the safe-mode branch, so a failed update is told there too.
@@ -1289,6 +1293,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         try { _translator?.Dispose(); } catch (Exception error) { errors.Add(error); }
         await Attempt("Log writer cancellation", () => _logStop.CancelAsync()).ConfigureAwait(false);
         if (_writer is not null) await Attempt("Log writer", () => _writer).ConfigureAwait(false);
+        Core.BloodCore.BloodCoreSwitch.SetLog(null);
         if (_logs is not null) await Attempt("Diagnostic store", () => _logs.DisposeAsync().AsTask()).ConfigureAwait(false);
         await Attempt("Diagnostic physical I/O", () => _logIo.DisposeAsync().AsTask()).ConfigureAwait(false);
         await Attempt("HTTP ownership", () => _http.DisposeAsync().AsTask()).ConfigureAwait(false);

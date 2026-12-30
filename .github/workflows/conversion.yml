@@ -42,6 +42,13 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json   # 10.0.402 + latestPatch -> 10.0.403 (.NET 10.0.14)
+      - name: Blood core library (pinned toolchain, SHA-256 verified; blood/README.md)
+        # Built before the .NET build: the test project copies blood/out/libautosourcarr_core.so next to the tests.
+        run: |
+          command -v clang >/dev/null && command -v ld.lld >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q clang lld; }
+          sudo BLOOD_HOME=/opt/blood sh blood/tools/install-blood.sh
+          PATH=/opt/blood:$PATH BLOOD_OFFLINE=1 sh blood/build.sh
+          sh blood/tools/check-library.sh blood/out/libautosourcarr_core.so
       - name: Restore
         run: dotnet restore AutoSourcarr.slnx --locked-mode   # lock files are committed; drift fails here
       - name: Build (warnings are errors)
@@ -52,7 +59,18 @@ jobs:
         env:
           AUTOSOURCARR_TEST_ROOT: ${{ runner.temp }}/autosourcarr-tests
           AUTOSOURCARR_REQUIRE_NGINX: "1"
+          AUTOSOURCARR_BLOOD_REQUIRED: "1"   # the Blood parity tests must run here, not report "SKIP"
         run: dotnet run --project tests/AutoSourcarr.Tests -c Release --no-build
+      - name: Matching tests with the Blood library answering (BLOOD_CORE=blood)
+        env:
+          AUTOSOURCARR_TEST_ROOT: ${{ runner.temp }}/autosourcarr-tests-blood
+        run: dotnet run --project tests/AutoSourcarr.Tests -c Release --no-build -- --blood-core blood --filter matching --filter duplicate
+      - name: Blood tables are current
+        # blood/autosourcarr_core/gen_*.blood are generated from the app's expressions, .NET and the Unicode data.
+        run: |
+          sh blood/tools/fetch-ucd.sh "${{ runner.temp }}/ucd"
+          dotnet run --project tests/AutoSourcarr.Tests -c Release --no-build -- --write-blood-tables "${{ runner.temp }}/ucd" blood/autosourcarr_core
+          git diff --exit-code -- blood/autosourcarr_core || { echo "::error::The generated Blood tables are out of date; regenerate them (blood/README.md) and commit."; exit 1; }
       - name: Repair runner isolation (Landlock, connect and signal gates, egress proxy)
         run: bash scripts/repair-runner-check.sh
       - name: OpenAPI document and UI client are current
