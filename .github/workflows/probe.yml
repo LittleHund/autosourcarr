@@ -62,6 +62,12 @@ jobs:
           mkdir -p probe
           sha=$(git rev-parse HEAD)
           dotnet restore AutoSourcarr.slnx > probe/restore.log 2>&1; r=$?
+          # Blood core library (blood/README.md): built before the .NET build so the tests find it; its result is a line of result.txt.
+          { command -v clang >/dev/null && command -v ld.lld >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q clang lld; }; \
+            sudo BLOOD_HOME=/opt/blood sh blood/tools/install-blood.sh && PATH=/opt/blood:$PATH BLOOD_OFFLINE=1 sh blood/build.sh \
+            && sh blood/tools/check-library.sh blood/out/libautosourcarr_core.so; } > probe/blood-build.txt 2>&1; bl=$?
+          echo "blood_library=$bl" > probe/blood-result.txt
+          [ $bl -eq 0 ] && export AUTOSOURCARR_BLOOD_REQUIRED=1
           dotnet build AutoSourcarr.slnx -c Release --no-restore > probe/build.log 2>&1; b=$?
           grep -E "error [A-Z]+[0-9]+|warning [A-Z]+[0-9]+" probe/build.log | sed 's#/home/runner/work/autosourcarr/autosourcarr/##' | sort -u > probe/build-errors.txt
           if grep -q AD0001 probe/build.log; then
@@ -75,6 +81,14 @@ jobs:
             # Phase 10: the CBZ pipeline test copies its library here for the Kavita check below.
             LIBRARY_EXPORT=$RUNNER_TEMP/library-export AUTOSOURCARR_REQUIRE_NGINX=1 dotnet run --project tests/AutoSourcarr.Tests -c Release --no-build > probe/test.log 2>&1; t=$?
             grep -E "^FAIL " -A 25 probe/test.log > probe/test-failures.txt
+            # The matching tests once more with the Blood library answering; then: are the generated Blood tables current?
+            if [ $bl -eq 0 ]; then
+              AUTOSOURCARR_TEST_ROOT=$RUNNER_TEMP/autosourcarr-tests-blood dotnet run --project tests/AutoSourcarr.Tests -c Release --no-build -- --blood-core blood --filter matching --filter duplicate > probe/blood-matching.log 2>&1; echo "blood_matching=$?" >> probe/blood-result.txt
+              grep -E "^FAIL |BLOOD-CORE" probe/blood-matching.log > probe/blood-matching.txt
+              { sh blood/tools/fetch-ucd.sh "$RUNNER_TEMP/ucd" && dotnet run --project tests/AutoSourcarr.Tests -c Release --no-build -- --write-blood-tables "$RUNNER_TEMP/ucd" blood/autosourcarr_core && git diff --stat --exit-code -- blood/autosourcarr_core; } > probe/blood-tables.txt 2>&1; echo "blood_tables_current=$?" >> probe/blood-result.txt
+              git checkout -- blood/autosourcarr_core 2>/dev/null
+              grep -E "blood parity|BLOOD-CORE|SKIP Blood" probe/test.log | cut -c1-200 > probe/blood-parity.txt
+            fi
             tail -c 2000 probe/test.log | grep -o '"total":[0-9]*,"passed":[0-9]*,"failed":[0-9]*' > probe/test-summary.txt
             dotnet run --project tests/AutoSourcarr.Tests -c Release --no-build -- --write-openapi api/openapi.json > probe/openapi.log 2>&1; o=$?
             [ $o -eq 0 ] && { node scripts/generate-api-client.mjs >> probe/openapi.log 2>&1; c=$?; }
