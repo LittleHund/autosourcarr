@@ -6,6 +6,13 @@
 // watch (PIPE-9) reports a model change, add the new field numbers here, add a sample backup for the new version under
 // tests/AutoSourcarr.Tests/Fixtures/backups/ (generate-backups.py) and extend MihonBackupReader.DetectVersion.
 //
+// Who reads this schema: the app reads backups with the hand-written parser of the Blood library
+// (blood/autosourcarr_core/mihon_backup.blood, which follows this file field by field). This file is compiled only by
+// the test project, into the reference parser that library is checked against (BloodFilesParityTests). A change
+// here therefore has three places: this file, mihon_backup.blood (a new message field, a new packed list or a field
+// the reader uses; other new fields are skipped as unknown by both) and the generator schema in
+// BloodFilesParityTests.BackupSchema. The parity tests fail until the three agree.
+//
 // Compatibility rules this file keeps:
 // - Every field number any supported release wrote is declared with its wire type, including numbers Mihon later
 //   retired (106 lastModifiedAt, 109 version, chapter 11/12): older backups still carry them and they date the backup.

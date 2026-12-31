@@ -1,0 +1,146 @@
+namespace autosourcarr_core
+
+// Protobuf wire reading for the file parsers (index_pb.blood, mihon_backup.blood). The input is untrusted: an uploaded
+// backup, a downloaded repository index. Everything here is a loop over a byte view with an explicit position and an
+// explicit end; nothing recurses (groups nest on a stack of at most PROTO_DEPTH_LIMIT numbers), every length is
+// compared with the bytes that remain before it is used, and nothing is allocated from a length read from the input.
+//
+// The rules are those of the reader the C# code used (Google.Protobuf 3.29, generated parsers), because the app must
+// accept and refuse exactly the same files:
+//   - a varint has at most ten bytes; bits above the 64th are dropped; ten bytes that all continue are refused;
+//   - a tag is the low 32 bits of its varint; field number 0 is refused;
+//   - a length is the low 32 bits as a signed number; a negative length is refused;
+//   - wire types 6 and 7 are refused, and so is an end-group tag without its start;
+//   - a group is skipped with its content checked; its end tag must carry the same field number;
+//   - messages and groups together nest at most 100 deep;
+//   - a known field number with another wire type than the schema's is an unknown field.
+
+/// Why a read stopped. `Cut`: the bytes ended inside the field (at the end of a window the rest may still follow;
+/// at the end of a file or of a message it is as wrong as `Bad`). `Bad`: not valid, whatever follows.
+@derive(Copy, Eq, Show)
+enum ProtoFault { Bad, Cut }
+
+const PROTO_DEPTH_LIMIT: u64 = 100
+const PROTO_OK: u8 = 0
+const PROTO_CUT: u8 = 1
+const PROTO_BAD: u8 = 2
+
+/// A stretch of the input: `len` bytes from `at`. Only made after `at + len` was checked against the end.
+@derive(Copy)
+struct Span {
+    at: u64 = 0
+    len: u64 = 0
+}
+
+/// Reads one varint into `value` without failing: PROTO_OK, PROTO_CUT (the bytes end before the varint does) or
+/// PROTO_BAD (ten bytes and still no end). `pos` moves past what was read.
+fn varint_step(data: [u8], mut pos: u64, limit: u64, mut value: u64) -> u8 {
+    value = 0
+    let shift: u64 = 0
+    while shift < 64 {
+        if pos >= limit { return PROTO_CUT }
+        let b = data[pos].to_u64()
+        pos += 1
+        // The tenth byte carries one bit; the rest of it is dropped.
+        let bits = if shift == 63 { b & 1 } else { b & 0x7f }
+        value = value | (bits << shift)
+        if b < 0x80 { return PROTO_OK }
+        shift += 7
+    }
+    PROTO_BAD
+}
+
+fn proto_varint(data: [u8], mut pos: u64, limit: u64) -> u64 fails { ProtoFault } {
+    let value: u64 = 0
+    let status = varint_step(data, mut pos, limit, mut value)
+    if status == PROTO_CUT { fail .Cut }
+    if status == PROTO_BAD { fail .Bad }
+    value
+}
+
+/// The next tag, or 0 when the position is at the end.
+fn proto_tag(data: [u8], mut pos: u64, limit: u64) -> u32 fails { ProtoFault } {
+    if pos >= limit { return 0 }
+    let tag = (proto_varint(data, mut pos, limit)? & 0xFFFFFFFF).to_u32()
+    if tag >> 3 == 0 { fail .Bad }
+    tag
+}
+
+/// A length-delimited field's bytes, which must lie before `limit`.
+fn proto_span(data: [u8], mut pos: u64, limit: u64) -> Span fails { ProtoFault } {
+    let raw = proto_varint(data, mut pos, limit)? & 0xFFFFFFFF
+    if raw >= 0x80000000 { fail .Bad }
+    if raw > limit - pos { fail .Cut }
+    let span = Span { at: pos, len: raw }
+    pos += raw
+    span
+}
+
+/// Skips a varint, fixed or length-delimited field of wire type `wire`; any other wire type is refused.
+fn proto_skip_plain(data: [u8], mut pos: u64, limit: u64, wire: u32) fails { ProtoFault } {
+    if wire == 0 {
+        let _ = proto_varint(data, mut pos, limit)?
+    } else if wire == 1 {
+        if limit - pos < 8 { fail .Cut }
+        pos += 8
+    } else if wire == 5 {
+        if limit - pos < 4 { fail .Cut }
+        pos += 4
+    } else if wire == 2 {
+        let _ = proto_span(data, mut pos, limit)?
+    } else {
+        fail .Bad
+    }
+}
+
+/// Skips the content of a group whose start tag (field number `field`) was just read. `depth` is the nesting depth
+/// of the message the group stands in.
+fn proto_skip_group(data: [u8], mut pos: u64, limit: u64, field: u32, depth: u64) fails { ProtoFault } {
+    if depth >= PROTO_DEPTH_LIMIT { fail .Bad }
+    let open: Vec<u32> = []
+    open.push(field)
+    while open.len() > 0 {
+        let tag = proto_tag(data, mut pos, limit)?
+        // The end of the bytes inside a group: its end tag is missing.
+        if tag == 0 { fail .Cut }
+        let wire = tag & 7
+        if wire == 3 {
+            if depth + open.len() >= PROTO_DEPTH_LIMIT { fail .Bad }
+            open.push(tag >> 3)
+        } else if wire == 4 {
+            let expected = open[open.len() - 1]
+            if tag >> 3 != expected { fail .Bad }
+            let _ = open.pop() ?? 0
+        } else {
+            proto_skip_plain(data, mut pos, limit, wire)?
+        }
+    }
+}
+
+/// Skips one field the schema does not know (or knows with another wire type). `depth` as for `proto_skip_group`.
+fn proto_skip(data: [u8], mut pos: u64, limit: u64, tag: u32, depth: u64) fails { ProtoFault } {
+    let wire = tag & 7
+    if wire == 3 {
+        proto_skip_group(data, mut pos, limit, tag >> 3, depth)?
+    } else {
+        proto_skip_plain(data, mut pos, limit, wire)?
+    }
+}
+
+/// Checks a message none of whose fields is read: every field must be well formed and the message must end exactly
+/// at the end of `body`. `depth` is the nesting depth of this message (the top message is 0).
+fn proto_check_message(data: [u8], body: Span, depth: u64) fails { ProtoFault } {
+    let pos = body.at
+    let limit = body.at + body.len
+    while true {
+        let tag = proto_tag(data, mut pos, limit)?
+        if tag == 0 { return }
+        proto_skip(data, mut pos, limit, tag, depth)?
+    }
+}
+
+/// A byte field of a reply: u32 length, then the bytes of the span.
+fn push_span(mut out: std.bytes.Bytes, data: [u8], span: Span) {
+    out.push_u32_le(span.len.to_u32())
+    out.push_bytes(data[span.at..span.at + span.len])
+}

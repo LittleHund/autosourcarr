@@ -20,6 +20,13 @@
     <!-- Only the reference code (BloodCore/Reference: the C# implementation the Blood library is checked against) and
          the table generator use Unidecode.NET; the app does not reference it any more. -->
     <PackageReference Include="Unidecode.NET" />
+    <!-- Only the reference parsers (BloodCore/Reference/Files*.cs: the generated protobuf parsers the Blood file parsers
+         are checked against) and the tests that build sample files use Google.Protobuf; the app does not reference it
+         any more. The schemas stay next to the readers in the app's source tree. -->
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <Protobuf Include="../../src/AutoSourcarr.Core/Sources/Repositories/ExtensionIndex.proto" ProtoRoot="../../src/AutoSourcarr.Core" Link="BloodCore/Reference/ExtensionIndex.proto" GrpcServices="None" Access="Internal" />
+    <Protobuf Include="../../src/AutoSourcarr.Core/Imports/Backup/MihonBackup.proto" ProtoRoot="../../src/AutoSourcarr.Core" Link="BloodCore/Reference/MihonBackup.proto" GrpcServices="None" Access="Internal" />
     <EmbeddedResource Include="BloodCore/Reference/unicode-properties.json" LogicalName="AutoSourcarr.Tests.BloodCore.Reference.unicode-properties.json" />
     <!-- The retained Unicode 15.0 case-fold table: the reference reads it and gen_catalogue.blood is generated from it. -->
     <EmbeddedResource Include="BloodCore/Reference/unicode-casefold.json" LogicalName="AutoSourcarr.Tests.BloodCore.Reference.unicode-casefold.json" />

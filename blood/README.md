@@ -23,6 +23,8 @@ database access and imaging stay in C#.
 | 4 | `UnicodeCaseFold`: `Fold`, `Truncate`; `UnicodeText.Trim`; `UnicodeCodePointComparer.Compare` | `cat_unicode.blood` + `gen_catalogue.blood` |
 | 4 | `ChapterNumbering`: `Parse`, `WithPart`, `Resolve`, `Title`, `Compare`; `SeasonContinuation`: `Plan`, `Apply`; `ChapterNumbers`: `RegexText`, `Digits` | `chapters.blood`, `cat_regex.blood` + `gen_catalogue.blood` |
 | 4 | `GalleryTagEquivalence`: `Normalize`, `Tag`, `CanonicalKeys`, `Mapping`; `TagSynonyms`: `BuiltIn`, `Validate`; `TagSynonymMap`: `Mapping`, `Canonical`, `CanonicalKey`, `CanonicalKeys`, `Annotate` | `tags.blood`, `cat_regex.blood` + `gen_catalogue.blood` |
+| 5 | `ExtensionIndex.Parse` (the messages of an index.pb document) | `proto_wire.blood`, `index_pb.blood` |
+| 5 | `MihonBackupReader.Read` (the count before reading and the messages of a decoded backup) | `proto_wire.blood`, `mihon_backup.blood` |
 
 **The app has no C# implementation of these.** The C# code of 0.6.2 lives in the test project only
 (`tests/AutoSourcarr.Tests/BloodCore/Reference/`) as the reference the library is checked against; it is not shipped.
@@ -39,6 +41,37 @@ Still done by .NET, on purpose (thin code around the call, `BloodScore.cs`):
 | Chapter numbers as text (`ChapterNumbers.Format`, `ChapterNumbers.Key`, `ChapterResolver.DisplayName`, the text assembly of `ChapterNumbering.DisplayName`) and `ChapterNumbers.Float` | .NET's number formatting and general number parsing. The numbers inside chapter labels are read in the library: the expressions admit only 1 to 6 digits with an optional fraction of 1 to 6 digits, for which one division of two exact doubles gives what `double.TryParse` gives. |
 | Reading tag values out of JSON (`GalleryJson`), the synonym store (`TagSynonyms.Load`, `Save`), `TagSynonyms.Revision` (SHA-256), the limit of 2,000 entries | JSON, SQLite and hashing stay in .NET. `TagSynonymMap` keeps the library's answers for keys outside its mapping in a bounded cache of its own (4,096 keys per map). |
 | `ChapterResolver` (reader), `BoundedLruCache` | Not part of piece 4: the reader's resolver is unchanged C#, and the cache is a stateful, locked .NET collection (the library holds no state). |
+
+## File parsing (piece 5)
+
+The library reads two kinds of files that come from outside: a repository's `index.pb` and a Mihon/Tachiyomi backup.
+It only reads. Bytes go in and parsed facts come out (`BloodCore/BloodFiles.cs`); what is listed, imported or refused
+is decided in C#, as before.
+
+| Stays in .NET | Why |
+| --- | --- |
+| gzip, the size limits of the upload and of the decoded bytes, the "this is JSON" check | file handling |
+| Decoding text (`Encoding.UTF8`, which replaces invalid sequences; strict decoding of a manga's URL), `Trim`, `Uri` | .NET's own text rules (boundary rule 9); the library returns the bytes of each text |
+| The legacy `index.min.json` reader | `System.Text.Json` |
+| Which index rows are listed, source names, the version family of a backup | decisions on the parsed facts |
+| ZIP and APK inspection (`CheckedZipArchive`, `ApkInspection`, `SourcePackage`, `RawArchive`) | not moved: these files are up to 32 MiB (a request is at most 8 MiB), the checks need the whole archive at once, and they are checked against .NET's own ZIP reader, which stays |
+
+Rules of these parsers (`proto_wire.blood`):
+
+- Hand-written, no package. No recursion: the schemas are at most four messages deep (plain functions calling
+  downwards), groups nest on a stack of at most 100 numbers. Every length is compared with the bytes that remain before
+  it is used; nothing is allocated from a length read from the file; a reply is at most about twice its request.
+- They accept and refuse what the generated Google.Protobuf parsers of 0.6.2 accepted and refused (reference:
+  `tests/…/BloodCore/Reference/Files*.cs`, which compiles the two `.proto` files; the app no longer references
+  Google.Protobuf). The parity tests compare every returned value and every refusal on the sample files and on more
+  than 200,000 generated, damaged and hostile inputs per parser.
+- **A file that cannot be read is an ordinary answer** (the reply starts with 0), not a refused call: C# throws the
+  exception it always threw (`InvalidDataException`, `BackupDecodeException`) and the Status counters do not move.
+- **Backups are read in windows.** A decoded backup may be 64 MiB, a request 8 MiB. C# sends windows that start at a
+  top-level record; the library reads the records that lie completely inside and says where it stopped. One record
+  (one manga with all its chapters) larger than a window (8 MiB minus 64 bytes) cannot be read: the backup is refused
+  with a message that says so. 0.6.2 read such a record.
+- Operation numbers 301 – 309 are left free (the boundary test asks 301 and expects "unknown operation").
 
 ## The library is required
 
@@ -59,6 +92,7 @@ Still done by .NET, on purpose (thin code around the call, `BloodScore.cs`):
 | Answer of the library | The C# caller gets | Counted as |
 | --- | --- | --- |
 | Reply | the result | call |
+| Reply "not readable" of a file parser (operations 310 – 312) | the refusal of that file as before: `InvalidDataException` (index), `BackupDecodeException` (backup); nothing is listed or imported | call |
 | Status 6: text .NET cannot normalize (a surrogate without its partner, U+FFFE), at a step where the C# code normalized it | `ArgumentException`, as in 0.6.2 | invalid text |
 | Status 3, 4, 5, a reply without its layout | `MatchingCoreException` | refused (logged, at most 40 lines per start, with the request's hash and size, never its text) |
 | Status 0 (trap) | `MatchingCoreException` | trap (logged the same way) |

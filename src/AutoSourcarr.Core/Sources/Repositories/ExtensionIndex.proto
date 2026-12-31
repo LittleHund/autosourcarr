@@ -2,6 +2,11 @@
 // source-host/src/main/kotlin/autosourcarr/host/ExtensionRepos.kt (readProto)
 // and autosourcarr/app/source_orphans.py (parse_index).
 // Only the fields AutoSourcarr reads are declared; everything else is kept as unknown fields.
+//
+// Who reads this schema: the app reads index.pb with the hand-written parser of the Blood library
+// (blood/autosourcarr_core/index_pb.blood, which follows this file field by field). This file is compiled only by
+// the test project, into the reference parser that library is checked against (BloodFilesParityTests). A change
+// here needs the same change in index_pb.blood and in BloodFilesParityTests.IndexSchema.
 syntax = "proto3";
 
 package autosourcarr.repositories;

@@ -1,0 +1,195 @@
+namespace autosourcarr_core
+
+// The extension repository index (index.pb) of Mihon/Keiyoushi, schema
+// src/AutoSourcarr.Core/Sources/Repositories/ExtensionIndex.proto:
+//
+//   IndexDocument      1 name, 2 badge_label, 101 extension_list (message)
+//   IndexExtensionList 1 extensions (repeated message)
+//   IndexExtension     1 name, 2 pkg, 3 resources (message), 4 lib, 5 code (int64), 6 version,
+//                      7 content_warning (int32), 8 sources (repeated message)
+//   IndexResources     1 apk_url, 2 icon_url, 501 jar_url
+//   IndexSource        1 id (int64), 2 name, 3 lang, 4 base_url
+//
+// The schema is four messages deep, so the parser is four plain functions calling each other downwards; nothing
+// recurses. A field that occurs again replaces the earlier value; a message field that occurs again (extension_list,
+// resources) is merged, as the generated parser did. Text is not decoded here: the reply carries the bytes of each
+// text and .NET decodes them (its replacement rule for invalid UTF-8 stays .NET's own).
+//
+// Reply of OP_INDEX_PB when the document is readable:
+//   u8 1, field name, field badge_label, u8 has extension_list, u32 extensions, then per extension:
+//     u16 mask, then only what the mask names, in this order:
+//       1 field name, 2 field pkg, 4 (resources present, no bytes), 8 field apk_url, 16 field icon_url,
+//       32 field jar_url, 64 field lib, 128 u64 code, 256 field version, 512 u32 content_warning,
+//       1024 u32 sources followed by the sources: u8 mask, 1 u64 id, 2 field name, 4 field lang, 8 field base_url
+// A value that is absent, empty or zero is not written (the mask bit is 0), so an empty row costs two bytes.
+// Reply when it is not readable: u8 0.
+
+fn index_source(data: [u8], body: Span, mut out: std.bytes.Bytes) fails { ProtoFault } {
+    let id: u64 = 0
+    let name = Span {}
+    let lang = Span {}
+    let base = Span {}
+    let pos = body.at
+    let limit = body.at + body.len
+    while true {
+        let tag = proto_tag(data, mut pos, limit)?
+        if tag == 0 { break }
+        if tag == 8 {
+            id = proto_varint(data, mut pos, limit)?
+        } else if tag == 18 {
+            name = proto_span(data, mut pos, limit)?
+        } else if tag == 26 {
+            lang = proto_span(data, mut pos, limit)?
+        } else if tag == 34 {
+            base = proto_span(data, mut pos, limit)?
+        } else {
+            proto_skip(data, mut pos, limit, tag, 3)?
+        }
+    }
+    let mask: u8 = 0
+    if id != 0 { mask = mask | 1 }
+    if name.len > 0 { mask = mask | 2 }
+    if lang.len > 0 { mask = mask | 4 }
+    if base.len > 0 { mask = mask | 8 }
+    out.push_byte(mask)
+    if id != 0 { out.push_u64_le(id) }
+    if name.len > 0 { push_span(mut out, data, name) }
+    if lang.len > 0 { push_span(mut out, data, lang) }
+    if base.len > 0 { push_span(mut out, data, base) }
+}
+
+fn index_resources(data: [u8], body: Span, mut apk: Span, mut icon: Span, mut jar: Span) fails { ProtoFault } {
+    let pos = body.at
+    let limit = body.at + body.len
+    while true {
+        let tag = proto_tag(data, mut pos, limit)?
+        if tag == 0 { return }
+        if tag == 10 {
+            apk = proto_span(data, mut pos, limit)?
+        } else if tag == 18 {
+            icon = proto_span(data, mut pos, limit)?
+        } else if tag == 4010 {
+            jar = proto_span(data, mut pos, limit)?
+        } else {
+            proto_skip(data, mut pos, limit, tag, 3)?
+        }
+    }
+}
+
+fn index_extension(data: [u8], body: Span, mut out: std.bytes.Bytes, mut sources: std.bytes.Bytes) fails { ProtoFault } {
+    let name = Span {}
+    let pkg = Span {}
+    let apk = Span {}
+    let icon = Span {}
+    let jar = Span {}
+    let lib = Span {}
+    let version = Span {}
+    let resources = false
+    let code: u64 = 0
+    let warning: u64 = 0
+    let count: u64 = 0
+    sources.clear()
+    let pos = body.at
+    let limit = body.at + body.len
+    while true {
+        let tag = proto_tag(data, mut pos, limit)?
+        if tag == 0 { break }
+        if tag == 10 {
+            name = proto_span(data, mut pos, limit)?
+        } else if tag == 18 {
+            pkg = proto_span(data, mut pos, limit)?
+        } else if tag == 26 {
+            let inner = proto_span(data, mut pos, limit)?
+            resources = true
+            index_resources(data, inner, mut apk, mut icon, mut jar)?
+        } else if tag == 34 {
+            lib = proto_span(data, mut pos, limit)?
+        } else if tag == 40 {
+            code = proto_varint(data, mut pos, limit)?
+        } else if tag == 50 {
+            version = proto_span(data, mut pos, limit)?
+        } else if tag == 56 {
+            warning = proto_varint(data, mut pos, limit)? & 0xFFFFFFFF
+        } else if tag == 66 {
+            let inner = proto_span(data, mut pos, limit)?
+            index_source(data, inner, mut sources)?
+            count += 1
+        } else {
+            proto_skip(data, mut pos, limit, tag, 2)?
+        }
+    }
+    let mask: u16 = 0
+    if name.len > 0 { mask = mask | 1 }
+    if pkg.len > 0 { mask = mask | 2 }
+    if resources { mask = mask | 4 }
+    if apk.len > 0 { mask = mask | 8 }
+    if icon.len > 0 { mask = mask | 16 }
+    if jar.len > 0 { mask = mask | 32 }
+    if lib.len > 0 { mask = mask | 64 }
+    if code != 0 { mask = mask | 128 }
+    if version.len > 0 { mask = mask | 256 }
+    if warning != 0 { mask = mask | 512 }
+    if count > 0 { mask = mask | 1024 }
+    out.push_u16_le(mask)
+    if name.len > 0 { push_span(mut out, data, name) }
+    if pkg.len > 0 { push_span(mut out, data, pkg) }
+    if apk.len > 0 { push_span(mut out, data, apk) }
+    if icon.len > 0 { push_span(mut out, data, icon) }
+    if jar.len > 0 { push_span(mut out, data, jar) }
+    if lib.len > 0 { push_span(mut out, data, lib) }
+    if code != 0 { out.push_u64_le(code) }
+    if version.len > 0 { push_span(mut out, data, version) }
+    if warning != 0 { out.push_u32_le(warning.to_u32()) }
+    if count > 0 {
+        out.push_u32_le(count.to_u32())
+        out.push_bytes(sources.view_of())
+    }
+}
+
+fn index_list(data: [u8], body: Span, mut rows: std.bytes.Bytes, mut sources: std.bytes.Bytes, mut count: u64) fails { ProtoFault } {
+    let pos = body.at
+    let limit = body.at + body.len
+    while true {
+        let tag = proto_tag(data, mut pos, limit)?
+        if tag == 0 { return }
+        if tag == 10 {
+            let inner = proto_span(data, mut pos, limit)?
+            index_extension(data, inner, mut rows, mut sources)?
+            count += 1
+        } else {
+            proto_skip(data, mut pos, limit, tag, 1)?
+        }
+    }
+}
+
+/// Reads a whole index.pb document and writes the reply described at the top of this file (without its first byte).
+fn index_document(data: [u8], mut out: std.bytes.Bytes) fails { ProtoFault } {
+    let name = Span {}
+    let badge = Span {}
+    let listed = false
+    let count: u64 = 0
+    let rows = std.bytes.Bytes.new()
+    let sources = std.bytes.Bytes.new()
+    let pos: u64 = 0
+    let limit = data.len()
+    while true {
+        let tag = proto_tag(data, mut pos, limit)?
+        if tag == 0 { break }
+        if tag == 10 {
+            name = proto_span(data, mut pos, limit)?
+        } else if tag == 18 {
+            badge = proto_span(data, mut pos, limit)?
+        } else if tag == 810 {
+            let inner = proto_span(data, mut pos, limit)?
+            listed = true
+            index_list(data, inner, mut rows, mut sources, mut count)?
+        } else {
+            proto_skip(data, mut pos, limit, tag, 0)?
+        }
+    }
+    push_span(mut out, data, name)
+    push_span(mut out, data, badge)
+    push_bool(mut out, listed)
+    out.push_u32_le(count.to_u32())
+    out.push_bytes(rows.view_of())
+}

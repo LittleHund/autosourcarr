@@ -30,6 +30,7 @@ public static class BloodParityTests
         BloodFunctionParityTests.Register(suite);
         BloodMatchingParityTests.Register(suite);
         BloodCatalogueParityTests.Register(suite);
+        BloodFilesParityTests.Register(suite);
         suite.Add("blood parity: concurrent calls from many threads give the same results", Concurrency);
         suite.Add("blood parity: a call the library does not answer is an error, never a match, and is counted and logged within bounds", Refusals);
         suite.Add("blood parity: text .NET cannot normalize throws where 0.6.2 threw and nowhere else", InvalidText);

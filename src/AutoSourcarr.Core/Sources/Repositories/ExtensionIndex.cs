@@ -2,8 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using AutoSourcarr.Core.Sources.Repositories.Generated;
-using Google.Protobuf;
+using AutoSourcarr.Core.BloodCore;
 
 namespace AutoSourcarr.Core.Sources.Repositories;
 
@@ -24,7 +23,7 @@ public sealed record IndexedExtension(
 public sealed record IndexedSource(string Id, string Name, string Lang, string BaseUrl);
 
 /// <summary>
-/// Reads Mihon/Keiyoushi extension repository indexes: index.pb (generated protobuf parser) and the legacy
+/// Reads Mihon/Keiyoushi extension repository indexes: index.pb (its messages are read by the Blood library) and the legacy
 /// index.min.json array, following source-host ExtensionRepos.kt. Listing an extension says nothing about trust.
 /// </summary>
 public static class ExtensionIndex
@@ -63,24 +62,22 @@ public static class ExtensionIndex
 
     private static RepositoryIndex ReadProtobuf(byte[] data, Uri indexUrl)
     {
-        IndexDocument document;
-        try { document = IndexDocument.Parser.ParseFrom(data); }
-        catch (InvalidProtocolBufferException) { throw Invalid("Extension index could not be decoded as index.pb protobuf"); }
-        if (document.ExtensionList is null) throw Invalid("Extension index does not contain its extension list (field 101)");
+        // The messages are read by the Blood library (bytes in, parsed rows out); which rows are listed is decided here.
+        var document = BloodFiles.Index(data) ?? throw Invalid("Extension index could not be decoded as index.pb protobuf");
+        if (!document.HasExtensionList) throw Invalid("Extension index does not contain its extension list (field 101)");
 
-        var extensions = new List<IndexedExtension>(document.ExtensionList.Extensions.Count);
-        foreach (var row in document.ExtensionList.Extensions)
+        var extensions = new List<IndexedExtension>(document.Extensions.Count);
+        foreach (var row in document.Extensions)
         {
-            var resources = row.Resources;
             // ExtensionRepos.kt skips rows without a package or APK; an APK that is not http(s) cannot be installed either.
-            if (row.Pkg.Length == 0 || resources is null || Resolve(indexUrl, resources.ApkUrl) is not { } apk) continue;
+            if (row.Pkg.Length == 0 || !row.HasResources || Resolve(indexUrl, row.ApkUrl) is not { } apk) continue;
             var sources = row.Sources
                 .Select(source => new IndexedSource(source.Id.ToString(CultureInfo.InvariantCulture), source.Name, source.Lang, source.BaseUrl))
                 .ToArray();
             var langs = sources.Select(source => source.Lang).Distinct(StringComparer.Ordinal).ToArray();
             extensions.Add(new IndexedExtension(
                 StripPrefix(row.Name), row.Pkg, langs.Length == 1 ? langs[0] : "all", apk,
-                Resolve(indexUrl, resources.IconUrl), Resolve(indexUrl, resources.JarUrl),
+                Resolve(indexUrl, row.IconUrl), Resolve(indexUrl, row.JarUrl),
                 row.Lib, row.Code, row.Version, row.ContentWarning, row.ContentWarning is 2 or 3, sources));
         }
         var name = document.Name.Length > 0 ? document.Name : indexUrl.AbsoluteUri;
