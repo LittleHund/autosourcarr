@@ -123,8 +123,12 @@ from pathlib import Path
 info, out, apk, jar, fingerprint, signed, version, website, expected_code = sys.argv[1:]
 meta = json.loads(Path(info).read_text())
 # The built code must be the one the release rules give (a reader updates only to a higher code).
-if int(meta["versionCode"]) != int(expected_code):
-    sys.exit(f"The extension was built with version code {meta['versionCode']}, expected {expected_code} for {version}.")
+# Keiyoushi's build adds its own offset for the extension library to the Android version code (1.4 adds 104000:
+# 0.5.2 was installed as 109002) and shows our code as the last part of the version name, 1.4.<code>. Both are
+# checked: the name carries exactly our code, and the Android code is that code plus an offset that is not negative.
+name_code = str(meta["versionName"]).rsplit(".", 1)[-1]
+if name_code != str(int(expected_code)) or int(meta["versionCode"]) < int(expected_code):
+    sys.exit(f"The extension was built as {meta['versionName']} (Android version code {meta['versionCode']}), expected the code {expected_code} for {version}.")
 out = Path(out)
 digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
 index = [{
