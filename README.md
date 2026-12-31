@@ -171,9 +171,11 @@ see the [0.4.x installation guide](docs/INSTALLATION.md). Rollback: 0.5.0 runs o
 
 ## Development
 
-Run from the project directory (.NET 10 SDK, Node, Python with the pinned test dependencies):
+Run from the project directory (.NET 10 SDK, Node, Python with the pinned test dependencies, and for the matching
+core Blood 0.0.26 with Clang, see [blood/README.md](blood/README.md)):
 
 ```bash
+sh blood/build.sh   # the matching core library; the tests do not build without it
 dotnet restore --locked-mode && dotnet build -c Release
 dotnet run -c Release --project tests/AutoSourcarr.Tests
 node scripts/bundle-ui.mjs --check

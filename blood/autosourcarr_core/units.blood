@@ -1,13 +1,53 @@
 namespace autosourcarr_core
 
-/// Why a call was refused without a result. `BadInput`: the request is not well-formed (UTF-8 or framing).
-/// `Limit`: the input is larger, or an expression needed more steps, than the library accepts.
+/// Why a call was refused without a result. `BadInput`: the request is not well-formed (framing, an unknown code,
+/// text that must be ASCII and is not). `Limit`: the input is larger, or an expression needed more steps, than the
+/// library accepts. `InvalidText`: the text has a surrogate without its partner or U+FFFE at a place where the C# code
+/// this library replaces normalized it; .NET's `string.Normalize` throws `ArgumentException` there, and so does the
+/// C# wrapper on this answer.
 @derive(Copy, Eq, Show)
-pub enum Refusal { BadInput, Limit }
+pub enum Refusal { BadInput, Limit, InvalidText }
 
-/// Decodes UTF-8 into UTF-16 code units, the form .NET strings have: every length, index and character test of the
-/// C# code this library replaces is defined on these units. Strict: overlong forms, surrogates and values above
-/// U+10FFFF are refused.
+/// Decodes UTF-16 little-endian bytes into code units, the form .NET strings have (the boundary carries text this
+/// way, so every .NET string crosses unchanged, a surrogate without its partner included).
+fn units_from_le(bytes: [u8]) -> Vec<u16> fails { Refusal } {
+    if bytes.len() % 2 != 0 { fail .BadInput }
+    let out: Vec<u16> = Vec.with_capacity(bytes.len() / 2)
+    let i: u64 = 0
+    while i < bytes.len() {
+        out.push(bytes[i].to_u16() + bytes[i + 1].to_u16() * 256)
+        i += 2
+    }
+    out
+}
+
+/// Appends code units as UTF-16 little-endian bytes.
+fn push_units(mut out: std.bytes.Bytes, units: [u16]) {
+    for u in units { out.push_u16_le(u) }
+}
+
+/// True when `string.Normalize` accepts the text: no surrogate without its partner and no U+FFFE.
+fn is_normalizable(units: [u16]) -> bool {
+    let i: u64 = 0
+    while i < units.len() {
+        let u = units[i]
+        if u < 0xD800 {
+            i += 1
+            continue
+        }
+        if u == 0xFFFE { return false }
+        if u > 0xDFFF {
+            i += 1
+            continue
+        }
+        if u > 0xDBFF || i + 1 >= units.len() || !is_low_surrogate(units[i + 1]) { return false }
+        i += 2
+    }
+    true
+}
+
+/// Decodes UTF-8 into UTF-16 code units (used by this package's own tests; the boundary carries UTF-16). Strict:
+/// overlong forms, surrogates and values above U+10FFFF are refused.
 fn utf16_from_utf8(bytes: [u8]) -> Vec<u16> fails { Refusal } {
     let out: Vec<u16> = Vec.with_capacity(bytes.len())
     let n = bytes.len()
@@ -59,8 +99,7 @@ fn rune_at(units: [u16], at: u64) -> (u32, u64) {
     (u.to_u32(), 1)
 }
 
-/// Encodes UTF-16 units as UTF-8. A surrogate without its partner becomes U+FFFD; the ported operations never
-/// produce one from well-formed input.
+/// Encodes UTF-16 units as UTF-8 (used by this package's own tests). A surrogate without its partner becomes U+FFFD.
 fn push_utf8(mut out: std.bytes.Bytes, units: [u16]) {
     let i: u64 = 0
     while i < units.len() {
@@ -164,3 +203,45 @@ fn property_letter(cp: u32) -> bool { in_ranges(PROPERTY_LETTERS, cp) }
 
 /// `UnicodeProperties.IsAlphanumeric`.
 fn property_alphanumeric(cp: u32) -> bool { in_ranges(PROPERTY_ALPHANUMERIC, cp) }
+
+/// `UnicodeProperties.IsLatin`.
+fn property_latin(cp: u32) -> bool { in_ranges(PROPERTY_LATIN_LETTERS, cp) }
+
+/// `UnicodeProperties.IsLowerLatin`.
+fn property_lower_latin(cp: u32) -> bool { in_ranges(PROPERTY_LOWER_LATIN, cp) }
+
+/// `UnicodeProperties.Length`: the number of code points (a surrogate without its partner counts as one).
+fn rune_count(units: [u16]) -> u64 {
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < units.len() {
+        i += rune_at(units, i).1
+        count += 1
+    }
+    count
+}
+
+fn units_are(units: [u16], text: str) -> bool {
+    let bytes: [u8] = text
+    if units.len() != bytes.len() { return false }
+    for i in 0..bytes.len() {
+        if units[i] != bytes[i].to_u16() { return false }
+    }
+    true
+}
+
+fn units_start_with(units: [u16], at: u64, prefix: [u16]) -> bool {
+    if units.len() < at + prefix.len() { return false }
+    for i in 0..prefix.len() {
+        if units[at + i] != prefix[i] { return false }
+    }
+    true
+}
+
+/// Membership in a constant list of ASCII words.
+fn in_words(list: [str], token: str) -> bool {
+    for item in list {
+        if item == token { return true }
+    }
+    false
+}

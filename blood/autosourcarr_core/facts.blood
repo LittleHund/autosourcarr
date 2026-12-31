@@ -1,0 +1,267 @@
+namespace autosourcarr_core
+
+// Prepared forms of the three kinds of text the matching code compares: a title, a description and a creator field.
+// Each is worked out once from the text (`Title.of`, `Description.of`, `names_of`), crosses the boundary as a small
+// record of bytes, is kept by the C# side in its bounded caches (keyed by the text) and is handed back to the
+// operations that compare. The library itself keeps nothing between calls.
+//
+// Text that .NET's `string.Normalize` refuses (a surrogate without its partner, U+FFFE) is not refused when it is
+// prepared: the record says `invalid`, and an operation fails with `Refusal.InvalidText` at exactly the step where the
+// C# code it replaces would have normalized that text (and thrown `ArgumentException`). Text the C# code never
+// normalized is therefore still accepted.
+
+/// One title.
+struct Title {
+    /// `string.Normalize` refuses the title.
+    invalid: bool = false
+    /// `TextMatcher.IsMeaningfulTitle`.
+    meaningful: bool = false
+    /// The title carries a novel label (`MatchScorer.NovelLabel` matches the text as written).
+    novel: bool = false
+    /// The title carries an animation label (`MatchScorer.AnimationLabel`).
+    animated: bool = false
+    /// `TextMatcher.TitleColorVariant`: 0 unknown, 1 monochrome, 2 colored.
+    color: u8 = 0
+    /// `TextMatcher.TitleMediaVariant`: 0 unknown, 1 webtoon, 2 manga.
+    media: u8 = 0
+    /// `TextMatcher.NormalizeTitle(title)`.
+    normalized: str = ""
+    /// `TextMatcher.NormalizeTitle(MatchScorer.EditionBaseTitle(title))`.
+    base: str = ""
+}
+
+fn Title.of(raw: [u16]) -> Title fails { Refusal } {
+    let novel = is_match(P_NOVEL_LABEL, raw)?
+    let animated = is_match(P_ANIMATION_LABEL, raw)?
+    if !is_normalizable(raw) { return Title { invalid: true, novel, animated } }
+    let composed = nfkc(raw)?
+    let color = title_color_variant_nfkc(composed)?
+    let media = title_media_variant_nfkc(composed)?
+    let normalized = normalize_nfkc(composed)
+    let meaningful = is_meaningful_normalized(normalized)?
+    // A title without any label, with nothing to trim and no run of white space is its own edition base.
+    let plain = color == 0 && media == 0 && !novel && !animated && is_edition_trimmed(raw)
+    let base = if plain { normalized.clone() } else { normalize_title(edition_base_title(raw)?)? }
+    Title { invalid: false, meaningful, novel, animated, color, media, normalized, base }
+}
+
+/// `NormalizeTitle(title)`; fails where the C# code throws.
+fn Title.text(t: Title) -> str fails { Refusal } {
+    if t.invalid { fail .InvalidText }
+    t.normalized.clone()
+}
+
+/// `IsMeaningfulTitle(title)`.
+fn Title.is_meaningful(t: Title) -> bool fails { Refusal } {
+    if t.invalid { fail .InvalidText }
+    t.meaningful
+}
+
+/// `IsSingleWordTitle(title)`.
+fn Title.is_single_word(t: Title) -> bool fails { Refusal } {
+    if t.invalid { fail .InvalidText }
+    t.normalized.len() > 0 && !t.normalized.contains(" ")
+}
+
+/// `MatchScorer.IsDistinctive(title)`: three or more words, or 18+ normalized characters.
+fn Title.is_distinctive(t: Title) -> bool fails { Refusal } {
+    if t.invalid { fail .InvalidText }
+    t.base.len() > 0 && (words(t.base).len() >= 3 || t.base.len() >= 18)
+}
+
+fn Title.color_variant(t: Title) -> u8 fails { Refusal } {
+    if t.invalid { fail .InvalidText }
+    t.color
+}
+
+fn Title.media_variant(t: Title) -> u8 fails { Refusal } {
+    if t.invalid { fail .InvalidText }
+    t.media
+}
+
+fn push_ascii(mut out: std.bytes.Bytes, text: str) {
+    out.push_u32_le(text.len().to_u32())
+    out.push_str(text)
+}
+
+/// An ASCII field: u32 byte length, then the bytes. Anything else is refused.
+fn read_ascii(mut r: std.bytes.Reader) -> str fails { Refusal } {
+    let .Some(size) = r.u32_le() else { fail .BadInput }
+    let .Some(bytes) = r.take(size.to_u64()) else { fail .BadInput }
+    for b in bytes {
+        if b > 127 { fail .BadInput }
+    }
+    std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail .BadInput }
+}
+
+fn bit(flags: u8, at: u8) -> bool { (flags >> at) & 1 == 1 }
+
+fn Title.push(t: Title, mut out: std.bytes.Bytes) {
+    let flags: u8 = 0
+    if t.invalid { flags += 1 }
+    if t.meaningful { flags += 2 }
+    if t.novel { flags += 4 }
+    if t.animated { flags += 8 }
+    // Derived, for the reader on the C# side (`IsSingleWordTitle`, `IsDistinctive`); `Title.read` works them out again.
+    if !t.invalid && t.normalized.len() > 0 && !t.normalized.contains(" ") { flags += 16 }
+    if !t.invalid && t.base.len() > 0 && (words(t.base).len() >= 3 || t.base.len() >= 18) { flags += 32 }
+    out.push_byte(flags)
+    out.push_byte(t.color)
+    out.push_byte(t.media)
+    push_ascii(mut out, t.normalized)
+    push_ascii(mut out, t.base)
+}
+
+fn Title.read(mut r: std.bytes.Reader) -> Title fails { Refusal } {
+    let .Some(flags) = r.u8() else { fail .BadInput }
+    let .Some(color) = r.u8() else { fail .BadInput }
+    let .Some(media) = r.u8() else { fail .BadInput }
+    if flags > 63 || color > 2 || media > 2 { fail .BadInput }
+    let normalized = read_ascii(mut r)?
+    let base = read_ascii(mut r)?
+    Title { invalid: bit(flags, 0), meaningful: bit(flags, 1), novel: bit(flags, 2), animated: bit(flags, 3), color, media, normalized, base }
+}
+
+fn read_titles(mut r: std.bytes.Reader) -> Vec<Title> fails { Refusal } {
+    let .Some(count) = r.u32_le() else { fail .BadInput }
+    let out: Vec<Title> = []
+    for _k in 0..count.to_u64() { out.push(Title.read(mut r)?) }
+    out
+}
+
+/// One description (summary).
+struct Description {
+    /// `string.Normalize` refuses the text (`CleanSummary` throws).
+    invalid: bool = false
+    /// `TextMatcher.IsMeaningfulSummary`.
+    meaningful: bool = false
+    /// `TextMatcher.NormalizeDescription`.
+    normalized: str = ""
+}
+
+/// The description and its `TextMatcher.CleanSummary` text (empty for invalid text).
+fn Description.of(raw: [u16]) -> (Description, Vec<u16>) fails { Refusal } {
+    if !is_normalizable(raw) { return (Description { invalid: true }, []) }
+    let clean = clean_summary(raw)?
+    (Description { invalid: false, meaningful: is_meaningful_cleaned(clean)?, normalized: normalize_cleaned(clean) }, clean)
+}
+
+fn Description.is_meaningful(d: Description) -> bool fails { Refusal } {
+    if d.invalid { fail .InvalidText }
+    d.meaningful
+}
+
+fn Description.push(d: Description, mut out: std.bytes.Bytes) {
+    let flags: u8 = 0
+    if d.invalid { flags += 1 }
+    if d.meaningful { flags += 2 }
+    out.push_byte(flags)
+    push_ascii(mut out, d.normalized)
+}
+
+fn Description.read(mut r: std.bytes.Reader) -> Description fails { Refusal } {
+    let .Some(flags) = r.u8() else { fail .BadInput }
+    if flags > 3 { fail .BadInput }
+    Description { invalid: bit(flags, 0), meaningful: bit(flags, 1), normalized: read_ascii(mut r)? }
+}
+
+fn read_descriptions(mut r: std.bytes.Reader) -> Vec<Description> fails { Refusal } {
+    let .Some(count) = r.u32_le() else { fail .BadInput }
+    let out: Vec<Description> = []
+    for _k in 0..count.to_u64() { out.push(Description.read(mut r)?) }
+    out
+}
+
+/// One creator name after `MatchScorer.SplitNames`.
+struct Name {
+    /// `string.Normalize` refuses the name (`AuthorKey` and `Parts` throw).
+    invalid: bool = false
+    /// `MatchScorer.LatinName`.
+    latin: bool = false
+    /// `MatchScorer.Parts`: the normalized words without "sensei", romanisation folded.
+    parts: Vec<str> = []
+    /// `MatchScorer.AuthorKey`: the parts in ordinal order, joined by spaces.
+    key: str = ""
+}
+
+/// `MatchScorer.LatinName`: at least 85% of the `char.IsLetter` units are below U+0250.
+fn latin_name(name: [u16]) -> bool {
+    let letters: u64 = 0
+    let latin: u64 = 0
+    for u in name {
+        if class_has(CLASS_LETTER, u) {
+            letters += 1
+            if u < 0x250 { latin += 1 }
+        }
+    }
+    letters > 0 && latin.to_f64() / letters.to_f64() >= 0.85
+}
+
+fn name_parts(normalized: str) -> Vec<str> {
+    words(normalized).filter { token => token != "sensei" }.map { token => fold(token) }
+}
+
+fn Name.of_parts(move parts: Vec<str>, latin: bool) -> Name {
+    let ordered = parts.clone()
+    ordered.sort()
+    Name { invalid: false, latin, key: std.text.join(ordered, " "), parts }
+}
+
+/// `MatchScorer.SplitNames` for one creator field: the names between separators, trimmed, empty ones dropped.
+fn names_of(field: [u16]) -> Vec<Name> fails { Refusal } {
+    let out: Vec<Name> = []
+    for piece in split_all(P_NAME_SEPARATOR, field)? {
+        let one = trimmed(piece)
+        if one.len() == 0 { continue }
+        let latin = latin_name(one)
+        if !is_normalizable(one) {
+            out.push(Name { invalid: true, latin })
+            continue
+        }
+        out.push(Name.of_parts(move name_parts(normalize_title(one)?), latin))
+    }
+    out
+}
+
+/// `MatchScorer.Parts(name)` of a whole name (`SamePerson` takes names as they are, not creator fields).
+fn Name.of_title(t: Title) -> Name {
+    if t.invalid { return Name { invalid: true } }
+    Name.of_parts(move name_parts(t.normalized), false)
+}
+
+fn push_names(mut out: std.bytes.Bytes, names: Vec<Name>) {
+    out.push_u32_le(names.len().to_u32())
+    for name in names {
+        let flags: u8 = 0
+        if name.invalid { flags += 1 }
+        if name.latin { flags += 2 }
+        out.push_byte(flags)
+        out.push_u32_le(name.parts.len().to_u32())
+        for part in name.parts { push_ascii(mut out, part) }
+    }
+}
+
+/// Appends the names of one prepared creator field to `out`.
+fn read_names(mut r: std.bytes.Reader, mut out: Vec<Name>) fails { Refusal } {
+    let .Some(count) = r.u32_le() else { fail .BadInput }
+    for _k in 0..count.to_u64() {
+        let .Some(flags) = r.u8() else { fail .BadInput }
+        if flags > 3 { fail .BadInput }
+        let .Some(parts_count) = r.u32_le() else { fail .BadInput }
+        let parts: Vec<str> = []
+        for _p in 0..parts_count.to_u64() { parts.push(read_ascii(mut r)?) }
+        if bit(flags, 0) {
+            out.push(Name { invalid: true, latin: bit(flags, 1) })
+        } else {
+            out.push(Name.of_parts(move parts, bit(flags, 1)))
+        }
+    }
+}
+
+/// The names of several prepared creator fields, in order (`SplitNames` over a list).
+fn read_name_fields(mut r: std.bytes.Reader) -> Vec<Name> fails { Refusal } {
+    let .Some(count) = r.u32_le() else { fail .BadInput }
+    let out: Vec<Name> = []
+    for _k in 0..count.to_u64() { read_names(mut r, mut out)? }
+    out
+}

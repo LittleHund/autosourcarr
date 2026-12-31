@@ -1,0 +1,20 @@
+namespace autosourcarr_core
+
+// Operations 300 – 399: file parsing (Mihon backups, repository indexes, package inspection).
+// C# side: src/AutoSourcarr.Core/BloodCore/BloodFiles.cs. How to add an operation: blood/README.md, "Adding a piece".
+// Only the area probe exists so far; it is also the pattern every operation follows: read the whole request, then
+// write the reply.
+
+/// Request: nothing. Reply: u32, this operation number (the area is present in this build of the library).
+const OP_FILES_PROBE: u32 = 300
+
+fn dispatch_files(op: u32, request: [u8], mut reply: std.bytes.Bytes) -> bool fails { Refusal } {
+    let r = std.bytes.Reader.new(request)
+    if op == OP_FILES_PROBE {
+        read_end(r)?
+        reply.push_u32_le(op)
+    } else {
+        return false
+    }
+    true
+}

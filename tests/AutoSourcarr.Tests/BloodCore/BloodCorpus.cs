@@ -307,6 +307,107 @@ internal sealed class BloodCorpus(int seed)
         };
     }
 
+    private static readonly string[] AliasHeaders =
+    [
+        "Alternative titles:", "Alternative Titles", "**Alternative names**:", "Alternate title -", "alt. names:", "Alt Titles:", "Associated Name(s):", "Associated Names",
+        "Synonyms:", "synonym", "Other names:", "Aliases:", "**Aliases**", "  ALTERNATIVE TITLES  :", "Alternative titles: ", "Other name -",
+    ];
+
+    private static readonly string[] AliasJoins = [" / ", " / ", "|", " | ", ";", "; ", "•", " • ", ", ", ", ", ",", "\n", "\n", "\n- ", "\n• ", " /", "/ ", " - "];
+
+    private static readonly string[] Wrappers =
+        ["(", ")", "[", "]", "{", "}", "（", "）", "［", "］", "｛", "｝", "「", "」", "『", "』", "【", "】", "〈", "〉", "《", "》", "〔", "〕", "“", "”", "‘", "’", "\"", "~", "～", "〜", "?", "!", "?~", "!～"];
+
+    private static readonly string[] Fragments =
+        ["Didn't you?", "right?", "Really!", "~Still here~", "～did you know～", "Isn't it?", "Don't!~", "I can't?", "you won't!", "Was it?", "the", "of the", "A Story of", "and", "to the", "with"];
+
+    private static readonly string[] StopLines = ["Genres: action", "Note: nothing", "Status: ongoing", "Official Site: x", "Summary: a story", "Original Language (Japanese): yes", "", "", " "];
+
+    /// <summary>One alias as a description lists it: a title, sometimes wrapped, quoted, cut in two or only a fragment.</summary>
+    private string Alias() => _random.Next(14) switch
+    {
+        0 => Pick(Fragments),
+        1 => Pick(Wrappers) + Phrase(_random.Next(1, 4)) + Pick(Wrappers),
+        2 => Phrase(_random.Next(1, 3)) + " " + Pick(Wrappers) + Phrase(_random.Next(1, 3)) + Pick(AliasJoins) + Phrase(1) + Pick(Wrappers),
+        3 => CodePoints(_random.Next(1, 8)),
+        4 => Phrase(_random.Next(1, 4)) + " " + Pick(Fragments),
+        5 => Pick(Words),
+        6 => "~" + Phrase(_random.Next(1, 3)) + "~ " + Phrase(_random.Next(1, 3)),
+        7 => "\"" + Phrase(_random.Next(1, 3)) + Pick(AliasJoins) + Phrase(1) + "\"",
+        8 => Phrase(_random.Next(260, 300)),
+        9 => Title(),
+        10 => Pick(Placeholders),
+        _ => Phrase(_random.Next(1, 6)),
+    };
+
+    /// <summary>A description with an alias section: header variants, every separator, brackets, quotes, tildes, comma lists, stop headers.</summary>
+    public string AliasDescription()
+    {
+        var text = new StringBuilder();
+        if (_random.Next(3) != 0) text.Append(Phrase(_random.Next(3, 15))).Append(_random.Next(2) == 0 ? ".\n" : ".\r\n\r\n");
+        var sections = _random.Next(1, 3);
+        for (var section = 0; section < sections; section++)
+        {
+            text.Append(Pick(AliasHeaders));
+            text.Append(_random.Next(3) switch { 0 => "\n", 1 => " ", _ => "" });
+            var count = _random.Next(0, _random.Next(20) == 0 ? 45 : 9);
+            for (var i = 0; i < count; i++)
+            {
+                if (i > 0) text.Append(Pick(AliasJoins));
+                text.Append(Alias());
+            }
+            text.Append(_random.Next(4) switch { 0 => "\n\n", 1 => "\n" + Pick(StopLines) + "\n", 2 => "\r\n", _ => "\n" });
+            if (_random.Next(3) == 0) text.Append(Phrase(_random.Next(2, 10))).Append('\n');
+        }
+        if (_random.Next(4) == 0) text.Append(Summary());
+        return text.ToString();
+    }
+
+    private static readonly string[] SourceNames =
+    [
+        "MangaDex", "Asura Scans", "Asura Scans (EN)", "Reaper Scans [en]", "Flame Comics", "Comick", "Bato.to", "MANGA Plus", "Webtoons (ID)", "Tapas", "Leviatan Scans",
+        "Night Scans", "LINE Webtoon", "ComicK (all)", "Manga Kakalot", "Team X", "X", "Scans", " scans", "漫画", "カクヨム", "Ｍａｎｇａｄｅｘ", "Luminous Scans [pt-br]", "", " ",
+    ];
+
+    private static readonly string[] SuffixJoins = [" - ", " – ", " — ", " | ", " · ", " • ", "-", " -- ", " |", "| ", " : ", " ", "  -  ", " —— "];
+
+    public string[] Sources() => Enumerable.Range(0, _random.Next(0, 5)).Select(_ => _random.Next(12) == 0 ? CodePoints(_random.Next(1, 5)) : Pick(SourceNames)).ToArray();
+
+    /// <summary>A title that often ends in a source name the way sources write it ("Title - Asura Scans").</summary>
+    public string Suffixed(string[] sources)
+    {
+        var title = _random.Next(6) == 0 ? Title() : Phrase(_random.Next(1, 5));
+        if (title.Length > 400) title = title[..400];
+        var name = sources.Length > 0 && _random.Next(4) != 0 ? Pick(sources) : Pick(SourceNames);
+        return _random.Next(8) switch
+        {
+            0 => title,
+            1 => title + Pick(SuffixJoins) + name.ToUpperInvariant(),
+            2 => title + Pick(SuffixJoins) + name.Replace(" Scans", "", StringComparison.Ordinal),
+            3 => name + Pick(SuffixJoins) + title,
+            4 => title + Pick(SuffixJoins) + Pick(Words),
+            5 => Pick(SuffixJoins) + name,
+            _ => title + Pick(SuffixJoins) + name,
+        };
+    }
+
+    private static readonly string[] Kinds =
+    [
+        "", "source", "Source", "SOURCE-VARIANT", "source-variant", "main-library", " main-library ", "matched-alias", "Matched-Alias", "cached", "CACHED", "cached-title",
+        "translated-en", "Translated-JA", "translated-", "translated", "description-alias", "alias", "metadata", "manual", "\u212Aached", "cac\u0125ed", "sourc\u00E9", "ｓｏｕｒｃｅ",
+    ];
+
+    /// <summary>A title type as the catalogue stores it (and a few it never stores).</summary>
+    public string? Kind() => _random.Next(40) switch { 0 => null, 1 => CodePoints(_random.Next(1, 4)), 2 => Pick(Whitespace) + Pick(Kinds) + Pick(Whitespace), _ => Pick(Kinds) };
+
+    public bool Coin() => _random.Next(2) == 0;
+    public int Next(int maximum) => _random.Next(maximum);
+
+    /// <summary>One creator name, sometimes a field of several names.</summary>
+    public string Creator() => _random.Next(8) switch { 0 => Pick(Names) + Pick(NameJoins) + Pick(Names), 1 => CodePoints(_random.Next(1, 6)), 2 => Variant(Pick(Names)), _ => Pick(Names) };
+
+    public string[] CreatorFields() => Authors();
+
     public string Ascii(int maximum)
     {
         var words = _random.Next(0, maximum);

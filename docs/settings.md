@@ -228,7 +228,6 @@ Precedence, lowest first: built-in default, `config.json`, Compose environment v
 | Variable | Type | Default | Description | Compose | Wizard step |
 | --- | --- | --- | --- | --- | --- |
 | `BACKGROUND_IDLE_SECONDS` | number | `2` | Quiet time after your last action before background work resumes, in seconds. |  |  |
-| `BLOOD_CORE` | choice (csharp, blood, compare) | `csharp` | Which implementation runs title normalization and match scoring. csharp (the default) is the built-in C# code. blood uses the Blood library that ships beside the app; anything it cannot answer is answered by C#. compare lets C# answer, also runs the Blood library and writes every difference to the log (for checking, slower). If the library is missing or does not load, C# is used and System, Status says so. Applies after a restart. |  |  |
 | `HTTP_KEEPALIVE_EXPIRY_SECONDS` | number | `30` | How long an idle outgoing connection is kept open, in seconds. |  |  |
 | `HTTP_MAX_CONNECTIONS` | integer | `64` | Most open outgoing HTTP connections in total. |  |  |
 | `HTTP_MAX_KEEPALIVE_CONNECTIONS` | integer | `32` | Most idle outgoing HTTP connections kept open for reuse. |  |  |

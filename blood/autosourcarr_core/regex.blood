@@ -4,8 +4,8 @@ namespace autosourcarr_core
 // alternatives in the order they are written, greedy before lazy, exactly as the .NET engine does, so the first match
 // it finds is the match .NET reports. It never recurses: pending alternatives are kept on an explicit stack.
 
-/// The most instructions one search may execute; beyond it the call is refused (`Refusal.Limit`) and the C# side
-/// answers with its own engine (which has a two-second limit of its own).
+/// The most instructions one search may execute; beyond it the call is refused (`Refusal.Limit`): the caller gets an
+/// error and nothing is matched on that text (the .NET engine this replaces gave up after two seconds).
 const STEP_LIMIT: u64 = 20000000
 const NO_POSITION: u64 = 0xFFFFFFFFFFFFFFFF
 
@@ -22,6 +22,21 @@ struct Machine {
     stack: Vec<u64> = []
     slots: Vec<u64> = []
     steps: u64 = 0
+}
+
+/// True when a match of the expression can begin with this unit (only meaningful when `FIRST_ANY[pattern] == 0`).
+fn can_start(pattern: u64, unit: u16) -> bool {
+    let c = unit.to_u64()
+    if c < 64 { return (FIRST_ASCII_LOW[pattern] >> c) & 1 == 1 }
+    if c < 128 { return (FIRST_ASCII_HIGH[pattern] >> (c - 64)) & 1 == 1 }
+    let end = FIRST_OFFSETS[pattern + 1].to_u64()
+    let lo = FIRST_OFFSETS[pattern].to_u64()
+    let hi = end
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if FIRST_RANGES[mid * 2 + 1] < unit { lo = mid + 1 } else { hi = mid }
+    }
+    lo < end && FIRST_RANGES[lo * 2] <= unit
 }
 
 fn is_boundary_word(text: [u16], at: u64) -> bool {
@@ -113,8 +128,18 @@ fn Machine.search(mut m: Machine, pattern: u64, text: [u16], from: u64) -> Optio
     m.steps = 0
     let base = PROGRAM_OFFSETS[pattern].to_u64() * 3
     let anchored = PROGRAM_CODE[base] == 5 && PROGRAM_CODE[base + 1] == 0
+    // A match of an expression that cannot match nothing starts with one of its first units (gen_extra.blood);
+    // every other start position is skipped without running the program.
+    let filtered = FIRST_ANY[pattern] == 0
+    let n = text.len()
     let start = from
-    while start <= text.len() {
+    while start <= n {
+        if filtered {
+            if !anchored {
+                while start < n && !can_start(pattern, text[start]) { start += 1 }
+            }
+            if start >= n || !can_start(pattern, text[start]) { break }
+        }
         if m.attempt(pattern, text, start)? {
             return .Some(Found { start, end: m.slots[1], group_start: m.slots[2], group_end: m.slots[3] })
         }

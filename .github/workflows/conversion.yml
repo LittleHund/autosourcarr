@@ -42,8 +42,8 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json   # 10.0.402 + latestPatch -> 10.0.403 (.NET 10.0.14)
-      - name: Blood core library (pinned toolchain, SHA-256 verified; blood/README.md)
-        # Built before the .NET build: the test project copies blood/out/libautosourcarr_core.so next to the tests.
+      - name: Matching core library (Blood; pinned toolchain, SHA-256 verified; blood/README.md)
+        # Built before the .NET build: the test project needs blood/out/libautosourcarr_core.so and refuses to build without it.
         run: |
           command -v clang >/dev/null && command -v ld.lld >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q clang lld; }
           sudo BLOOD_HOME=/opt/blood sh blood/tools/install-blood.sh
@@ -59,14 +59,11 @@ jobs:
         env:
           AUTOSOURCARR_TEST_ROOT: ${{ runner.temp }}/autosourcarr-tests
           AUTOSOURCARR_REQUIRE_NGINX: "1"
-          AUTOSOURCARR_BLOOD_REQUIRED: "1"   # the Blood parity tests must run here, not report "SKIP"
+        # Every matching test runs on the Blood library (the app has no other implementation); the "blood parity"
+        # tests compare it with the C# reference kept in the test project. The run fails on any refused call or trap.
         run: dotnet run --project tests/AutoSourcarr.Tests -c Release --no-build
-      - name: Matching tests with the Blood library answering (BLOOD_CORE=blood)
-        env:
-          AUTOSOURCARR_TEST_ROOT: ${{ runner.temp }}/autosourcarr-tests-blood
-        run: dotnet run --project tests/AutoSourcarr.Tests -c Release --no-build -- --blood-core blood --filter matching --filter duplicate
       - name: Blood tables are current
-        # blood/autosourcarr_core/gen_*.blood are generated from the app's expressions, .NET and the Unicode data.
+        # blood/autosourcarr_core/gen_*.blood are generated from the matching expressions, .NET and the Unicode data.
         run: |
           sh blood/tools/fetch-ucd.sh "${{ runner.temp }}/ucd"
           dotnet run --project tests/AutoSourcarr.Tests -c Release --no-build -- --write-blood-tables "${{ runner.temp }}/ucd" blood/autosourcarr_core

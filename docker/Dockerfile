@@ -133,10 +133,11 @@ RUN set -eu; mkdir /out; \
     done
 
 # ---------------------------------------------------------------------------------------------------------------
-# Blood core library (blood/README.md): title normalization and match scoring as a C dynamic library the app loads
-# when BLOOD_CORE=blood or compare (the default is csharp, and a missing library always means C#). The pinned Blood
-# toolchain (release archive, SHA-256 in blood/tools/install-blood.sh) and Clang exist only in this stage; the image
-# gets the one .so file. BLOOD_CPU=generic: no AVX, the target may be an older CPU (checked by check-library.sh).
+# Matching core (Blood library, blood/README.md): title text and match scoring as a C dynamic library. The app has
+# no other implementation and does not start without it, so this stage is mandatory: it fails when the library is
+# not produced or does not pass check-library.sh. The pinned Blood toolchain (release archive, SHA-256 in
+# blood/tools/install-blood.sh) and Clang exist only in this stage; the image gets the one .so file.
+# BLOOD_CPU=generic: no AVX, the target may be an older CPU (checked by check-library.sh).
 FROM ${UBUNTU} AS blood
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt,sharing=locked \
     rm -f /etc/apt/apt.conf.d/docker-clean \
@@ -145,7 +146,7 @@ COPY blood/tools/install-blood.sh /src/blood/tools/install-blood.sh
 RUN BLOOD_HOME=/opt/blood sh /src/blood/tools/install-blood.sh
 COPY blood /src/blood
 RUN set -eu; cd /src/blood; export PATH=/opt/blood:$PATH BLOOD_DB=/tmp/blood-db BLOOD_OFFLINE=1 BLOOD_CPU=generic; \
-    sh build.sh; sh tools/check-library.sh out/libautosourcarr_core.so; \
+    sh build.sh; test -s out/libautosourcarr_core.so; sh tools/check-library.sh out/libautosourcarr_core.so; \
     mkdir /out; cp out/libautosourcarr_core.so /out/; cp -r autosourcarr_core/NOTICES /out/blood-notices
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -213,9 +214,11 @@ COPY --from=native /out/repair-runner /out/repair-launcher /out/source-host-sand
 COPY --from=source-host /autosourcarr-source-host.jar /app/source-host/autosourcarr-source-host.jar
 COPY docker/source-host-java.sh /opt/source-host/bin/java
 COPY --from=app /out/ /app/
-# Blood core library and the licences of its generated tables; only loaded when BLOOD_CORE is blood or compare.
+# Matching core (required: the app checks it first and stops without it) and the licences of its generated tables.
+# COPY fails the build when the stage did not produce the file; the RUN proves it is next to the app and not empty.
 COPY --from=blood /out/libautosourcarr_core.so /app/libautosourcarr_core.so
 COPY --from=blood /out/blood-notices /app/blood-notices
+RUN test -s /app/libautosourcarr_core.so
 COPY autosourcarr/app/static /app/static
 COPY --from=ui /src/autosourcarr/app/static/dist /app/static/dist
 COPY --from=reader-extension / /app/reader-extension/

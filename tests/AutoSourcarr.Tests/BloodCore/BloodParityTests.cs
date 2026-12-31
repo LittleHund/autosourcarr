@@ -1,154 +1,103 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using AutoSourcarr.Core.BloodCore;
 using AutoSourcarr.Core.Matching;
 using AutoSourcarr.Core.Matching.Scoring;
-using AutoSourcarr.Tests.Matching;
+using AutoSourcarr.Core.Sources;
+using AutoSourcarr.Tests.BloodCore.Reference;
 using Unidecode.NET;
+using static AutoSourcarr.Tests.BloodCore.BloodParity;
 
 namespace AutoSourcarr.Tests.BloodCore;
 
 /// <summary>
-/// The Blood boundary (blood/README.md): its rules, and exact parity of the Blood library with the C# code it may
-/// replace. Both implementations run on the same inputs and must give identical output; numbers are compared by their
-/// 64 raw bits. Without the library the tests report "SKIP" and pass, unless AUTOSOURCARR_BLOOD_REQUIRED=1.
+/// The Blood boundary (blood/README.md): its rules, the building blocks of the library against .NET, what a caller
+/// gets when the library does not answer, and what happens without the library. The ported functions themselves are
+/// compared with the C# reference in <see cref="BloodFunctionParityTests"/>.
 /// </summary>
 public static class BloodParityTests
 {
-    public const string RequiredVariable = "AUTOSOURCARR_BLOOD_REQUIRED";
-    private const int Seed = 20261230;
-    private const int GeneratedTitles = 200_000;
-    private const int GeneratedPairs = 200_000;
+    private const uint Info = 1, TrapProbe = 2, TitleFacts = 10, Nfkc = 80, AsciiFold = 81, RegexFirst = 82, RegexReplace = 83, RegexSplit = 84;
 
     public static void Register(TestSuite suite)
     {
-        suite.Add("blood parity: boundary version, table fingerprint, statuses and limits", Guarded(Boundary));
-        suite.Add("blood parity: a trap inside the library is contained and reported, and the process goes on", Guarded(Traps));
-        suite.Add("blood parity: Unicode normalization (NFKC) equals .NET for every code point and for random sequences", Guarded(Normalization));
-        suite.Add("blood parity: transliteration equals Unidecode.NET for every code point", Guarded(Transliteration));
-        suite.Add("blood parity: every matching expression gives the same first match, replacement and split as .NET", Guarded(Expressions));
-        suite.Add("blood parity: title functions on fixture texts, labelled pairs and 200,000 generated titles", Guarded(Titles));
-        suite.Add("blood parity: summary functions on fixture texts and generated summaries", Guarded(Summaries));
-        suite.Add("blood parity: similarity numbers are bit-identical", Guarded(Numbers));
-        suite.Add("blood parity: decisions for labelled pairs and 200,000 generated pairs are identical", Guarded(Decisions));
-        suite.Add("blood parity: concurrent calls from many threads give the same results", Guarded(Concurrency));
-        suite.Add("blood parity: the switch falls back, compares and logs within bounds", Guarded(Switch));
-        suite.Add("blood parity: without the library the app runs on C# and says so", MissingLibrary);
+        suite.Add("blood parity: boundary version, table fingerprint, statuses, limits and the areas of operations", Boundary);
+        suite.Add("blood parity: a trap inside the library is contained and reported, and the process goes on", Traps);
+        suite.Add("blood parity: Unicode normalization (NFKC) equals .NET for every code point and for random sequences", Normalization);
+        suite.Add("blood parity: transliteration equals Unidecode.NET for every code point", Transliteration);
+        suite.Add("blood parity: every matching expression gives the same first match, replacement and split as .NET", Expressions);
+        BloodFunctionParityTests.Register(suite);
+        suite.Add("blood parity: concurrent calls from many threads give the same results", Concurrency);
+        suite.Add("blood parity: a call the library does not answer is an error, never a match, and is counted and logged within bounds", Refusals);
+        suite.Add("blood parity: text .NET cannot normalize throws where 0.6.2 threw and nowhere else", InvalidText);
+        suite.Add("blood parity: the Status card names the library, its versions and its counters", StatusCard);
+        suite.Add("blood parity: without a usable library nothing starts, and one message says what is wrong and where the library is expected", MissingLibrary);
     }
 
-    private static Action Guarded(Action test) => () =>
-    {
-        if (BloodCoreLibrary.Load() is { } problem)
-        {
-            if (Environment.GetEnvironmentVariable(RequiredVariable) == "1") throw new InvalidOperationException("The Blood library is required here, but " + problem + ".");
-            Console.WriteLine("SKIP Blood library not built: " + problem + " (build it with blood/build.sh or blood/build.ps1)");
-            return;
-        }
-        // The C# side of every comparison is the C# implementation alone, whatever mode the run was started with.
-        BloodCoreSwitch.Force(BloodCoreMode.CSharp);
-        try { test(); }
-        finally { BloodCoreSwitch.Force(ForcedByRunner); }
-    };
-
-    // ---- direct calls ----
-
-    private static int Call(BloodOperation operation, ReadOnlySpan<byte> request, out byte[] reply, out string? trap)
-    {
-        var status = BloodCoreLibrary.Call((uint)operation, request, out var span, out trap);
-        reply = span.ToArray();
-        return status;
-    }
-
-    private static byte[] Ok(BloodOperation operation, ReadOnlySpan<byte> request)
-    {
-        var status = Call(operation, request, out var reply, out var trap);
-        if (status != BloodCoreLibrary.Ok) throw new InvalidOperationException(operation + " answered status " + status + " " + trap);
-        return reply;
-    }
-
-    private static string Text(BloodOperation operation, string input) => Encoding.UTF8.GetString(Ok(operation, Encoding.UTF8.GetBytes(input)));
-    private static byte Code(BloodOperation operation, string input) => Ok(operation, Encoding.UTF8.GetBytes(input))[0];
-
-    private static byte[] Fields(params string[] texts)
-    {
-        var writer = new WireWriter(stackalloc byte[256]);
-        try
-        {
-            foreach (var text in texts) writer.Text(text);
-            return writer.Written.ToArray();
-        }
-        finally { writer.Dispose(); }
-    }
-
-    private static double Number(BloodOperation operation, string left, string right) => BitConverter.ToDouble(Ok(operation, Fields(left, right)));
-
-    private static string Shown(string value) =>
-        "\"" + string.Concat((value.Length <= 120 ? value : value[..120] + "…").Select(c => c is < ' ' or > '~' ? "\\u" + ((int)c).ToString("X4", CultureInfo.InvariantCulture) : c.ToString())) + "\"";
-
-    private sealed class Tally(string what)
-    {
-        private readonly List<string> _examples = [];
-        public long Compared, Different, Refused;
-        public void Same(string function, string input, string expected, string actual)
-        {
-            Compared++;
-            if (string.Equals(expected, actual, StringComparison.Ordinal)) return;
-            Different++;
-            if (_examples.Count < 12) _examples.Add(function + "(" + Shown(input) + "): C#=" + Shown(expected) + " Blood=" + Shown(actual));
-        }
-        public void Finish(string detail = "")
-        {
-            Console.WriteLine("blood parity [" + what + "]: " + Compared.ToString("N0", CultureInfo.InvariantCulture) + " comparisons, " + Different + " different, "
-                + Refused.ToString("N0", CultureInfo.InvariantCulture) + " inputs C# refuses or that cannot cross" + (detail.Length > 0 ? "; " + detail : ""));
-            if (Different > 0) throw new InvalidOperationException(what + ": " + Different + " of " + Compared + " comparisons differ.\n" + string.Join('\n', _examples));
-        }
-    }
-
-    private static string Bits(double value) => BloodCoreSwitch.Bits(value);
+    private static string Title(string text) => new TitleFacts(Ok(TitleFacts, (ref WireWriter writer) => writer.Text(text))).Normalized;
 
     // ---- the boundary ----
 
     private static void Boundary()
     {
-        var info = BloodCoreLibrary.Info() ?? throw new InvalidOperationException("The library does not answer the info call.");
-        Check.True(info.Version.Length > 0);
-        // The library must have been generated from exactly the expressions, classes and tables this C# build has.
-        Check.Equal(BloodTableGenerator.Fingerprint(), info.Fingerprint);
-        Check.Equal(BloodCoreLibrary.UnknownOperation, Call((BloodOperation)9999, default, out _, out _));
-        Check.Equal(BloodCoreLibrary.BadInput, Call(BloodOperation.NormalizeTitle, [0xC3], out _, out _));
-        Check.Equal(BloodCoreLibrary.BadInput, Call(BloodOperation.NormalizeTitle, [0xED, 0xA0, 0x80], out _, out _)); // an encoded surrogate
-        Check.Equal(BloodCoreLibrary.BadInput, Call(BloodOperation.NormalizeTitle, [0xC0, 0x80], out _, out _)); // overlong
-        Check.Equal(BloodCoreLibrary.BadInput, Call(BloodOperation.NormalizeTitle, [0xF4, 0x90, 0x80, 0x80], out _, out _)); // above U+10FFFF
-        Check.Equal(BloodCoreLibrary.BadInput, Call(BloodOperation.Score, [1, 2, 3], out _, out _));
-        Check.Equal(BloodCoreLibrary.BadInput, Call(BloodOperation.TitleScore, Fields("a", "b", "c"), out _, out _)); // trailing bytes
-        Check.Equal(BloodCoreLibrary.BadInput, Call(BloodOperation.RegexFirst, [0xFF, 0xFF, 0, 0, 0, 0, 0, 0], out _, out _)); // no such expression
-        Check.Equal(BloodCoreLibrary.Limit, Call(BloodOperation.NormalizeTitle, new byte[BloodCoreLibrary.MaximumRequest + 1], out _, out _));
+        var info = new WireReader(Ok(Info, (ref WireWriter _) => { }));
+        var version = info.Ascii(); var tables = info.Ascii();
+        Check.True(version.Length > 0 && info.AtEnd);
+        // The library must have been generated from exactly the expressions, classes and tables the reference code has,
+        // and the app must expect exactly that library.
+        Check.Equal(BloodTableGenerator.Fingerprint(), tables);
+        Check.Equal(BloodTableGenerator.Fingerprint(), BloodCoreLibrary.ExpectedTables);
+        var status = MatchingCore.Status();
+        Check.True(status.Ready && status.LibraryVersion == version && status.Tables == tables && status.BoundaryVersion == BloodCoreLibrary.ExpectedAbi);
+        // The known answers of the start-up self-check are the reference's answers.
+        foreach (var (title, normalized) in MatchingCore.KnownTitles) Check.Equal(TextMatcherReference.NormalizeTitle(title), normalized);
+
+        // Operation numbers: unknown ones are refused in every area, and every area answers its probe.
+        foreach (var unknown in new uint[] { 0, 3, 9, 29, 49, 58, 79, 87, 99, 101, 199, 201, 299, 301, 399, 400, 9999, uint.MaxValue })
+            Check.Equal(BloodCoreLibrary.UnknownOperation, Call(unknown, default(ReadOnlySpan<byte>), out _, out _));
+        foreach (var area in new uint[] { 100, 200, 300 })
+            Check.Equal(area, new WireReader(Ok(area, (ref WireWriter _) => { })).UInt32());
+
+        // Malformed requests are refused, not guessed at.
+        Check.Equal(BloodCoreLibrary.BadInput, Call(TitleFacts, [1, 0, 0, 0, 0x41], out _, out _)); // half a UTF-16 unit
+        Check.Equal(BloodCoreLibrary.BadInput, Call(TitleFacts, [5, 0, 0, 0, 0x41, 0], out _, out _)); // shorter than its length
+        Check.Equal(BloodCoreLibrary.BadInput, Call(TitleFacts, [1, 0, 0, 0, 0x41, 0, 7], out _, out _)); // trailing byte
+        Check.Equal(BloodCoreLibrary.BadInput, Call(50, [1, 2, 3], out _, out _));
+        Check.Equal(BloodCoreLibrary.BadInput, Call(Info, [0], out _, out _));
+        Check.Equal(BloodCoreLibrary.BadInput, Call(RegexFirst, [0xFF, 0xFF, 0, 0, 0, 0, 0, 0], out _, out _)); // no such expression
+        // A prepared record that the library did not write: flags it does not know, text outside ASCII, an edition out of range.
+        var record = TextMatcher.Facts("One Piece").Record;
+        byte[] Changed(int at, byte value) { var copy = (byte[])record.Clone(); copy[at] = value; return [.. copy, .. record]; }
+        Check.Equal(BloodCoreLibrary.Ok, Call(51, [.. record, .. record], out _, out _));
+        Check.Equal(BloodCoreLibrary.BadInput, Call(51, Changed(0, 0xFF), out _, out _));
+        Check.Equal(BloodCoreLibrary.BadInput, Call(51, Changed(1, 3), out _, out _));
+        Check.Equal(BloodCoreLibrary.BadInput, Call(51, Changed(7, 0xC3), out _, out _));
+        Check.Equal(BloodCoreLibrary.BadInput, Call(51, record, out _, out _));
+        Check.Equal(BloodCoreLibrary.Limit, Call(TitleFacts, new byte[BloodCoreLibrary.MaximumRequest + 1], out _, out _));
+
         // A reply larger than the first buffer: the library says how much it needs and the second call succeeds.
         var longTitle = string.Join(' ', Enumerable.Repeat("long", 5000));
-        Check.Equal(TextMatcher.NormalizeTitleCSharp(longTitle), Text(BloodOperation.NormalizeTitle, longTitle));
+        Check.Equal(TextMatcherReference.NormalizeTitle(longTitle), Title(longTitle));
         // An expression that needs more steps than the library allows is refused, not left running.
-        var hostile = new string('-', 60000);
-        var status = Call(BloodOperation.RegexFirst, RegexRequest(PatternIndex("SOURCE_SUFFIX_SEPARATOR_RE"), hostile + "|"), out _, out _);
-        Check.True(status is BloodCoreLibrary.Limit or BloodCoreLibrary.Ok, "hostile expression input answered status " + status);
-        Check.True(!BloodCoreLibrary.CanCross("a\uD800b") && !BloodCoreLibrary.CanCross("\uDC00") && !BloodCoreLibrary.CanCross("x\uFFFE") && !BloodCoreLibrary.CanCross("\uD83D"));
-        Check.True(BloodCoreLibrary.CanCross("a\uD83D\uDE00b\uFFFF\uFFFD") && BloodCoreLibrary.CanCross(""));
+        var hostile = new string('-', 60000) + "|";
+        var hostileStatus = Call(RegexFirst, (ref WireWriter writer) => { writer.UInt32((uint)PatternIndex("SOURCE_SUFFIX_SEPARATOR_RE")); writer.Text(hostile); }, out _, out _);
+        Check.True(hostileStatus is BloodCoreLibrary.Limit or BloodCoreLibrary.Ok, "hostile expression input answered status " + hostileStatus);
     }
 
     private static void Traps()
     {
+        var before = MatchingCore.SnapshotCounters();
         foreach (var (kind, name) in new[] { ((byte)1, "bounds_check"), ((byte)2, "integer_overflow"), ((byte)3, "division_by_zero") })
         {
-            var status = Call(BloodOperation.TrapProbe, [kind], out var reply, out var trap);
+            var status = Call(TrapProbe, [kind], out var reply, out var trap);
             Check.Equal(BloodCoreLibrary.Trapped, status);
             Check.Equal(0, reply.Length);
             Check.True(trap is not null && trap.Contains(name, StringComparison.Ordinal), "trap text: " + trap);
             // The library keeps working on this thread after a trap.
-            Check.Equal("after the trap", Text(BloodOperation.NormalizeTitle, "After the Trap!"));
+            Check.Equal("after the trap", Title("After the Trap!"));
         }
-        Check.Equal(BloodCoreLibrary.Ok, Call(BloodOperation.TrapProbe, [0], out _, out var none));
+        Check.Equal(BloodCoreLibrary.Ok, Call(TrapProbe, [0], out _, out var none));
         Check.True(none is null);
         // Traps on other threads, at the same time as ordinary calls.
         var failures = 0;
@@ -156,55 +105,78 @@ public static class BloodParityTests
         {
             for (var round = 0; round < 200; round++)
             {
-                var trapped = Call(BloodOperation.TrapProbe, [(byte)(1 + (i + round) % 3)], out _, out var text) == BloodCoreLibrary.Trapped && text is not null;
-                var fine = Text(BloodOperation.NormalizeTitle, "Title " + i) == "title " + i.ToString(CultureInfo.InvariantCulture);
+                var trapped = Call(TrapProbe, [(byte)(1 + (i + round) % 3)], out _, out var text) == BloodCoreLibrary.Trapped && text is not null;
+                var fine = Title("Title " + i) == "title " + i.ToString(CultureInfo.InvariantCulture);
                 if (!trapped || !fine) Interlocked.Increment(ref failures);
             }
         });
         Check.Equal(0, failures);
+        // Through the app's own call path a trap is an error for the caller, counted as a trap.
+        var error = Check.Throws<MatchingCoreException>(() => MatchingCore.Call(TrapProbe, "trap probe", [1]));
+        Check.True(error.Message.Contains("internal fault", StringComparison.Ordinal) && !error.Message.Contains("bounds_check", StringComparison.Ordinal), error.Message);
+        Check.Equal(1L, MatchingCore.Status().Traps - before[3]);
+        MatchingCore.RestoreCounters(before);
     }
 
     // ---- building blocks ----
 
+    private static string NfkcOf(string text)
+    {
+        var status = Call(Nfkc, (ref WireWriter writer) => writer.Text(text), out var reply, out var trap);
+        if (status == BloodCoreLibrary.InvalidText) return Threw;
+        if (status != BloodCoreLibrary.Ok) throw new InvalidOperationException("NFKC answered status " + status + " " + trap);
+        return new WireReader(reply).Text();
+    }
+
     private static void Normalization()
     {
         var tally = new Tally("NFKC");
-        for (var codePoint = 0; codePoint <= 0x10FFFF; codePoint++)
+        // Every UTF-16 unit on its own (surrogates and U+FFFE included: .NET refuses them), then every other code point.
+        for (var unit = 0; unit < 65536; unit++)
         {
-            if (codePoint is >= 0xD800 and <= 0xDFFF) continue;
+            var text = ((char)unit).ToString();
+            tally.Same("nfkc", text, Result(() => text.Normalize(NormalizationForm.FormKC)), NfkcOf(text));
+        }
+        for (var codePoint = 0x10000; codePoint <= 0x10FFFF; codePoint++)
+        {
             var text = char.ConvertFromUtf32(codePoint);
-            string expected;
-            try { expected = text.Normalize(NormalizationForm.FormKC); }
-            catch (ArgumentException) { tally.Refused++; continue; }
-            tally.Same("nfkc", text, expected, Text(BloodOperation.Nfkc, text));
+            tally.Same("nfkc", text, Result(() => text.Normalize(NormalizationForm.FormKC)), NfkcOf(text));
         }
         var corpus = new BloodCorpus(Seed + 1);
         for (var i = 0; i < 300_000; i++)
         {
-            var text = corpus.CodePoints(1 + i % 9);
-            string expected;
-            try { expected = text.Normalize(NormalizationForm.FormKC); }
-            catch (ArgumentException) { tally.Refused++; continue; }
-            tally.Same("nfkc", text, expected, Text(BloodOperation.Nfkc, text));
+            var text = i % 25 == 0 ? corpus.Title() : corpus.CodePoints(1 + i % 9);
+            if (text.Length > 400) continue;
+            tally.Same("nfkc", text, Result(() => text.Normalize(NormalizationForm.FormKC)), NfkcOf(text));
         }
         tally.Finish("tables: Unicode " + BloodTableGenerator.NormalizationUnicodeVersion);
+        Check.True(tally.Threw > 2_049, "Text .NET refuses must be part of the comparison.");
+    }
+
+    private static string FoldOf(string text) => new WireReader(Ok(AsciiFold, (ref WireWriter writer) => writer.Text(text))).Ascii();
+
+    private static bool Normalizable(string text)
+    {
+        try { _ = text.Normalize(NormalizationForm.FormKC); return true; }
+        catch (ArgumentException) { return false; }
     }
 
     private static void Transliteration()
     {
+        // The library transliterates only text it has normalized, so only text .NET accepts is compared.
         var tally = new Tally("Unidecode");
         for (var codePoint = 0; codePoint <= 0x10FFFF; codePoint++)
         {
             if (codePoint is >= 0xD800 and <= 0xDFFF or 0xFFFE) continue;
             var text = char.ConvertFromUtf32(codePoint);
-            tally.Same("unidecode", text, Unidecoder.Unidecode(text, UnidecodeAlgorithm.Complete, null).ToLowerInvariant(), Text(BloodOperation.AsciiFold, text));
+            tally.Same("unidecode", text, Unidecoder.Unidecode(text, UnidecodeAlgorithm.Complete, null).ToLowerInvariant(), FoldOf(text));
         }
         var corpus = new BloodCorpus(Seed + 2);
         for (var i = 0; i < 100_000; i++)
         {
             var text = corpus.CodePoints(1 + i % 12);
-            if (!BloodCoreLibrary.CanCross(text)) { tally.Refused++; continue; }
-            tally.Same("unidecode", text, Unidecoder.Unidecode(text, UnidecodeAlgorithm.Complete, null).ToLowerInvariant(), Text(BloodOperation.AsciiFold, text));
+            if (!Normalizable(text)) continue;
+            tally.Same("unidecode", text, Unidecoder.Unidecode(text, UnidecodeAlgorithm.Complete, null).ToLowerInvariant(), FoldOf(text));
         }
         tally.Finish();
     }
@@ -216,24 +188,11 @@ public static class BloodParityTests
         throw new InvalidOperationException("No expression " + name);
     }
 
-    private static byte[] RegexRequest(int pattern, string text, string? replacement = null, bool group = false)
-    {
-        var writer = new WireWriter(stackalloc byte[256]);
-        try
-        {
-            writer.UInt32((uint)pattern);
-            if (replacement is not null) writer.Byte(group ? (byte)1 : (byte)0);
-            writer.Text(text);
-            if (replacement is not null) writer.Text(replacement);
-            return writer.Written.ToArray();
-        }
-        finally { writer.Dispose(); }
-    }
-
-    private static readonly string[] Extra = [" ", "  ", "\n", "(", ")", "[", "]", ":", "-", "*", "**", "<", ">", "/", "!", "?", "~", "（", "）", "【", "】", "'", "’", "&", ".", ",", "|", "–", "—", "•", "_", "x", "a b"];
+    private static readonly string[] Extra = [" ", "  ", "\n", "(", ")", "[", "]", ":", "-", "*", "**", "<", ">", "/", "!", "?", "~", "（", "）", "【", "】", "'", "’", "&", ".", ",", "|", "–", "—", "•", "_", "x", "a b", "\uD83D", "\uDE00", "\uFFFE"];
 
     private static void Expressions()
     {
+        // Text with a surrogate without its partner crosses the boundary now and is matched unit by unit, as .NET does.
         var tally = new Tally("expressions");
         var corpus = new BloodCorpus(Seed + 3);
         var patterns = BloodTableGenerator.Patterns();
@@ -241,16 +200,15 @@ public static class BloodParityTests
         for (var index = 0; index < patterns.Count; index++)
         {
             var (name, regex) = patterns[index];
+            var pattern = (uint)index;
             var matchedBefore = matches;
-            for (var round = 0; round < 4000; round++)
+            for (var round = 0; round < 6100; round++)
             {
                 var text = corpus.NearPattern(regex, Extra);
-                if (!BloodCoreLibrary.CanCross(text)) { tally.Refused++; continue; }
                 var expected = regex.Match(text);
-                var reply = Ok(BloodOperation.RegexFirst, RegexRequest(index, text));
-                var reader = new WireReader(reply);
+                var reader = new WireReader(Ok(RegexFirst, (ref WireWriter writer) => { writer.UInt32(pattern); writer.Text(text); }));
                 var found = reader.Byte() == 1;
-                string Describe(bool success, int start, int length, int groupStart, int groupLength) =>
+                static string Describe(bool success, int start, int length, int groupStart, int groupLength) =>
                     success ? start + "+" + length + (groupStart >= 0 ? " g" + groupStart + "+" + groupLength : "") : "no match";
                 var actual = "no match";
                 if (found)
@@ -261,250 +219,46 @@ public static class BloodParityTests
                 var group = expected.Success && expected.Groups.Count > 1 && expected.Groups[1].Success ? expected.Groups[1] : null;
                 tally.Same(name + ".Match", text, Describe(expected.Success, expected.Index, expected.Length, group?.Index ?? -1, group?.Length ?? 0), actual);
                 if (expected.Success) matches++;
-                if (round % 4 == 0)
+                if (round % 4 != 0) continue;
+                tally.Same(name + ".Replace", text, regex.Replace(text, "_"),
+                    new WireReader(Ok(RegexReplace, (ref WireWriter writer) => { writer.UInt32(pattern); writer.Bool(false); writer.Text(text); writer.Text("_"); })).Text());
+                if (regex.GetGroupNumbers().Length > 1)
+                    tally.Same(name + ".Replace$1", text, regex.Replace(text, "$1"),
+                        new WireReader(Ok(RegexReplace, (ref WireWriter writer) => { writer.UInt32(pattern); writer.Bool(true); writer.Text(text); writer.Text(""); })).Text());
+                else
                 {
-                    tally.Same(name + ".Replace", text, regex.Replace(text, "_"), Encoding.UTF8.GetString(Ok(BloodOperation.RegexReplace, RegexRequest(index, text, "_"))));
-                    if (regex.GetGroupNumbers().Length > 1)
-                        tally.Same(name + ".Replace$1", text, regex.Replace(text, "$1"), Encoding.UTF8.GetString(Ok(BloodOperation.RegexReplace, RegexRequest(index, text, "", group: true))));
-                    else
-                    {
-                        var split = new WireReader(Ok(BloodOperation.RegexSplit, RegexRequest(index, text)));
-                        var parts = new string[split.UInt32()];
-                        for (var i = 0; i < parts.Length; i++) parts[i] = split.Text();
-                        tally.Same(name + ".Split", text, string.Join('\u0001', regex.Split(text)), string.Join('\u0001', parts));
-                    }
+                    var split = new WireReader(Ok(RegexSplit, (ref WireWriter writer) => { writer.UInt32(pattern); writer.Text(text); }));
+                    var parts = new string[split.UInt32()];
+                    for (var i = 0; i < parts.Length; i++) parts[i] = split.Text();
+                    tally.Same(name + ".Split", text, string.Join('\u0001', regex.Split(text)), string.Join('\u0001', parts));
                 }
             }
             fewest = Math.Min(fewest, matches - matchedBefore);
         }
         tally.Finish(patterns.Count + " expressions, " + matches.ToString("N0", CultureInfo.InvariantCulture) + " of the texts matched (fewest for one expression: " + fewest + ")");
-        Check.True(fewest >= 40, "The generated texts must match every expression often enough to exercise it.");
+        Check.True(fewest >= 40 && tally.Compared > Generated, "The generated texts must match every expression often enough to exercise it.");
     }
 
-    // ---- the ported functions ----
-
-    private static IReadOnlyList<string> FixtureTexts()
-    {
-        var root = Path.Combine(AppContext.BaseDirectory, "Fixtures");
-        var files = Directory.EnumerateFiles(root, "*.json", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToList();
-        // The owner's private duplicate set is optional input (never required): the environment variable or a local copy.
-        if (Environment.GetEnvironmentVariable(DuplicateTestSet.EnvironmentVariable) is { Length: > 0 } own && File.Exists(own)) files.Add(own);
-        var texts = BloodCorpus.FixtureTexts(files).ToList();
-        if (JsonNode.Parse(MatchScorerTests.KnownPairs)?["pairs"] is JsonArray pairs)
-            foreach (var pair in pairs)
-                foreach (var side in new[] { pair?["a"], pair?["b"] })
-                    foreach (var key in new[] { "titles", "authors" })
-                        if (side?[key] is JsonArray values) texts.AddRange(values.Select(value => value!.GetValue<string>()));
-        return texts.Distinct(StringComparer.Ordinal).ToArray();
-    }
-
-    private static void CompareTitle(Tally tally, string title, ref long variants)
-    {
-        if (!BloodCoreLibrary.CanCross(title))
-        {
-            // C# refuses this text (ArgumentException from string.Normalize) unless it is plain ASCII; it never crosses.
-            tally.Refused++;
-            return;
-        }
-        var normalized = TextMatcher.NormalizeTitleCSharp(title);
-        tally.Same("NormalizeTitle", title, normalized, Text(BloodOperation.NormalizeTitle, title));
-        var media = TextMatcher.TitleMediaVariantCSharp(title);
-        var color = TextMatcher.TitleColorVariantCSharp(title);
-        tally.Same("TitleMediaVariant", title, media, Code(BloodOperation.TitleMediaVariant, title) switch { 1 => "webtoon", 2 => "manga", 0 => "unknown", var other => "code " + other });
-        tally.Same("TitleColorVariant", title, color, Code(BloodOperation.TitleColorVariant, title) switch { 1 => "monochrome", 2 => "colored", 0 => "unknown", var other => "code " + other });
-        tally.Same("MediaBaseTitle", title, TextMatcher.MediaBaseTitleCSharp(title), Text(BloodOperation.MediaBaseTitle, title));
-        tally.Same("ColorBaseTitle", title, TextMatcher.ColorBaseTitleCSharp(title), Text(BloodOperation.ColorBaseTitle, title));
-        tally.Same("EditionBaseTitle", title, MatchScorer.EditionBaseTitle(title), Text(BloodOperation.EditionBaseTitle, title));
-        if (media != "unknown" || color != "unknown") variants++;
-    }
-
-    private static void Titles()
-    {
-        var tally = new Tally("titles");
-        long variants = 0;
-        var fixtures = FixtureTexts();
-        var fixtureTitles = 0;
-        foreach (var text in fixtures)
-        {
-            if (text.Length > 600) continue;
-            fixtureTitles++;
-            CompareTitle(tally, text, ref variants);
-        }
-        var corpus = new BloodCorpus(Seed);
-        for (var i = 0; i < GeneratedTitles; i++) CompareTitle(tally, corpus.Title(), ref variants);
-        tally.Finish(fixtureTitles.ToString("N0", CultureInfo.InvariantCulture) + " fixture texts, " + GeneratedTitles.ToString("N0", CultureInfo.InvariantCulture)
-            + " generated titles (seed " + Seed + "), " + variants.ToString("N0", CultureInfo.InvariantCulture) + " with an edition label");
-        Check.True(variants > 10_000);
-    }
-
-    private static void Summaries()
-    {
-        var tally = new Tally("summaries");
-        long kept = 0, meaningful = 0;
-        void Compare(string text)
-        {
-            if (!BloodCoreLibrary.CanCross(text)) { tally.Refused++; return; }
-            var clean = TextMatcher.CleanSummaryCore(text);
-            tally.Same("CleanSummary", text, clean, Text(BloodOperation.CleanSummary, text));
-            tally.Same("NormalizeDescription", text, TextMatcher.NormalizeDescriptionCSharp(text), Text(BloodOperation.NormalizeDescription, text));
-            var isMeaningful = TextMatcher.IsMeaningfulSummaryCSharp(text);
-            tally.Same("IsMeaningfulSummary", text, isMeaningful ? "1" : "0", Code(BloodOperation.IsMeaningfulSummary, text).ToString(CultureInfo.InvariantCulture));
-            if (clean.Length > 0) kept++;
-            if (isMeaningful) meaningful++;
-        }
-        var fixtures = FixtureTexts().Where(text => text.Length is >= 20 and <= 6000).ToArray();
-        // Every fixture text with white space is a possible description; at most 40,000 of them, evenly spread.
-        var step = Math.Max(1, fixtures.Length / 40_000);
-        var used = 0;
-        for (var i = 0; i < fixtures.Length; i += step) { Compare(fixtures[i]); used++; }
-        var corpus = new BloodCorpus(Seed + 4);
-        const int generated = 40_000;
-        for (var i = 0; i < generated; i++) Compare(corpus.Summary());
-        tally.Finish(used.ToString("N0", CultureInfo.InvariantCulture) + " fixture texts, " + generated.ToString("N0", CultureInfo.InvariantCulture) + " generated summaries, "
-            + kept.ToString("N0", CultureInfo.InvariantCulture) + " kept text, " + meaningful.ToString("N0", CultureInfo.InvariantCulture) + " meaningful");
-        Check.True(meaningful > 5_000);
-    }
-
-    private static void Numbers()
-    {
-        var tally = new Tally("numbers");
-        var corpus = new BloodCorpus(Seed + 5);
-        for (var i = 0; i < 100_000; i++)
-        {
-            var left = corpus.Ascii(9);
-            var right = i % 3 == 0 ? corpus.Variant(left) : corpus.Ascii(9);
-            if (!left.All(char.IsAscii) || !right.All(char.IsAscii)) continue;
-            tally.Same("IndelSimilarity.Ratio", left + "|" + right, Bits(IndelSimilarity.Ratio(left, right)), Bits(Number(BloodOperation.IndelRatio, left, right)));
-            tally.Same("IndelSimilarity.TokenSet", left + "|" + right, Bits(IndelSimilarity.TokenSet(left, right)), Bits(Number(BloodOperation.TokenSet, left, right)));
-        }
-        // Long texts: more than one 64-bit word in the bit-parallel state.
-        for (var i = 0; i < 2_000; i++)
-        {
-            var left = corpus.Ascii(120);
-            var right = corpus.Variant(left).ToLowerInvariant();
-            if (!left.All(char.IsAscii) || !right.All(char.IsAscii)) continue;
-            tally.Same("IndelSimilarity.Ratio", left + "|" + right, Bits(IndelSimilarity.Ratio(left, right)), Bits(Number(BloodOperation.IndelRatio, left, right)));
-        }
-        var titles = Enumerable.Range(0, 20_000).Select(_ => corpus.Title()).Where(title => BloodCoreLibrary.CanCross(title)).ToArray();
-        long positive = 0;
-        for (var i = 0; i < 100_000; i++)
-        {
-            var left = titles[i % titles.Length];
-            var right = i % 4 == 0 ? titles[(i * 7 + 3) % titles.Length] : corpus.Variant(left);
-            if (!BloodCoreLibrary.CanCross(right)) { tally.Refused++; continue; }
-            var expected = MatchScorer.TitleScoreCSharp(left, right);
-            if (expected > 0) positive++;
-            tally.Same("TitleScore", left + "|" + right, Bits(expected), Bits(Number(BloodOperation.TitleScore, left, right)));
-        }
-        var summaries = Enumerable.Range(0, 3_000).Select(_ => corpus.Summary()).Where(text => BloodCoreLibrary.CanCross(text)).ToArray();
-        long similar = 0;
-        for (var i = 0; i < 20_000; i++)
-        {
-            var left = summaries[i % summaries.Length];
-            var right = i % 3 == 0 ? summaries[(i * 5 + 1) % summaries.Length] : left + " " + corpus.Ascii(1 + i % 12);
-            var expected = TextMatcher.DescriptionSimilarity(left, right);
-            if (expected > 0) similar++;
-            tally.Same("DescriptionSimilarity", left + "|" + right, Bits(expected), Bits(Number(BloodOperation.DescriptionSimilarity, left, right)));
-        }
-        tally.Finish(positive.ToString("N0", CultureInfo.InvariantCulture) + " title scores above 0, " + similar.ToString("N0", CultureInfo.InvariantCulture) + " description similarities above 0");
-        Check.True(positive > 20_000 && similar > 2_000);
-    }
-
-    private static void Decisions()
-    {
-        var tally = new Tally("decisions");
-        long automatic = 0, floorPassed = 0, blocked = 0;
-        var kinds = new SortedDictionary<string, long>(StringComparer.Ordinal);
-        void Compare(MatchCandidate left, MatchCandidate right, MatchScoringOptions? options)
-        {
-            ScoredMatchDecision expected;
-            try { expected = MatchScorer.ScoreCSharp(left, right, options); }
-            catch (ArgumentException)
-            {
-                // C# refuses text with a surrogate that has no partner or with U+FFFE; the switch then lets C# answer (and throw).
-                tally.Refused++;
-                return;
-            }
-            var status = BloodScorer.TryScore(left, right, options, out var actual, out var trap);
-            if (status == BloodCoreLibrary.BadInput) { tally.Refused++; return; }
-            if (status != BloodCoreLibrary.Ok || actual is null) throw new InvalidOperationException("Score answered status " + status + " " + trap);
-            var difference = BloodScorer.Difference(expected, actual);
-            var input = string.Join(" | ", left.Titles) + " <> " + string.Join(" | ", right.Titles);
-            tally.Same("Score", input, difference?.Expected ?? "", difference?.Actual ?? "");
-            tally.Same("Score.Reason", input, expected.Reason, actual.Reason);
-            tally.Same("Score.ToJson", input, expected.ToJson().ToJsonString(), actual.ToJson().ToJsonString());
-            if (expected.AutomaticMatch) automatic++;
-            if (expected.FloorPassed) floorPassed++;
-            if (expected.Blockers.Count > 0) blocked++;
-            foreach (var item in expected.Blockers) kinds[item.Kind] = kinds.GetValueOrDefault(item.Kind) + 1;
-            foreach (var item in expected.Evidence) kinds["+" + item.Kind] = kinds.GetValueOrDefault("+" + item.Kind) + 1;
-        }
-
-        // The labelled pairs of the scorer tests, the synthetic duplicate set and, when present, the owner's own set.
-        var labelled = 0;
-        var sets = new List<JsonNode?> { JsonNode.Parse(MatchScorerTests.KnownPairs), JsonNode.Parse(File.ReadAllText(DuplicateTestSet.SyntheticPath)) };
-        foreach (var path in new[] { Environment.GetEnvironmentVariable(DuplicateTestSet.EnvironmentVariable), DuplicateTestSet.UserPath })
-            if (path is { Length: > 0 } && File.Exists(path)) { sets.Add(JsonNode.Parse(File.ReadAllText(path))); break; }
-        foreach (var set in sets)
-            foreach (var pair in set?["pairs"] as JsonArray ?? [])
-            {
-                if (pair?["a"] is not JsonObject a || pair["b"] is not JsonObject b) continue;
-                Compare(MatchCandidate.FromJson(a), MatchCandidate.FromJson(b), null);
-                Compare(MatchCandidate.FromJson(b), MatchCandidate.FromJson(a), new MatchScoringOptions { AlwaysRequireIdentityEvidence = true, RequiredAuthor = .9, RequiredSummary = .5 });
-                labelled++;
-            }
-
-        var corpus = new BloodCorpus(Seed + 6);
-        var titles = Enumerable.Range(0, 30_000).Select(_ => corpus.Title()).Where(title => title.Length < 300).ToArray();
-        var summaries = Enumerable.Range(0, 4_000).Select(_ => corpus.Summary()).ToArray();
-        for (var i = 0; i < GeneratedPairs; i++)
-        {
-            var (left, right) = corpus.Pair(titles, summaries);
-            Compare(left, right, corpus.Options());
-        }
-        tally.Finish(labelled.ToString("N0", CultureInfo.InvariantCulture) + " labelled pairs (both directions), " + GeneratedPairs.ToString("N0", CultureInfo.InvariantCulture)
-            + " generated pairs (seed " + (Seed + 6) + "); automatic matches " + automatic.ToString("N0", CultureInfo.InvariantCulture) + ", floor passed "
-            + floorPassed.ToString("N0", CultureInfo.InvariantCulture) + ", blocked " + blocked.ToString("N0", CultureInfo.InvariantCulture) + "; "
-            + string.Join(", ", kinds.Select(kind => kind.Key + " " + kind.Value.ToString(CultureInfo.InvariantCulture))));
-        // The generated pairs must reach every kind of blocker and evidence the scorer knows.
-        foreach (var kind in new[] { "edition-colour", "edition-media", "edition-animated", "author", "author-required", "year", "cover", "summary-required", "identity-evidence", "+title", "+author", "+year", "+cover", "+summary" })
-            Check.True(kinds.GetValueOrDefault(kind) > 50, "The generated pairs reach '" + kind + "' only " + kinds.GetValueOrDefault(kind) + " times.");
-        Check.True(automatic > 500 && floorPassed > 2_000);
-    }
+    // ---- threads ----
 
     private static void Concurrency()
     {
         var corpus = new BloodCorpus(Seed + 7);
-        var titles = Enumerable.Range(0, 4_000).Select(_ => corpus.Title()).Where(title => title.Length < 300 && BloodCoreLibrary.CanCross(title)).ToArray();
+        var titles = Enumerable.Range(0, 4_000).Select(_ => corpus.Title()).Where(title => title.Length < 300).ToArray();
         var summaries = Enumerable.Range(0, 500).Select(_ => corpus.Summary()).ToArray();
-        var normalized = titles.Select(TextMatcher.NormalizeTitleCSharp).ToArray();
+        // Expected answers, worked out on one thread by the reference.
+        var normalized = titles.Select(title => Result(() => TextMatcherReference.NormalizeTitle(title))).ToArray();
         var pairs = Enumerable.Range(0, 2_000).Select(_ => corpus.Pair(titles, summaries)).ToArray();
-        // Expected answers, worked out on one thread: the C# decision, or null where C# refuses the text or the pair
-        // cannot cross the boundary (TryScore then answers BadInput on every thread; that is a refusal, not a difference).
-        var cannotCross = new List<int>();
-        var decisions = pairs.Select(pair =>
-        {
-            try
-            {
-                var expected = MatchScorer.ScoreCSharp(pair.Left, pair.Right, null);
-                if (BloodScorer.TryScore(pair.Left, pair.Right, null, out _, out _) != BloodCoreLibrary.BadInput) return expected;
-                cannotCross.Add(Array.IndexOf(pairs, pair));
-                return null;
-            }
-            catch (ArgumentException) { return null; }
-        }).ToArray();
-        var refused = decisions.Count(decision => decision is null);
-        long wrongTitle = 0, wrongStatus = 0, wrongDecision = 0, wrongAgain = 0, calls = 0;
-        var threads = Math.Max(8, Environment.ProcessorCount);
+        var decisions = pairs.Select(pair => Result(() => Decision(MatchScorerReference.Score(pair.Left, pair.Right, null)))).ToArray();
+        var refused = decisions.Count(decision => decision == Threw);
+        long wrongTitle = 0, wrongDecision = 0, wrongAgain = 0, calls = 0;
+        var threads = Math.Max(32, Environment.ProcessorCount);
+        var before = MatchingCore.SnapshotCounters();
 
-        bool TitleRight(int i) => Text(BloodOperation.NormalizeTitle, titles[i]) == normalized[i];
-        // 0 right, 1 another status than Ok, 2 another decision.
-        int DecisionWrong(int i)
-        {
-            var status = BloodScorer.TryScore(pairs[i].Left, pairs[i].Right, null, out var actual, out _);
-            return status != BloodCoreLibrary.Ok || actual is null ? 1 : BloodScorer.Difference(decisions[i]!, actual) is null ? 0 : 2;
-        }
-        void Run(bool withTitles, bool withDecisions)
+        // Straight into the library (no cache on the way), and through the app's public method (shared caches).
+        bool TitleRight(int i, bool direct) => Result(() => direct ? BloodText.Title(titles[i]).Normalized : TextMatcher.NormalizeTitle(titles[i])) == normalized[i];
+        bool DecisionRight(int i) => Result(() => Decision(MatchScorer.Score(pairs[i].Left, pairs[i].Right, null))) == decisions[i];
+        void Run(bool withTitles, bool withDecisions, bool clearing)
         {
             var workers = Enumerable.Range(0, threads).Select(worker => new Thread(() =>
             {
@@ -513,18 +267,19 @@ public static class BloodParityTests
                     for (var i = worker; withTitles && i < titles.Length; i++)
                     {
                         Interlocked.Increment(ref calls);
-                        if (TitleRight(i)) continue;
+                        var direct = (i + worker) % 2 == 0;
+                        if (TitleRight(i, direct)) continue;
                         Interlocked.Increment(ref wrongTitle);
-                        if (!TitleRight(i)) Interlocked.Increment(ref wrongAgain);
+                        if (!TitleRight(i, direct)) Interlocked.Increment(ref wrongAgain);
                     }
                     for (var i = worker % 7; withDecisions && i < pairs.Length; i++)
                     {
-                        if (decisions[i] is null) continue;
                         Interlocked.Increment(ref calls);
-                        var wrong = DecisionWrong(i);
-                        if (wrong == 0) continue;
-                        Interlocked.Increment(ref wrong == 1 ? ref wrongStatus : ref wrongDecision);
-                        if (DecisionWrong(i) != 0) Interlocked.Increment(ref wrongAgain);
+                        // One thread in eight keeps emptying the caches, so prepared records are made again while others use them.
+                        if (clearing && worker % 8 == 0 && i % 50 == 0) TextMatcher.ClearCaches();
+                        if (DecisionRight(i)) continue;
+                        Interlocked.Increment(ref wrongDecision);
+                        if (!DecisionRight(i)) Interlocked.Increment(ref wrongAgain);
                     }
                 }
             })).ToArray();
@@ -533,135 +288,234 @@ public static class BloodParityTests
         }
 
         var watch = Stopwatch.StartNew();
-        Run(withTitles: true, withDecisions: false);
-        Run(withTitles: false, withDecisions: true);
-        Run(withTitles: true, withDecisions: true);
+        Run(withTitles: true, withDecisions: false, clearing: false);
+        Run(withTitles: false, withDecisions: true, clearing: false);
+        Run(withTitles: true, withDecisions: true, clearing: true);
         // Thread-pool use as the app does it, and short-lived threads coming and going.
-        Parallel.For(0, 20_000, i => { Interlocked.Increment(ref calls); if (!TitleRight(i % titles.Length)) Interlocked.Increment(ref wrongTitle); });
+        Parallel.For(0, 20_000, i => { Interlocked.Increment(ref calls); if (!TitleRight(i % titles.Length, true)) Interlocked.Increment(ref wrongTitle); });
         for (var i = 0; i < 300; i++)
         {
             var index = i;
-            var thread = new Thread(() => { Interlocked.Increment(ref calls); if (!TitleRight(index)) Interlocked.Increment(ref wrongTitle); });
+            var thread = new Thread(() => { Interlocked.Increment(ref calls); if (!TitleRight(index, true)) Interlocked.Increment(ref wrongTitle); });
             thread.Start(); thread.Join();
         }
-        Console.WriteLine("blood parity [concurrency]: " + threads + " threads, " + calls.ToString("N0", CultureInfo.InvariantCulture) + " calls in "
-            + watch.ElapsedMilliseconds.ToString("N0", CultureInfo.InvariantCulture) + " ms; wrong titles " + wrongTitle + ", wrong statuses " + wrongStatus
-            + ", wrong decisions " + wrongDecision + ", still wrong when asked again " + wrongAgain + "; " + refused + " of " + pairs.Length + " pairs left out (C# refuses them or they cannot cross; C# answers but the text cannot cross: pairs "
-            + string.Join(", ", cannotCross) + ")");
-        Check.Equal(0L, wrongTitle + wrongStatus + wrongDecision);
+        var after = MatchingCore.Status();
+        Console.WriteLine("blood parity [concurrency]: " + threads + " threads, " + calls.ToString("N0", CultureInfo.InvariantCulture) + " comparisons in "
+            + watch.ElapsedMilliseconds.ToString("N0", CultureInfo.InvariantCulture) + " ms (" + (after.Calls - before[0]).ToString("N0", CultureInfo.InvariantCulture)
+            + " library calls); wrong titles " + wrongTitle + ", wrong decisions " + wrongDecision + ", still wrong when asked again " + wrongAgain + "; " + refused + " of "
+            + pairs.Length + " pairs are text .NET refuses (both sides must throw)");
+        Check.Equal(0L, wrongTitle + wrongDecision);
+        Check.Equal(0L, after.Refused - before[2] + after.Traps - before[3]);
+        Check.True(threads >= 32 && refused > 0);
     }
 
-    // ---- the switch ----
+    // ---- when the library does not answer ----
 
-    private static void Switch()
+    private static void Refusals()
     {
         var lines = new List<string>();
+        var before = MatchingCore.SnapshotCounters();
         try
         {
-            BloodCoreSwitch.SetLog(line => { lock (lines) lines.Add(line); });
-            BloodCoreSwitch.Force(BloodCoreMode.Blood);
-            Check.Equal(BloodCoreMode.Blood, BloodCoreSwitch.Active);
-            var before = BloodCoreSwitch.Status();
-            Check.Equal("spy x family", TextMatcher.NormalizeTitle("SPY x FAMILY!"));
-            Check.Equal("colored", TextMatcher.TitleColorVariant("One Piece (Full Color)"));
-            Check.Equal("webtoon", TextMatcher.TitleMediaVariant("Solo Leveling [Webtoon]"));
-            Check.Equal("One Piece", TextMatcher.ColorBaseTitle("One Piece (Full Color)"));
-            Check.True(MatchScorer.Score(new() { Titles = ["Attack on Titan"], Year = 2009 }, new() { Titles = ["ATTACK ON TITAN"], Year = 2009 }).AutomaticMatch);
-            var afterCalls = BloodCoreSwitch.Status();
-            Check.True(afterCalls.BloodCalls - before.BloodCalls >= 5 && afterCalls.Fallbacks == before.Fallbacks && afterCalls.Mismatches == before.Mismatches,
-                "calls " + (afterCalls.BloodCalls - before.BloodCalls) + ", fallbacks " + (afterCalls.Fallbacks - before.Fallbacks));
-            // Text C# refuses is answered by C#: the same exception as without the library.
-            Check.Throws<ArgumentException>(() => TextMatcher.NormalizeTitle("broken \uD83D title"));
-            Check.Throws<ArgumentException>(() => TextMatcher.NormalizeTitle("marker \uFFFE"));
-            Check.Throws<ArgumentException>(() => MatchScorer.Score(new() { Titles = ["broken \uDE00 title"] }, new() { Titles = ["other"] }));
-            // Three calls were answered by C#. The third one's C# code asks for NormalizeTitle of the same broken text, which
-            // cannot cross either: that is part of the same answer and is not counted a second time.
-            Check.Equal(3L, BloodCoreSwitch.Status().Fallbacks - before.Fallbacks);
-            Check.Throws<ArgumentNullException>(() => MatchScorer.Score(null!, new()));
-
-            BloodCoreSwitch.Force(BloodCoreMode.Compare);
-            Check.Equal(BloodCoreMode.Compare, BloodCoreSwitch.Active);
-            Check.Equal("wanpanman", TextMatcher.NormalizeTitle("ワンパンマン"));
-            Check.True(TextMatcher.IsMeaningfulSummary("A long enough summary about a hero who fights monsters every single day of the week and wins."));
-            Check.True(!MatchScorer.Score(new() { Titles = ["One Piece"] }, new() { Titles = ["One Piece (Colored)"] }).AutomaticMatch);
-            var compared = BloodCoreSwitch.Status();
-            Check.True(compared.BloodCalls - afterCalls.BloodCalls >= 3 && compared.Mismatches == before.Mismatches,
-                "compare mode: calls " + (compared.BloodCalls - afterCalls.BloodCalls) + ", differences " + (compared.Mismatches - before.Mismatches));
-            // Differences are counted without limit and logged with the input's hash and both results, at most MaximumLogLines lines.
-            lock (lines) lines.Clear();
-            var real = BloodCoreSwitch.SnapshotCounters();
-            BloodCoreSwitch.RestoreCounters([0, 0, 0, 0, 0], logBudgetOnly: true);
-            for (var i = 0; i < BloodCoreSwitch.MaximumLogLines + 60; i++) BloodCoreSwitch.Mismatch(BloodOperation.NormalizeTitle, "input " + i, "expected", "actual");
-            Check.Equal((long)BloodCoreSwitch.MaximumLogLines + 60, BloodCoreSwitch.Status().Mismatches - compared.Mismatches);
+            MatchingCore.SetLog(line => { lock (lines) lines.Add(line); });
+            // Lines that waited for a sink (written by earlier tests that provoke a refusal or trap while no log is
+            // attached) arrive first; they are shown, not counted here.
             lock (lines)
             {
-                Check.True(lines.Count <= BloodCoreSwitch.MaximumLogLines, lines.Count + " lines logged");
-                Check.True(lines[0].Contains("sha256:", StringComparison.Ordinal) && lines[0].Contains("C#=\"expected\"", StringComparison.Ordinal) && lines[0].Contains("Blood=\"actual\"", StringComparison.Ordinal), lines[0]);
-                Check.True(!lines[0].Contains("input 0", StringComparison.Ordinal), "the input itself is not logged");
+                foreach (var waiting in lines) Console.WriteLine("blood parity [refusals]: line waiting from an earlier test: " + waiting);
+                lines.Clear();
             }
-            // The provoked differences are not differences of this run.
-            BloodCoreSwitch.RestoreCounters(real);
-            Check.Equal(BloodCoreMode.Blood, BloodCoreSwitch.Parse(" Blood "));
-            Check.Equal(BloodCoreMode.CSharp, BloodCoreSwitch.Parse("anything else"));
+            // Over the size limit (8 MiB of request): no answer, an error for the caller. 0.6.2 answered such text in C#.
+            var huge = new string('a', BloodCoreLibrary.MaximumRequest / 2 + 16);
+            var error = Check.Throws<MatchingCoreException>(() => TextMatcher.NormalizeTitle(huge));
+            Check.True(error.Message.Contains("size limit", StringComparison.Ordinal), error.Message);
+            Check.Throws<MatchingCoreException>(() => MatchScorer.Score(new() { Titles = [huge] }, new() { Titles = ["One Piece"] }));
+            Check.Throws<MatchingCoreException>(() => TextMatcher.TitleSimilarity(huge, "One Piece"));
+            Check.Throws<MatchingCoreException>(() => TextMatcher.ExtractAltTitles("Alternative titles: " + huge));
+            // The automatic gates get the same error: no decision exists, so nothing is merged or attached.
+            var snapshot = new System.Text.Json.Nodes.JsonObject { ["titles"] = new System.Text.Json.Nodes.JsonArray(huge) };
+            var (gateLeft, gateRight) = ScoredAutomaticMatchGate.Candidates(snapshot, snapshot);
+            Check.Throws<MatchingCoreException>(() => MatchScorer.Score(gateLeft, gateRight));
+            // A failed call is not kept: the next ordinary call works, and the same text fails again (nothing was cached).
+            Check.Equal("one piece", TextMatcher.NormalizeTitle("One Piece"));
+            Check.Throws<MatchingCoreException>(() => TextMatcher.NormalizeTitle(huge));
+            // Hard rule 3: this is the app's own failure, never a source outage or a missing title.
+            Check.True(SourceResultTracker.IsLocal(error) && SourceResultTracker.IsLocal(new AggregateException(error)));
+            Check.True(!SourceResultTracker.IsLocal(new InvalidOperationException("other")));
+
+            var counted = MatchingCore.Status();
+            Check.Equal(6L, counted.Refused - before[2]);
+            Check.Equal(0L, counted.Traps - before[3]);
+            lock (lines)
+            {
+                Check.Equal(6, lines.Count);
+                Check.True(lines[0].Contains("title facts was not answered", StringComparison.Ordinal) && lines[0].Contains("sha256:", StringComparison.Ordinal)
+                    && lines[0].Contains("Nothing was matched", StringComparison.Ordinal), lines[0]);
+                Check.True(lines.All(line => !line.Contains("aaaa", StringComparison.Ordinal)), "the text itself is not logged");
+                lines.Clear();
+            }
+            // Counting goes on without limit; at most MaximumLogLines lines are logged per start.
+            for (var i = 0; i < MatchingCore.MaximumLogLines + 60; i++)
+                Check.Throws<MatchingCoreException>(() => MatchingCore.Call(9999, "probe " + i, default));
+            Check.Equal(6L + MatchingCore.MaximumLogLines + 60, MatchingCore.Status().Refused - before[2]);
+            lock (lines)
+            {
+                Check.True(lines.Count <= MatchingCore.MaximumLogLines, lines.Count + " lines logged");
+                Check.True(lines[^1].Contains("further lines are not logged", StringComparison.Ordinal), lines[^1]);
+            }
         }
         finally
         {
-            BloodCoreSwitch.SetLog(null);
-            BloodCoreSwitch.Force(ForcedByRunner);
+            MatchingCore.SetLog(null);
+            // The provoked refusals are not refusals of this run.
+            MatchingCore.RestoreCounters(before);
         }
     }
 
-    /// <summary>The mode the test run was started with (<c>--blood-core</c>); tests that change the mode put it back.</summary>
-    internal static BloodCoreMode? ForcedByRunner { get; set; }
+    private static void InvalidText()
+    {
+        const string broken = "broken \uD83D title", marker = "marker \uFFFE";
+        var before = MatchingCore.Status();
+        // Thrown as before (0.6.2: ArgumentException from string.Normalize) ...
+        Check.Throws<ArgumentException>(() => TextMatcher.NormalizeTitle(broken));
+        Check.Throws<ArgumentException>(() => TextMatcher.NormalizeTitle(marker));
+        Check.Throws<ArgumentException>(() => TextMatcher.TitleColorVariant(broken));
+        Check.Throws<ArgumentException>(() => TextMatcher.CleanSummary(marker));
+        Check.Throws<ArgumentException>(() => TextMatcher.TitleSimilarity("One Piece", broken));
+        Check.Throws<ArgumentException>(() => MatchScorer.Score(new() { Titles = ["broken \uDE00 title"] }, new() { Titles = ["other"] }));
+        Check.Throws<ArgumentException>(() => MatchScorer.Score(new() { Titles = ["A"], Authors = [broken] }, new() { Titles = ["B"], Authors = ["Name"] }));
+        Check.Throws<ArgumentException>(() => MatchScorer.Score(new() { Titles = ["A"], Description = marker }, new() { Titles = ["B"], Description = "Some other description." }));
+        Check.Throws<ArgumentException>(() => TextMatcher.ExtractAltTitles("Alternative titles: " + broken));
+        Check.Throws<ArgumentNullException>(() => MatchScorer.Score(null!, new()));
+        // ... and not where 0.6.2 did not look at the text: the same answers as the reference.
+        Check.Equal(TextMatcherReference.LooksEnglish(broken), TextMatcher.LooksEnglish(broken));
+        Check.Equal(0d, TextMatcher.TitleSimilarity("N/A", broken)); // the first title is not meaningful: the second is never read
+        Check.True(MatchScorer.Score(new() { Titles = ["Attack on Titan"], Year = 2009, Description = marker }, new() { Titles = ["ATTACK ON TITAN"], Year = 2009 }).AutomaticMatch);
+        Check.True(!MatchScorer.Score(new() { Titles = ["Attack on Titan"], Authors = [broken] }, new() { Titles = ["Attack on Titan"] }).Blockers.Any());
+        Check.Equal("novel", MatchScorer.MediaEdition(new() { Titles = [broken, "Title (Light Novel)"] }));
+        Check.Equal("colored", MatchScorer.ColorEdition(new() { Titles = [broken], ColorHint = "colored" }));
+        Check.True(TextMatcher.IsAliasFragment(" \t- ") && TextMatcher.ExtractAltTitles(broken).Count == 0);
+        // Such text is counted on its own; it is neither a refused call nor a trap.
+        var after = MatchingCore.Status();
+        Check.True(after.InvalidText - before.InvalidText >= 9 && after.Refused == before.Refused && after.Traps == before.Traps);
+    }
 
-    private static void MissingLibrary()
+    private static void StatusCard()
+    {
+        var card = AutoSourcarr.Api.ApplicationRuntime.BloodCoreService();
+        var message = card["message"]!.GetValue<string>();
+        var status = MatchingCore.Status();
+        Check.Equal("Matching core", card["label"]!.GetValue<string>());
+        Check.Equal("running", card["state"]!.GetValue<string>());
+        Check.True(message.Contains("Blood library " + status.LibraryVersion, StringComparison.Ordinal) && message.Contains("boundary version 2", StringComparison.Ordinal)
+            && message.Contains("tables " + status.Tables![..12], StringComparison.Ordinal) && message.Contains("calls answered", StringComparison.Ordinal)
+            && message.Contains(" 0 refused, 0 trapped", StringComparison.Ordinal), message);
+        var before = MatchingCore.SnapshotCounters();
+        try
+        {
+            Check.Throws<MatchingCoreException>(() => MatchingCore.Call(9999, "probe", default));
+            Check.Throws<MatchingCoreException>(() => MatchingCore.Call(TrapProbe, "trap probe", [2]));
+            card = AutoSourcarr.Api.ApplicationRuntime.BloodCoreService();
+            Check.Equal("degraded", card["state"]!.GetValue<string>());
+            Check.True(card["message"]!.GetValue<string>().Contains(" 1 refused, 1 trapped", StringComparison.Ordinal), card["message"]!.GetValue<string>());
+        }
+        finally { MatchingCore.RestoreCounters(before); }
+    }
+
+    // ---- without the library ----
+
+    private static (int ExitCode, string Output) Child(string assembly, string? library, params string[] arguments)
     {
         using var temp = new Sandbox();
         var start = new ProcessStartInfo(Environment.ProcessPath!) { WorkingDirectory = temp.Path, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         start.ArgumentList.Add("exec"); start.ArgumentList.Add("--runtimeconfig");
         start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "AutoSourcarr.Tests.runtimeconfig.json"));
-        start.ArgumentList.Add(typeof(BloodParityTests).Assembly.Location);
-        start.ArgumentList.Add("--blood-missing-probe");
-        start.Environment[BloodCoreLibrary.LibraryPathVariable] = Path.Combine(temp.Path, "no-such-library");
-        using var child = Process.Start(start) ?? throw new InvalidOperationException("The probe did not start.");
-        var output = child.StandardOutput.ReadToEnd() + child.StandardError.ReadToEnd();
+        start.ArgumentList.Add("--depsfile"); start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "AutoSourcarr.Tests.deps.json"));
+        start.ArgumentList.Add(assembly);
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        start.Environment[BloodCoreLibrary.LibraryPathVariable] = library ?? Path.Combine(temp.Path, "no-such-library");
+        // The app itself refuses to start outside its Linux image unless a development source host is named.
+        start.Environment["AUTOSOURCARR_SOURCE_HOST_JAR"] = Path.Combine(temp.Path, "no-source-host.jar");
+        using var child = Process.Start(start) ?? throw new InvalidOperationException("The child process did not start.");
+        var error = child.StandardError.ReadToEndAsync();
+        var output = child.StandardOutput.ReadToEnd() + error.GetAwaiter().GetResult();
         child.WaitForExit();
-        Check.True(child.ExitCode == 0, "probe exit " + child.ExitCode + ": " + output);
+        var files = Directory.EnumerateFileSystemEntries(temp.Path).Select(Path.GetFileName).ToArray();
+        if (files.Length > 0) output += "\nFILES WRITTEN: " + string.Join(", ", files);
+        return (child.ExitCode, output);
     }
 
-    /// <summary>Child process of <see cref="MissingLibrary"/>: the library path points nowhere.</summary>
-    public static int MissingLibraryProbe()
+    private static void MissingLibrary()
     {
-        var lines = new List<string>();
-        BloodCoreSwitch.SetLog(lines.Add);
-        foreach (var mode in new[] { "blood", "compare" })
+        var tests = typeof(BloodParityTests).Assembly.Location;
+        var app = typeof(AutoSourcarr.Api.ApplicationRuntime).Assembly.Location;
+        // The library file is missing.
+        var probe = Child(tests, null, "--blood-missing-probe", "missing");
+        Check.True(probe.ExitCode == 0, "probe exit " + probe.ExitCode + ": " + probe.Output);
+        // A file that is not the library (here: a .NET assembly, which loads but has none of the exports, or does not load).
+        probe = Child(tests, typeof(Unidecoder).Assembly.Location, "--blood-missing-probe", "foreign");
+        Check.True(probe.ExitCode == 0, "probe exit " + probe.ExitCode + ": " + probe.Output);
+        // The test runner itself stops at once with one line instead of running any test.
+        var run = Child(tests, null, "--filter", "matching");
+        Check.True(run.ExitCode == 2 && run.Output.Contains("The tests cannot run: The matching core library", StringComparison.Ordinal) && !run.Output.Contains("PASS", StringComparison.Ordinal), run.Output);
+        // The app: one line, exit code 78 (as for a configuration it cannot read), nothing written, before any configuration is read.
+        var started = Child(app, null);
+        Check.True(started.ExitCode == 78, "app exit " + started.ExitCode + ": " + started.Output);
+        var message = started.Output.Trim();
+        Check.True(message.StartsWith("AutoSourcarr cannot start: The matching core library (" + BloodCoreLibrary.FileName + ") cannot be used: the file is missing. It is expected at ", StringComparison.Ordinal)
+            && message.Contains("no-such-library", StringComparison.Ordinal) && message.Contains("sh blood/build.sh", StringComparison.Ordinal) && !message.Contains('\n'), message);
+    }
+
+    /// <summary>Child process of <see cref="MissingLibrary"/>: the library path points nowhere, or at a file that is not the library.</summary>
+    public static int MissingLibraryProbe(string kind)
+    {
+        var expected = kind == "missing" ? "the file is missing" : "the file ";
+        MatchingCoreUnavailableException? first = null;
+        try { MatchingCore.EnsureReady(); return 3; }
+        catch (MatchingCoreUnavailableException error) { first = error; }
+        if (!first.Message.Contains(expected, StringComparison.Ordinal) || !first.Message.Contains(BloodCoreLibrary.ExpectedPath, StringComparison.Ordinal)) { Console.Error.WriteLine(first.Message); return 4; }
+        if (kind == "foreign" && !first.Message.Contains("could not be loaded", StringComparison.Ordinal) && !first.Message.Contains("not the AutoSourcarr matching core", StringComparison.Ordinal)) { Console.Error.WriteLine(first.Message); return 5; }
+        // No operation has an answer: each one reports the same problem; none returns a value that could pass for "no match".
+        Func<object?>[] operations =
+        [
+            () => TextMatcher.NormalizeTitle("SPY×FAMILY"), () => TextMatcher.TitleSimilarity("a b", "a b"), () => TextMatcher.ExtractAltTitles("Alternative titles: X Y"),
+            () => MatchScorer.Score(new() { Titles = ["Attack on Titan"], Year = 2009 }, new() { Titles = ["ATTACK ON TITAN"], Year = 2009 }),
+            () => MatchScoringOptions.Default.Normalized(), () => TextMatcher.LooksEnglish("abc"),
+        ];
+        foreach (var operation in operations)
         {
-            BloodCoreSwitch.Configure(mode);
-            var status = BloodCoreSwitch.Status();
-            if (BloodCoreSwitch.Active != BloodCoreMode.CSharp || status.Requested != mode || status.Active != "csharp" || status.LibraryLoaded) return 3;
-            if (!status.Message.Contains("not installed", StringComparison.Ordinal)) return 4;
-            if (TextMatcher.NormalizeTitle("SPY×FAMILY") != "spyxfamily") return 5;
-            if (!MatchScorer.Score(new() { Titles = ["Attack on Titan"], Year = 2009 }, new() { Titles = ["ATTACK ON TITAN"], Year = 2009 }).AutomaticMatch) return 6;
+            try { operation(); return 6; }
+            catch (MatchingCoreUnavailableException error) { if (error.Message != first.Message) return 7; }
         }
-        // Said once per configuration, not per call.
-        return lines.Count == 2 && lines.All(line => line.Contains("not installed", StringComparison.Ordinal)) ? 0 : 7;
+        var status = MatchingCore.Status();
+        return !status.Ready && status.Message == first.Message && status.Calls == 0 ? 0 : 8;
+    }
+
+    /// <summary>Prints the reference's answers for the titles of the start-up self-check (after the tables or the titles change).</summary>
+    public static int PrintKnownAnswers()
+    {
+        foreach (var (title, _) in MatchingCore.KnownTitles)
+            Console.WriteLine("(\"" + title + "\", \"" + TextMatcherReference.NormalizeTitle(title) + "\"),");
+        return 0;
     }
 
     // ---- measurements (tool mode --blood-measure) ----
 
     public static int Measure(TextWriter output)
     {
-        if (BloodCoreLibrary.Load() is { } problem) { output.WriteLine("Blood library not available: " + problem); return 2; }
-        BloodCoreSwitch.Force(BloodCoreMode.CSharp);
+        try { MatchingCore.EnsureReady(); }
+        catch (MatchingCoreUnavailableException error) { output.WriteLine(error.Message); return 2; }
+        // The same inputs as piece 1 measured (seed + 8): 2,000 titles, 2,000 candidate pairs both implementations answer.
         var corpus = new BloodCorpus(Seed + 8);
-        var titles = Enumerable.Range(0, 6_000).Select(_ => corpus.Title()).Where(title => title.Length is > 0 and < 120 && BloodCoreLibrary.CanCross(title)).Take(2_000).ToArray();
+        var titles = Enumerable.Range(0, 6_000).Select(_ => corpus.Title()).Where(title => title.Length is > 0 and < 120 && Normalizable(title)).Take(2_000).ToArray();
         var summaries = Enumerable.Range(0, 400).Select(_ => corpus.Summary()).ToArray();
         var pairs = Enumerable.Range(0, 4_000).Select(_ => corpus.Pair(titles, summaries))
-            .Where(pair => { try { MatchScorer.ScoreCSharp(pair.Left, pair.Right, null); return BloodScorer.TryScore(pair.Left, pair.Right, null, out _, out _) == BloodCoreLibrary.Ok; } catch (ArgumentException) { return false; } })
-            .Take(2_000).ToArray();
+            .Where(pair => Result(() => Decision(MatchScorerReference.Score(pair.Left, pair.Right, null))) != Threw).Take(2_000).ToArray();
         var plainPairs = pairs.Select(pair => (Left: pair.Left with { Description = "" }, Right: pair.Right with { Description = "" })).ToArray();
         output.WriteLine($"inputs: {titles.Length} titles (average {titles.Average(title => title.Length):F1} UTF-16 units), {pairs.Length} candidate pairs "
             + $"(average {pairs.Average(pair => pair.Left.Titles.Count + pair.Right.Titles.Count):F1} titles per pair, {pairs.Count(pair => pair.Left.Description.Length > 0 && pair.Right.Description.Length > 0)} with two summaries)");
+        foreach (var pair in pairs)
+            if (Decision(MatchScorerReference.Score(pair.Left, pair.Right, null)) != Decision(MatchScorer.Score(pair.Left, pair.Right, null))) { output.WriteLine("The two implementations differ on a measured pair."); return 1; }
 
         static double Nanoseconds(int rounds, int perRound, Action round)
         {
@@ -677,18 +531,24 @@ public static class BloodParityTests
         }
 
         long sink = 0;
-        var infoRequest = Array.Empty<byte>();
-        output.WriteLine($"empty call through the boundary (info):       {Nanoseconds(5, 200_000, () => { for (var i = 0; i < 200_000; i++) sink += BloodCoreLibrary.Call(1, infoRequest, out _, out _); }),10:F0} ns");
-        output.WriteLine($"NormalizeTitle, C# (no cache):                {Nanoseconds(7, titles.Length, () => { foreach (var title in titles) sink += TextMatcher.NormalizeTitleCSharp(title).Length; }),10:F0} ns per call");
-        BloodCoreSwitch.Force(BloodCoreMode.Blood);
-        output.WriteLine($"NormalizeTitle, Blood incl. boundary (no cache):{Nanoseconds(7, titles.Length, () => { foreach (var title in titles) sink += BloodCoreSwitch.Text(BloodOperation.NormalizeTitle, title, TextMatcher.NormalizeTitleCSharp).Length; }),8:F0} ns per call");
-        BloodCoreSwitch.Force(BloodCoreMode.CSharp);
-        output.WriteLine($"Score, C#, caches warm (as the app runs):     {Nanoseconds(7, pairs.Length, () => { foreach (var pair in pairs) sink += MatchScorer.ScoreCSharp(pair.Left, pair.Right, null).Evidence.Count; }),10:F0} ns per call");
-        output.WriteLine($"Score, C#, caches emptied before every call:  {Nanoseconds(3, pairs.Length, () => { foreach (var pair in pairs) { TextMatcher.ClearCaches(); sink += MatchScorer.ScoreCSharp(pair.Left, pair.Right, null).Evidence.Count; } }),10:F0} ns per call");
-        output.WriteLine($"Score, Blood incl. boundary (has no cache):   {Nanoseconds(7, pairs.Length, () => { foreach (var pair in pairs) { BloodScorer.TryScore(pair.Left, pair.Right, null, out var decision, out _); sink += decision!.Evidence.Count; } }),10:F0} ns per call");
-        output.WriteLine($"Score without summaries, C#, caches warm:     {Nanoseconds(7, pairs.Length, () => { foreach (var pair in plainPairs) sink += MatchScorer.ScoreCSharp(pair.Left, pair.Right, null).Evidence.Count; }),10:F0} ns per call");
-        output.WriteLine($"Score without summaries, C#, caches emptied:  {Nanoseconds(3, pairs.Length, () => { foreach (var pair in plainPairs) { TextMatcher.ClearCaches(); sink += MatchScorer.ScoreCSharp(pair.Left, pair.Right, null).Evidence.Count; } }),10:F0} ns per call");
-        output.WriteLine($"Score without summaries, Blood incl. boundary:{Nanoseconds(7, pairs.Length, () => { foreach (var pair in plainPairs) { BloodScorer.TryScore(pair.Left, pair.Right, null, out var decision, out _); sink += decision!.Evidence.Count; } }),10:F0} ns per call");
+        var empty = Array.Empty<byte>();
+        output.WriteLine($"empty call through the boundary (info):            {Nanoseconds(5, 200_000, () => { for (var i = 0; i < 200_000; i++) sink += BloodCoreLibrary.Call(1, empty, out _, out _); }),10:F0} ns");
+        output.WriteLine($"NormalizeTitle, C# reference, no cache:            {Nanoseconds(7, titles.Length, () => { foreach (var title in titles) { TextMatcherReference.ClearCaches(); sink += TextMatcherReference.NormalizeTitle(title).Length; } }),10:F0} ns per call");
+        output.WriteLine($"NormalizeTitle, Blood incl. boundary, no cache:    {Nanoseconds(7, titles.Length, () => { foreach (var title in titles) sink += BloodText.Title(title).Normalized.Length; }),10:F0} ns per call");
+        output.WriteLine("Score, caches warm (as the app runs):");
+        output.WriteLine($"  C# reference (0.6.2):                            {Nanoseconds(7, pairs.Length, () => { foreach (var pair in pairs) sink += MatchScorerReference.Score(pair.Left, pair.Right, null).Evidence.Count; }),10:F0} ns per call");
+        output.WriteLine($"  Blood (the app):                                 {Nanoseconds(7, pairs.Length, () => { foreach (var pair in pairs) sink += MatchScorer.Score(pair.Left, pair.Right, null).Evidence.Count; }),10:F0} ns per call");
+        output.WriteLine("Score, caches emptied before every call:");
+        output.WriteLine($"  C# reference (0.6.2):                            {Nanoseconds(3, pairs.Length, () => { foreach (var pair in pairs) { TextMatcherReference.ClearCaches(); sink += MatchScorerReference.Score(pair.Left, pair.Right, null).Evidence.Count; } }),10:F0} ns per call");
+        output.WriteLine($"  Blood (the app):                                 {Nanoseconds(3, pairs.Length, () => { foreach (var pair in pairs) { TextMatcher.ClearCaches(); sink += MatchScorer.Score(pair.Left, pair.Right, null).Evidence.Count; } }),10:F0} ns per call");
+        output.WriteLine("Score without summaries, caches warm:");
+        output.WriteLine($"  C# reference (0.6.2):                            {Nanoseconds(7, pairs.Length, () => { foreach (var pair in plainPairs) sink += MatchScorerReference.Score(pair.Left, pair.Right, null).Evidence.Count; }),10:F0} ns per call");
+        output.WriteLine($"  Blood (the app):                                 {Nanoseconds(7, pairs.Length, () => { foreach (var pair in plainPairs) sink += MatchScorer.Score(pair.Left, pair.Right, null).Evidence.Count; }),10:F0} ns per call");
+        output.WriteLine("Score without summaries, caches emptied before every call:");
+        output.WriteLine($"  C# reference (0.6.2):                            {Nanoseconds(3, pairs.Length, () => { foreach (var pair in plainPairs) { TextMatcherReference.ClearCaches(); sink += MatchScorerReference.Score(pair.Left, pair.Right, null).Evidence.Count; } }),10:F0} ns per call");
+        output.WriteLine($"  Blood (the app):                                 {Nanoseconds(3, pairs.Length, () => { foreach (var pair in plainPairs) { TextMatcher.ClearCaches(); sink += MatchScorer.Score(pair.Left, pair.Right, null).Evidence.Count; } }),10:F0} ns per call");
+        output.WriteLine($"TitleSimilarity, caches warm, C# reference:        {Nanoseconds(7, titles.Length, () => { for (var i = 0; i < titles.Length; i++) sink += (long)(TextMatcherReference.TitleSimilarity(titles[i], titles[(i * 7 + 1) % titles.Length]) * 8); }),10:F0} ns per call");
+        output.WriteLine($"TitleSimilarity, caches warm, Blood (the app):     {Nanoseconds(7, titles.Length, () => { for (var i = 0; i < titles.Length; i++) sink += (long)(TextMatcher.TitleSimilarity(titles[i], titles[(i * 7 + 1) % titles.Length]) * 8); }),10:F0} ns per call");
 
         // Memory over 1,000,000 calls: working set and managed heap, sampled every 100,000 calls.
         static string Memory()
@@ -700,8 +560,8 @@ public static class BloodParityTests
         output.WriteLine("memory before the loop:        " + Memory());
         for (var block = 1; block <= 10; block++)
         {
-            for (var i = 0; i < 90_000; i++) sink += Text(BloodOperation.NormalizeTitle, titles[i % titles.Length]).Length;
-            for (var i = 0; i < 10_000; i++) { BloodScorer.TryScore(pairs[i % pairs.Length].Left, pairs[i % pairs.Length].Right, null, out var decision, out _); sink += decision!.Evidence.Count; }
+            for (var i = 0; i < 90_000; i++) sink += BloodText.Title(titles[i % titles.Length]).Record.Length;
+            for (var i = 0; i < 10_000; i++) { if (i % 500 == 0) TextMatcher.ClearCaches(); sink += MatchScorer.Score(pairs[i % pairs.Length].Left, pairs[i % pairs.Length].Right, null).Evidence.Count; }
             output.WriteLine($"memory after {block * 100_000,9:N0} calls: " + Memory());
         }
         // Threads that come and go (each calls the library once it starts).
@@ -710,12 +570,13 @@ public static class BloodParityTests
             for (var i = 0; i < 500; i++)
             {
                 var index = i;
-                var thread = new Thread(() => { for (var k = 0; k < 20; k++) Interlocked.Add(ref sink, Text(BloodOperation.NormalizeTitle, titles[(index + k) % titles.Length]).Length); });
+                var thread = new Thread(() => { for (var k = 0; k < 20; k++) Interlocked.Add(ref sink, BloodText.Title(titles[(index + k) % titles.Length]).Record.Length); });
                 thread.Start(); thread.Join();
             }
             output.WriteLine($"memory after {block * 500,5} short threads: " + Memory());
         }
-        output.WriteLine("checksum " + sink.ToString(CultureInfo.InvariantCulture));
+        var status = MatchingCore.Status();
+        output.WriteLine($"library calls {status.Calls}, refused {status.Refused}, traps {status.Traps}; checksum {sink.ToString(CultureInfo.InvariantCulture)}");
         return 0;
     }
 }

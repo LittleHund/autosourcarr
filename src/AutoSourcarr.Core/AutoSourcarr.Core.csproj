@@ -10,7 +10,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Magick.NET-Q8-AnyCPU" />
-    <PackageReference Include="Unidecode.NET" />
     <PackageReference Include="SharpCompress" />
     <PackageReference Include="FluentMigrator" />
     <PackageReference Include="FluentMigrator.Runner.Core" />

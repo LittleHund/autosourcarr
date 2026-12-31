@@ -1,0 +1,80 @@
+namespace autosourcarr_core
+
+// How requests and replies are laid out (blood/README.md, "Boundary rules"). Numbers are little-endian, doubles cross
+// as their 64 raw bits. A text field is a u32 count of UTF-16 code units followed by the units (2 bytes each, low
+// byte first): the form .NET strings have, so any .NET string crosses unchanged. An ASCII field (normalized text,
+// fixed words) is a u32 byte length followed by the bytes. A list is a u32 count followed by its items.
+// Every area's operations (ops_*.blood) read and write with these helpers.
+
+fn read_u8(mut r: std.bytes.Reader) -> u8 fails { Refusal } {
+    let .Some(value) = r.u8() else { fail .BadInput }
+    value
+}
+
+fn read_bool(mut r: std.bytes.Reader) -> bool fails { Refusal } {
+    let value = read_u8(mut r)?
+    if value > 1 { fail .BadInput }
+    value == 1
+}
+
+fn read_u32(mut r: std.bytes.Reader) -> u32 fails { Refusal } {
+    let .Some(value) = r.u32_le() else { fail .BadInput }
+    value
+}
+
+fn read_i32(mut r: std.bytes.Reader) -> i64 fails { Refusal } {
+    let .Some(value) = r.i32_le() else { fail .BadInput }
+    value.to_i64()
+}
+
+fn read_f64(mut r: std.bytes.Reader) -> f64 fails { Refusal } {
+    let .Some(bits) = r.u64_le() else { fail .BadInput }
+    std.f64.from_bits(bits)
+}
+
+/// A text field: u32 count of UTF-16 units, then the units.
+fn read_text(mut r: std.bytes.Reader) -> Vec<u16> fails { Refusal } {
+    let count = read_u32(mut r)?
+    let .Some(bytes) = r.take(count.to_u64() * 2) else { fail .BadInput }
+    units_from_le(bytes)?
+}
+
+fn read_texts(mut r: std.bytes.Reader) -> Vec<Vec<u16>> fails { Refusal } {
+    let count = read_u32(mut r)?
+    let out: Vec<Vec<u16>> = []
+    for _k in 0..count.to_u64() { out.push(read_text(mut r)?) }
+    out
+}
+
+/// Every request must be read to its last byte.
+fn read_end(r: std.bytes.Reader) fails { Refusal } {
+    if r.remaining() != 0 { fail .BadInput }
+}
+
+fn push_f64(mut out: std.bytes.Bytes, value: f64) {
+    out.push_u64_le(std.f64.to_bits(value))
+}
+
+fn push_bool(mut out: std.bytes.Bytes, value: bool) {
+    out.push_byte(if value { 1 } else { 0 })
+}
+
+fn push_i32(mut out: std.bytes.Bytes, value: i64) {
+    out.push_u32_le(if value < 0 { 0xFFFFFFFF } else { value.to_u32() })
+}
+
+/// A byte field: u32 length, then the bytes.
+fn push_field(mut out: std.bytes.Bytes, bytes: [u8]) {
+    out.push_u32_le(bytes.len().to_u32())
+    out.push_bytes(bytes)
+}
+
+/// A text field: u32 count of UTF-16 units, then the units.
+fn push_text(mut out: std.bytes.Bytes, units: [u16]) {
+    out.push_u32_le(units.len().to_u32())
+    push_units(mut out, units)
+}
+
+fn push_position(mut out: std.bytes.Bytes, at: u64) {
+    out.push_u32_le(if at == NO_POSITION { 0xFFFFFFFF } else { at.to_u32() })
+}

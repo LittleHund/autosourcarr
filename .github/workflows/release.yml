@@ -138,6 +138,14 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
+      - name: Matching core library for the test runner (Blood; pinned toolchain, SHA-256 verified; blood/README.md)
+        # The test project needs blood/out/libautosourcarr_core.so and refuses to build without it. The image builds
+        # its own copy in its "blood" stage; this one is only for the test runner on the runner machine.
+        run: |
+          command -v clang >/dev/null && command -v ld.lld >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q clang lld; }
+          sudo BLOOD_HOME=/opt/blood sh blood/tools/install-blood.sh
+          PATH=/opt/blood:$PATH BLOOD_OFFLINE=1 sh blood/build.sh
+          sh blood/tools/check-library.sh blood/out/libautosourcarr_core.so
       - name: Build the test runner (benchmark and Linux runtime tests)
         run: |
           dotnet restore AutoSourcarr.slnx --locked-mode

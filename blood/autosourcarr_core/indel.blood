@@ -27,7 +27,7 @@ fn dotnet_clamp(value: f64, low: f64, high: f64) -> f64 {
 }
 
 /// `IndelSimilarity.Ratio`: normalized insertion/deletion similarity (bit-parallel longest common subsequence).
-/// Both texts must be ASCII, which normalized text always is; a byte above 127 gives 0 instead of the C# exception.
+/// Both texts must be ASCII, which normalized text always is (the operations check it); a byte above 127 gives 0.
 @overflow(wrap)
 fn indel_ratio(first: str, second: str) -> f64 {
     if first == second { return 1.0 }

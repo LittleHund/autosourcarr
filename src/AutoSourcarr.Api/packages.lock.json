@@ -77,8 +77,7 @@
           "Magick.NET-Q8-AnyCPU": "[15.0.0, )",
           "MailKit": "[5.2.0, )",
           "Microsoft.Data.Sqlite": "[10.0.13, )",
-          "SharpCompress": "[0.50.6, )",
-          "Unidecode.NET": "[2.2.1, )"
+          "SharpCompress": "[0.50.6, )"
         }
       },
       "Dapper": {
@@ -156,12 +155,6 @@
         "requested": "[0.50.6, )",
         "resolved": "0.50.6",
         "contentHash": "oZcOFo7qhDKtmuoKpVWhSFHlzKIOiZzhIBAE7Tgbd7Z30juzRXNfQSxQlotnGAI27N0R4DtVT9vbKBoXooyB9A=="
-      },
-      "Unidecode.NET": {
-        "type": "CentralTransitive",
-        "requested": "[2.2.1, )",
-        "resolved": "2.2.1",
-        "contentHash": "VZqWAIkBBNhQLW+xQNOBb2e48PTbowRMARjWD4jiTl4Z4xAEZ5bK+uF42u7HRZnX2Cej+Pua/x3h7KDqJ77YEg=="
       }
     },
     "net10.0/linux-x64": {

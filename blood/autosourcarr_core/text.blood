@@ -21,7 +21,7 @@ fn title_media_variant_nfkc(raw: [u16]) -> u8 fails { Refusal } {
 
 /// `TextMatcher.TitleMediaVariant`.
 fn title_media_variant(value: [u16]) -> u8 fails { Refusal } {
-    title_media_variant_nfkc(nfkc(value))?
+    title_media_variant_nfkc(nfkc(value)?)?
 }
 
 fn media_variant_name(variant: u8) -> str {
@@ -34,7 +34,7 @@ fn edition_trimmed(raw: [u16]) -> Vec<u16> fails { Refusal } {
 
 /// `TextMatcher.MediaBaseTitle`.
 fn media_base_title(value: [u16]) -> Vec<u16> fails { Refusal } {
-    let raw = replace_all(P_MEDIA_SUFFIX_RE, nfkc(value), NOTHING, false)?
+    let raw = replace_all(P_MEDIA_SUFFIX_RE, nfkc(value)?, NOTHING, false)?
     raw = replace_all(P_WEBTOON_TITLE_RE, raw, SPACE, false)?
     raw = replace_all(P_MANGA_TITLE_RE, raw, SPACE, false)?
     edition_trimmed(raw)?
@@ -48,7 +48,7 @@ fn title_color_variant_nfkc(raw: [u16]) -> u8 fails { Refusal } {
 
 /// `TextMatcher.TitleColorVariant`.
 fn title_color_variant(value: [u16]) -> u8 fails { Refusal } {
-    title_color_variant_nfkc(nfkc(value))?
+    title_color_variant_nfkc(nfkc(value)?)?
 }
 
 fn color_variant_name(variant: u8) -> str {
@@ -57,7 +57,7 @@ fn color_variant_name(variant: u8) -> str {
 
 /// `TextMatcher.ColorBaseTitle`.
 fn color_base_title(value: [u16]) -> Vec<u16> fails { Refusal } {
-    let raw = nfkc(value)
+    let raw = nfkc(value)?
     // The C# code calls TitleColorVariant(raw), which normalizes again; NFKC text is unchanged by NFKC.
     if title_color_variant_nfkc(raw)? == 0 { return trimmed(raw) }
     raw = replace_all(P_COLOR_BRACKET_RE, raw, SPACE, false)?
@@ -73,7 +73,7 @@ fn is_meaningful_normalized(normalized: str) -> bool fails { Refusal } {
 
 /// `TextMatcher.IsMeaningfulTitle`.
 fn is_meaningful_title(value: [u16]) -> bool fails { Refusal } {
-    is_meaningful_normalized(normalize_title(value))?
+    is_meaningful_normalized(normalize_title(value)?)?
 }
 
 fn strip_markdown(value: [u16]) -> Vec<u16> fails { Refusal } {
@@ -107,10 +107,21 @@ fn property_words(text: [u16]) -> Vec<Vec<u16>> {
 }
 
 /// How many words normalize to something, and how many different results there are.
-fn normalized_word_counts(found: Vec<Vec<u16>>) -> (u64, u64) {
+fn normalized_word_counts(found: Vec<Vec<u16>>) -> (u64, u64) fails { Refusal } {
     let seen: Vec<str> = []
     for word in found {
-        let normalized = normalize_title(word)
+        // A word of ASCII letters, digits and '_' (what `property_words` yields below U+0080) normalizes to itself in
+        // lower case: nothing for NFKC, the transliteration or the punctuation pass to change.
+        let ascii = for u in word {
+            if u > 127 { break false }
+        } else { true }
+        if ascii {
+            let lower = std.bytes.Bytes.with_capacity(word.len())
+            for u in word { lower.push_byte(std.text.ascii_lower(u.to_u8())) }
+            seen.push(lower.to_str() ?? "")
+            continue
+        }
+        let normalized = normalize_title(word)?
         if normalized.len() > 0 { seen.push(normalized) }
     }
     let total = seen.len()
@@ -121,7 +132,7 @@ fn normalized_word_counts(found: Vec<Vec<u16>>) -> (u64, u64) {
 
 /// `TextMatcher.CleanSummary` (without its cache).
 fn clean_summary(raw: [u16]) -> Vec<u16> fails { Refusal } {
-    let value = nfkc(raw)
+    let value = nfkc(raw)?
     let whole = trim_range(value)
     if whole.0 == whole.1 { return [] }
     let broken = replace_all(P_HTML_BREAK, value, NEWLINE, false)?
@@ -173,17 +184,17 @@ fn clean_summary(raw: [u16]) -> Vec<u16> fails { Refusal } {
         }
     }
     let text = trimmed_of(replace_all(P_SPACE_RE, kept, SPACE, false)?, SUMMARY_TRIM)
-    if text.len() == 0 || is_match(P_PLACEHOLDER_TITLE_RE, units_of_ascii(normalize_title(text)))? { return [] }
+    if text.len() == 0 || is_match(P_PLACEHOLDER_TITLE_RE, units_of_ascii(normalize_title(text)?))? { return [] }
     let found = property_words(text)
     if found.len() >= 20 {
-        let counts = normalized_word_counts(found)
+        let counts = normalized_word_counts(found)?
         if counts.0 > 0 && counts.1.to_f64() / counts.0.to_f64() < 0.12 { return [] }
     }
     text
 }
 
 /// `TextMatcher.IsMeaningfulSummary` for text that `clean_summary` already cleaned.
-fn is_meaningful_cleaned(text: [u16]) -> bool {
+fn is_meaningful_cleaned(text: [u16]) -> bool fails { Refusal } {
     let runes: u64 = 0
     let letters: u64 = 0
     let visible: u64 = 0
@@ -200,7 +211,7 @@ fn is_meaningful_cleaned(text: [u16]) -> bool {
     let found = property_words(text)
     if found.len() < 8 { return false }
     if visible > 0 && letters.to_f64() / visible.to_f64() < 0.45 { return false }
-    let counts = normalized_word_counts(found)
+    let counts = normalized_word_counts(found)?
     counts.0 < 12 || counts.1.to_f64() / counts.0.to_f64() >= 0.22
 }
 
@@ -213,13 +224,10 @@ fn normalize_cleaned(text: [u16]) -> str {
 }
 
 /// `TextMatcher.DescriptionSimilarity`.
-fn description_similarity(left: [u16], right: [u16]) -> f64 fails { Refusal } {
-    let clean_left = clean_summary(left)?
-    if !is_meaningful_cleaned(clean_left) { return 0.0 }
-    let clean_right = clean_summary(right)?
-    if !is_meaningful_cleaned(clean_right) { return 0.0 }
-    let a = normalize_cleaned(clean_left)
-    let b = normalize_cleaned(clean_right)
+fn description_similarity(left: Description, right: Description) -> f64 fails { Refusal } {
+    if !left.is_meaningful()? || !right.is_meaningful()? { return 0.0 }
+    let a = left.normalized
+    let b = right.normalized
     if a.len() < 40 || b.len() < 40 { return 0.0 }
     if a == b { return 1.0 }
     let direct = indel_ratio(a, b)
