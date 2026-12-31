@@ -16,4 +16,17 @@
     <Content Remove="Resources/source-orphans-seed.json" />
     <EmbeddedResource Include="Resources/source-orphans-seed.json" LogicalName="AutoSourcarr.Api.source-orphans-seed.json" />
   </ItemGroup>
+  <PropertyGroup>
+    <!-- Matching core (blood/README.md). A locally built library is copied next to a local build, so that the
+         app and the 0.4 migration tool (scripts/migrate-from-0.4.ps1) run from bin/. It is never published from here:
+         the image takes its own copy from the Dockerfile's "blood" stage. Without the file the build still succeeds
+         and the app says at start what is missing and where. -->
+    <BloodLibraryName Condition="$([MSBuild]::IsOSPlatform('Windows'))">autosourcarr_core.dll</BloodLibraryName>
+    <BloodLibraryName Condition="$([MSBuild]::IsOSPlatform('Linux'))">libautosourcarr_core.so</BloodLibraryName>
+    <BloodLibraryName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libautosourcarr_core.dylib</BloodLibraryName>
+    <BloodLibrary>$(MSBuildThisFileDirectory)../../blood/out/$(BloodLibraryName)</BloodLibrary>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(BloodLibrary)" Link="$(BloodLibraryName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" Visible="false" Condition="Exists('$(BloodLibrary)')" />
+  </ItemGroup>
 </Project>

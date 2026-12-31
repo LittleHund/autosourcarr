@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AutoSourcarr.Core.BloodCore;
 using AutoSourcarr.Core.Catalogue;
 using AutoSourcarr.Core.Catalogue.Sharing;
 using AutoSourcarr.Core.Catalogue.Structure;
@@ -85,6 +86,15 @@ public sealed class DuplicateEvidence(Func<DatabaseSession, long, JsonObject> na
         if (Review(c, leftId, rightId) == "not_duplicate") return (0, "reviewed-not-duplicate");
         var edition = TextAutomaticMatchGate.EditionConflict(leftSnapshot, rightSnapshot);
         if (edition.Length != 0) return (0, edition.StartsWith("colored", StringComparison.Ordinal) ? "colored-monochrome-conflict" : "manga-webtoon-conflict");
+        // The rows are read here; the score itself (titles, summaries, creators, one source twice, a shared identity)
+        // is worked out by the Blood library (blood/autosourcarr_core/merge_score.blood). A call it does not answer
+        // throws MatchingCoreException: there is then no score, and the pair is not merged on it.
+        return BloodMatching.MergeScore(MergeRows(c, leftId, rightId));
+    }
+
+    /// <summary>What <see cref="MergeScore"/> reads for two different canonical entries (the reads of _entry_merge_score).</summary>
+    internal static MergeScoreRows MergeRows(DatabaseSession c, long leftId, long rightId)
+    {
         var leftAuthor = c.Scalar("SELECT author FROM entries WHERE id=$p0", P(leftId)) as string ?? "";
         var rightAuthor = c.Scalar("SELECT author FROM entries WHERE id=$p0", P(rightId)) as string ?? "";
         var leftMatches = c.Query("SELECT source_id,source_manga_id,source_manga_url,real_url,source_title,thumbnail_url,description,author FROM source_matches WHERE entry_id=$p0 AND active=1", P(leftId));
@@ -92,51 +102,16 @@ public sealed class DuplicateEvidence(Func<DatabaseSession, long, JsonObject> na
         HashSet<(string, string)> Ids(long id) => c.Query("SELECT provider,external_id FROM identity_links WHERE entry_id=$p0 AND confidence>=0.94", P(id))
             .Where(row => row.Text("provider").Length != 0 && row.Text("external_id").Length != 0).Select(row => (row.Text("provider"), row.Text("external_id"))).ToHashSet();
         var sharedIdentity = Ids(leftId).Intersect(Ids(rightId)).Order().ToArray();
-        var leftRows = CatalogueMetadata.NativeTitleRows(c, leftId); var rightRows = CatalogueMetadata.NativeTitleRows(c, rightId);
-        static string Field(JsonObject row, string name) => Str(row[name]);
-        static bool Evidence(JsonObject row) => TextMatcher.IsMatchEvidenceTitle(Field(row, "title"), Field(row, "title_type")) && !Field(row, "title_type").StartsWith("translated-", StringComparison.Ordinal);
-        var allLeft = leftRows.Select(row => Field(row, "normalized")).Where(value => value.Length != 0).ToHashSet(StringComparer.Ordinal);
-        var allRight = rightRows.Select(row => Field(row, "normalized")).Where(value => value.Length != 0).ToHashSet(StringComparer.Ordinal);
-        var normalizedOverlap = allLeft.Overlaps(allRight);
-        var leftTitles = leftRows.Where(Evidence).Select(row => Field(row, "title")).ToArray();
-        var rightTitles = rightRows.Where(Evidence).Select(row => Field(row, "title")).ToArray();
-        var realOverlap = leftRows.Where(Evidence).Select(row => Field(row, "normalized")).ToHashSet(StringComparer.Ordinal)
-            .Overlaps(rightRows.Where(Evidence).Select(row => Field(row, "normalized")));
-        var machineOnly = normalizedOverlap && !realOverlap;
+        static MergeTitleRow[] Rows(IReadOnlyList<JsonObject> rows) => rows.Select(row => new MergeTitleRow(Str(row["title"]), Str(row["title_type"]), Str(row["normalized"]))).ToArray();
+        var leftRows = Rows(CatalogueMetadata.NativeTitleRows(c, leftId)); var rightRows = Rows(CatalogueMetadata.NativeTitleRows(c, rightId));
         var leftDescriptions = Descriptions(c, leftId); var rightDescriptions = Descriptions(c, rightId);
-        var bestDescription = 0.0;
-        foreach (var a in leftDescriptions) foreach (var b in rightDescriptions) bestDescription = Math.Max(bestDescription, TextMatcher.DescriptionSimilarity(a, b));
-        var decision = TextMatcher.ScoreMatch(rightTitles, leftTitles, rightAuthor, leftAuthor, rightDescriptions.FirstOrDefault() ?? "", leftDescriptions);
-        var score = decision.Score; var reason = decision.Reason;
-        if (machineOnly)
-        {
-            if (bestDescription < 0.90) { score = Math.Min(score, 0.94); reason = "translated-title-needs-summary-corroboration"; }
-            else reason = "translated-title+summary+" + reason;
-        }
-        if (bestDescription >= 0.90)
-        {
-            score = Math.Max(score, 0.995); reason = "description>=90%";
-            if (leftAuthor.Length != 0 && rightAuthor.Length != 0 && TextMatcher.NameSimilarity(leftAuthor, rightAuthor) < 0.35) { score -= 0.08; reason += "-author"; }
-        }
+        // One record per source and entry (the last one read), for the sources both entries have a record of.
         var leftSources = leftMatches.GroupBy(row => row.Text("source_id"), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Last(), StringComparer.Ordinal);
         var rightSources = rightMatches.GroupBy(row => row.Text("source_id"), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Last(), StringComparer.Ordinal);
-        var sameSource = false;
-        foreach (var sid in leftSources.Keys.Intersect(rightSources.Keys, StringComparer.Ordinal))
-        {
-            var a = leftSources[sid]; var b = rightSources[sid];
-            if (a.Integer("source_manga_id") == b.Integer("source_manga_id")) continue;
-            var sameCover = a.Text("thumbnail_url").Length != 0 && a.Text("thumbnail_url") == b.Text("thumbnail_url");
-            var samePage = a.Text("real_url").Length != 0 && a.Text("real_url") == b.Text("real_url") || a.Text("source_manga_url").Length != 0 && a.Text("source_manga_url") == b.Text("source_manga_url");
-            var sameTitle = TextMatcher.NormalizeTitle(a.Text("source_title")) is { Length: > 0 } na && na == TextMatcher.NormalizeTitle(b.Text("source_title"));
-            var authorOk = a.Text("author").Length == 0 || b.Text("author").Length == 0 || TextMatcher.NameSimilarity(a.Text("author"), b.Text("author")) >= 0.90;
-            var descriptionOk = TextMatcher.DescriptionSimilarity(a.Text("description"), b.Text("description")) >= 0.90;
-            var strong = samePage || authorOk && (sameTitle && (sameCover || descriptionOk) || normalizedOverlap && bestDescription >= 0.95);
-            if (!strong) return (0, "same-source-conflict");
-            sameSource = true;
-        }
-        if (sameSource) return (Math.Max(score, 0.999), "same-source-duplicate");
-        if (sharedIdentity.Length != 0) return (Math.Max(score, 0.999), "shared-" + sharedIdentity[0].Item1 + "-identity:" + sharedIdentity[0].Item2);
-        return (Math.Clamp(score, 0, 1), reason);
+        static MergeSourceRow Source(DatabaseRow row) => new(row.Integer("source_manga_id"), row.Text("thumbnail_url"), row.Text("real_url"), row.Text("source_manga_url"),
+            row.Text("source_title"), row.Text("author"), row.Text("description"));
+        var sameSource = leftSources.Keys.Intersect(rightSources.Keys, StringComparer.Ordinal).Select(sid => (Source(leftSources[sid]), Source(rightSources[sid]))).ToArray();
+        return new(leftAuthor, rightAuthor, leftRows, rightRows, leftDescriptions, rightDescriptions, sameSource, sharedIdentity.Length != 0 ? sharedIdentity[0] : null);
     }
 
     /// <summary>Entry, source and confident identity descriptions (_entry_descriptions).</summary>

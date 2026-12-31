@@ -1,0 +1,33 @@
+namespace autosourcarr_core
+
+// Operations 1 – 9: the library itself. C# side: BloodCoreLibrary.cs.
+
+/// Reply: ASCII library version, ASCII fingerprint of the generated tables.
+const OP_INFO: u32 = 1
+/// Request: u8 kind (0 none, 1 index out of range, 2 integer overflow, 3 division by zero). Reply: u64.
+const OP_TRAP_PROBE: u32 = 2
+
+/// Deliberately breaks a rule so that the C# side can prove a trap is contained (tests and the start-up self-check).
+fn trap_probe(kind: u8) -> u64 {
+    let empty: Vec<u64> = []
+    if kind == 1 { return empty[kind.to_u64()] }
+    if kind == 2 { return std.u64.MAX + kind.to_u64() }
+    if kind == 3 { return 10 / (kind.to_u64() - 3) }
+    0
+}
+
+fn dispatch_system(op: u32, request: [u8], mut reply: std.bytes.Bytes) -> bool fails { Refusal } {
+    let r = std.bytes.Reader.new(request)
+    if op == OP_INFO {
+        read_end(r)?
+        push_ascii(mut reply, LIBRARY_VERSION)
+        push_ascii(mut reply, TABLES_FINGERPRINT)
+    } else if op == OP_TRAP_PROBE {
+        let kind = read_u8(mut r)?
+        read_end(r)?
+        reply.push_u64_le(trap_probe(kind))
+    } else {
+        return false
+    }
+    true
+}

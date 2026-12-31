@@ -11,7 +11,13 @@
     <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevel>latest</AnalysisLevel>
-    <VersionPrefix>0.6.2</VersionPrefix>
+    <!-- The version has two parts (root VERSION and LINE; scripts/release-version.sh, check-project.sh step 7):
+         VersionPrefix is the number and stays numeric (assembly, file and package versions); ReleaseLine is the
+         release line ("blood"; empty on the all-C# line, whose last release is 0.6.2). The informational version,
+         which the app shows and writes into files as its version, is <line>-<number>: blood-0.1.0. -->
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <ReleaseLine>blood</ReleaseLine>
+    <InformationalVersion Condition="'$(ReleaseLine)' != ''">$(ReleaseLine)-$(VersionPrefix)</InformationalVersion>
     <RepositoryUrl>https://github.com/LittleHund/autosourcarr</RepositoryUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Company>AutoSourcarr</Company>

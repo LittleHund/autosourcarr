@@ -621,7 +621,12 @@ public static partial class AccessControlTests
         var bomb = GuestRequestBackup.Write([new JsonObject { ["title"] = "Big", ["description"] = new string('a', GuestRequestBackup.GuestDecodedBytes + 10) }]);
         Check.True(bomb.Length < 1024 * 1024, "the upload itself is small: " + bomb.Length);
         Check.True(Check.Throws<BackupDecodeException>(() => GuestRequestBackup.Reduce(bomb, 5000)).Message.Contains("too large", StringComparison.Ordinal));
-        Check.Equal(1, MihonBackupReader.Read(bomb).Manga.Count);
+        // Since the backup is read by the matching core library in windows (blood/README.md, "File parsing"), the admin
+        // reader takes the same amount only when no single title is larger than a window of 8 MiB: 0.6.2 read this one.
+        Check.True(Check.Throws<BackupDecodeException>(() => MihonBackupReader.Read(bomb)).Message.Contains("larger than 8 MiB", StringComparison.Ordinal));
+        var spread = GuestRequestBackup.Write(Enumerable.Range(1, 5).Select(index => new JsonObject { ["title"] = "Big " + index, ["description"] = new string('a', GuestRequestBackup.GuestDecodedBytes / 5 + 10) }).ToList());
+        Check.True(Check.Throws<BackupDecodeException>(() => GuestRequestBackup.Reduce(spread, 5000)).Message.Contains("too large", StringComparison.Ordinal));
+        Check.Equal(5, MihonBackupReader.Read(spread).Manga.Count);
         // One oversized text inside the limit is left out, the title stays.
         var wide = MihonBackupReader.Read(GuestRequestBackup.Reduce(GuestRequestBackup.Write([new JsonObject { ["title"] = "Wide", ["description"] = new string('b', GuestRequestBackup.GuestTextBytes + 1) }]), 10));
         Check.True(wide.Manga.Single() is { Title: "Wide", Description: null }, "a text over 64 KiB is skipped");

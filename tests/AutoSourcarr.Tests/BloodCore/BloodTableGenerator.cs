@@ -13,7 +13,7 @@ namespace AutoSourcarr.Tests.BloodCore;
 /// <summary>
 /// Writes the generated data files of the Blood library (blood/autosourcarr_core/gen_*.blood):
 /// <c>dotnet run --project tests/AutoSourcarr.Tests -c Release --no-build -- --write-blood-tables &lt;ucd-dir&gt; blood/autosourcarr_core</c>.
-/// Sources: the app's own expressions (patterns.json and the [GeneratedRegex] methods, read from the running code),
+/// Sources: the expressions (patterns.json of the app and the [GeneratedRegex] methods of the reference code in BloodCore/Reference),
 /// .NET's character classes (asked from the running regex engine, then checked against the Unicode Character Database),
 /// the Unidecode.NET package's table (asked from the package), unicode-properties.json, and the Unicode Character
 /// Database files for normalization (<c>blood/tools/fetch-ucd.sh</c> downloads and verifies them).
@@ -36,8 +36,8 @@ internal static class BloodTableGenerator
         using (var json = JsonDocument.Parse(stream))
             foreach (var property in json.RootElement.EnumerateObject())
                 result.Add((property.Name.TrimStart('_'), TextPatterns.Get(property.Name)));
-        foreach (var name in GeneratedTextMatcher) result.Add((Constant(name), Generated(typeof(TextMatcher), name)));
-        foreach (var name in GeneratedMatchScorer) result.Add((Constant(name), Generated(typeof(MatchScorer), name)));
+        foreach (var name in GeneratedTextMatcher) result.Add((Constant(name), Generated(typeof(Reference.TextMatcherReference), name)));
+        foreach (var name in GeneratedMatchScorer) result.Add((Constant(name), Generated(typeof(Reference.MatchScorerReference), name)));
         return result;
     }
 
@@ -64,7 +64,7 @@ internal static class BloodTableGenerator
         for (var cp = 0x80; cp <= 0x10FFFF; cp++)
             if (cp is < 0xD800 or > 0xDFFF && new Rune(cp).Unidecode() is { Length: > 0 } text) table.Append(cp).Append('=').Append(text).Append('\n');
         Add(table.ToString());
-        using var properties = typeof(TextMatcher).Assembly.GetManifestResourceStream("AutoSourcarr.Core.Matching.unicode-properties.json")!;
+        using var properties = typeof(BloodTableGenerator).Assembly.GetManifestResourceStream(Reference.UnicodePropertiesReference.Resource)!;
         using var copy = new MemoryStream();
         properties.CopyTo(copy);
         hash.AppendData(copy.ToArray());
@@ -83,9 +83,141 @@ internal static class BloodTableGenerator
         Write(outputDirectory, "gen_nfkc.blood", Nfkc(normalization, problems));
         Write(outputDirectory, "gen_unidecode.blood", UnidecodeTable(problems));
         Write(outputDirectory, "gen_patterns.blood", PatternTables(categories, problems));
+        Write(outputDirectory, "gen_extra.blood", ExtraTables(problems));
         foreach (var problem in problems) Console.Error.WriteLine("PROBLEM " + problem);
         Console.WriteLine(problems.Count == 0 ? "Blood tables written, fingerprint " + Fingerprint() : problems.Count + " problem(s)");
         return problems.Count == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Writes gen_extra.blood alone (<c>--write-blood-extra-tables &lt;blood/autosourcarr_core&gt;</c>): it needs no Unicode
+    /// Character Database files, only the running code (expressions, unicode-properties.json, .NET's lower-casing).
+    /// </summary>
+    public static int RunExtra(string outputDirectory)
+    {
+        var problems = new List<string>();
+        Write(outputDirectory, "gen_extra.blood", ExtraTables(problems));
+        foreach (var problem in problems) Console.Error.WriteLine("PROBLEM " + problem);
+        Console.WriteLine(problems.Count == 0 ? "gen_extra.blood written" : problems.Count + " problem(s)");
+        return problems.Count == 0 ? 0 : 1;
+    }
+
+    /// <summary>The UTF-16 units a match of the expression can begin with, and whether it can match nothing.</summary>
+    private static (bool[] Units, bool Nullable) First(Node node, ClassTable classes, bool ignoreCase)
+    {
+        switch (node)
+        {
+            case Unit unit:
+                {
+                    var set = new bool[65536];
+                    var ranges = classes.Ranges[classes.Of(unit.Source, ignoreCase)];
+                    for (var i = 0; i < ranges.Length; i += 2)
+                        for (var c = ranges[i]; c <= ranges[i + 1]; c++) set[c] = true;
+                    return (set, false);
+                }
+            case Assertion: return (new bool[65536], true);
+            case Capture capture: return First(capture.Item, classes, ignoreCase);
+            case Repeat repeat:
+                {
+                    var (set, nullable) = First(repeat.Item, classes, ignoreCase);
+                    return (set, nullable || repeat.Minimum == 0);
+                }
+            case Alternation alternation:
+                {
+                    var set = new bool[65536]; var nullable = false;
+                    foreach (var branch in alternation.Branches)
+                    {
+                        var (units, empty) = First(branch, classes, ignoreCase);
+                        for (var c = 0; c < 65536; c++) set[c] |= units[c];
+                        nullable |= empty;
+                    }
+                    return (set, nullable);
+                }
+            case Sequence sequence:
+                {
+                    var set = new bool[65536];
+                    foreach (var item in sequence.Items)
+                    {
+                        var (units, empty) = First(item, classes, ignoreCase);
+                        for (var c = 0; c < 65536; c++) set[c] |= units[c];
+                        if (!empty) return (set, false);
+                    }
+                    return (set, true);
+                }
+            default: throw new NotSupportedException(node.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// gen_extra.blood: per expression the units a match can begin with (the matcher skips every other start position),
+    /// the Latin ranges of unicode-properties.json, and the units outside ASCII that .NET's ToLowerInvariant turns into
+    /// an ASCII character (title kinds are compared lower-cased).
+    /// </summary>
+    private static string ExtraTables(List<string> problems)
+    {
+        var classes = new ClassTable();
+        var any = new List<int>(); var low = new List<ulong>(); var high = new List<ulong>(); var offsets = new List<int>(); var ranges = new List<int>();
+        foreach (var (name, regex) in Patterns())
+        {
+            offsets.Add(ranges.Count / 2);
+            bool[] units; bool nullable;
+            try
+            {
+                var parser = new Parser(regex.ToString());
+                var tree = parser.Parse(regex.Options);
+                (units, nullable) = First(tree, classes, parser.IgnoreCase);
+            }
+            catch (Exception error) when (error is NotSupportedException or FormatException or IndexOutOfRangeException or ArgumentOutOfRangeException)
+            {
+                problems.Add(name + ": " + error.Message);
+                any.Add(1); low.Add(0); high.Add(0);
+                continue;
+            }
+            any.Add(nullable ? 1 : 0);
+            ulong lowBits = 0, highBits = 0;
+            for (var c = 0; c < 128; c++)
+                if (units[c]) { if (c < 64) lowBits |= 1UL << c; else highBits |= 1UL << (c - 64); }
+            low.Add(lowBits); high.Add(highBits);
+            for (var c = 128; c < 65536; c++)
+            {
+                if (!units[c]) continue;
+                var end = c;
+                while (end + 1 < 65536 && units[end + 1]) end++;
+                ranges.Add(c); ranges.Add(end);
+                c = end;
+            }
+        }
+        offsets.Add(ranges.Count / 2);
+
+        var lowerFrom = new List<int>(); var lowerTo = new List<int>();
+        for (var c = 128; c < 65536; c++)
+        {
+            var lower = char.ToLowerInvariant((char)c);
+            if (lower >= 128) continue;
+            lowerFrom.Add(c); lowerTo.Add(lower);
+        }
+        // A whole string is lower-cased unit by unit; a pair of surrogates never becomes an ASCII character.
+        for (var c = 0; c < 65536; c++)
+            if (((char)c).ToString().ToLowerInvariant() != char.ToLowerInvariant((char)c).ToString()) { problems.Add($"ToLowerInvariant of a string differs from the character at U+{c:X4}"); break; }
+
+        using var stream = typeof(BloodTableGenerator).Assembly.GetManifestResourceStream(Reference.UnicodePropertiesReference.Resource)!;
+        using var json = JsonDocument.Parse(stream);
+        int[] Property(string key) => json.RootElement.GetProperty(key).EnumerateArray().SelectMany(range => new[] { range[0].GetInt32(), range[1].GetInt32() }).ToArray();
+
+        var output = new StringBuilder(Header("Per expression of gen_patterns.blood: the UTF-16 units a match can begin with (FIRST_ANY 1: the expression can match\n"
+            + "// nothing, every start position is tried; otherwise ASCII units are bits of FIRST_ASCII_LOW/HIGH and the others are the inclusive ranges\n"
+            + "// FIRST_RANGES[2 * FIRST_OFFSETS[p] .. 2 * FIRST_OFFSETS[p + 1]]). Then the Latin ranges of unicode-properties.json and the units outside\n"
+            + "// ASCII that .NET " + Environment.Version.ToString(2) + " lower-cases (ToLowerInvariant) to an ASCII character."));
+        Array(output, "FIRST_ANY", "u8", any);
+        Array(output, "FIRST_ASCII_LOW", "u64", low);
+        Array(output, "FIRST_ASCII_HIGH", "u64", high);
+        Array(output, "FIRST_OFFSETS", "u32", offsets);
+        Array(output, "FIRST_RANGES", "u16", ranges);
+        Array(output, "PROPERTY_LATIN_LETTERS", "u32", Property("latinLetters"));
+        Array(output, "PROPERTY_LOWER_LATIN", "u32", Property("lowerLatin"));
+        Array(output, "LOWER_ASCII_FROM", "u16", lowerFrom);
+        Array(output, "LOWER_ASCII_TO", "u8", lowerTo);
+        return output.ToString();
     }
 
     private static void Write(string directory, string name, string content) =>
@@ -579,13 +711,13 @@ internal static class BloodTableGenerator
         }
         classOffsets.Add(classRanges.Count / 2);
 
-        using var stream = typeof(TextMatcher).Assembly.GetManifestResourceStream("AutoSourcarr.Core.Matching.unicode-properties.json")!;
+        using var stream = typeof(BloodTableGenerator).Assembly.GetManifestResourceStream(Reference.UnicodePropertiesReference.Resource)!;
         using var json = JsonDocument.Parse(stream);
         int[] Property(string key) => json.RootElement.GetProperty(key).EnumerateArray().SelectMany(range => new[] { range[0].GetInt32(), range[1].GetInt32() }).ToArray();
 
         var output = new StringBuilder(Header("Matching expressions compiled for the backtracking matcher in regex.blood, .NET " + Environment.Version.ToString(2)
             + " character classes (Unicode " + CategoryUnicodeVersion + "; Copyright Unicode, Inc., see NOTICES/Unicode-LICENSE.txt)\n// and the ranges of "
-            + "src/AutoSourcarr.Core/Matching/unicode-properties.json.\n// Instruction: (op, a, b). 0 match; 1 unit in class a; 2 try a then b; 3 jump a; 4 save slot a; "
+            + "tests/AutoSourcarr.Tests/BloodCore/Reference/unicode-properties.json.\n// Instruction: (op, a, b). 0 match; 1 unit in class a; 2 try a then b; 3 jump a; 4 save slot a; "
             + "5 start (a=1: of a line); 6 end (a=1: of a line); 7 word boundary; 8 unit a.\n// Targets are instruction numbers inside the expression's own program."));
         output.Append("/// What the tables were generated from (BloodTableGenerator.Fingerprint).\n");
         output.Append("const TABLES_FINGERPRINT: str = \"").Append(Fingerprint()).Append("\"\n\n");

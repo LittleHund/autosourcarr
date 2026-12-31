@@ -25,22 +25,12 @@ public sealed class TagSynonyms(SqliteDatabase database)
 {
     public const string SettingsKey = "tag_synonyms";
     public const int MaximumUserSynonyms = 2000;
-    private static readonly string[] AliasNamespaces = ["tag", "category", "type"];
-    private static readonly (string From, string To)[] BuiltInPairs =
-    [
-        // Released 0.4.x vocabulary (tag_store._ALIASES / GalleryTagEquivalence) — unchanged.
-        ("sci fi", "science fiction"), ("sci-fi", "science fiction"), ("scifi", "science fiction"),
-        ("full color", "full colour"), ("full-color", "full colour"), ("full-colour", "full colour"),
-        ("colour", "color"), ("greyscale", "grayscale"), ("one-shot", "one shot"), ("oneshot", "one shot"),
-        // Format words used as edition evidence (phase 8, MAT-3). Each names exactly one format.
-        ("web comic", "webtoon"), ("webcomic", "webtoon"), ("web-comic", "webtoon"), ("long strip", "webtoon"), ("long-strip", "webtoon"),
-        ("vertical scroll", "webtoon"), ("coloured", "colored"), ("full colored", "full colour"), ("full coloured", "full colour"),
-        ("black & white", "monochrome"), ("black and white", "monochrome"), ("black-and-white", "monochrome"),
-    ];
+    // The built-in vocabulary (the released 0.4.x aliases and the format words used as edition evidence, in the
+    // namespaces tag, category and type) is in the matching core library (blood/autosourcarr_core/tags.blood,
+    // TAG_BUILT_IN_FROM / TAG_BUILT_IN_TO); it is asked once. A failed call is not kept, so the next use asks again.
+    private static readonly Lazy<IReadOnlyList<TagSynonym>> BuiltInList = new(BloodCore.BloodCatalogue.TagBuiltIn, LazyThreadSafetyMode.PublicationOnly);
 
-    public static IReadOnlyList<TagSynonym> BuiltIn { get; } = AliasNamespaces
-        .SelectMany(ns => BuiltInPairs.Select(pair => new TagSynonym(ns, GalleryTagEquivalence.Normalize(pair.From), GalleryTagEquivalence.Normalize(pair.To), "built-in")))
-        .ToArray();
+    public static IReadOnlyList<TagSynonym> BuiltIn => BuiltInList.Value;
 
     /// <summary>The effective map (one catalogue read).</summary>
     public TagSynonymMap Load() => database.Read(DatabaseFile.Catalog, c => Load(c));
@@ -86,26 +76,23 @@ public sealed class TagSynonyms(SqliteDatabase database)
     {
         ArgumentNullException.ThrowIfNull(synonyms);
         if (synonyms.Count > MaximumUserSynonyms) throw new TagSynonymException("At most " + MaximumUserSynonyms + " synonyms can be saved.");
-        var result = new Dictionary<(string, string), TagSynonym>();
-        foreach (var value in synonyms)
+        // The checks are in the matching core library (tags.blood, tag_validate): each entry in turn is normalized and
+        // checked (a name and a meaning, no creator namespace, no self-mapping except to switch a built-in off, not
+        // listed twice), then the whole list for loops; the answer is the cleaned list in order, or what is wrong.
+        // An entry without a namespace value cannot be sent: the entries before it are checked first, as before.
+        var count = 0;
+        while (count < synonyms.Count && synonyms[count].Namespace is not null) count++;
+        var answer = BloodCore.BloodCatalogue.TagValidate(synonyms, count);
+        switch (answer.Code)
         {
-            var from = GalleryTagEquivalence.Tag(new JsonObject { ["namespace"] = value.Namespace.Length == 0 ? "tag" : value.Namespace, ["name"] = value.From });
-            var to = GalleryTagEquivalence.Tag(new JsonObject { ["namespace"] = value.Namespace.Length == 0 ? "tag" : value.Namespace, ["name"] = value.To });
-            if (from is null || to is null) throw new TagSynonymException("Every synonym needs a tag name and the tag it means.");
-            var ns = from["namespace"]!.GetValue<string>();
-            if (ns is "artist" or "author" or "circle" or "character" or "parody" or "language")
-                throw new TagSynonymException("Creator, character, parody and language names are never treated as synonyms.");
-            var key = (ns, from["normalized"]!.GetValue<string>());
-            var target = to["normalized"]!.GetValue<string>();
-            // A self-mapping is allowed only to switch a built-in synonym off.
-            if (key.Item2 == target && !BuiltIn.Any(item => item.Namespace == ns && item.From == target))
-                throw new TagSynonymException("'" + value.From + "' cannot be a synonym of itself.");
-            if (!result.TryAdd(key, new TagSynonym(ns, key.Item2, target, "user")))
-                throw new TagSynonymException("'" + value.From + "' is listed twice.");
+            case 1: throw new TagSynonymException("Every synonym needs a tag name and the tag it means.");
+            case 2: throw new TagSynonymException("Creator, character, parody and language names are never treated as synonyms.");
+            case 3: throw new TagSynonymException("'" + synonyms[answer.Index].From + "' cannot be a synonym of itself.");
+            case 4: throw new TagSynonymException("'" + synonyms[answer.Index].From + "' is listed twice.");
         }
-        var map = new TagSynonymMap(result.Values.ToArray(), new Dictionary<string, string>(StringComparer.Ordinal));
-        foreach (var item in result.Values) _ = map.Canonical(item.Namespace, item.From); // throws on a cycle
-        return result.Values.OrderBy(item => item.Namespace, StringComparer.Ordinal).ThenBy(item => item.From, StringComparer.Ordinal).ToArray();
+        if (count < synonyms.Count) _ = synonyms[count].Namespace.Length; // the null reference the C# code met here
+        if (answer.Code == 5) throw new TagSynonymException("Synonyms form a loop at '" + answer.Key + "'.");
+        return answer.Cleaned;
     }
 
     public static string Revision(IReadOnlyList<TagSynonym> user) =>
@@ -135,22 +122,26 @@ public sealed class TagSynonyms(SqliteDatabase database)
 /// <summary>An immutable effective synonym map. Keys are "namespace:normalized name".</summary>
 public sealed class TagSynonymMap
 {
-    private readonly Dictionary<string, string> _direct = new(StringComparer.Ordinal);
-    private readonly IReadOnlyDictionary<string, string> _reviewed;
+    // The map as the matching core library takes it (the user's entries and the reviewed groups; the library adds the
+    // built-in vocabulary, which user entries with the same name override). Following an entry to its canonical key
+    // is the library's (blood/autosourcarr_core/tags.blood, TagMap; operations 225 and 226).
+    private readonly byte[] _record;
+    // Answers the library gave for keys outside Mapping, so that the same tag is not asked again and again.
+    private readonly AutoSourcarr.Core.Collections.BoundedLruCache<string, string> _answers = new(4096);
 
     internal TagSynonymMap(IReadOnlyList<TagSynonym> user, IReadOnlyDictionary<string, string> reviewed)
     {
-        User = user; _reviewed = reviewed;
-        foreach (var item in TagSynonyms.BuiltIn) _direct[item.Namespace + ":" + item.From] = item.Namespace + ":" + item.To;
-        // User entries override built-in ones with the same name (a self-mapping switches a built-in off).
-        foreach (var item in user) _direct[item.Namespace + ":" + item.From] = item.Namespace + ":" + item.To;
+        User = user;
+        _record = BloodCore.BloodCatalogue.TagMapRecord(user, reviewed);
         Revision = TagSynonyms.Revision(user);
-        var mapping = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var key in _direct.Keys.Concat(_reviewed.Keys).Concat(_reviewed.Values)) mapping[key] = CanonicalKey(key);
+        var (loop, mapping) = BloodCore.BloodCatalogue.TagMapKeys(_record);
+        if (loop is not null) throw new TagSynonymException("Synonyms form a loop at '" + loop + "'.");
         Mapping = mapping;
     }
 
-    public static TagSynonymMap Empty { get; } = new([], new Dictionary<string, string>(StringComparer.Ordinal));
+    // Made on first use (it asks the library for its keys); a failed call is not kept.
+    private static readonly Lazy<TagSynonymMap> EmptyMap = new(() => new([], new Dictionary<string, string>(StringComparer.Ordinal)), LazyThreadSafetyMode.PublicationOnly);
+    public static TagSynonymMap Empty => EmptyMap.Value;
     public IReadOnlyList<TagSynonym> User { get; }
     public string Revision { get; }
     /// <summary>Key → canonical key for every key the map knows; the form <see cref="GalleryTagEquivalence.CanonicalKeys"/> takes.</summary>
@@ -165,11 +156,7 @@ public sealed class TagSynonymMap
         CanonicalKey(new JsonObject { ["namespace"] = ns, ["name"] = name }) ?? CanonicalKey(ns + ":" + GalleryTagEquivalence.Normalize(name));
 
     /// <summary>The canonical key of a source tag value (string "ns:name" or {namespace,name}); null when it is not a tag.</summary>
-    public string? CanonicalKey(JsonNode? tag)
-    {
-        var parsed = GalleryTagEquivalence.Tag(tag);
-        return parsed is null ? null : CanonicalKey(parsed["namespace"]!.GetValue<string>() + ":" + parsed["normalized"]!.GetValue<string>());
-    }
+    public string? CanonicalKey(JsonNode? tag) => GalleryTagEquivalence.Facts(tag) is { } parsed ? CanonicalKey(parsed.Key) : null;
 
     public IReadOnlySet<string> CanonicalKeys(IEnumerable<JsonNode?> tags)
     {
@@ -191,15 +178,12 @@ public sealed class TagSynonymMap
         }).ToArray();
     }
 
-    private string CanonicalKey(string key)
+    internal string CanonicalKey(string key)
     {
-        var current = key; var seen = new HashSet<string>(StringComparer.Ordinal) { current };
-        for (var step = 0; _direct.TryGetValue(current, out var next) && next != current; step++)
-        {
-            if (!seen.Add(next) || step > 16) throw new TagSynonymException("Synonyms form a loop at '" + key + "'.");
-            current = next;
-        }
-        if (_reviewed.TryGetValue(current, out var reviewed)) return reviewed;
-        return _reviewed.TryGetValue(key, out var original) ? original : current;
+        // Every key the map knows was answered when the map was made; other keys are asked once and remembered.
+        if (Mapping.TryGetValue(key, out var known) || _answers.TryGet(key, out known)) return known;
+        var answer = BloodCore.BloodCatalogue.TagCanonicalKey(_record, key) ?? throw new TagSynonymException("Synonyms form a loop at '" + key + "'.");
+        _answers.Set(key, answer);
+        return answer;
     }
 }

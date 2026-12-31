@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using AutoSourcarr.Core.BloodCore;
 using AutoSourcarr.Core.Catalogue.Gallery;
 using AutoSourcarr.Core.Catalogue.Tags;
 
@@ -39,8 +40,7 @@ public static class PolicyTags
     public static double? Overlap(IEnumerable<IReadOnlySet<string>> left, IEnumerable<IReadOnlySet<string>> right)
     {
         ArgumentNullException.ThrowIfNull(left); ArgumentNullException.ThrowIfNull(right);
-        var a = left.Where(set => set.Count > 0).ToArray(); var b = right.Where(set => set.Count > 0).ToArray();
-        if (a.Length == 0 || b.Length == 0) return null;
-        return a.SelectMany(x => b.Select(y => (double)x.Intersect(y).Count() / x.Union(y).Count())).Max();
+        // Answered by the Blood library (blood/autosourcarr_core/profiles.blood); keys are compared as written.
+        return BloodMatching.Overlap(left.ToArray(), right.ToArray());
     }
 }

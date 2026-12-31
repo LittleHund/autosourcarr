@@ -1,0 +1,252 @@
+namespace autosourcarr_core
+
+// Port of AutoSourcarr.Core.Matching.TextMatcher.ExtractAltTitles (AliasExtraction.cs): the alternative titles a
+// description lists under an "Alternative titles" header. Loops and an explicit list of open brackets; no recursion.
+
+const COMMA_CONTINUATIONS: [str; 53] = [
+    "a", "an", "and", "as", "at", "because", "before", "but", "by", "for", "from", "how", "if", "in", "is", "of", "on", "or", "that", "the",
+    "then", "to", "was", "when", "where", "which", "while", "who", "why", "with", "without", "i", "you", "he", "she", "we", "they", "it", "me",
+    "him", "her", "us", "them", "my", "your", "his", "our", "their", "this", "these", "those", "there", "here",
+]
+
+/// Opening brackets and quotes, each followed by the unit that closes it: ( [ { （ ［ ｛ 「 『 【 〈 《 〔 “ ‘
+const PAIR_DELIMITERS: [u16; 28] = [
+    0x28, 0x29, 0x5B, 0x5D, 0x7B, 0x7D, 0xFF08, 0xFF09, 0xFF3B, 0xFF3D, 0xFF5B, 0xFF5D, 0x300C, 0x300D, 0x300E, 0x300F, 0x3010, 0x3011,
+    0x3008, 0x3009, 0x300A, 0x300B, 0x3014, 0x3015, 0x201C, 0x201D, 0x2018, 0x2019,
+]
+
+/// " / "
+const SEPARATOR_SLASH: [u16; 3] = [0x20, 0x2F, 0x20]
+
+/// The unit that closes `open`, or 0 when `open` opens nothing.
+fn closing_of(open: u16) -> u16 {
+    let k: u64 = 0
+    while k < PAIR_DELIMITERS.len() {
+        if PAIR_DELIMITERS[k] == open { return PAIR_DELIMITERS[k + 1] }
+        k += 2
+    }
+    0
+}
+
+/// How many units the separator at `at` takes, 0 when there is none. `commas`: the only separator is ","; otherwise
+/// the separators are " / ", "|", ";" and "•", tried in that order.
+fn separator_at(value: [u16], at: u64, commas: bool) -> u64 {
+    let c = value[at]
+    if commas { return if c == 0x2C { 1 } else { 0 } }
+    if units_start_with(value, at, SEPARATOR_SLASH) { return 3 }
+    if c == 0x7C || c == 0x3B || c == 0x2022 { 1 } else { 0 }
+}
+
+/// `SplitTopLevel`: the pieces between separators that are outside quotes, brackets and paired tildes.
+fn split_top_level(value: [u16], commas: bool) -> Vec<Vec<u16>> {
+    let output: Vec<Vec<u16>> = []
+    if value.len() == 0 { return output }
+    // A tilde character that occurs at least twice works as its own opening and closing bracket.
+    let same: Vec<u16> = []
+    for tilde in TILDES {
+        let count: u64 = 0
+        for c in value {
+            if c == tilde { count += 1 }
+        }
+        if count >= 2 { same.push(tilde) }
+    }
+    let stack: Vec<u16> = []
+    let same_open: u16 = 0
+    let quote = false
+    let buffer: Vec<u16> = []
+    let i: u64 = 0
+    while i < value.len() {
+        let c = value[i]
+        if c == 0x22 {
+            quote = !quote
+            buffer.push(c)
+            i += 1
+            continue
+        }
+        if !quote {
+            if same.contains(c) {
+                if same_open == c { same_open = 0 } else if same_open == 0 { same_open = c }
+                buffer.push(c)
+                i += 1
+                continue
+            }
+            if same_open == 0 {
+                let closing = closing_of(c)
+                if closing != 0 {
+                    stack.push(closing)
+                    buffer.push(c)
+                    i += 1
+                    continue
+                }
+                if stack.len() > 0 && c == stack[stack.len() - 1] {
+                    stack.truncate(stack.len() - 1)
+                    buffer.push(c)
+                    i += 1
+                    continue
+                }
+                if stack.len() == 0 {
+                    let width = separator_at(value, i, commas)
+                    if width > 0 {
+                        let piece = trimmed_of(buffer, SUMMARY_TRIM)
+                        if piece.len() > 0 { output.push(piece) }
+                        buffer.clear()
+                        i += width
+                        continue
+                    }
+                }
+            }
+        }
+        buffer.push(c)
+        i += 1
+    }
+    let last = trimmed_of(buffer, SUMMARY_TRIM)
+    if last.len() > 0 { output.push(last) }
+    output
+}
+
+/// The first letter of the text (0 when it has none).
+fn first_letter(value: [u16]) -> u32 {
+    let i: u64 = 0
+    while i < value.len() {
+        let r = rune_at(value, i)
+        if property_letter(r.0) { return r.0 }
+        i += r.1
+    }
+    0
+}
+
+/// `LooksLikeCommaItem`.
+fn looks_like_comma_item(item: [u16]) -> bool fails { Refusal } {
+    let value = trimmed_of(item, SUMMARY_TRIM)
+    let normalized = normalize_title(value)?
+    if !is_meaningful_normalized(normalized)? || rune_count(value) > 250 || normalized.len() <= 1 { return false }
+    let first_word = normalized.split(" ")[0]
+    if in_words(COMMA_CONTINUATIONS, first_word) { return false }
+    let letter = first_letter(value)
+    letter == 0 || !property_latin(letter) || !property_lower_latin(letter)
+}
+
+/// `StrongItem`: two or more words, or letters that are not all Latin.
+fn strong_item(part: [u16]) -> bool fails { Refusal } {
+    if words(normalize_title(part)?).len() >= 2 { return true }
+    let letters: u64 = 0
+    let latin: u64 = 0
+    let i: u64 = 0
+    while i < part.len() {
+        let r = rune_at(part, i)
+        i += r.1
+        if !property_letter(r.0) { continue }
+        letters += 1
+        if property_latin(r.0) { latin += 1 }
+    }
+    letters > 0 && latin != letters
+}
+
+/// `SplitCommaAliases`: the items of a comma list of titles; empty when the commas are not a list of titles.
+fn split_comma_aliases(value: [u16]) -> Vec<Vec<u16>> fails { Refusal } {
+    let none: Vec<Vec<u16>> = []
+    if !in_set(value, 0x2C) { return none }
+    let parts: Vec<Vec<u16>> = []
+    for piece in split_top_level(value, true) { parts.push(trimmed_of(piece, SUMMARY_TRIM)) }
+    if parts.len() < 2 { return none }
+    for part in parts {
+        if part.len() == 0 || !looks_like_comma_item(part)? { return none }
+    }
+    if parts.len() == 2 {
+        for part in parts {
+            if !strong_item(part)? { return none }
+        }
+    }
+    parts
+}
+
+/// `SplitAliases`.
+fn split_aliases(value: [u16]) -> Vec<Vec<u16>> fails { Refusal } {
+    let out: Vec<Vec<u16>> = []
+    for part in split_top_level(value, false) {
+        let clean = trimmed_of(part, SUMMARY_TRIM)
+        if clean.len() == 0 { continue }
+        let comma = split_comma_aliases(clean)?
+        if comma.len() == 0 {
+            out.push(clean)
+        } else {
+            for item in comma { out.push(item.clone()) }
+        }
+    }
+    out
+}
+
+/// What `ExtractAltTitles` has collected so far.
+struct AliasList {
+    output: Vec<Vec<u16>> = []
+    /// A piece that ends in a word like "of" or "the": it is joined to the next piece.
+    pending: Vec<u16> = []
+}
+
+fn AliasList.append(mut list: AliasList, value: [u16]) fails { Refusal } {
+    let parts = split_aliases(value)?
+    if parts.len() == 0 { return }
+    for k in 0..parts.len() {
+        let piece = parts[k].clone()
+        if k == 0 && list.pending.len() > 0 {
+            let joined = std.mem.take(mut list.pending)
+            joined.push(0x20)
+            for u in piece { joined.push(u) }
+            piece = trimmed(joined)
+        }
+        let part = trimmed(piece)
+        if part.len() == 0 { continue }
+        let tokens = words(normalize_title(part)?)
+        if tokens.len() >= 2 && tokens.len() <= 12 && in_words(CONTINUATIONS, tokens[tokens.len() - 1]) {
+            list.pending = part
+            continue
+        }
+        list.output.push(part)
+    }
+}
+
+/// `TextMatcher.ExtractAltTitles`.
+fn extract_alt_titles(description: [u16]) -> Vec<Vec<u16>> fails { Refusal } {
+    let result: Vec<Vec<u16>> = []
+    if description.len() == 0 { return result }
+    let list = AliasList {}
+    let active = false
+    let line_start: u64 = 0
+    while line_start <= description.len() {
+        // description.Replace("\r", "").Split('\n'): one line at a time, carriage returns dropped.
+        let line_end = line_start
+        let raw_line: Vec<u16> = []
+        while line_end < description.len() && description[line_end] != 0x0A {
+            if description[line_end] != 0x0D { raw_line.push(description[line_end]) }
+            line_end += 1
+        }
+        line_start = line_end + 1
+        let text = trimmed(raw_line)
+        if first_match(P_ALT_HEADER_RE, text)? is .Some(header) {
+            active = true
+            if header.group_start != NO_POSITION && header.group_end != NO_POSITION {
+                let inline = trimmed(text[header.group_start..header.group_end])
+                if inline.len() > 0 { list.append(inline)? }
+            }
+            continue
+        }
+        if !active { continue }
+        if text.len() == 0 {
+            if list.output.len() > 0 && list.pending.len() == 0 { break }
+            continue
+        }
+        if is_match(P_STOP_HEADER_RE, text)? { break }
+        list.append(text)?
+        if list.output.len() >= 30 { break }
+    }
+    let seen: Vec<str> = []
+    for title in list.output {
+        let normalized = normalize_title(title)?
+        if !is_meaningful_normalized(normalized)? { continue }
+        if is_alias_fragment(title)? || rune_count(title) > 250 { continue }
+        if seen.contains(normalized) { continue }
+        seen.push(normalized)
+        result.push(trimmed(title))
+    }
+    result
+}

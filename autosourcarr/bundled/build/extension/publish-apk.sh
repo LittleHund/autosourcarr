@@ -7,6 +7,13 @@ PACKAGE='eu.kanade.tachiyomi.extension.all.autosourcarr'
 IFS=. read -r major minor patch <<< "$VERSION"
 CODE=$((10#$major * 1000000 + 10#$minor * 1000 + 10#$patch))
 (( CODE >= 9 )) || CODE=9
+# The release line (AUTOSOURCARR_LINE, set by build-in-container.sh from the LINE file): the Blood line's version
+# codes are 100000 above the formula, so they are higher than every code without a line (build.gradle.kts).
+case "${AUTOSOURCARR_LINE:-}" in
+  '') ;;
+  blood) CODE=$((CODE + 100000)) ;;
+  *) echo 'Unknown release line' >&2; exit 2 ;;
+esac
 EXPECTED="1.4.$CODE"
 AAPT="$(command -v aapt || true)"
 APKSIGNER="$(command -v apksigner || true)"

@@ -68,13 +68,14 @@ fn push_decomposed(mut out: Vec<u32>, cp: u32) {
     out.push(cp)
 }
 
-/// `value.Normalize(NormalizationForm.FormKC)` on UTF-16 units. A surrogate without its partner is kept as it is
-/// (.NET refuses such text; the C# side never sends it).
-fn nfkc(units: [u16]) -> Vec<u16> {
+/// `value.Normalize(NormalizationForm.FormKC)` on UTF-16 units. Text with a surrogate without its partner or with
+/// U+FFFE is refused (`Refusal.InvalidText`), as .NET refuses it with `ArgumentException`.
+fn nfkc(units: [u16]) -> Vec<u16> fails { Refusal } {
     let plain = for u in units {
         if u.to_u32() >= NFKC_PLAIN_BELOW { break false }
     } else { true }
     if plain { return units.to_vec() }
+    if !is_normalizable(units) { fail .InvalidText }
 
     let points: Vec<u32> = Vec.with_capacity(units.len() + 8)
     let i: u64 = 0

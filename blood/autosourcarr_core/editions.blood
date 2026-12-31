@@ -1,0 +1,155 @@
+namespace autosourcarr_core
+
+// EditionSignals.Decide, EditionSignals.Combine and EditionDecision.Strong of 0.6.2 (the C# code is now the reference
+// in the test project): how pieces of edition evidence become one mode, and how the modes of an entry's records become
+// the entry's mode. Colored and monochrome, manga and webtoon stay separate editions (hard rule 2); a weak hint never
+// overrides a page analysis or an explicit title. Collecting the evidence (tags, source host, description phrases)
+// stays in C#. The floating point operations are the same operations in the same order as the C# code, and the
+// System.Linq and System.Math rules for NaN and signed zero are kept, so results are bit-identical.
+
+/// One piece of edition evidence (`EditionSignal`): the mode it speaks for, where it came from, how sure it is.
+struct Signal {
+    mode: Vec<u16>
+    evidence: Vec<u16>
+    confidence: f64
+}
+
+/// The part of an evidence text that names its kind: everything before the first colon ("tag:full colour" is "tag").
+fn evidence_kind(evidence: [u16]) -> [u16] {
+    for i in 0..evidence.len() {
+        if evidence[i] == 0x3A { return evidence[0..i] }
+    }
+    evidence
+}
+
+/// `string.CompareOrdinal`: by UTF-16 unit, a text before every longer text it begins.
+fn ordinal_before(a: [u16], b: [u16]) -> bool {
+    let n = std.num.min(a.len(), b.len())
+    for i in 0..n {
+        if a[i] != b[i] { return a[i] < b[i] }
+    }
+    a.len() < b.len()
+}
+
+/// `double.CompareTo`: -1, 0 or 1; NaN equals NaN and is below every number.
+fn dotnet_compare(a: f64, b: f64) -> i64 {
+    if a < b { return -1 }
+    if a > b { return 1 }
+    if a == b { return 0 }
+    if std.f64.is_nan(a) {
+        if std.f64.is_nan(b) { 0 } else { -1 }
+    } else {
+        1
+    }
+}
+
+/// `Math.Round(value, 4)`: to four decimals, a tie going to the even digit.
+fn dotnet_round4(value: f64) -> f64 {
+    if std.f64.abs(value) < 10000000000000000.0 { std.f64.round_ties_even(value * 10000.0) / 10000.0 } else { value }
+}
+
+/// One step of `Enumerable.Max` over doubles: NaN loses against every number.
+fn linq_max_step(value: f64, next: f64) -> f64 {
+    if std.f64.is_nan(value) || next > value { next } else { value }
+}
+
+/// True when `left` sorts before `right` in `OrderByDescending(weight).ThenBy(mode, Ordinal)`.
+fn ranks_before(left_weight: f64, left_mode: [u16], right_weight: f64, right_mode: [u16]) -> bool {
+    let order = dotnet_compare(left_weight, right_weight)
+    order > 0 || (order == 0 && ordinal_before(left_mode, right_mode))
+}
+
+/// `EditionSignals.Decide`: the position of a signal that carries the decided mode (-1: unknown) and the confidence.
+/// Independent kinds of evidence for one mode add up (1 − Π(1 − c)), two signals of one kind count once (the
+/// stronger); the runner-up mode subtracts half of its weight, and two modes within 0.05 decide nothing.
+fn decide_edition(signals: Vec<Signal>) -> (i64, f64) {
+    let n = signals.len()
+    if n == 0 { return (-1, 0.0) }
+    // Modes in the order they first appear, each with the position of its first signal and its weight.
+    let firsts: Vec<u64> = []
+    let weights: Vec<f64> = []
+    for i in 0..n {
+        let known = for f in firsts {
+            if same_units(signals[f].mode, signals[i].mode) { break true }
+        } else {
+            false
+        }
+        if known { continue }
+        // The kinds of this mode in the order they first appear, each with its strongest confidence.
+        let kinds: Vec<u64> = []
+        let strongest: Vec<f64> = []
+        for j in i..n {
+            if !same_units(signals[j].mode, signals[i].mode) { continue }
+            let kind = evidence_kind(signals[j].evidence)
+            let at = kinds.len()
+            for k in 0..kinds.len() {
+                if same_units(evidence_kind(signals[kinds[k]].evidence), kind) {
+                    at = k
+                    break
+                }
+            }
+            if at == kinds.len() {
+                kinds.push(j)
+                strongest.push(signals[j].confidence)
+            } else {
+                strongest[at] = linq_max_step(strongest[at], signals[j].confidence)
+            }
+        }
+        let rest = 1.0
+        for value in strongest { rest = rest * (1.0 - dotnet_clamp(value, 0.0, 1.0)) }
+        firsts.push(i)
+        weights.push(dotnet_min(0.995, 1.0 - rest))
+    }
+    let top: u64 = 0
+    for g in 1..firsts.len() {
+        if ranks_before(weights[g], signals[firsts[g]].mode, weights[top], signals[firsts[top]].mode) { top = g }
+    }
+    let other = 0.0
+    if firsts.len() > 1 {
+        let second: u64 = if top == 0 { 1 } else { 0 }
+        for g in 0..firsts.len() {
+            if g != top && ranks_before(weights[g], signals[firsts[g]].mode, weights[second], signals[firsts[second]].mode) { second = g }
+        }
+        other = weights[second]
+    }
+    let confidence = dotnet_round4(dotnet_max(0.0, weights[top] - other / 2.0))
+    if confidence <= 0.0 || (firsts.len() > 1 && weights[top] - other < 0.05) { return (-1, 0.0) }
+    (firsts[top].to_i64(), confidence)
+}
+
+/// The decided modes that can be strong: 1 colored, 2 monochrome, 3 manga, 4 webtoon; 0 for any other text.
+fn strong_mode(mode: [u16]) -> u8 {
+    if units_are(mode, "colored") { return 1 }
+    if units_are(mode, "monochrome") { return 2 }
+    if units_are(mode, "manga") { return 3 }
+    if units_are(mode, "webtoon") { return 4 }
+    0
+}
+
+/// `EditionDecision.Strong`: a real mode (not unknown, not mixed) at or above the wanted confidence.
+fn is_strong_edition(mode: [u16], confidence: f64, minimum: f64) -> bool {
+    strong_mode(mode) != 0 && confidence >= minimum
+}
+
+/// `EditionSignals.Combine`: the entry's mode from its records' decisions. Answer: 0 unknown, 1 to 4 the one strong
+/// mode (`strong_mode`) with the highest confidence seen, 5 mixed (several strong modes) with the lowest.
+fn combine_editions(decisions: Vec<(Vec<u16>, f64)>, minimum: f64) -> (u8, f64) {
+    let seen: Vec<u8> = []
+    let lowest = 0.0
+    let highest = 0.0
+    for decision in decisions {
+        if !is_strong_edition(decision.0, decision.1, minimum) { continue }
+        let mode = strong_mode(decision.0)
+        if seen.len() == 0 {
+            lowest = decision.1
+            highest = decision.1
+        } else {
+            if decision.1 < lowest { lowest = decision.1 }
+            if decision.1 > highest { highest = decision.1 }
+        }
+        if !seen.contains(mode) { seen.push(mode) }
+    }
+    if seen.len() > 1 { return (5, lowest) }
+    if seen.len() == 1 { return (seen[0], highest) }
+    (0, 0.0)
+}

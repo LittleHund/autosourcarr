@@ -30,7 +30,7 @@ Precedence, lowest first: built-in default, `config.json`, Compose environment v
 | `TZ` | text | `Europe/Amsterdam` | Used for readable times and scheduled work. Example: Europe/Amsterdam. | Compose | library |
 | `UPDATE_CHECK_ENABLED` | boolean | `true` | Look for a newer published AutoSourcarr version and show what changed. The check asks ghcr.io for the version list (and GitHub for the changes when a new version appears); nothing about your instance is sent. |  |  |
 | `UPDATE_CHECK_MINUTES` | integer | `5` | Minutes between two update checks (1 to 10080). A check is two small requests. |  |  |
-| `UPDATE_IMAGE_TAG` | choice (auto, latest, pinned) | `auto` | How your Compose file names the image, so the update notice says what to do: latest (restart to update), pinned (a fixed version such as 0.5.4: change the tag) or auto (shows both). |  |  |
+| `UPDATE_IMAGE_TAG` | choice (auto, latest, pinned) | `auto` | How your Compose file names the image, so the update notice says what to do: latest (a moving tag: blood-latest on the Blood line, latest on the all-C# line; restart to update), pinned (a fixed version such as blood-0.1.0 or 0.6.2: change the tag) or auto (shows both). |  |  |
 
 ## Security
 
@@ -228,7 +228,6 @@ Precedence, lowest first: built-in default, `config.json`, Compose environment v
 | Variable | Type | Default | Description | Compose | Wizard step |
 | --- | --- | --- | --- | --- | --- |
 | `BACKGROUND_IDLE_SECONDS` | number | `2` | Quiet time after your last action before background work resumes, in seconds. |  |  |
-| `BLOOD_CORE` | choice (csharp, blood, compare) | `csharp` | Which implementation runs title normalization and match scoring. csharp (the default) is the built-in C# code. blood uses the Blood library that ships beside the app; anything it cannot answer is answered by C#. compare lets C# answer, also runs the Blood library and writes every difference to the log (for checking, slower). If the library is missing or does not load, C# is used and System, Status says so. Applies after a restart. |  |  |
 | `HTTP_KEEPALIVE_EXPIRY_SECONDS` | number | `30` | How long an idle outgoing connection is kept open, in seconds. |  |  |
 | `HTTP_MAX_CONNECTIONS` | integer | `64` | Most open outgoing HTTP connections in total. |  |  |
 | `HTTP_MAX_KEEPALIVE_CONNECTIONS` | integer | `32` | Most idle outgoing HTTP connections kept open for reuse. |  |  |

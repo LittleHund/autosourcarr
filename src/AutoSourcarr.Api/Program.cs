@@ -15,7 +15,17 @@ internal static class Program
     {
         // Phase 14 cutover tool: migrates a 0.4.x snapshot on the owner's PC (no Linux image, no source engine, no network).
         if (args.Length > 0 && args[0] == "--migrate-0.4")
+        {
+            // The tool normalizes titles through the matching core; without the library it stops before it reads or
+            // writes anything (exit 3, "any other failure"), with the same message the app gives.
+            try { AutoSourcarr.Core.BloodCore.MatchingCore.EnsureReady(); }
+            catch (AutoSourcarr.Core.BloodCore.MatchingCoreUnavailableException error)
+            {
+                Console.Error.WriteLine("The migration cannot start: " + error.Message + " Nothing was migrated.");
+                return 3;
+            }
             return await AutoSourcarr.Api.Cutover.LegacyMigrationTool.RunAsync(args[1..], Console.Out).ConfigureAwait(false);
+        }
         StopSignals? signals = null;
         try
         {
@@ -28,6 +38,9 @@ internal static class Program
             SourceHostProcess.ProtectParentProcess();
             await using var processSignals = signals = new StopSignals();
             if (args.Length != 0) throw new InvalidOperationException("Unexpected application arguments.");
+            // The matching core (Blood library, blood/README.md) is required. It is checked before any configuration is
+            // read or converted, so that a broken installation changes nothing on disk and stops with one clear message.
+            AutoSourcarr.Core.BloodCore.MatchingCore.EnsureReady();
             var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
             foreach (DictionaryEntry pair in Environment.GetEnvironmentVariables())
                 environment[(string)pair.Key] = pair.Value?.ToString();
@@ -73,6 +86,14 @@ internal static class Program
             // 0.6.0: a fixed text (no value, no path); the restart policy starts the container again on the restored settings.
             Console.Out.WriteLine(restart.Message);
             return ApplicationRuntime.RestartExitCode;
+        }
+        catch (AutoSourcarr.Core.BloodCore.MatchingCoreUnavailableException error)
+        {
+            // The message names the library file, the problem and the expected path; no setting value, no user data.
+            // Safe mode cannot help here (the file belongs to the image, not to the data), so the app stops as it does
+            // for a configuration it cannot read: exit 78, nothing started, nothing written.
+            Console.Error.WriteLine("AutoSourcarr cannot start: " + error.Message);
+            return 78;
         }
         catch (ConfigurationException error)
         {

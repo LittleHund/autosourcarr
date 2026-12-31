@@ -1,0 +1,309 @@
+namespace autosourcarr_core
+
+// Operations 200 – 299: catalogue logic (chapter numbering, tag synonyms, case folding).
+// C# side: src/AutoSourcarr.Core/BloodCore/BloodCatalogue.cs. How to add an operation: blood/README.md, "Adding a piece".
+// Logic: cat_unicode.blood, chapters.blood, tags.blood; the expressions are matched by cat_regex.blood from the tables
+// of gen_catalogue.blood. "text" is a UTF-16 text field, a list is a u32 count followed by its items, "id" is a u64
+// (the 64 bits of a C# long). "synonym map" is: list of (text namespace, text name, text meaning), the user's
+// entries; then list of (text key, text group), the reviewed tag groups.
+
+// Operations 202 - 205 are not called by the app: the Unicode helpers they copy are C# there. They let the parity
+// tests check the library's copies (used by the chapter and tag logic) against the C# classes.
+
+/// Request: nothing. Reply: u32, this operation number (the area is present in this build of the library).
+const OP_CATALOGUE_PROBE: u32 = 200
+/// Request: text. Reply: text (`UnicodeCaseFold.Fold`). (201 stays free: the boundary test asks it as an unknown operation.)
+const OP_CASE_FOLD: u32 = 205
+/// Request: text, i32 code points. Reply: text (`UnicodeCaseFold.Truncate`).
+const OP_TRUNCATE: u32 = 202
+/// Request: text. Reply: u32 start, u32 end of what `UnicodeText.Trim` keeps.
+const OP_RETAINED_TRIM: u32 = 203
+/// Request: text, text. Reply: i32 -1, 0 or 1 (`UnicodeCodePointComparer.Compare`).
+const OP_COMPARE_CODE_POINTS: u32 = 204
+/// Request: nothing. Reply: ASCII, the fingerprint of gen_catalogue.blood.
+const OP_CATALOGUE_TABLES: u32 = 209
+/// Request: bool separators, text. Reply: text (`ChapterNumbers.Digits`; with separators `ChapterNumbers.RegexText`).
+const OP_CHAPTER_DIGITS: u32 = 210
+/// Request: text. Reply: u8 found [f64 number, i32 part, f64 volume, i32 season, u8 word (0 chapter, 1 part,
+/// 2 volume)] (`ChapterNumbering.Parse`).
+const OP_CHAPTER_PARSE: u32 = 211
+/// Request: f64 number, i32 part. Reply: f64 (`ChapterNumbering.WithPart`).
+const OP_CHAPTER_WITH_PART: u32 = 212
+/// Request: f64 number, text. Reply: f64 (`ChapterNumbering.Resolve`).
+const OP_CHAPTER_RESOLVE: u32 = 213
+/// Request: text. Reply: text (`ChapterNumbering.Title`).
+const OP_CHAPTER_TITLE: u32 = 214
+/// Request: f64, f64. Reply: i32 -1, 0 or 1 (`ChapterNumbering.Compare`).
+const OP_CHAPTER_COMPARE: u32 = 215
+/// Request: list of (f64 number, text label). Reply: list of (i32 season, f64 offset), ascending
+/// (`SeasonContinuation.Plan`).
+const OP_SEASON_PLAN: u32 = 216
+/// Request: f64 number, text label, list of (i32 season, f64 offset). Reply: f64 (`SeasonContinuation.Apply`).
+const OP_SEASON_APPLY: u32 = 217
+/// Request: text. Reply: text (`GalleryTagEquivalence.Normalize`).
+const OP_TAG_NORMALIZE: u32 = 220
+/// Request: bool object, text name, text namespace. Reply: bool tag [text namespace, text name, text normalized,
+/// text key, text automatic key] (`GalleryTagEquivalence.Tag` and the two keys `CanonicalKeys` looks up).
+const OP_TAG_PARSE: u32 = 221
+/// Request: bool strict, list of (id, text namespace, text name), list of (id left, id right, u8 decision: 1 same,
+/// 2 different, 0 other). Reply: u8 code; 0: list of (text key, text group); 1 (id twice), 2 (id unknown): id;
+/// 3 (contradicts a "different" review): nothing (`GalleryTagEquivalence.Mapping`).
+const OP_TAG_MAPPING: u32 = 222
+/// Request: nothing. Reply: list of (text namespace, text name, text meaning) (`TagSynonyms.BuiltIn`).
+const OP_TAG_BUILT_IN: u32 = 223
+/// Request: list of (text namespace, text name, text meaning). Reply: u8 code; 0: the cleaned list, sorted; 1 (no
+/// name), 2 (protected namespace), 3 (means itself), 4 (listed twice): u32 position; 5 (loop): text key
+/// (`TagSynonyms.Validate`).
+const OP_TAG_VALIDATE: u32 = 224
+/// Request: synonym map. Reply: bool loop; loop: text key; otherwise list of (text key, text canonical key)
+/// (`TagSynonymMap.Mapping`).
+const OP_TAG_MAP_KEYS: u32 = 225
+/// Request: synonym map, text key. Reply: bool loop [text canonical key] (`TagSynonymMap.CanonicalKey`).
+const OP_TAG_CANONICAL_KEY: u32 = 226
+
+/// The most chapters, rows, reviews or synonyms one request may list.
+const CATALOGUE_LIST_LIMIT: u64 = 1000000
+
+fn read_id(mut r: std.bytes.Reader) -> u64 fails { Refusal } {
+    let .Some(value) = r.u64_le() else { fail .BadInput }
+    value
+}
+
+fn read_count(mut r: std.bytes.Reader) -> u64 fails { Refusal } {
+    let count = read_u32(mut r)?.to_u64()
+    if count > CATALOGUE_LIST_LIMIT { fail .Limit }
+    count
+}
+
+fn read_season_plan(mut r: std.bytes.Reader) -> SeasonPlan fails { Refusal } {
+    let plan = SeasonPlan {}
+    let count = read_count(mut r)?
+    for _k in 0..count {
+        plan.seasons.push(read_i32(mut r)?)
+        plan.offsets.push(read_f64(mut r)?)
+    }
+    plan
+}
+
+fn read_tag_map(mut r: std.bytes.Reader) -> TagMap fails { Refusal } {
+    let spaces: Vec<Vec<u16>> = []
+    let sources: Vec<Vec<u16>> = []
+    let targets: Vec<Vec<u16>> = []
+    let count = read_count(mut r)?
+    for _k in 0..count {
+        spaces.push(read_text(mut r)?)
+        sources.push(read_text(mut r)?)
+        targets.push(read_text(mut r)?)
+    }
+    let map = TagMap.of(spaces, sources, targets)
+    let reviewed = read_count(mut r)?
+    for _k in 0..reviewed {
+        let key = read_text(mut r)?
+        let group = read_text(mut r)?
+        map.review(key, group)
+    }
+    map
+}
+
+fn dispatch_catalogue(op: u32, request: [u8], mut reply: std.bytes.Bytes) -> bool fails { Refusal } {
+    let r = std.bytes.Reader.new(request)
+    if op == OP_CATALOGUE_PROBE {
+        read_end(r)?
+        reply.push_u32_le(op)
+    } else if op == OP_CASE_FOLD {
+        let text = read_text(mut r)?
+        read_end(r)?
+        push_text(mut reply, unicode_case_fold(text))
+    } else if op == OP_TRUNCATE {
+        let text = read_text(mut r)?
+        let count = read_i32(mut r)?
+        read_end(r)?
+        push_text(mut reply, truncate_runes(text, count))
+    } else if op == OP_RETAINED_TRIM {
+        let text = read_text(mut r)?
+        read_end(r)?
+        let range = retained_trim_range(text)
+        reply.push_u32_le(range.0.to_u32())
+        reply.push_u32_le(range.1.to_u32())
+    } else if op == OP_COMPARE_CODE_POINTS {
+        let left = read_text(mut r)?
+        let right = read_text(mut r)?
+        read_end(r)?
+        push_i32(mut reply, compare_code_points(left, right))
+    } else if op == OP_CATALOGUE_TABLES {
+        read_end(r)?
+        push_ascii(mut reply, CAT_TABLES_FINGERPRINT)
+    } else if op == OP_CHAPTER_DIGITS {
+        let separators = read_bool(mut r)?
+        let text = read_text(mut r)?
+        read_end(r)?
+        push_text(mut reply, chapter_digits(text, separators))
+    } else if op == OP_CHAPTER_PARSE {
+        let text = read_text(mut r)?
+        read_end(r)?
+        let parsed = chapter_parse(text)?
+        push_bool(mut reply, parsed.found)
+        if parsed.found {
+            push_f64(mut reply, parsed.number)
+            push_i32(mut reply, parsed.part)
+            push_f64(mut reply, parsed.volume)
+            push_i32(mut reply, parsed.season)
+            reply.push_byte(parsed.word)
+        }
+    } else if op == OP_CHAPTER_WITH_PART {
+        let number = read_f64(mut r)?
+        let part = read_i32(mut r)?
+        read_end(r)?
+        push_f64(mut reply, chapter_with_part(number, part))
+    } else if op == OP_CHAPTER_RESOLVE {
+        let number = read_f64(mut r)?
+        let text = read_text(mut r)?
+        read_end(r)?
+        push_f64(mut reply, chapter_resolve(number, text)?)
+    } else if op == OP_CHAPTER_TITLE {
+        let text = read_text(mut r)?
+        read_end(r)?
+        push_text(mut reply, chapter_title(text)?)
+    } else if op == OP_CHAPTER_COMPARE {
+        let left = read_f64(mut r)?
+        let right = read_f64(mut r)?
+        read_end(r)?
+        push_i32(mut reply, chapter_compare(left, right))
+    } else if op == OP_SEASON_PLAN {
+        let numbers: Vec<f64> = []
+        let names: Vec<Vec<u16>> = []
+        let count = read_count(mut r)?
+        for _k in 0..count {
+            numbers.push(read_f64(mut r)?)
+            names.push(read_text(mut r)?)
+        }
+        read_end(r)?
+        let plan = season_plan(numbers, names)?
+        reply.push_u32_le(plan.seasons.len().to_u32())
+        for k in 0..plan.seasons.len() {
+            push_i32(mut reply, plan.seasons[k])
+            push_f64(mut reply, plan.offsets[k])
+        }
+    } else if op == OP_SEASON_APPLY {
+        let number = read_f64(mut r)?
+        let text = read_text(mut r)?
+        let plan = read_season_plan(mut r)?
+        read_end(r)?
+        push_f64(mut reply, season_apply(number, text, plan)?)
+    } else if op == OP_TAG_NORMALIZE {
+        let text = read_text(mut r)?
+        read_end(r)?
+        push_text(mut reply, tag_normalize(text)?)
+    } else if op == OP_TAG_PARSE {
+        let structured = read_bool(mut r)?
+        let name = read_text(mut r)?
+        let space = read_text(mut r)?
+        read_end(r)?
+        let tag = tag_parse(structured, name, space)?
+        push_bool(mut reply, tag.ok)
+        if tag.ok {
+            let key = tag_key(tag.space, tag.normalized)
+            push_text(mut reply, tag.space)
+            push_text(mut reply, tag.name)
+            push_text(mut reply, tag.normalized)
+            push_text(mut reply, key)
+            push_text(mut reply, tag_automatic(key))
+        }
+    } else if op == OP_TAG_MAPPING {
+        let strict = read_bool(mut r)?
+        let ids: Vec<u64> = []
+        let spaces: Vec<Vec<u16>> = []
+        let names: Vec<Vec<u16>> = []
+        let rows = read_count(mut r)?
+        for _k in 0..rows {
+            ids.push(read_id(mut r)?)
+            spaces.push(read_text(mut r)?)
+            names.push(read_text(mut r)?)
+        }
+        let review_left: Vec<u64> = []
+        let review_right: Vec<u64> = []
+        let decisions: Vec<u8> = []
+        let reviews = read_count(mut r)?
+        for _k in 0..reviews {
+            review_left.push(read_id(mut r)?)
+            review_right.push(read_id(mut r)?)
+            let decision = read_u8(mut r)?
+            if decision > 2 { fail .BadInput }
+            decisions.push(decision)
+        }
+        read_end(r)?
+        let groups = tag_mapping(strict, ids, spaces, names, review_left, review_right, decisions)?
+        reply.push_byte(groups.code)
+        if groups.code == 0 {
+            reply.push_u32_le(groups.keys.len().to_u32())
+            for k in 0..groups.keys.len() {
+                push_text(mut reply, groups.keys[k])
+                push_text(mut reply, groups.keys[groups.roots[k]])
+            }
+        } else if groups.code < 3 {
+            reply.push_u64_le(groups.id)
+        }
+    } else if op == OP_TAG_BUILT_IN {
+        read_end(r)?
+        reply.push_u32_le((TAG_ALIAS_NAMESPACES.len() * TAG_BUILT_IN_FROM.len()).to_u32())
+        for word in TAG_ALIAS_NAMESPACES {
+            for k in 0..TAG_BUILT_IN_FROM.len() {
+                push_text(mut reply, units_of_ascii(word))
+                push_text(mut reply, units_of_ascii(TAG_BUILT_IN_FROM[k]))
+                push_text(mut reply, units_of_ascii(TAG_BUILT_IN_TO[k]))
+            }
+        }
+    } else if op == OP_TAG_VALIDATE {
+        let spaces: Vec<Vec<u16>> = []
+        let sources: Vec<Vec<u16>> = []
+        let targets: Vec<Vec<u16>> = []
+        let count = read_count(mut r)?
+        for _k in 0..count {
+            spaces.push(read_text(mut r)?)
+            sources.push(read_text(mut r)?)
+            targets.push(read_text(mut r)?)
+        }
+        read_end(r)?
+        let checked = tag_validate(spaces, sources, targets)?
+        reply.push_byte(checked.code)
+        if checked.code == 0 {
+            reply.push_u32_le(checked.sources.len().to_u32())
+            for k in 0..checked.sources.len() {
+                push_text(mut reply, checked.spaces[k])
+                push_text(mut reply, checked.sources[k])
+                push_text(mut reply, checked.targets[k])
+            }
+        } else if checked.code == 5 {
+            push_text(mut reply, checked.at)
+        } else {
+            reply.push_u32_le(checked.index.to_u32())
+        }
+    } else if op == OP_TAG_MAP_KEYS {
+        let map = read_tag_map(mut r)?
+        read_end(r)?
+        let mapping = map.mapping()
+        push_bool(mut reply, mapping.looped)
+        if mapping.looped {
+            push_text(mut reply, mapping.at)
+        } else {
+            reply.push_u32_le(mapping.keys.len().to_u32())
+            for k in 0..mapping.keys.len() {
+                push_text(mut reply, mapping.keys[k])
+                push_text(mut reply, mapping.canonical[k])
+            }
+        }
+    } else if op == OP_TAG_CANONICAL_KEY {
+        let map = read_tag_map(mut r)?
+        let key = read_text(mut r)?
+        read_end(r)?
+        if map.canonical(key) is .Some(canonical) {
+            push_bool(mut reply, false)
+            push_text(mut reply, canonical)
+        } else {
+            push_bool(mut reply, true)
+        }
+    } else {
+        return false
+    }
+    true
+}

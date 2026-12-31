@@ -22,7 +22,9 @@ namespace AutoSourcarr.Api;
 /// Additional domain routes remain migration work; this is not default-runtime promotion.</summary>
 internal sealed partial class ApplicationRuntime : IAsyncDisposable
 {
-    internal const string Version = "0.6.2";
+    /// <summary>The release version as it is shown, tagged and written into files: line and number
+    /// (<see cref="AutoSourcarr.Core.Compatibility.ReleaseVersion"/>). The all-C# line used plain numbers (last: 0.6.2).</summary>
+    internal const string Version = "blood-0.1.0";
     private readonly object _closeGate = new();
     private readonly object _catalogueWriteGate = new();
     private readonly OperationOwner _http = new();
@@ -99,8 +101,8 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
     private ApplicationRuntime(AutoSourcarrSettings settings)
     {
         Settings = settings; Identity = RuntimeIdentity.Create(Version);
-        // Blood boundary (blood/README.md): BLOOD_CORE picks the implementation; a missing or unusable library means C#.
-        Core.BloodCore.BloodCoreSwitch.Configure(settings.BloodCore);
+        // The matching core (Blood library, blood/README.md) is required: no runtime exists without it (Program.cs checks first).
+        Core.BloodCore.MatchingCore.EnsureReady();
         Tasks = new(); Lanes = new(settings, Tasks); Errors = new(Identity, Privacy, recordLog: row =>
         {
             // 0.6.0: every recorded error also reaches the support log and docker logs with its type and chain. The log store
@@ -394,7 +396,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
                     Mirror = StdoutLogging() ? Console.Out : null,
                 };
                 var bloodLog = owner._logs;
-                Core.BloodCore.BloodCoreSwitch.SetLog(line => bloodLog.Record("blood-core", line));
+                Core.BloodCore.MatchingCore.SetLog(line => bloodLog.Record("matching-core", line));
                 return 0;
             }, cancellationToken).ConfigureAwait(false);
             // 0.6.1 (SET-11): notifications are built before the safe-mode branch, so a failed update is told there too.
@@ -1293,7 +1295,7 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
         try { _translator?.Dispose(); } catch (Exception error) { errors.Add(error); }
         await Attempt("Log writer cancellation", () => _logStop.CancelAsync()).ConfigureAwait(false);
         if (_writer is not null) await Attempt("Log writer", () => _writer).ConfigureAwait(false);
-        Core.BloodCore.BloodCoreSwitch.SetLog(null);
+        Core.BloodCore.MatchingCore.SetLog(null);
         if (_logs is not null) await Attempt("Diagnostic store", () => _logs.DisposeAsync().AsTask()).ConfigureAwait(false);
         await Attempt("Diagnostic physical I/O", () => _logIo.DisposeAsync().AsTask()).ConfigureAwait(false);
         await Attempt("HTTP ownership", () => _http.DisposeAsync().AsTask()).ConfigureAwait(false);

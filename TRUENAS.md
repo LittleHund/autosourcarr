@@ -1,6 +1,11 @@
 # TrueNAS deployment
 
-## 0.5.0 (current release)
+## 0.5.0 and later (current releases)
+
+Two version series are published under `ghcr.io/littlehund/autosourcarr` (see the table in [README.md](README.md)):
+the all-C# line (plain numbers, last `0.6.2`, tags `0.6.2` and `latest`) and the Blood line (tags `blood-0.1.0` and
+`blood-latest`). **`latest` still means the all-C# line**; for the Blood line name `blood-latest` or a fixed
+`blood-X.Y.Z`. The steps below are the same for both.
 
 0.5.0 is the C#/.NET 10 image (`docker/Dockerfile`, project root as build context). Coming from 0.4.x: follow
 [docs/upgrade-from-0.4.md](docs/upgrade-from-0.4.md) first: it migrates a copy on your PC and proves nothing was lost.
@@ -22,7 +27,8 @@
    Optional: your library or old downloads, mounted read-only (for example `/mnt/manga-downloads`).
 2. **Apps → Install via YAML** with [docker-compose.0.5.0.yml](docker-compose.0.5.0.yml). Change the `build.context`
    and volume paths to your datasets. It builds `autosourcarr:0.5.0-local` from the project folder; the published
-   `ghcr.io/littlehund/autosourcarr:0.5.0` line is for after the image is published. Delete the `private-*`
+   `ghcr.io/littlehund/autosourcarr` line is for the published image (`:blood-latest` or a fixed `:blood-0.1.0` for the
+   Blood line; `:latest` or a fixed `:0.6.2` for the all-C# line). Delete the `private-*`
    services for a single instance; the main Suwayomi service is optional.
 3. Keep `restart: unless-stopped` (or `always`/`on-failure`): the app exits with code 75 when it restarts itself
    (setup changes, an armed restore). Keep `cap_drop: [ALL]` and `no-new-privileges`; no Docker socket, no helpers.

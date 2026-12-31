@@ -1,0 +1,291 @@
+namespace autosourcarr_core
+
+// Operations 100 – 199: matching logic (matching profiles, policy tags, edition signals, page colour analysis, duplicate evidence).
+// C# side: src/AutoSourcarr.Core/BloodCore/BloodMatching.cs. How to add an operation: blood/README.md, "Adding a piece".
+// The logic is in page_color.blood, editions.blood, profiles.blood and merge_score.blood. "options" is the layout of
+// `read_options` / `push_options` (ops_score.blood); "title" and "description" are the prepared records of facts.blood;
+// "number?" is a bool followed, when it is true, by an f64.
+
+/// Request: nothing. Reply: u32, this operation number (the area is present in this build of the library).
+const OP_MATCHING_PROBE: u32 = 100
+// 101 stays unused: the boundary test of the system area (BloodParityTests.Boundary) names it as a number no
+// operation has, and that file belongs to all pieces.
+/// Request: u32 byte count, then the RGB bytes of one page (3 per pixel). Reply: f64 colored fraction, f64 mean
+/// saturation, i32 hue families (`PageColorAnalysis.Inspect`).
+const OP_PAGE_INSPECT: u32 = 102
+/// Request: f64 colored pixel fraction, list of (f64 colored fraction, f64 mean saturation, i32 hue families).
+/// Reply: u8 mode (0 unknown, 1 monochrome, 2 colored), f64 confidence, f64 average colored fraction (`PageColorAnalysis.Classify`).
+const OP_PAGE_CLASSIFY: u32 = 103
+/// Request: list of (i32 width, i32 height). Reply: bool (`PageColorAnalysis.LongStrip`).
+const OP_PAGE_LONG_STRIP: u32 = 104
+/// Request: i32 page count, i32 wanted samples. Reply: list of i32 (`PageColorAnalysis.SampleIndexes`).
+const OP_PAGE_SAMPLE_INDEXES: u32 = 105
+/// Request: list of (text mode, text evidence, f64 confidence). Reply: i32 position of a signal that carries the
+/// decided mode (-1: unknown), f64 confidence (`EditionSignals.Decide`).
+const OP_EDITION_DECIDE: u32 = 106
+/// Request: f64 minimum, list of (text mode, f64 confidence). Reply: u8 (0 unknown, 1 colored, 2 monochrome, 3 manga,
+/// 4 webtoon, 5 mixed), f64 confidence (`EditionSignals.Combine`).
+const OP_EDITION_COMBINE: u32 = 107
+/// Request: text mode, f64 confidence, f64 minimum. Reply: bool (`EditionDecision.Strong`).
+const OP_EDITION_STRONG: u32 = 108
+/// Request: list of key set, list of key set; a key set is a list of (bool present [text]) (a key that is not
+/// present is null on the C# side). Reply: bool found [f64] (`PolicyTags.Overlap`).
+const OP_TAG_OVERLAP: u32 = 109
+/// Request: options (the defaults), number? title, number? author, number? summary, bool settings given [bool require
+/// identity evidence, bool exact year, number? generic floor, number? author agreement, number? author conflict,
+/// number? year tolerance, number? cover agreement distance, number? cover conflict distance, number? summary
+/// corroboration, number? author weight, number? year weight, number? cover weight, number? summary weight].
+/// Reply: options (`MatchProfiles.OptionsFor`).
+const OP_OPTIONS_FOR: u32 = 110
+/// Request: options, options. Reply: options (`MatchProfiles.Stricter`).
+const OP_OPTIONS_STRICTER: u32 = 111
+/// Request: list of options. Reply: bool found [options] (`MatchProfiles.Combine`).
+const OP_OPTIONS_COMBINE: u32 = 112
+/// Request: author (left), author (right), list of title row (left), list of title row (right), list of description
+/// (left), list of description (right), description (the first right one, or of the empty text), list of (source
+/// record, source record) (per source both entries have a record of: left, right), bool shared identity.
+///   author: bool the text is not empty, title.
+///   title row: title, text title type, text stored normalized title.
+///   source record: u32 low and u32 high half of the source's manga id, text cover address, text real address, text
+///     source address, title, author, description.
+/// Reply: f64 score, bool the reason is the shared identity (the C# side writes it), ASCII reason
+/// (`DuplicateEvidence.MergeScore` after its database reads).
+const OP_MERGE_SCORE: u32 = 113
+/// Request: u32 byte count, then RGB bytes (3 per pixel). Reply: per whole pixel three bytes, hue, saturation and
+/// value (`hsv`). Called by the parity tests only: one page says how many pixels fall into a hue family, not which.
+const OP_PAGE_HSV: u32 = 114
+
+fn read_author(mut r: std.bytes.Reader) -> AuthorText fails { Refusal } {
+    let given = read_bool(mut r)?
+    let name = Title.read(mut r)?
+    AuthorText { given, name }
+}
+
+fn read_title_rows(mut r: std.bytes.Reader) -> Vec<TitleRow> fails { Refusal } {
+    let count = read_sized_count(mut r, 19)?
+    let rows: Vec<TitleRow> = []
+    for _k in 0..count {
+        let title = Title.read(mut r)?
+        let kind = read_text(mut r)?
+        let normalized = read_text(mut r)?
+        rows.push(TitleRow { title, kind, normalized })
+    }
+    rows
+}
+
+fn read_source_row(mut r: std.bytes.Reader) -> SourceRow fails { Refusal } {
+    let low = read_u32(mut r)?.to_u64()
+    let high = read_u32(mut r)?.to_u64()
+    let thumbnail = read_text(mut r)?
+    let real_url = read_text(mut r)?
+    let manga_url = read_text(mut r)?
+    let title = Title.read(mut r)?
+    let author = read_author(mut r)?
+    let description = Description.read(mut r)?
+    SourceRow { manga_id: high * 0x100000000 + low, thumbnail, real_url, manga_url, title, author, description }
+}
+
+fn read_number(mut r: std.bytes.Reader) -> Option<f64> fails { Refusal } {
+    if read_bool(mut r)? { .Some(read_f64(mut r)?) } else { .None }
+}
+
+/// The 32-bit count of a list whose items take at least `item_size` bytes each; a count the request cannot hold is refused.
+fn read_sized_count(mut r: std.bytes.Reader, item_size: u64) -> u64 fails { Refusal } {
+    let count = read_u32(mut r)?.to_u64()
+    if count * item_size > r.remaining() { fail .BadInput }
+    count
+}
+
+/// A list of key sets. A key crosses as (bool present [text]); here it becomes one unit (1 present, 0 null) followed
+/// by the text, so a null key and an empty key stay different keys.
+fn read_key_sets(mut r: std.bytes.Reader) -> Vec<Vec<Vec<u16>>> fails { Refusal } {
+    let sets: Vec<Vec<Vec<u16>>> = []
+    let count = read_sized_count(mut r, 4)?
+    for _s in 0..count {
+        let keys: Vec<Vec<u16>> = []
+        let size = read_sized_count(mut r, 1)?
+        for _k in 0..size {
+            let key: Vec<u16> = []
+            if read_bool(mut r)? {
+                key.push(1)
+                for unit in read_text(mut r)? { key.push(unit) }
+            } else {
+                key.push(0)
+            }
+            keys.push(key)
+        }
+        sets.push(keys)
+    }
+    sets
+}
+
+fn read_profile_numbers(mut r: std.bytes.Reader) -> ProfileNumbers fails { Refusal } {
+    let title = read_number(mut r)?
+    let author = read_number(mut r)?
+    let summary = read_number(mut r)?
+    if !read_bool(mut r)? { return ProfileNumbers { title, author, summary } }
+    let require_identity_evidence = read_bool(mut r)?
+    let exact_year = read_bool(mut r)?
+    let generic_floor = read_number(mut r)?
+    let author_agreement = read_number(mut r)?
+    let author_conflict = read_number(mut r)?
+    let year_tolerance = read_number(mut r)?
+    let cover_agreement_distance = read_number(mut r)?
+    let cover_conflict_distance = read_number(mut r)?
+    let summary_corroboration = read_number(mut r)?
+    let author_weight = read_number(mut r)?
+    let year_weight = read_number(mut r)?
+    let cover_weight = read_number(mut r)?
+    let summary_weight = read_number(mut r)?
+    ProfileNumbers {
+        title, author, summary, has_settings: true, require_identity_evidence, exact_year, generic_floor, author_agreement, author_conflict,
+        year_tolerance, cover_agreement_distance, cover_conflict_distance, summary_corroboration, author_weight, year_weight, cover_weight, summary_weight,
+    }
+}
+
+fn dispatch_matching(op: u32, request: [u8], mut reply: std.bytes.Bytes) -> bool fails { Refusal } {
+    let r = std.bytes.Reader.new(request)
+    if op == OP_MATCHING_PROBE {
+        read_end(r)?
+        reply.push_u32_le(op)
+    } else if op == OP_PAGE_INSPECT {
+        let count = read_u32(mut r)?
+        let .Some(rgb) = r.take(count.to_u64()) else { fail .BadInput }
+        let sample = inspect_page(rgb)
+        read_end(r)?
+        push_f64(mut reply, sample.colored_fraction)
+        push_f64(mut reply, sample.mean_saturation)
+        push_i32(mut reply, sample.hue_bins)
+    } else if op == OP_PAGE_CLASSIFY {
+        let fraction = read_f64(mut r)?
+        let count = read_sized_count(mut r, 20)?
+        let samples: Vec<PageSample> = []
+        for _k in 0..count {
+            let colored_fraction = read_f64(mut r)?
+            let mean_saturation = read_f64(mut r)?
+            let hue_bins = read_i32(mut r)?
+            samples.push(PageSample { colored_fraction, mean_saturation, hue_bins })
+        }
+        read_end(r)?
+        let answer = classify_pages(samples, fraction)
+        reply.push_byte(answer.0)
+        push_f64(mut reply, answer.1)
+        push_f64(mut reply, answer.2)
+    } else if op == OP_PAGE_LONG_STRIP {
+        let count = read_sized_count(mut r, 8)?
+        let sizes: Vec<(i64, i64)> = []
+        for _k in 0..count {
+            let width = read_i32(mut r)?
+            let height = read_i32(mut r)?
+            sizes.push((width, height))
+        }
+        read_end(r)?
+        push_bool(mut reply, is_long_strip(sizes))
+    } else if op == OP_PAGE_SAMPLE_INDEXES {
+        let count = read_i32(mut r)?
+        let wanted = read_i32(mut r)?
+        read_end(r)?
+        let indexes = sample_indexes(count, wanted)
+        reply.push_u32_le(indexes.len().to_u32())
+        for index in indexes { push_i32(mut reply, index) }
+    } else if op == OP_EDITION_DECIDE {
+        let count = read_sized_count(mut r, 16)?
+        let signals: Vec<Signal> = []
+        for _k in 0..count {
+            let mode = read_text(mut r)?
+            let evidence = read_text(mut r)?
+            let confidence = read_f64(mut r)?
+            signals.push(Signal { mode, evidence, confidence })
+        }
+        read_end(r)?
+        let answer = decide_edition(signals)
+        push_i32(mut reply, answer.0)
+        push_f64(mut reply, answer.1)
+    } else if op == OP_EDITION_COMBINE {
+        let minimum = read_f64(mut r)?
+        let count = read_sized_count(mut r, 12)?
+        let decisions: Vec<(Vec<u16>, f64)> = []
+        for _k in 0..count {
+            let mode = read_text(mut r)?
+            let confidence = read_f64(mut r)?
+            decisions.push((mode, confidence))
+        }
+        read_end(r)?
+        let answer = combine_editions(decisions, minimum)
+        reply.push_byte(answer.0)
+        push_f64(mut reply, answer.1)
+    } else if op == OP_EDITION_STRONG {
+        let mode = read_text(mut r)?
+        let confidence = read_f64(mut r)?
+        let minimum = read_f64(mut r)?
+        read_end(r)?
+        push_bool(mut reply, is_strong_edition(mode, confidence, minimum))
+    } else if op == OP_TAG_OVERLAP {
+        let left = read_key_sets(mut r)?
+        let right = read_key_sets(mut r)?
+        read_end(r)?
+        if tag_overlap(left, right)? is .Some(value) {
+            push_bool(mut reply, true)
+            push_f64(mut reply, value)
+        } else {
+            push_bool(mut reply, false)
+        }
+    } else if op == OP_OPTIONS_FOR {
+        let base = read_options(mut r)?
+        let numbers = read_profile_numbers(mut r)?
+        read_end(r)?
+        push_options(mut reply, options_for(base, numbers))
+    } else if op == OP_OPTIONS_STRICTER {
+        let first = read_options(mut r)?
+        let second = read_options(mut r)?
+        read_end(r)?
+        push_options(mut reply, stricter_options(first, second))
+    } else if op == OP_OPTIONS_COMBINE {
+        let count = read_sized_count(mut r, 103)?
+        let items: Vec<Options> = []
+        for _k in 0..count { items.push(read_options(mut r)?) }
+        read_end(r)?
+        if combine_options(items) is .Some(options) {
+            push_bool(mut reply, true)
+            push_options(mut reply, options)
+        } else {
+            push_bool(mut reply, false)
+        }
+    } else if op == OP_MERGE_SCORE {
+        let left_author = read_author(mut r)?
+        let right_author = read_author(mut r)?
+        let left_rows = read_title_rows(mut r)?
+        let right_rows = read_title_rows(mut r)?
+        let left_descriptions = read_descriptions(mut r)?
+        let right_descriptions = read_descriptions(mut r)?
+        let candidate_description = Description.read(mut r)?
+        let count = read_sized_count(mut r, 96)?
+        let same_source: Vec<(SourceRow, SourceRow)> = []
+        for _k in 0..count {
+            let left = read_source_row(mut r)?
+            let right = read_source_row(mut r)?
+            same_source.push((left, right))
+        }
+        let shared_identity = read_bool(mut r)?
+        read_end(r)?
+        let answer = merge_score(MergeInput {
+            left_author, right_author, left_rows, right_rows, left_descriptions, right_descriptions, candidate_description, same_source, shared_identity,
+        })?
+        push_f64(mut reply, answer.score)
+        push_bool(mut reply, answer.identity)
+        push_ascii(mut reply, answer.reason)
+    } else if op == OP_PAGE_HSV {
+        let count = read_u32(mut r)?
+        let .Some(rgb) = r.take(count.to_u64()) else { fail .BadInput }
+        for i in 0..rgb.len() / 3 {
+            let pixel = hsv(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2])
+            reply.push_byte(pixel.0.to_u8())
+            reply.push_byte(pixel.1.to_u8())
+            reply.push_byte(pixel.2.to_u8())
+        }
+        read_end(r)?
+    } else {
+        return false
+    }
+    true
+}

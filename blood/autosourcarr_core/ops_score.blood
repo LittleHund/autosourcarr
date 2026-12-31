@@ -1,0 +1,173 @@
+namespace autosourcarr_core
+
+// Operations 50 – 79: the match scorer (scorer.blood, decision.blood).
+// C# side: src/AutoSourcarr.Core/BloodCore/BloodScore.cs. "title", "description" and "creators" are the prepared
+// records of facts.blood.
+
+/// Request: candidate, candidate, cover, options. Reply: f64 score, bool floor passed, f64 title score, f64 floor,
+/// i32 matched left title, i32 matched right title (-1: none), list of evidence, list of blockers.
+///   candidate: list of title, list of creators, i32 year (0 or less: unknown), text perceptual hash, text colour
+///     hint, text media hint, u8 animated (1 yes, 0 no, 2 unknown), bool description given [description] (given only
+///     when both candidates have a description).
+///   cover: u8: 0 not identical, 1 identical (both answered by .NET, for fingerprints outside ASCII), 2 compare here,
+///     followed by two ASCII fields (the exact cover fingerprints).
+///   options: `read_options`.
+///   evidence item: ASCII kind, u8 format, ASCII detail, f64 value, f64 second value (decision.blood, `Evidence`).
+const OP_SCORE: u32 = 50
+/// Request: title, title. Reply: f64 (`MatchScorer.TitleScore`).
+const OP_TITLE_SCORE: u32 = 51
+/// Request: text, text (two normalized titles; text outside ASCII is refused as invalid). Reply: f64 (`MatchScorer.MissingWordPenalty`).
+const OP_MISSING_WORD_PENALTY: u32 = 52
+/// Request: u8 question (0 ColorEdition, 1 MediaEdition, 2 IsAnimated), text hint, u8 animated, list of title.
+/// Reply: u8 (colour: 0 unknown, 1 monochrome, 2 colored; media: 0 unknown, 1 webtoon, 2 manga, 3 novel; animated: 0, 1).
+const OP_EDITION: u32 = 53
+/// Request: list of creators, list of creators, options. Reply: u8 (0 missing, 1 agree, 2 conflict, 3 neutral), f64.
+const OP_AUTHOR_EVIDENCE: u32 = 54
+/// Request: list of creators, list of creators. Reply: bool (`MatchScorer.CreatorsDiverge`).
+const OP_CREATORS_DIVERGE: u32 = 55
+/// Request: title, title (two whole names). Reply: bool (`MatchScorer.SamePerson`).
+const OP_SAME_PERSON: u32 = 56
+
+/// Request: options. Reply: options (`MatchScoringOptions.Normalized`: every value clamped, the floor at 0.94 or above).
+const OP_NORMALIZE_OPTIONS: u32 = 57
+
+fn push_options(mut out: std.bytes.Bytes, o: Options) {
+    push_f64(mut out, o.floor)
+    push_f64(mut out, o.generic_floor)
+    push_bool(mut out, o.always_require_identity_evidence)
+    push_i32(mut out, o.year_tolerance)
+    push_f64(mut out, o.author_agreement)
+    push_f64(mut out, o.author_conflict)
+    push_i32(mut out, o.cover_agreement_distance)
+    push_i32(mut out, o.cover_conflict_distance)
+    push_f64(mut out, o.summary_corroboration)
+    push_bool(mut out, o.has_required_author)
+    push_f64(mut out, o.required_author)
+    push_bool(mut out, o.has_required_summary)
+    push_f64(mut out, o.required_summary)
+    push_f64(mut out, o.author_weight)
+    push_f64(mut out, o.year_weight)
+    push_f64(mut out, o.cover_weight)
+    push_f64(mut out, o.summary_weight)
+}
+
+fn read_candidate(mut r: std.bytes.Reader) -> Candidate fails { Refusal } {
+    let titles = read_titles(mut r)?
+    let authors = read_name_fields(mut r)?
+    let year = read_i32(mut r)?
+    let perceptual_hash = read_text(mut r)?
+    let color_hint = read_text(mut r)?
+    let media_hint = read_text(mut r)?
+    let animated = read_u8(mut r)?
+    if animated > 2 { fail .BadInput }
+    let description: Option<Description> = .None
+    if read_bool(mut r)? { description = .Some(Description.read(mut r)?) }
+    Candidate { titles, authors, year, perceptual_hash, color_hint, media_hint, animated, description }
+}
+
+fn read_options(mut r: std.bytes.Reader) -> Options fails { Refusal } {
+    let floor = read_f64(mut r)?
+    let generic_floor = read_f64(mut r)?
+    let always_require_identity_evidence = read_u8(mut r)? != 0
+    let year_tolerance = read_i32(mut r)?
+    let author_agreement = read_f64(mut r)?
+    let author_conflict = read_f64(mut r)?
+    let cover_agreement_distance = read_i32(mut r)?
+    let cover_conflict_distance = read_i32(mut r)?
+    let summary_corroboration = read_f64(mut r)?
+    let has_required_author = read_u8(mut r)? != 0
+    let required_author = read_f64(mut r)?
+    let has_required_summary = read_u8(mut r)? != 0
+    let required_summary = read_f64(mut r)?
+    let author_weight = read_f64(mut r)?
+    let year_weight = read_f64(mut r)?
+    let cover_weight = read_f64(mut r)?
+    let summary_weight = read_f64(mut r)?
+    Options {
+        floor, generic_floor, always_require_identity_evidence, year_tolerance, author_agreement, author_conflict,
+        cover_agreement_distance, cover_conflict_distance, summary_corroboration, has_required_author, required_author,
+        has_required_summary, required_summary, author_weight, year_weight, cover_weight, summary_weight,
+    }
+}
+
+fn push_evidence(mut out: std.bytes.Bytes, items: Vec<Evidence>) {
+    out.push_u32_le(items.len().to_u32())
+    for item in items {
+        push_ascii(mut out, item.kind)
+        out.push_byte(item.format)
+        push_field(mut out, item.detail)
+        push_f64(mut out, item.value)
+        push_f64(mut out, item.aux)
+    }
+}
+
+fn dispatch_score(op: u32, request: [u8], mut reply: std.bytes.Bytes) -> bool fails { Refusal } {
+    let r = std.bytes.Reader.new(request)
+    if op == OP_SCORE {
+        let left = read_candidate(mut r)?
+        let right = read_candidate(mut r)?
+        let cover = read_u8(mut r)?
+        if cover > 2 { fail .BadInput }
+        let covers_identical = cover == 1
+        if cover == 2 {
+            let left_cover = read_ascii(mut r)?
+            let right_cover = read_ascii(mut r)?
+            covers_identical = same_ascii_ignoring_case(left_cover, right_cover)
+        }
+        let options = read_options(mut r)?
+        read_end(r)?
+        let decision = score(left, right, covers_identical, options)?
+        push_f64(mut reply, decision.score)
+        push_bool(mut reply, decision.floor_passed)
+        push_f64(mut reply, decision.title_score)
+        push_f64(mut reply, decision.floor)
+        push_i32(mut reply, decision.matched_left)
+        push_i32(mut reply, decision.matched_right)
+        push_evidence(mut reply, decision.evidence)
+        push_evidence(mut reply, decision.blockers)
+    } else if op == OP_TITLE_SCORE {
+        let left = Title.read(mut r)?
+        let right = Title.read(mut r)?
+        read_end(r)?
+        push_f64(mut reply, title_score(left, right)?)
+    } else if op == OP_MISSING_WORD_PENALTY {
+        let left = ascii_of(read_text(mut r)?)?
+        let right = ascii_of(read_text(mut r)?)?
+        read_end(r)?
+        push_f64(mut reply, missing_word_penalty(left, right))
+    } else if op == OP_EDITION {
+        let question = read_u8(mut r)?
+        let hint = read_text(mut r)?
+        let animated = read_u8(mut r)?
+        let titles = read_titles(mut r)?
+        read_end(r)?
+        if question > 2 || animated > 2 { fail .BadInput }
+        let answer: u8 = if question == 0 { color_edition(hint, titles)? } else if question == 1 { media_edition(hint, titles)? } else if is_animated(animated, titles) { 1 } else { 0 }
+        reply.push_byte(answer)
+    } else if op == OP_AUTHOR_EVIDENCE {
+        let left = read_name_fields(mut r)?
+        let right = read_name_fields(mut r)?
+        let options = read_options(mut r)?
+        read_end(r)?
+        let found = author_evidence(left, right, options.normalized())?
+        reply.push_byte(found.0)
+        push_f64(mut reply, found.1)
+    } else if op == OP_CREATORS_DIVERGE {
+        let left = read_name_fields(mut r)?
+        let right = read_name_fields(mut r)?
+        read_end(r)?
+        push_bool(mut reply, creators_diverge(left, right)?)
+    } else if op == OP_SAME_PERSON {
+        let left = Title.read(mut r)?
+        let right = Title.read(mut r)?
+        read_end(r)?
+        push_bool(mut reply, same_person(Name.of_title(left), Name.of_title(right))?)
+    } else if op == OP_NORMALIZE_OPTIONS {
+        let options = read_options(mut r)?
+        read_end(r)?
+        push_options(mut reply, options.normalized())
+    } else {
+        return false
+    }
+    true
+}

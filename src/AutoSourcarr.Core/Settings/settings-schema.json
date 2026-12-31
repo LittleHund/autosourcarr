@@ -714,7 +714,7 @@
     },
     "UPDATE_IMAGE_TAG": {
       "group": "Runtime",
-      "description": "How your Compose file names the image, so the update notice says what to do: latest (restart to update), pinned (a fixed version such as 0.5.4: change the tag) or auto (shows both).",
+      "description": "How your Compose file names the image, so the update notice says what to do: latest (a moving tag: blood-latest on the Blood line, latest on the all-C# line; restart to update), pinned (a fixed version such as blood-0.1.0 or 0.6.2: change the tag) or auto (shows both).",
       "compose": "allowed"
     },
     "BACKUP_SCHEDULE_ENABLED": {
@@ -765,11 +765,6 @@
     "SQLITE_BUSY_TIMEOUT_MS": {
       "group": "Performance & resilience",
       "description": "How long a database write waits for a lock before failing, in milliseconds.",
-      "compose": "allowed"
-    },
-    "BLOOD_CORE": {
-      "group": "Performance & resilience",
-      "description": "Which implementation runs title normalization and match scoring. csharp (the default) is the built-in C# code. blood uses the Blood library that ships beside the app; anything it cannot answer is answered by C#. compare lets C# answer, also runs the Blood library and writes every difference to the log (for checking, slower). If the library is missing or does not load, C# is used and System, Status says so. Applies after a restart.",
       "compose": "allowed"
     },
     "SOURCE_LANGUAGES": {

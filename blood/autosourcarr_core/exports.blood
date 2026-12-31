@@ -2,13 +2,25 @@ namespace autosourcarr_core
 
 // The C boundary of the library. One entry point, `asc_call`, carries every operation (blood/README.md has the rules):
 //   int32 asc_call(uint32 op, const uint8 *request, size_t request_len, uint8 *out, size_t out_len, uint64 *written)
-// The caller owns both buffers; nothing allocated here outlives the call. Text is UTF-8, numbers are little-endian,
-// doubles cross as their 64 raw bits. The return value is a status; 0 is never returned by this code: it is what the
-// Blood runtime returns when a call trapped (then `blood_last_trap_code` / `blood_last_trap_msg` describe the trap).
+// The caller owns both buffers; nothing allocated here outlives the call and the library keeps no state between
+// calls. The return value is a status; 0 is never returned by this code: it is what the Blood runtime returns when a
+// call trapped (then `blood_last_trap_code` / `blood_last_trap_msg` describe the trap).
+//
+// Operation numbers belong to areas, one file per area. A new area takes the next free hundred, adds its own
+// `ops_<area>.blood` with a `dispatch_<area>` function and one line in `dispatch` below; an area's operations and
+// their numbers are edited only in that area's file.
+//
+//      1 –   9   ops_system.blood      library information, trap probe
+//     10 –  49   ops_text.blood        titles, summaries, alias extraction (TextMatcher)
+//     50 –  79   ops_score.blood       the match scorer (MatchScorer)
+//     80 –  99   ops_primitives.blood  building blocks, called by the parity tests only
+//    100 – 199   ops_matching.blood    matching logic (profiles, policy tags, edition signals, duplicate evidence)
+//    200 – 299   ops_catalogue.blood   catalogue logic (chapter numbering, tag synonyms, case folding)
+//    300 – 399   ops_files.blood       file parsing (backups, repository indexes, package inspection)
 
 /// Changes whenever a request or reply layout, an operation number or a status changes meaning.
-const ABI_VERSION: u32 = 1
-const LIBRARY_VERSION: str = "0.1.0"
+const ABI_VERSION: u32 = 2
+const LIBRARY_VERSION: str = "0.2.0"
 
 const STATUS_OK: i32 = 1
 /// `out` is too small; `written` holds the size the reply needs.
@@ -16,31 +28,11 @@ const STATUS_TOO_SMALL: i32 = 2
 const STATUS_BAD_INPUT: i32 = 3
 const STATUS_LIMIT: i32 = 4
 const STATUS_UNKNOWN_OPERATION: i32 = 5
+/// Text .NET cannot normalize, at a step where the C# code normalized it (`ArgumentException` on the C# side).
+const STATUS_INVALID_TEXT: i32 = 6
 
 /// Requests above this size are refused (`STATUS_LIMIT`).
 const MAX_REQUEST: u64 = 8388608
-
-const OP_INFO: u32 = 1
-const OP_TRAP_PROBE: u32 = 2
-const OP_NORMALIZE_TITLE: u32 = 10
-const OP_TITLE_MEDIA_VARIANT: u32 = 11
-const OP_MEDIA_BASE_TITLE: u32 = 12
-const OP_TITLE_COLOR_VARIANT: u32 = 13
-const OP_COLOR_BASE_TITLE: u32 = 14
-const OP_CLEAN_SUMMARY: u32 = 15
-const OP_NORMALIZE_DESCRIPTION: u32 = 16
-const OP_IS_MEANINGFUL_SUMMARY: u32 = 17
-const OP_DESCRIPTION_SIMILARITY: u32 = 18
-const OP_SCORE: u32 = 20
-const OP_TITLE_SCORE: u32 = 21
-const OP_EDITION_BASE_TITLE: u32 = 22
-const OP_NFKC: u32 = 30
-const OP_ASCII_FOLD: u32 = 31
-const OP_REGEX_FIRST: u32 = 32
-const OP_REGEX_REPLACE: u32 = 33
-const OP_REGEX_SPLIT: u32 = 34
-const OP_INDEL_RATIO: u32 = 35
-const OP_TOKEN_SET: u32 = 36
 
 @export("asc_abi_version")
 pub fn abi_version() -> u32 {
@@ -57,6 +49,7 @@ pub fn call(op: u32, request: [u8], mut out: [u8], mut written: u64) -> i32 {
     } catch {
         Refusal.BadInput => STATUS_BAD_INPUT
         Refusal.Limit => STATUS_LIMIT
+        Refusal.InvalidText => STATUS_INVALID_TEXT
     }
     if status != STATUS_OK { return status }
     let bytes = reply.view_of()
@@ -66,227 +59,14 @@ pub fn call(op: u32, request: [u8], mut out: [u8], mut written: u64) -> i32 {
     STATUS_OK
 }
 
-fn read_u8(mut r: std.bytes.Reader) -> u8 fails { Refusal } {
-    let .Some(value) = r.u8() else { fail .BadInput }
-    value
-}
-
-fn read_u32(mut r: std.bytes.Reader) -> u32 fails { Refusal } {
-    let .Some(value) = r.u32_le() else { fail .BadInput }
-    value
-}
-
-fn read_i32(mut r: std.bytes.Reader) -> i64 fails { Refusal } {
-    let .Some(value) = r.i32_le() else { fail .BadInput }
-    value.to_i64()
-}
-
-fn read_f64(mut r: std.bytes.Reader) -> f64 fails { Refusal } {
-    let .Some(bits) = r.u64_le() else { fail .BadInput }
-    std.f64.from_bits(bits)
-}
-
-/// A text field: u32 byte length, then UTF-8.
-fn read_text(mut r: std.bytes.Reader) -> Vec<u16> fails { Refusal } {
-    let size = read_u32(mut r)?
-    let .Some(bytes) = r.take(size.to_u64()) else { fail .BadInput }
-    utf16_from_utf8(bytes)?
-}
-
-fn read_texts(mut r: std.bytes.Reader) -> Vec<Vec<u16>> fails { Refusal } {
-    let count = read_u32(mut r)?
-    let out: Vec<Vec<u16>> = []
-    for _k in 0..count.to_u64() { out.push(read_text(mut r)?) }
-    out
-}
-
-fn read_end(r: std.bytes.Reader) fails { Refusal } {
-    if r.remaining() != 0 { fail .BadInput }
-}
-
-fn read_candidate(mut r: std.bytes.Reader) -> Candidate fails { Refusal } {
-    let titles = read_texts(mut r)?
-    let authors = read_texts(mut r)?
-    let year = read_i32(mut r)?
-    let perceptual_hash = read_text(mut r)?
-    let color_hint = read_text(mut r)?
-    let media_hint = read_text(mut r)?
-    let animated = read_u8(mut r)?
-    let description = read_text(mut r)?
-    if animated > 2 { fail .BadInput }
-    Candidate { titles, authors, year, perceptual_hash, color_hint, media_hint, animated, description }
-}
-
-fn read_options(mut r: std.bytes.Reader) -> Options fails { Refusal } {
-    let floor = read_f64(mut r)?
-    let generic_floor = read_f64(mut r)?
-    let always_require_identity_evidence = read_u8(mut r)? != 0
-    let year_tolerance = read_i32(mut r)?
-    let author_agreement = read_f64(mut r)?
-    let author_conflict = read_f64(mut r)?
-    let cover_agreement_distance = read_i32(mut r)?
-    let cover_conflict_distance = read_i32(mut r)?
-    let summary_corroboration = read_f64(mut r)?
-    let has_required_author = read_u8(mut r)? != 0
-    let required_author = read_f64(mut r)?
-    let has_required_summary = read_u8(mut r)? != 0
-    let required_summary = read_f64(mut r)?
-    let author_weight = read_f64(mut r)?
-    let year_weight = read_f64(mut r)?
-    let cover_weight = read_f64(mut r)?
-    let summary_weight = read_f64(mut r)?
-    Options {
-        floor, generic_floor, always_require_identity_evidence, year_tolerance, author_agreement, author_conflict,
-        cover_agreement_distance, cover_conflict_distance, summary_corroboration, has_required_author, required_author,
-        has_required_summary, required_summary, author_weight, year_weight, cover_weight, summary_weight,
-    }
-}
-
-fn push_f64(mut out: std.bytes.Bytes, value: f64) {
-    out.push_u64_le(std.f64.to_bits(value))
-}
-
-fn push_bool(mut out: std.bytes.Bytes, value: bool) {
-    out.push_byte(if value { 1 } else { 0 })
-}
-
-fn push_field(mut out: std.bytes.Bytes, bytes: [u8]) {
-    out.push_u32_le(bytes.len().to_u32())
-    out.push_bytes(bytes)
-}
-
-fn push_text_field(mut out: std.bytes.Bytes, units: [u16]) {
-    let text = std.bytes.Bytes.with_capacity(units.len() + 8)
-    push_utf8(mut text, units)
-    push_field(mut out, text.view_of())
-}
-
-fn push_evidence(mut out: std.bytes.Bytes, items: Vec<Evidence>) {
-    out.push_u32_le(items.len().to_u32())
-    for item in items {
-        push_field(mut out, item.kind)
-        out.push_byte(item.format)
-        push_field(mut out, item.detail)
-        push_f64(mut out, item.value)
-        push_f64(mut out, item.aux)
-    }
-}
-
-fn push_position(mut out: std.bytes.Bytes, at: u64) {
-    out.push_u32_le(if at == NO_POSITION { 0xFFFFFFFF } else { at.to_u32() })
-}
-
-/// Deliberately breaks a rule so that the C# side can prove a trap is contained (tests and the start-up self-check).
-fn trap_probe(kind: u8) -> u64 {
-    let empty: Vec<u64> = []
-    if kind == 1 { return empty[kind.to_u64()] }
-    if kind == 2 { return std.u64.MAX + kind.to_u64() }
-    if kind == 3 { return 10 / (kind.to_u64() - 3) }
-    0
-}
-
 /// Runs one operation; false when the number is unknown.
 fn dispatch(op: u32, request: [u8], mut reply: std.bytes.Bytes) -> bool fails { Refusal } {
-    let r = std.bytes.Reader.new(request)
-    if op == OP_INFO {
-        push_field(mut reply, LIBRARY_VERSION)
-        push_field(mut reply, TABLES_FINGERPRINT)
-    } else if op == OP_TRAP_PROBE {
-        reply.push_u64_le(trap_probe(read_u8(mut r)?))
-    } else if op == OP_NORMALIZE_TITLE {
-        reply.push_str(normalize_title(utf16_from_utf8(request)?))
-    } else if op == OP_TITLE_MEDIA_VARIANT {
-        reply.push_byte(title_media_variant(utf16_from_utf8(request)?)?)
-    } else if op == OP_MEDIA_BASE_TITLE {
-        push_utf8(mut reply, media_base_title(utf16_from_utf8(request)?)?)
-    } else if op == OP_TITLE_COLOR_VARIANT {
-        reply.push_byte(title_color_variant(utf16_from_utf8(request)?)?)
-    } else if op == OP_COLOR_BASE_TITLE {
-        push_utf8(mut reply, color_base_title(utf16_from_utf8(request)?)?)
-    } else if op == OP_CLEAN_SUMMARY {
-        push_utf8(mut reply, clean_summary(utf16_from_utf8(request)?)?)
-    } else if op == OP_NORMALIZE_DESCRIPTION {
-        reply.push_str(normalize_cleaned(clean_summary(utf16_from_utf8(request)?)?))
-    } else if op == OP_IS_MEANINGFUL_SUMMARY {
-        push_bool(mut reply, is_meaningful_cleaned(clean_summary(utf16_from_utf8(request)?)?))
-    } else if op == OP_DESCRIPTION_SIMILARITY {
-        let left = read_text(mut r)?
-        let right = read_text(mut r)?
-        read_end(r)?
-        push_f64(mut reply, description_similarity(left, right)?)
-    } else if op == OP_SCORE {
-        let left = read_candidate(mut r)?
-        let right = read_candidate(mut r)?
-        let covers_identical = read_u8(mut r)? != 0
-        let options = read_options(mut r)?
-        read_end(r)?
-        let decision = score(left, right, covers_identical, options)?
-        push_f64(mut reply, decision.score)
-        push_bool(mut reply, decision.floor_passed)
-        push_f64(mut reply, decision.title_score)
-        push_f64(mut reply, decision.floor)
-        reply.push_u32_le(decision.matched_left.to_u32())
-        reply.push_u32_le(decision.matched_right.to_u32())
-        push_evidence(mut reply, decision.evidence)
-        push_evidence(mut reply, decision.blockers)
-    } else if op == OP_TITLE_SCORE {
-        let left = read_text(mut r)?
-        let right = read_text(mut r)?
-        read_end(r)?
-        push_f64(mut reply, title_score(title_facts(left)?, title_facts(right)?))
-    } else if op == OP_EDITION_BASE_TITLE {
-        push_utf8(mut reply, edition_base_title(utf16_from_utf8(request)?)?)
-    } else if op == OP_NFKC {
-        push_utf8(mut reply, nfkc(utf16_from_utf8(request)?))
-    } else if op == OP_ASCII_FOLD {
-        push_ascii_fold(mut reply, utf16_from_utf8(request)?)
-    } else if op == OP_REGEX_FIRST {
-        let pattern = read_u32(mut r)?.to_u64()
-        let text = read_text(mut r)?
-        read_end(r)?
-        if pattern + 1 >= PROGRAM_OFFSETS.len() { fail .BadInput }
-        if first_match(pattern, text)? is .Some(found) {
-            reply.push_byte(1)
-            push_position(mut reply, found.start)
-            push_position(mut reply, found.end)
-            push_position(mut reply, found.group_start)
-            push_position(mut reply, found.group_end)
-        } else {
-            reply.push_byte(0)
-        }
-    } else if op == OP_REGEX_REPLACE {
-        let pattern = read_u32(mut r)?.to_u64()
-        let group = read_u8(mut r)? != 0
-        let text = read_text(mut r)?
-        let replacement = read_text(mut r)?
-        read_end(r)?
-        if pattern + 1 >= PROGRAM_OFFSETS.len() { fail .BadInput }
-        push_utf8(mut reply, replace_all(pattern, text, replacement, group)?)
-    } else if op == OP_REGEX_SPLIT {
-        let pattern = read_u32(mut r)?.to_u64()
-        let text = read_text(mut r)?
-        read_end(r)?
-        if pattern + 1 >= PROGRAM_OFFSETS.len() { fail .BadInput }
-        let pieces = split_all(pattern, text)?
-        reply.push_u32_le(pieces.len().to_u32())
-        for piece in pieces { push_text_field(mut reply, piece) }
-    } else if op == OP_INDEL_RATIO || op == OP_TOKEN_SET {
-        let left = normalized_text(read_text(mut r)?)?
-        let right = normalized_text(read_text(mut r)?)?
-        read_end(r)?
-        push_f64(mut reply, if op == OP_INDEL_RATIO { indel_ratio(left, right) } else { token_set(left, right) })
-    } else {
-        return false
-    }
-    true
-}
-
-/// ASCII units as `str`; anything else is refused.
-fn normalized_text(units: [u16]) -> str fails { Refusal } {
-    let out = std.bytes.Bytes.with_capacity(units.len())
-    for u in units {
-        if u > 127 { fail .BadInput }
-        out.push_byte(u.to_u8())
-    }
-    out.to_str() ?? ""
+    if op < 10 { return dispatch_system(op, request, mut reply)? }
+    if op < 50 { return dispatch_text(op, request, mut reply)? }
+    if op < 80 { return dispatch_score(op, request, mut reply)? }
+    if op < 100 { return dispatch_primitives(op, request, mut reply)? }
+    if op < 200 { return dispatch_matching(op, request, mut reply)? }
+    if op < 300 { return dispatch_catalogue(op, request, mut reply)? }
+    if op < 400 { return dispatch_files(op, request, mut reply)? }
+    false
 }

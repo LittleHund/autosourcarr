@@ -52,8 +52,13 @@ fn collapsed_words(folded: [u8], ampersand: bool) -> str {
 
 /// `TextMatcher.NormalizeTitle`: NFKC, transliteration to lower-case ASCII, "&" as "and", punctuation and white
 /// space collapsed to single spaces.
-fn normalize_title(units: [u16]) -> str {
-    let folded = std.bytes.Bytes.with_capacity(units.len() * 2 + 8)
-    push_ascii_fold(mut folded, nfkc(units))
+fn normalize_title(units: [u16]) -> str fails { Refusal } {
+    normalize_nfkc(nfkc(units)?)
+}
+
+/// `normalize_title` for text that is in NFKC form already.
+fn normalize_nfkc(composed: [u16]) -> str {
+    let folded = std.bytes.Bytes.with_capacity(composed.len() * 2 + 8)
+    push_ascii_fold(mut folded, composed)
     collapsed_words(folded.view_of(), true)
 }

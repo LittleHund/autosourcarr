@@ -56,16 +56,20 @@ internal sealed partial class ApplicationRuntime
     private static JsonObject Service(string label, string state, string message) =>
         new() { ["label"] = label, ["state"] = state, ["message"] = message };
 
-    /// <summary>Blood boundary: which implementation runs title normalization and match scoring (setting BLOOD_CORE).</summary>
-    private static JsonObject BloodCoreService()
+    /// <summary>
+    /// The matching core (Blood library, blood/README.md): its version, boundary version and tables, and since the start
+    /// how many calls it answered, how many texts it refused as invalid Unicode (those are reported to the caller as
+    /// before), how many calls it refused and how many trapped. Refused calls and traps matched nothing; they make the
+    /// card "degraded" so that they are looked at (the log has one line each, source "matching-core").
+    /// </summary>
+    internal static JsonObject BloodCoreService()
     {
-        var status = Core.BloodCore.BloodCoreSwitch.Status();
-        var counts = status.Active == Core.BloodCore.BloodCoreSwitch.CSharpName ? ""
-            : " Blood calls: " + status.BloodCalls.ToString(CultureInfo.InvariantCulture) + ", answered by C# instead: " + status.Fallbacks.ToString(CultureInfo.InvariantCulture)
-              + ", traps: " + status.Traps.ToString(CultureInfo.InvariantCulture) + ", differences: " + status.Mismatches.ToString(CultureInfo.InvariantCulture) + ".";
-        var state = status.Requested != status.Active || status.Traps > 0 || status.Mismatches > 0 ? "degraded"
-            : status.Active == Core.BloodCore.BloodCoreSwitch.CSharpName ? "ready" : "running";
-        return Service("Matching core", state, status.Message + counts);
+        var status = Core.BloodCore.MatchingCore.Status();
+        static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
+        var counts = " Since the start: " + Number(status.Calls) + " calls answered, " + Number(status.Refused) + " refused, " + Number(status.Traps) + " trapped, "
+            + Number(status.InvalidText) + " texts with invalid Unicode.";
+        var trouble = status.Refused > 0 || status.Traps > 0 ? " A refused or trapped call matched nothing; see the log (matching-core)." : "";
+        return Service("Matching core", !status.Ready ? "unavailable" : status.Refused > 0 || status.Traps > 0 ? "degraded" : "running", status.Message + counts + trouble);
     }
 
     private JsonObject SourceHostService()

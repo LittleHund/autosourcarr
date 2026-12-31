@@ -18,7 +18,9 @@
 # The image is published from conversion phase 13; until then this file is a preview.
 services:
   autosourcarr:
-    image: ghcr.io/littlehund/autosourcarr:latest   # or a fixed version, for example :0.6.2
+    # The tag chooses the release line. The Blood line: blood-latest, or a fixed version such as blood-0.1.0.
+    # The all-C# line: "latest" still means that line (fixed: 0.6.2); it never becomes a Blood image.
+    image: ghcr.io/littlehund/autosourcarr:blood-latest
     container_name: autosourcarr
     restart: unless-stopped
     ports:

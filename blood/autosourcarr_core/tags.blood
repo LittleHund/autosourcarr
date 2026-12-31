@@ -1,0 +1,397 @@
+namespace autosourcarr_core
+
+// Ports of AutoSourcarr.Core.Catalogue.Gallery.GalleryTagEquivalence (tag normalisation, parsing, grouping) and of the
+// pure parts of AutoSourcarr.Core.Catalogue.Tags.TagSynonyms / TagSynonymMap (built-in vocabulary, validation of user
+// synonyms, canonical keys). Reading JSON, the catalogue and the revision hash (SHA-256) stay in C#. A key is the text
+// "namespace:normalized name".
+
+const TAG_WORD: [u16; 3] = [0x74, 0x61, 0x67]
+
+/// Released 0.4.x aliases (`GalleryTagEquivalence.Aliases`), applied in the namespaces of TAG_ALIAS_NAMESPACES.
+const TAG_ALIAS_FROM: [str; 10] = ["sci fi", "sci-fi", "scifi", "full color", "full-color", "full-colour", "colour", "greyscale", "one-shot", "oneshot"]
+const TAG_ALIAS_TO: [str; 10] = [
+    "science fiction", "science fiction", "science fiction", "full colour", "full colour", "full colour", "color", "grayscale", "one shot", "one shot"
+]
+const TAG_ALIAS_NAMESPACES: [str; 3] = ["tag", "category", "type"]
+
+/// `GalleryTagEquivalence.Namespaces`: other spellings of a namespace.
+const TAG_NAMESPACE_FROM: [str; 12] = [
+    "artists", "authors", "groups", "group", "languages", "characters", "parodies", "genres", "genre", "tags", "misc", "general"
+]
+const TAG_NAMESPACE_TO: [str; 12] = ["artist", "author", "circle", "circle", "language", "character", "parody", "tag", "tag", "tag", "tag", "tag"]
+
+/// `TagSynonyms.BuiltInPairs`: the released vocabulary, then the format words used as edition evidence (MAT-3). Each
+/// pair exists in every namespace of TAG_ALIAS_NAMESPACES. The texts are already in normalized form (a library test
+/// and the parity test check it).
+const TAG_BUILT_IN_FROM: [str; 22] = [
+    "sci fi", "sci-fi", "scifi", "full color", "full-color", "full-colour", "colour", "greyscale", "one-shot", "oneshot",
+    "web comic", "webcomic", "web-comic", "long strip", "long-strip", "vertical scroll", "coloured", "full colored", "full coloured",
+    "black & white", "black and white", "black-and-white"
+]
+const TAG_BUILT_IN_TO: [str; 22] = [
+    "science fiction", "science fiction", "science fiction", "full colour", "full colour", "full colour", "color", "grayscale", "one shot", "one shot",
+    "webtoon", "webtoon", "webtoon", "webtoon", "webtoon", "webtoon", "colored", "full colour", "full colour",
+    "monochrome", "monochrome", "monochrome"
+]
+
+/// Namespaces whose names are never synonyms (creators, characters, parodies, languages).
+const TAG_PROTECTED: [str; 6] = ["artist", "author", "circle", "character", "parody", "language"]
+
+fn units_in(list: [str], units: [u16]) -> Option<u64> {
+    for k in 0..list.len() {
+        if units_are(units, list[k]) { return .Some(k) }
+    }
+    .None
+}
+
+/// `GalleryTagEquivalence.Normalize`: NFKC, case folding, "_" as a space, runs of white space (and of the information
+/// separators) as one space, trimmed. Text .NET cannot normalize is refused (`Refusal.InvalidText`).
+fn tag_normalize(value: [u16]) -> Vec<u16> fails { Refusal } {
+    let folded = unicode_case_fold(nfkc(value)?)
+    for i in 0..folded.len() {
+        if folded[i] == 0x5F { folded[i] = 0x20 }
+    }
+    trimmed(cat_replace_all(CP_TAG_SPACE, folded, SPACE)?)
+}
+
+fn tag_key(space: [u16], name: [u16]) -> Vec<u16> {
+    let key: Vec<u16> = Vec.with_capacity(space.len() + name.len() + 1)
+    for u in space { key.push(u) }
+    key.push(0x3A)
+    for u in name { key.push(u) }
+    key
+}
+
+/// `GalleryTagEquivalence.Automatic`: the key with the released alias of its name, in the alias namespaces.
+fn tag_automatic(key: [u16]) -> Vec<u16> {
+    let colon = key.len()
+    for i in 0..key.len() {
+        if key[i] == 0x3A {
+            colon = i
+            break
+        }
+    }
+    if colon == key.len() { return key.to_vec() }
+    if units_in(TAG_ALIAS_NAMESPACES, key[0..colon]) is .Some(_) {
+        if units_in(TAG_ALIAS_FROM, key[colon + 1..key.len()]) is .Some(k) {
+            return tag_key(key[0..colon], units_of_ascii(TAG_ALIAS_TO[k]))
+        }
+    }
+    key.to_vec()
+}
+
+/// What `GalleryTagEquivalence.Tag` makes of a source tag; `ok` false is the C# null (not a tag).
+struct TagParts {
+    ok: bool = false
+    space: Vec<u16> = []
+    name: Vec<u16> = []
+    normalized: Vec<u16> = []
+}
+
+/// `GalleryTagEquivalence.Tag`. `structured` true: the value was an object, `raw_name` its name (or tag) and
+/// `raw_space` its namespace ("tag" when it has none). `structured` false: the value was a text, `raw_name`, that may
+/// carry its namespace before a colon.
+fn tag_parse(structured: bool, raw_name: [u16], raw_space: [u16]) -> TagParts fails { Refusal } {
+    let name = truncate_runes(trimmed(raw_name), 200)
+    let space: Vec<u16> = TAG_WORD.to_vec()
+    if structured {
+        space = truncate_runes(tag_normalize(raw_space)?, 50)
+    } else {
+        let colon = name.len()
+        for i in 0..name.len() {
+            if name[i] == 0x3A {
+                colon = i
+                break
+            }
+        }
+        if colon < name.len() {
+            let rest = trimmed(name[colon + 1..name.len()])
+            if cat_is_match(CP_TAG_NAMESPACE, name[0..colon])? && rest.len() > 0 {
+                let prefix = tag_normalize(name[0..colon])?
+                space = prefix
+                name = rest
+            }
+        }
+    }
+    if units_in(TAG_NAMESPACE_FROM, space) is .Some(k) { space = units_of_ascii(TAG_NAMESPACE_TO[k]) }
+    if name.len() == 0 { return TagParts {} }
+    for u in name {
+        if u < 32 { return TagParts {} }
+    }
+    let normalized = tag_normalize(name)?
+    TagParts { ok: true, space, name, normalized }
+}
+
+// ---- grouping (GalleryTagEquivalence.Mapping) ----
+
+/// Distinct keys in the order they were first seen.
+struct KeyList {
+    keys: Vec<Vec<u16>> = []
+    index: Map<Vec<u16>, u64> = Map.new()
+}
+
+fn KeyList.find(list: KeyList, key: [u16]) -> Option<u64> {
+    list.index.lookup(key.to_vec())
+}
+
+fn KeyList.add(mut list: KeyList, key: [u16]) -> u64 {
+    if list.index.lookup(key.to_vec()) is .Some(at) { return at }
+    let at = list.keys.len()
+    list.keys.push(key.to_vec())
+    list.index.insert(key.to_vec(), at)
+    at
+}
+
+fn group_root(mut parent: Vec<u64>, key: u64) -> u64 {
+    let at = key
+    while parent[at] != at {
+        parent[at] = parent[parent[at]]
+        at = parent[at]
+    }
+    at
+}
+
+/// The answer of `tag_mapping`. `code` 0: `roots[k]` is the group of `keys[k]`. 1: the id `id` is listed twice
+/// (ArgumentException in C#). 2: a review names the id `id`, which no row has (KeyNotFoundException). 3: a "same"
+/// review contradicts a "different" one (strict only; ArgumentException).
+struct TagGroups {
+    code: u8 = 0
+    id: u64 = 0
+    keys: Vec<Vec<u16>> = []
+    roots: Vec<u64> = []
+}
+
+const TAG_REVIEW_SAME: u8 = 1
+const TAG_REVIEW_DIFFERENT: u8 = 2
+
+/// Joins the groups of two keys unless a "different" review stands between them. False: a manual join was refused in
+/// strict mode.
+fn group_union(mut parent: Vec<u64>, keys: Vec<Vec<u16>>, blocked_left: Vec<u64>, blocked_right: Vec<u64>, a: u64, b: u64, refuse: bool) -> bool {
+    let left = group_root(mut parent, a)
+    let right = group_root(mut parent, b)
+    if left == right { return true }
+    for k in 0..blocked_left.len() {
+        let one = group_root(mut parent, blocked_left[k])
+        let other = group_root(mut parent, blocked_right[k])
+        if (one == left && other == right) || (other == left && one == right) { return !refuse }
+    }
+    // The key that comes first by code point leads the group.
+    if compare_code_points(keys[left], keys[right]) > 0 {
+        parent[left] = right
+    } else {
+        parent[right] = left
+    }
+    true
+}
+
+/// `GalleryTagEquivalence.Mapping`: rows are (id, namespace, name), reviews (left id, right id, decision).
+fn tag_mapping(strict: bool, ids: Vec<u64>, spaces: Vec<Vec<u16>>, names: Vec<Vec<u16>>, review_left: Vec<u64>, review_right: Vec<u64>,
+    decisions: Vec<u8>) -> TagGroups fails { Refusal } {
+    let by_id: Map<u64, u64> = Map.new()
+    let row_keys: Vec<u64> = []
+    let all = KeyList {}
+    for k in 0..ids.len() {
+        let key = tag_key(spaces[k], tag_normalize(names[k])?)
+        if by_id.contains(ids[k]) { return TagGroups { code: 1, id: ids[k] } }
+        let at = all.add(key)
+        by_id.insert(ids[k], at)
+        row_keys.push(at)
+    }
+    for at in row_keys {
+        let automatic = tag_automatic(all.keys[at])
+        let _ = all.add(automatic)
+    }
+    let parent: Vec<u64> = []
+    for k in 0..all.keys.len() { parent.push(k) }
+    let blocked_left: Vec<u64> = []
+    let blocked_right: Vec<u64> = []
+    for k in 0..decisions.len() {
+        if decisions[k] != TAG_REVIEW_DIFFERENT { continue }
+        let .Some(left) = by_id.lookup(review_left[k]) else { return TagGroups { code: 2, id: review_left[k] } }
+        let .Some(right) = by_id.lookup(review_right[k]) else { return TagGroups { code: 2, id: review_right[k] } }
+        blocked_left.push(left)
+        blocked_right.push(right)
+    }
+    for k in 0..decisions.len() {
+        if decisions[k] != TAG_REVIEW_SAME { continue }
+        let .Some(left) = by_id.lookup(review_left[k]) else { return TagGroups { code: 2, id: review_left[k] } }
+        let .Some(right) = by_id.lookup(review_right[k]) else { return TagGroups { code: 2, id: review_right[k] } }
+        if !group_union(mut parent, all.keys, blocked_left, blocked_right, left, right, strict) { return TagGroups { code: 3 } }
+    }
+    let order: Vec<u64> = []
+    for k in 0..all.keys.len() { order.push(k) }
+    order.sort_by { x, y => code_point_order(all.keys[x], all.keys[y]) }
+    for at in order {
+        // The automatic key of a key is itself a key of the list (the alias of an alias target is that target).
+        let .Some(automatic) = all.find(tag_automatic(all.keys[at])) else { fail .BadInput }
+        let _ = group_union(mut parent, all.keys, blocked_left, blocked_right, at, automatic, false)
+    }
+    let roots: Vec<u64> = []
+    for k in 0..all.keys.len() { roots.push(group_root(mut parent, k)) }
+    let keys = std.mem.take(mut all.keys)
+    TagGroups { code: 0, id: 0, keys, roots }
+}
+
+// ---- synonyms (TagSynonyms, TagSynonymMap) ----
+
+/// The effective synonym map: `direct` is the built-in vocabulary overridden by the user's entries (key to key),
+/// `reviewed` the groups of the reviewed tag pairs (key to its group's key).
+struct TagMap {
+    direct: KeyList = KeyList {}
+    direct_to: Vec<Vec<u16>> = []
+    reviewed: KeyList = KeyList {}
+    reviewed_to: Vec<Vec<u16>> = []
+}
+
+fn TagMap.put(mut map: TagMap, source: [u16], target: [u16]) {
+    let at = map.direct.add(source)
+    if at == map.direct_to.len() {
+        map.direct_to.push(target.to_vec())
+    } else {
+        map.direct_to[at] = target.to_vec()
+    }
+}
+
+/// The map of the built-in vocabulary and the given user entries (namespace, name, meaning); a later entry with the
+/// same name replaces an earlier one and keeps its place.
+fn TagMap.of(user_spaces: Vec<Vec<u16>>, user_sources: Vec<Vec<u16>>, user_targets: Vec<Vec<u16>>) -> TagMap {
+    let map = TagMap {}
+    for word in TAG_ALIAS_NAMESPACES {
+        let space = units_of_ascii(word)
+        for k in 0..TAG_BUILT_IN_FROM.len() {
+            map.put(tag_key(space, units_of_ascii(TAG_BUILT_IN_FROM[k])), tag_key(space, units_of_ascii(TAG_BUILT_IN_TO[k])))
+        }
+    }
+    for k in 0..user_sources.len() {
+        map.put(tag_key(user_spaces[k], user_sources[k]), tag_key(user_spaces[k], user_targets[k]))
+    }
+    map
+}
+
+fn TagMap.review(mut map: TagMap, key: [u16], group: [u16]) {
+    let at = map.reviewed.add(key)
+    if at == map.reviewed_to.len() {
+        map.reviewed_to.push(group.to_vec())
+    } else {
+        map.reviewed_to[at] = group.to_vec()
+    }
+}
+
+/// `TagSynonymMap.CanonicalKey(string)`: follows the direct entries (at most 17 steps), then the reviewed group of
+/// where it arrived or of where it started. `None`: the entries form a loop (TagSynonymException in C#).
+fn TagMap.canonical(map: TagMap, key: [u16]) -> Option<Vec<u16>> {
+    let current = key.to_vec()
+    let seen: Vec<Vec<u16>> = [key.to_vec()]
+    let step: u64 = 0
+    while true {
+        let .Some(at) = map.direct.find(current) else { break }
+        let next = map.direct_to[at].clone()
+        if same_units(next, current) { break }
+        for earlier in seen {
+            if same_units(earlier, next) { return .None }
+        }
+        if step > 16 { return .None }
+        seen.push(next.clone())
+        current = next
+        step += 1
+    }
+    if map.reviewed.find(current) is .Some(at) { return .Some(map.reviewed_to[at].clone()) }
+    if map.reviewed.find(key) is .Some(at) { return .Some(map.reviewed_to[at].clone()) }
+    .Some(current)
+}
+
+/// The answer of `TagMap.mapping`: `to[k]` is the canonical key of `keys[k]`; `looped` with the key where a loop was
+/// found.
+struct TagMapping {
+    looped: bool = false
+    at: Vec<u16> = []
+    keys: Vec<Vec<u16>> = []
+    canonical: Vec<Vec<u16>> = []
+}
+
+/// `TagSynonymMap.Mapping`: the canonical key of every key the map knows (direct keys, reviewed keys, reviewed groups).
+fn TagMap.mapping(map: TagMap) -> TagMapping {
+    let known = KeyList {}
+    for key in map.direct.keys {
+        let _ = known.add(key)
+    }
+    for key in map.reviewed.keys {
+        let _ = known.add(key)
+    }
+    for key in map.reviewed_to {
+        let _ = known.add(key)
+    }
+    let result = TagMapping {}
+    for key in known.keys {
+        let .Some(canonical) = map.canonical(key) else { return TagMapping { looped: true, at: key.clone() } }
+        result.keys.push(key.clone())
+        result.canonical.push(canonical)
+    }
+    result
+}
+
+/// The answer of `tag_validate`. `code` 0: the cleaned entries, sorted. 1: entry `index` lacks a name or its meaning.
+/// 2: entry `index` is in a protected namespace. 3: entry `index` means itself. 4: entry `index` is listed twice.
+/// 5: the entries form a loop at the key `at`.
+struct TagValidation {
+    code: u8 = 0
+    index: u64 = 0
+    at: Vec<u16> = []
+    spaces: Vec<Vec<u16>> = []
+    sources: Vec<Vec<u16>> = []
+    targets: Vec<Vec<u16>> = []
+}
+
+fn is_built_in(space: [u16], name: [u16]) -> bool {
+    units_in(TAG_ALIAS_NAMESPACES, space) is .Some(_) && units_in(TAG_BUILT_IN_FROM, name) is .Some(_)
+}
+
+/// `TagSynonyms.Validate` after its count check: normalizes, de-duplicates and checks user synonyms
+/// (namespace, name, meaning).
+fn tag_validate(spaces: Vec<Vec<u16>>, sources: Vec<Vec<u16>>, targets: Vec<Vec<u16>>) -> TagValidation fails { Refusal } {
+    let out_spaces: Vec<Vec<u16>> = []
+    let out_sources: Vec<Vec<u16>> = []
+    let out_targets: Vec<Vec<u16>> = []
+    let seen = KeyList {}
+    for k in 0..sources.len() {
+        let given: Vec<u16> = if spaces[k].len() == 0 { TAG_WORD.to_vec() } else { spaces[k].clone() }
+        let source = tag_parse(true, sources[k], given)?
+        let target = tag_parse(true, targets[k], given)?
+        if !source.ok || !target.ok { return TagValidation { code: 1, index: k } }
+        if units_in(TAG_PROTECTED, source.space) is .Some(_) { return TagValidation { code: 2, index: k } }
+        // A self-mapping is allowed only to switch a built-in synonym off.
+        if same_units(source.normalized, target.normalized) && !is_built_in(source.space, target.normalized) {
+            return TagValidation { code: 3, index: k }
+        }
+        // A normalized name has no unit below 32, so the name, a NUL and the namespace is one key per pair.
+        let pair: Vec<u16> = source.normalized.clone()
+        pair.push(0)
+        for u in source.space { pair.push(u) }
+        if seen.find(pair) is .Some(_) { return TagValidation { code: 4, index: k } }
+        let _ = seen.add(pair)
+        out_spaces.push(source.space.clone())
+        out_sources.push(source.normalized.clone())
+        out_targets.push(target.normalized.clone())
+    }
+    let checked = TagMap.of(out_spaces, out_sources, out_targets).mapping()
+    if checked.looped { return TagValidation { code: 5, index: 0, at: checked.at.clone() } }
+    let order: Vec<u64> = []
+    for k in 0..out_sources.len() { order.push(k) }
+    order.sort_by { x, y => pair_order(out_spaces[x], out_sources[x], out_spaces[y], out_sources[y]) }
+    let result = TagValidation {}
+    for at in order {
+        result.spaces.push(out_spaces[at].clone())
+        result.sources.push(out_sources[at].clone())
+        result.targets.push(out_targets[at].clone())
+    }
+    result
+}
+
+/// By namespace, then by name, each by UTF-16 unit (`StringComparer.Ordinal`).
+fn pair_order(left_space: [u16], left_name: [u16], right_space: [u16], right_name: [u16]) -> Ordering {
+    let first = unit_order(left_space, right_space)
+    match first {
+        .Equal => unit_order(left_name, right_name)
+        _ => first
+    }
+}

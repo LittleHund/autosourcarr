@@ -50,7 +50,9 @@
 # are refused (fail closed) and everything else works.
 
 x-autosourcarr: &autosourcarr
-  # image: ghcr.io/littlehund/autosourcarr:latest     # the published image (or a fixed version, for example :0.6.2)
+  # The published image. The tag chooses the release line (README.md):
+  # image: ghcr.io/littlehund/autosourcarr:blood-latest   # the Blood line (or a fixed version, for example :blood-0.1.0)
+  # image: ghcr.io/littlehund/autosourcarr:latest         # the all-C# line: "latest" still means this line (fixed: :0.6.2)
   image: autosourcarr:0.5.0-local
   pull_policy: build
   build:
@@ -130,7 +132,8 @@ services:
       # GUEST_REQUEST_AUTO_APPROVE: "authelia:sam, group:family"   # their requests skip the admin queue; default empty (nobody)
       # GUEST_REQUEST_AUTO_APPROVE_UNLIMITED: "true"      # default true: auto-approved guests have no limit
       # Update notice (0.5.4): say how the image is named above, so the notice shows only your update step.
-      # UPDATE_IMAGE_TAG: pinned               # pinned = a version such as :0.5.4 (change the tag); latest = :latest (restart)
+      # UPDATE_IMAGE_TAG: pinned               # pinned = a fixed version such as :blood-0.1.0 or :0.6.2 (change the tag);
+      #                                        # latest = a moving tag, :blood-latest or :latest (restart)
       # Scheduled backups (0.6.1; also in Settings, Backup & tools, Backup & restore). One backup a day into /data/instance-backups; only
       # scheduled backups are pruned, manual ones and those before an update or a restore are kept.
       # BACKUP_SCHEDULE_ENABLED: "true"        # default false

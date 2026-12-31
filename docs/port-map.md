@@ -103,7 +103,7 @@ Counts: 84 modules, 470 service methods (+131 nested helpers that port inside th
 
 | Row | Result |
 | --- | --- |
-| Repos and sources as indexers (SRC-1) | done: generated index.pb parser (Google.Protobuf + `.proto`, ExtensionIndex) and legacy index.min.json; repositories under `/api/v1/source-repositories` (Keiyoushi default) |
+| Repos and sources as indexers (SRC-1) | done: index.pb parser (ExtensionIndex; since Blood piece 5 the hand-written parser of the Blood library, `blood/autosourcarr_core/index_pb.blood`, checked against the generated Google.Protobuf parser, which is now a test reference only) and legacy index.min.json; repositories under `/api/v1/source-repositories` (Keiyoushi default) |
 | APK drag-and-drop (SRC-2) | done: ApkInspection (checked archive, binary manifest, entry point, permissions, web addresses, native code refused); upload shows the report first, install only after confirm (`/source-extensions/upload` → `/upload/confirm`) |
 | Orphans Installed / Not installed (SRC-3) | done: SourceOrphans (bundled seed, discovery, mark/unmark, archive install), `/api/v1/source-orphans` |
 | Source settings from Discover and Installed (SRC-4) | done: `/api/v1/source-settings`, `/sources/{id}/preferences`, groups, source manga |
@@ -175,7 +175,7 @@ Counts: 84 modules, 470 service methods (+131 nested helpers that port inside th
 
 | Row | Result |
 | --- | --- |
-| Backup parser (PIPE-9) | done: hand-maintained `Imports/Backup/MihonBackup.proto` (Google.Protobuf, field numbers from Mihon `@ProtoNumber`), MihonBackupReader (gzip or raw, 64 MiB caps, one decode at a time, unknown/fork fields ignored, version detection tachiyomi-legacy … mihon-0.21); `scripts/mihon-backup-watch.py` compares the latest Mihon release with the .proto (probe step; v0.21.3 added BackupManga 10–12, 15, now covered) |
+| Backup parser (PIPE-9) | done: hand-maintained `Imports/Backup/MihonBackup.proto` (field numbers from Mihon `@ProtoNumber`; since Blood piece 5 read by the hand-written parser of the Blood library, `blood/autosourcarr_core/mihon_backup.blood`, in windows of 8 MiB, one record larger than that is refused; Google.Protobuf compiles the .proto only as the test reference), MihonBackupReader (gzip or raw, 64 MiB caps, one decode at a time, unknown/fork fields ignored, version detection tachiyomi-legacy … mihon-0.21); `scripts/mihon-backup-watch.py` compares the latest Mihon release with the .proto (probe step; v0.21.3 added BackupManga 10–12, 15, now covered) |
 | `backup_import.py` → Imports | done |
 | Imports → ImportRuns / ImportResolution (97 methods) | done except the exact-thumbnail tie-break (Imaging, phase 10), machine translation (10) and the import diagnostic context (per-row diagnostics instead); a found record owned by another entry is left for duplicate review instead of merged |
 | Latest click wins, fallback search | done: decision revisions guard every write; Match claim + remembered match + rejection lift in one transaction; label-free fallback queries |
@@ -293,7 +293,7 @@ Section 3 left 124 of the 246 routes without a phase. Each phase now owns its ro
 | --- | --- | --- | --- |
 | `asset_decode.py` | Imaging (phase 10) | RasterImages | exists |
 | `async_utils.py` | Concurrency (phase 3) | BoundedWorkScheduler | exists (phase 3 checked) |
-| `backup_import.py` | Imports (phase 9) | MihonBackupReader | new (generated protobuf parser, PIPE-9) |
+| `backup_import.py` | Imports (phase 9) | MihonBackupReader | new (protobuf parser, PIPE-9; in the Blood library since piece 5) |
 | `catalog_decisions.py` | Catalogue/Sharing (phase 9) | CatalogueDecisions | exists |
 | `catalog_exchange.py` | Catalogue/Sharing (phase 9) | CatalogueExchange | exists |
 | `catalog_exchange_format.py` | Catalogue/Sharing (phase 9) | CatalogueFormat | exists |

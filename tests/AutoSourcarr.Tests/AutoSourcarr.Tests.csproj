@@ -4,6 +4,12 @@
     <UseAppHost>false</UseAppHost>
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Matching core (Blood library, blood/README.md). The app has no other implementation of title text and match
+         scoring, so the tests need the library for this machine; "sh blood/build.sh" builds it into blood/out. -->
+    <BloodLibraryName Condition="$([MSBuild]::IsOSPlatform('Windows'))">autosourcarr_core.dll</BloodLibraryName>
+    <BloodLibraryName Condition="$([MSBuild]::IsOSPlatform('Linux'))">libautosourcarr_core.so</BloodLibraryName>
+    <BloodLibraryName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libautosourcarr_core.dylib</BloodLibraryName>
+    <BloodLibrary>$(MSBuildThisFileDirectory)../../blood/out/$(BloodLibraryName)</BloodLibrary>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/AutoSourcarr.Api/AutoSourcarr.Api.csproj" />
@@ -11,15 +17,27 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <!-- Only the reference code (BloodCore/Reference: the C# implementation the Blood library is checked against) and
+         the table generator use Unidecode.NET; the app does not reference it any more. -->
+    <PackageReference Include="Unidecode.NET" />
+    <!-- Only the reference parsers (BloodCore/Reference/Files*.cs: the generated protobuf parsers the Blood file parsers
+         are checked against) and the tests that build sample files use Google.Protobuf; the app does not reference it
+         any more. The schemas stay next to the readers in the app's source tree. -->
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <Protobuf Include="../../src/AutoSourcarr.Core/Sources/Repositories/ExtensionIndex.proto" ProtoRoot="../../src/AutoSourcarr.Core" Link="BloodCore/Reference/ExtensionIndex.proto" GrpcServices="None" Access="Internal" />
+    <Protobuf Include="../../src/AutoSourcarr.Core/Imports/Backup/MihonBackup.proto" ProtoRoot="../../src/AutoSourcarr.Core" Link="BloodCore/Reference/MihonBackup.proto" GrpcServices="None" Access="Internal" />
+    <EmbeddedResource Include="BloodCore/Reference/unicode-properties.json" LogicalName="AutoSourcarr.Tests.BloodCore.Reference.unicode-properties.json" />
     <None Update="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
-    <!-- Blood core library (blood/README.md): the tests load it from their own folder when it has been built on this
-         machine (blood/out); without it the Blood parity tests report "skipped". The app projects never copy it: the
-         release image takes the Linux library from its own pinned build stage (docker/Dockerfile). -->
-    <None Include="../../blood/out/autosourcarr_core.dll" Link="autosourcarr_core.dll" CopyToOutputDirectory="PreserveNewest" Visible="false"
-          Condition="Exists('../../blood/out/autosourcarr_core.dll') And $([MSBuild]::IsOSPlatform('Windows'))" />
-    <None Include="../../blood/out/libautosourcarr_core.so" Link="libautosourcarr_core.so" CopyToOutputDirectory="PreserveNewest" Visible="false"
-          Condition="Exists('../../blood/out/libautosourcarr_core.so') And $([MSBuild]::IsOSPlatform('Linux'))" />
+    <!-- The tests load the library from their own folder. The app projects never copy it: the release image takes the
+         Linux library from its own pinned build stage (docker/Dockerfile). -->
+    <None Include="$(BloodLibrary)" Link="$(BloodLibraryName)" CopyToOutputDirectory="PreserveNewest" Visible="false" Condition="Exists('$(BloodLibrary)')" />
     <None Include="../../config/autosourcarr.env.example" Link="Fixtures/env/autosourcarr.env.example" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../config/source-host.env.example" Link="Fixtures/env/source-host.env.example" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- One clear line instead of hundreds of failing tests when the library has not been built on this machine. -->
+  <Target Name="RequireBloodLibrary" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('$(BloodLibrary)')"
+           Text="The matching core library is not built: blood/out/$(BloodLibraryName) is missing. Run &quot;sh blood/build.sh&quot; (Windows PowerShell: blood\build.ps1) first; it needs Blood 0.0.26 and Clang, see blood/README.md." />
+  </Target>
 </Project>

@@ -1,0 +1,473 @@
+namespace autosourcarr_core
+
+// Mihon / Tachiyomi library backups (the decoded protobuf of a .tachibk or .proto.gz), schema
+// src/AutoSourcarr.Core/Imports/Backup/MihonBackup.proto. .NET expands the gzip container and keeps the size
+// limits of the upload; this file reads the messages.
+//
+// A decoded backup may be larger than one request may be (8 MiB), so the C# side sends it in windows. A window starts
+// at a top-level field. Each call reads the top-level fields that lie completely inside its window and says where it
+// stopped; the next window starts there. A single top-level field that does not fit into a window cannot be read
+// (the C# side refuses the backup). Nothing is kept between calls.
+//
+// Two passes over the file, and both are the same function (backup_parse): OP_BACKUP_COUNT runs it and throws the
+// parsed values away, OP_BACKUP_PARSE returns them. So the pass that checks the limits (most manga, most chapters of
+// one manga) cannot read a file differently from the pass that builds the result, and the limits are enforced in
+// both: a manga over the limit is refused before it is read, a chapter over the limit before it is counted. What the
+// reader does not understand is "not readable", never "within the limits".
+// (Until this was changed the first pass was a port of the lenient C# count, MihonBackupReader.CountManga, which
+// stopped quietly at a group or a tag it did not know and so let a backup with more records than the limit through.)
+//
+// Top-level fields of Backup: 1 manga, 2 categories, 100 legacy source (bytes, read by hand: Tachiyomi wrote field
+// number 0 in it), 101 sources, 104 preferences, 105 source preferences, 106 extension repositories.
+// Messages nest three deep at most (Backup, BackupManga, BackupChapter), so plain functions calling downwards do.
+
+// ---- the read ----
+//
+// Outcome of a window (the first byte of both replies): 0 not readable, 1 read, 2 the backup has more manga than the
+// limit, 3 a manga has more chapters than the limit. Only after 1 does anything follow.
+// Reply of OP_BACKUP_COUNT: u8 1, u64 consumed, u64 need, u32 manga in this window.
+// Reply of OP_BACKUP_PARSE:
+//   u8 1, u64 consumed (where the next window starts, from the start of this one), u64 need (when the first field of
+//   the window does not fit: its size, if known), u32 categories, u32 extension repositories,
+//   u8 an extension repository has a 0.20 field, u32 legacy source entries (unreadable ones included),
+//   u32 sources + sources, u32 readable legacy sources + legacy sources,
+//   u32 manga + manga.
+//   A source and a legacy source: u8 mask, 1 u64 id, 2 field name.
+//   A manga: u16 mask, then only what the mask names, in this order:
+//     1 u64 source, 2 field url, 4 field title, 8 field artist, 16 field author, 32 field description,
+//     64 field thumbnail_url, 128 u32 count + fields genre, 256 u32 status, 512 u64 date_added,
+//     1024 (not a favorite, no bytes), 2048 u64 version, 4096 field notes, 8192 (initialized, no bytes),
+//     16384 u32 chapters + u32 read chapters + u32 tracking, 32768 u32 count + fields excluded_scanlators
+//   then u8 what dates the backup: 1 next_update, 2 a memo (manga or chapter), 4 a sync field (version or
+//   last_modified_at, manga or chapter), 8 notes or initialized, 16 version, 32 last_modified_at,
+//   favorite_modified_at or an excluded scanlator, 64 a legacy history entry.
+//   For artist, author, description and thumbnail_url the bit says the field is present (it may be empty); every
+//   other bit says the value is not empty or zero.
+
+const BACKUP_READ: u8 = 1
+const BACKUP_TOO_MANY_MANGA: u8 = 2
+const BACKUP_TOO_MANY_CHAPTERS: u8 = 3
+
+@derive(Copy)
+struct Chapter {
+    read: bool = false
+    memo: bool = false
+    sync: bool = false
+}
+
+fn backup_chapter(data: [u8], body: Span) -> Chapter fails { ProtoFault } {
+    let chapter = Chapter {}
+    let pos = body.at
+    let limit = body.at + body.len
+    while true {
+        let tag = proto_tag(data, mut pos, limit)?
+        if tag == 0 { break }
+        if tag == 32 {
+            chapter.read = proto_varint(data, mut pos, limit)? != 0
+        } else if tag == 88 || tag == 96 {
+            let _ = proto_varint(data, mut pos, limit)?
+            chapter.sync = true
+        } else if tag == 106 {
+            let _ = proto_span(data, mut pos, limit)?
+            chapter.memo = true
+        } else {
+            proto_skip(data, mut pos, limit, tag, 2)?
+        }
+    }
+    chapter
+}
+
+/// BackupManga.categories written packed (field 17, wire type 2). `base` is the offset of `data` in the file.
+fn backup_packed_varints(data: [u8], mut pos: u64, limit: u64, base: u64) fails { ProtoFault } {
+    let raw = proto_varint(data, mut pos, limit)? & 0xFFFFFFFF
+    // The reader the app used takes a zero or negative length as an empty list, and also a length that carries its
+    // 32-bit position counter past its end: in both cases it goes on right behind the length.
+    if raw == 0 || raw >= 0x80000000 { return }
+    if base + pos + raw >= 0x80000000 { return }
+    if raw > limit - pos { fail .Cut }
+    let end = pos + raw
+    while pos < end {
+        let _ = proto_varint(data, mut pos, end)?
+    }
+}
+
+/// Reads one manga and appends it to `out`. False, with nothing appended, when it has more than `max_chapters`
+/// chapters: the reading stops at the first chapter over the limit, before that chapter is read or counted.
+fn backup_manga(data: [u8], body: Span, base: u64, max_chapters: u64, mut out: std.bytes.Bytes, mut genre: std.bytes.Bytes, mut excluded: std.bytes.Bytes) -> bool fails { ProtoFault } {
+    let source: u64 = 0
+    let url = Span {}
+    let title = Span {}
+    let artist = Span {}
+    let author = Span {}
+    let description = Span {}
+    let thumbnail = Span {}
+    let notes = Span {}
+    let has_artist = false
+    let has_author = false
+    let has_description = false
+    let has_thumbnail = false
+    let has_notes = false
+    let has_initialized = false
+    let initialized = false
+    let has_favorite = false
+    let favorite = false
+    let has_version = false
+    let version: u64 = 0
+    let status: u64 = 0
+    let date_added: u64 = 0
+    let genres: u64 = 0
+    let excludes: u64 = 0
+    let chapters: u64 = 0
+    let read: u64 = 0
+    let tracking: u64 = 0
+    let next_update = false
+    let memo = false
+    let chapter_sync = false
+    let modified = false
+    let favorite_modified = false
+    let history = false
+    genre.clear()
+    excluded.clear()
+    let pos = body.at
+    let limit = body.at + body.len
+    while true {
+        let tag = proto_tag(data, mut pos, limit)?
+        if tag == 0 { break }
+        if tag == 8 {
+            source = proto_varint(data, mut pos, limit)?
+        } else if tag == 18 {
+            url = proto_span(data, mut pos, limit)?
+        } else if tag == 26 {
+            title = proto_span(data, mut pos, limit)?
+        } else if tag == 34 {
+            artist = proto_span(data, mut pos, limit)?
+            has_artist = true
+        } else if tag == 42 {
+            author = proto_span(data, mut pos, limit)?
+            has_author = true
+        } else if tag == 50 {
+            description = proto_span(data, mut pos, limit)?
+            has_description = true
+        } else if tag == 58 {
+            push_span(mut genre, data, proto_span(data, mut pos, limit)?)
+            genres += 1
+        } else if tag == 64 {
+            status = proto_varint(data, mut pos, limit)? & 0xFFFFFFFF
+        } else if tag == 74 {
+            thumbnail = proto_span(data, mut pos, limit)?
+            has_thumbnail = true
+        } else if tag == 104 {
+            date_added = proto_varint(data, mut pos, limit)?
+        } else if tag == 130 {
+            let chapter_body = proto_span(data, mut pos, limit)?
+            if chapters >= max_chapters { return false }
+            let chapter = backup_chapter(data, chapter_body)?
+            chapters += 1
+            if chapter.read { read += 1 }
+            if chapter.memo { memo = true }
+            if chapter.sync { chapter_sync = true }
+        } else if tag == 138 {
+            backup_packed_varints(data, mut pos, limit, base)?
+        } else if tag == 146 {
+            proto_check_message(data, proto_span(data, mut pos, limit)?, 2)?
+            tracking += 1
+        } else if tag == 800 {
+            favorite = proto_varint(data, mut pos, limit)? != 0
+            has_favorite = true
+        } else if tag == 818 {
+            let _ = proto_span(data, mut pos, limit)?
+            history = true
+        } else if tag == 834 {
+            proto_check_message(data, proto_span(data, mut pos, limit)?, 2)?
+        } else if tag == 848 {
+            let _ = proto_varint(data, mut pos, limit)?
+            modified = true
+        } else if tag == 856 {
+            let _ = proto_varint(data, mut pos, limit)?
+            favorite_modified = true
+        } else if tag == 866 {
+            push_span(mut excluded, data, proto_span(data, mut pos, limit)?)
+            excludes += 1
+        } else if tag == 872 {
+            version = proto_varint(data, mut pos, limit)?
+            has_version = true
+        } else if tag == 882 {
+            notes = proto_span(data, mut pos, limit)?
+            has_notes = true
+        } else if tag == 888 {
+            initialized = proto_varint(data, mut pos, limit)? != 0
+            has_initialized = true
+        } else if tag == 898 {
+            let _ = proto_span(data, mut pos, limit)?
+            memo = true
+        } else if tag == 904 {
+            let _ = proto_varint(data, mut pos, limit)?
+            next_update = true
+        } else {
+            // Every other field of the schema is a number or a text that is not read: checked like an unknown field.
+            proto_skip(data, mut pos, limit, tag, 1)?
+        }
+    }
+    let counted = chapters != 0 || read != 0 || tracking != 0
+    let mask: u16 = 0
+    if source != 0 { mask = mask | 1 }
+    if url.len > 0 { mask = mask | 2 }
+    if title.len > 0 { mask = mask | 4 }
+    if has_artist { mask = mask | 8 }
+    if has_author { mask = mask | 16 }
+    if has_description { mask = mask | 32 }
+    if has_thumbnail { mask = mask | 64 }
+    if genres > 0 { mask = mask | 128 }
+    if status != 0 { mask = mask | 256 }
+    if date_added != 0 { mask = mask | 512 }
+    if has_favorite && !favorite { mask = mask | 1024 }
+    if version != 0 { mask = mask | 2048 }
+    if notes.len > 0 { mask = mask | 4096 }
+    if has_initialized && initialized { mask = mask | 8192 }
+    if counted { mask = mask | 16384 }
+    if excludes > 0 { mask = mask | 32768 }
+    out.push_u16_le(mask)
+    if source != 0 { out.push_u64_le(source) }
+    if url.len > 0 { push_span(mut out, data, url) }
+    if title.len > 0 { push_span(mut out, data, title) }
+    if has_artist { push_span(mut out, data, artist) }
+    if has_author { push_span(mut out, data, author) }
+    if has_description { push_span(mut out, data, description) }
+    if has_thumbnail { push_span(mut out, data, thumbnail) }
+    if genres > 0 {
+        out.push_u32_le(genres.to_u32())
+        out.push_bytes(genre.view_of())
+    }
+    if status != 0 { out.push_u32_le(status.to_u32()) }
+    if date_added != 0 { out.push_u64_le(date_added) }
+    if version != 0 { out.push_u64_le(version) }
+    if notes.len > 0 { push_span(mut out, data, notes) }
+    if counted {
+        out.push_u32_le(chapters.to_u32())
+        out.push_u32_le(read.to_u32())
+        out.push_u32_le(tracking.to_u32())
+    }
+    if excludes > 0 {
+        out.push_u32_le(excludes.to_u32())
+        out.push_bytes(excluded.view_of())
+    }
+    let dates: u8 = 0
+    if next_update { dates = dates | 1 }
+    if memo { dates = dates | 2 }
+    if has_version || modified || chapter_sync { dates = dates | 4 }
+    if has_notes || has_initialized { dates = dates | 8 }
+    if has_version { dates = dates | 16 }
+    if modified || favorite_modified || excludes > 0 { dates = dates | 32 }
+    if history { dates = dates | 64 }
+    out.push_byte(dates)
+    true
+}
+
+fn push_source(mut out: std.bytes.Bytes, data: [u8], id: u64, name: Span) {
+    let mask: u8 = 0
+    if id != 0 { mask = mask | 1 }
+    if name.len > 0 { mask = mask | 2 }
+    out.push_byte(mask)
+    if id != 0 { out.push_u64_le(id) }
+    if name.len > 0 { push_span(mut out, data, name) }
+}
+
+/// BackupSource: 1 name, 2 source_id.
+fn backup_source(data: [u8], body: Span, mut out: std.bytes.Bytes) fails { ProtoFault } {
+    let id: u64 = 0
+    let name = Span {}
+    let pos = body.at
+    let limit = body.at + body.len
+    while true {
+        let tag = proto_tag(data, mut pos, limit)?
+        if tag == 0 { break }
+        if tag == 10 {
+            name = proto_span(data, mut pos, limit)?
+        } else if tag == 16 {
+            id = proto_varint(data, mut pos, limit)?
+        } else {
+            proto_skip(data, mut pos, limit, tag, 1)?
+        }
+    }
+    push_source(mut out, data, id, name)
+}
+
+/// Tachiyomi's BrokenBackupSource { 0: name, 1: sourceId }, read as `MihonBackupReader.ReadLegacySource` read it:
+/// leniently, and an entry it cannot read, or one without a name and an id, is left out (false).
+fn backup_legacy_source(data: [u8], body: Span, mut out: std.bytes.Bytes) -> bool {
+    let id: u64 = 0
+    let name = Span {}
+    let pos = body.at
+    let limit = body.at + body.len
+    while pos < limit {
+        let key: u64 = 0
+        if varint_step(data, mut pos, limit, mut key) != PROTO_OK { return false }
+        let field = key >> 3
+        let wire = key & 7
+        if wire == 0 {
+            let value: u64 = 0
+            if varint_step(data, mut pos, limit, mut value) != PROTO_OK { return false }
+            if field == 1 { id = value }
+        } else if wire == 2 {
+            let size: u64 = 0
+            if varint_step(data, mut pos, limit, mut size) != PROTO_OK { return false }
+            if size > limit - pos { return false }
+            if field == 0 { name = Span { at: pos, len: size } }
+            pos += size
+        } else if wire == 1 {
+            if limit - pos < 8 { return false }
+            pos += 8
+        } else if wire == 5 {
+            if limit - pos < 4 { return false }
+            pos += 4
+        } else {
+            return false
+        }
+    }
+    if name.len == 0 && id == 0 { return false }
+    push_source(mut out, data, id, name)
+    true
+}
+
+/// BackupSourcePreferences: 1 source_key, 2 prefs (repeated message of text and bytes).
+fn backup_source_preferences(data: [u8], body: Span) fails { ProtoFault } {
+    let pos = body.at
+    let limit = body.at + body.len
+    while true {
+        let tag = proto_tag(data, mut pos, limit)?
+        if tag == 0 { return }
+        if tag == 18 {
+            proto_check_message(data, proto_span(data, mut pos, limit)?, 2)?
+        } else {
+            proto_skip(data, mut pos, limit, tag, 1)?
+        }
+    }
+}
+
+/// BackupExtensionRepo: true when it has a field only Mihon 0.20+ writes (6 contact_discord, 7 is_legacy,
+/// 8 extension_list_url).
+fn backup_extension_repo(data: [u8], body: Span) -> bool fails { ProtoFault } {
+    let newer = false
+    let pos = body.at
+    let limit = body.at + body.len
+    while true {
+        let tag = proto_tag(data, mut pos, limit)?
+        if tag == 0 { break }
+        if tag == 50 || tag == 66 {
+            let _ = proto_span(data, mut pos, limit)?
+            newer = true
+        } else if tag == 56 {
+            let _ = proto_varint(data, mut pos, limit)?
+            newer = true
+        } else {
+            proto_skip(data, mut pos, limit, tag, 1)?
+        }
+    }
+    newer
+}
+
+/// Reads the top-level fields that lie completely inside `window` and writes the reply described above (without its
+/// first byte) when the outcome is BACKUP_READ. `base` is the offset of the window in the file; `last` says the file
+/// ends with this window; `counted` is the number of manga in the windows before this one. The limits are checked
+/// here, in the function that builds the result: the manga that would be number `max_records` + 1 of the backup is
+/// not read, and neither is a chapter over `max_chapters` (backup_manga). `found` becomes the number of manga read.
+fn backup_parse(window: [u8], base: u64, last: bool, max_records: u64, max_chapters: u64, counted: u64, mut out: std.bytes.Bytes, mut found: u64) -> u8 fails { ProtoFault } {
+    let n = window.len()
+    let categories: u64 = 0
+    let repos: u64 = 0
+    let newer_repo = false
+    let sources = std.bytes.Bytes.new()
+    let source_count: u64 = 0
+    let legacy = std.bytes.Bytes.new()
+    let legacy_count: u64 = 0
+    let legacy_entries: u64 = 0
+    let manga = std.bytes.Bytes.new()
+    let manga_count: u64 = 0
+    let genre = std.bytes.Bytes.new()
+    let excluded = std.bytes.Bytes.new()
+    let pos: u64 = 0
+    let consumed: u64 = 0
+    let need: u64 = 0
+    while pos < n {
+        let at = pos
+        // The field's frame first. A field cut by the end of the window is left for the next window; cut by the end
+        // of the file it is a truncated backup.
+        let raw: u64 = 0
+        let status = varint_step(window, mut pos, n, mut raw)
+        if status == PROTO_BAD { fail .Bad }
+        if status == PROTO_CUT {
+            if last { fail .Bad }
+            break
+        }
+        let tag = (raw & 0xFFFFFFFF).to_u32()
+        if tag >> 3 == 0 { fail .Bad }
+        let wire = tag & 7
+        if wire == 2 {
+            let size: u64 = 0
+            let sized = varint_step(window, mut pos, n, mut size)
+            if sized == PROTO_BAD { fail .Bad }
+            if sized == PROTO_CUT {
+                if last { fail .Bad }
+                break
+            }
+            size = size & 0xFFFFFFFF
+            if size >= 0x80000000 { fail .Bad }
+            if size > n - pos {
+                if last { fail .Bad }
+                need = pos - at + size
+                break
+            }
+            let body = Span { at: pos, len: size }
+            pos += size
+            if tag == 10 {
+                if counted + manga_count >= max_records { return BACKUP_TOO_MANY_MANGA }
+                if !backup_manga(window, body, base, max_chapters, mut manga, mut genre, mut excluded)? { return BACKUP_TOO_MANY_CHAPTERS }
+                manga_count += 1
+            } else if tag == 18 {
+                proto_check_message(window, body, 1)?
+                categories += 1
+            } else if tag == 802 {
+                legacy_entries += 1
+                if backup_legacy_source(window, body, mut legacy) { legacy_count += 1 }
+            } else if tag == 810 {
+                backup_source(window, body, mut sources)?
+                source_count += 1
+            } else if tag == 834 {
+                proto_check_message(window, body, 1)?
+            } else if tag == 842 {
+                backup_source_preferences(window, body)?
+            } else if tag == 850 {
+                if backup_extension_repo(window, body)? { newer_repo = true }
+                repos += 1
+            }
+        } else {
+            let skipped = try {
+                proto_skip(window, mut pos, n, tag, 0)?
+                PROTO_OK
+            } catch {
+                ProtoFault.Cut => PROTO_CUT
+                ProtoFault.Bad => PROTO_BAD
+            }
+            if skipped == PROTO_BAD { fail .Bad }
+            if skipped == PROTO_CUT {
+                if last { fail .Bad }
+                break
+            }
+        }
+        consumed = pos
+    }
+    out.push_u64_le(consumed)
+    out.push_u64_le(need)
+    out.push_u32_le(categories.to_u32())
+    out.push_u32_le(repos.to_u32())
+    push_bool(mut out, newer_repo)
+    out.push_u32_le(legacy_entries.to_u32())
+    out.push_u32_le(source_count.to_u32())
+    out.push_bytes(sources.view_of())
+    out.push_u32_le(legacy_count.to_u32())
+    out.push_bytes(legacy.view_of())
+    out.push_u32_le(manga_count.to_u32())
+    out.push_bytes(manga.view_of())
+    found = manga_count
+    BACKUP_READ
+}
