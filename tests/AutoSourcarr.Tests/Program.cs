@@ -18,6 +18,7 @@ if (args is ["--blood-known-answers"]) return AutoSourcarr.Tests.BloodCore.Blood
 if (args is ["--blood-measure"]) return AutoSourcarr.Tests.BloodCore.BloodParityTests.Measure(Console.Out);
 if (args is ["--write-blood-tables", var ucdDirectory, var bloodDirectory]) return AutoSourcarr.Tests.BloodCore.BloodTableGenerator.Run(ucdDirectory, bloodDirectory);
 if (args is ["--write-blood-extra-tables", var bloodExtraDirectory]) return AutoSourcarr.Tests.BloodCore.BloodTableGenerator.RunExtra(bloodExtraDirectory);
+if (args is ["--write-blood-catalogue-tables", var bloodCatalogueDirectory]) return AutoSourcarr.Tests.BloodCore.BloodCatalogueTables.Run(bloodCatalogueDirectory);
 if (args.Length >= 1 && args[0] == "--benchmark") return AutoSourcarr.Tests.Benchmarks.PerformanceBenchmark.Run(args[1..], Console.Out);
 
 // The matching core (Blood library) is required by every test that touches titles or scoring. Without it the run stops

@@ -1,0 +1,101 @@
+namespace autosourcarr_core
+
+// A few fixed answers of the catalogue area. Its behaviour is defined by the C# code it replaces; the C# test project
+// compares the two on fixtures and on hundreds of thousands of generated inputs (BloodCatalogueParityTests).
+
+fn shown(units: [u16]) -> str {
+    utf8_of(units) ?? "?"
+}
+
+test "case fold, truncate, trim and code point order" {
+    assert shown(unicode_case_fold(text("Straße ΑΒΓ İ"))) == "strasse αβγ i\u{307}"
+    let lone: Vec<u16> = [0x41, 0xD83D, 0x42]
+    assert same_units(unicode_case_fold(lone), [0x61, 0xFFFD, 0x62])
+    assert shown(truncate_runes(text("a😀bc"), 2)) == "a😀"
+    assert truncate_runes(text("abc"), -1).len() == 0
+    let range = retained_trim_range(text("\u{1c} a b \u{3000}"))
+    assert range.0 == 2 && range.1 == 5
+    // U+FF5E is above every surrogate unit but below U+1F600: code point order differs from unit order.
+    assert compare_code_points(text("\u{ff5e}"), text("😀")) == -1
+    assert compare_code_points(text("ab"), text("a")) == 1
+    assert compare_code_points(text("a"), text("a")) == 0
+}
+
+test "chapter labels" {
+    let plain = chapter_parse(text("Chapter 10 Part 2"))?
+    assert plain.found && plain.number == 10.0 && plain.part == 2 && plain.volume == -1.0 && plain.season == 1 && plain.word == CHAPTER_WORD_CHAPTER
+    let season = chapter_parse(text("S2 Ep. 3.5 - The End"))?
+    assert season.found && season.number == 3.5 && season.season == 2
+    let volume = chapter_parse(text("Vol. ３ extra"))?
+    assert volume.found && volume.number == 3.0 && volume.word == CHAPTER_WORD_VOLUME
+    let lettered = chapter_parse(text("Ch.12b"))?
+    assert lettered.found && lettered.number == 12.0 && lettered.part == 2
+    let cjk = chapter_parse(text("第12話 前編"))?
+    assert cjk.found && cjk.number == 12.0 && cjk.part == 1
+    assert !chapter_parse(text("Episode -2"))?.found
+    assert !chapter_parse(text("Prologue"))?.found
+    assert chapter_with_part(10.0, 2) == 10.2
+    assert chapter_with_part(10.0, 12) == 10.93
+    assert chapter_with_part(10.5, 2) == 10.5
+    assert chapter_resolve(-1.0, text("Chapter 10 Part 2"))? == 10.2
+    assert chapter_resolve(7.0, text("whatever"))? == 7.0
+    assert chapter_resolve(-1.0, text("whatever"))? == -1.0
+    assert shown(chapter_title(text("  S2  Vol.3 Chapter 10 Part 2: The   Title "))?) == "The Title"
+    assert chapter_compare(-1.0, 3.0) == 1 && chapter_compare(2.0, 3.0) == -1 && chapter_compare(-1.0, -2.0) == 0
+}
+
+test "seasons keep counting" {
+    let numbers: Vec<f64> = [1.0, 40.0, 1.0, 12.0]
+    let names: Vec<Vec<u16>> = [text("Ep. 1"), text("Ep. 40"), text("S2 Ep. 1"), text("Season 2 Ep. 12")]
+    let plan = season_plan(numbers, names)?
+    assert plan.seasons.len() == 1 && plan.seasons[0] == 2 && plan.offsets[0] == 40.0
+    assert season_apply(1.0, text("S2 Ep. 1"), plan)? == 41.0
+    assert season_apply(5.0, text("Ep. 5"), plan)? == 5.0
+}
+
+test "tags" {
+    assert shown(tag_normalize(text("  Full_Color\u{1f} ＡＢ "))?) == "full color ab"
+    let parsed = tag_parse(false, text(" Artists : Some One "), NOTHING)?
+    assert parsed.ok && shown(parsed.space) == "artist" && shown(parsed.name) == "Some One" && shown(parsed.normalized) == "some one"
+    let plain = tag_parse(false, text("Sci-Fi"), NOTHING)?
+    assert plain.ok && shown(plain.space) == "tag"
+    assert shown(tag_automatic(tag_key(plain.space, plain.normalized))) == "tag:science fiction"
+    assert !tag_parse(true, text(" "), text("tag"))?.ok
+    // The built-in vocabulary is stored in normalized form.
+    for k in 0..TAG_BUILT_IN_FROM.len() {
+        assert units_are(tag_normalize(units_of_ascii(TAG_BUILT_IN_FROM[k]))?, TAG_BUILT_IN_FROM[k])
+        assert units_are(tag_normalize(units_of_ascii(TAG_BUILT_IN_TO[k]))?, TAG_BUILT_IN_TO[k])
+    }
+}
+
+test "synonyms" {
+    let spaces: Vec<Vec<u16>> = [text("tag"), text("tag")]
+    let sources: Vec<Vec<u16>> = [text("isekai"), text("sci-fi")]
+    let targets: Vec<Vec<u16>> = [text("another world"), text("sf")]
+    let map = TagMap.of(spaces, sources, targets)
+    assert shown(map.canonical(text("tag:isekai")) ?? []) == "tag:another world"
+    assert shown(map.canonical(text("tag:sci-fi")) ?? []) == "tag:sf"
+    assert shown(map.canonical(text("tag:scifi")) ?? []) == "tag:science fiction"
+    assert shown(map.canonical(text("artist:scifi")) ?? []) == "artist:scifi"
+    let looped = tag_validate([text("tag"), text("tag")], [text("a"), text("b")], [text("b"), text("a")])?
+    assert looped.code == 5
+    let cleaned = tag_validate([text(""), text("type")], [text("B_b"), text("A")], [text("c"), text("d")])?
+    assert cleaned.code == 0 && shown(cleaned.spaces[0]) == "tag" && shown(cleaned.sources[0]) == "b b" && shown(cleaned.spaces[1]) == "type"
+    assert tag_validate([text("artist")], [text("a")], [text("b")])?.code == 2
+    assert tag_validate([text("tag")], [text("a")], [text("a")])?.code == 3
+    assert tag_validate([text("tag")], [text("scifi")], [text("scifi")])?.code == 0
+}
+
+test "tag groups" {
+    let ids: Vec<u64> = [1, 2, 3]
+    let spaces: Vec<Vec<u16>> = [text("tag"), text("tag"), text("tag")]
+    let names: Vec<Vec<u16>> = [text("Sci-Fi"), text("Space Opera"), text("SF")]
+    let groups = tag_mapping(false, ids, spaces, names, [3], [1], [TAG_REVIEW_SAME])?
+    assert groups.code == 0 && groups.keys.len() == 4
+    // "tag:sci-fi" joins its alias "tag:science fiction", and the review joins "tag:sf" to them; the first key by
+    // code point leads.
+    assert shown(groups.keys[groups.roots[0]]) == "tag:sci-fi" && shown(groups.keys[groups.roots[2]]) == "tag:sci-fi"
+    assert shown(groups.keys[groups.roots[1]]) == "tag:space opera"
+    assert tag_mapping(true, ids, spaces, names, [3, 3], [1, 1], [TAG_REVIEW_DIFFERENT, TAG_REVIEW_SAME])?.code == 3
+    assert tag_mapping(false, ids, spaces, names, [9], [1], [TAG_REVIEW_SAME])?.code == 2
+}

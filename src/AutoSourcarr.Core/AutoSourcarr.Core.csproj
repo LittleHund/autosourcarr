@@ -26,7 +26,6 @@
     <Protobuf Include="Imports/Backup/MihonBackup.proto" GrpcServices="None" Access="Internal" />
     <!-- Manifest resource names follow the folder path: AutoSourcarr.Core.<Folder>.<file> -->
     <EmbeddedResource Include="Matching/*.json" />
-    <EmbeddedResource Include="Unicode/*.json" />
     <EmbeddedResource Include="Settings/*.json" />
     <!-- PIPE-4 compatibility list (CompatibilityList.Resource = AutoSourcarr.Core.Compatibility.compatibility.json). -->
     <EmbeddedResource Include="Compatibility/*.json" />
