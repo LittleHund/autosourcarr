@@ -7,6 +7,9 @@ namespace autosourcarr_core
 // (the 64 bits of a C# long). "synonym map" is: list of (text namespace, text name, text meaning), the user's
 // entries; then list of (text key, text group), the reviewed tag groups.
 
+// Operations 202 - 205 are not called by the app: the Unicode helpers they copy are C# there. They let the parity
+// tests check the library's copies (used by the chapter and tag logic) against the C# classes.
+
 /// Request: nothing. Reply: u32, this operation number (the area is present in this build of the library).
 const OP_CATALOGUE_PROBE: u32 = 200
 /// Request: text. Reply: text (`UnicodeCaseFold.Fold`). (201 stays free: the boundary test asks it as an unknown operation.)

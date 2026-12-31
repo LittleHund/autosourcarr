@@ -22,6 +22,7 @@
          mihon_backup.blood). They are compiled only by the test project, for the reference parser the library is checked against. -->
     <!-- Manifest resource names follow the folder path: AutoSourcarr.Core.<Folder>.<file> -->
     <EmbeddedResource Include="Matching/*.json" />
+    <EmbeddedResource Include="Unicode/*.json" />
     <EmbeddedResource Include="Settings/*.json" />
     <!-- PIPE-4 compatibility list (CompatibilityList.Resource = AutoSourcarr.Core.Compatibility.compatibility.json). -->
     <EmbeddedResource Include="Compatibility/*.json" />

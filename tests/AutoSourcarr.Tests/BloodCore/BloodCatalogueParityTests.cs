@@ -17,9 +17,24 @@ namespace AutoSourcarr.Tests.BloodCore;
 /// least 200,000 generated inputs per function. Text is compared ordinally, numbers by their 64 raw bits, and an
 /// exception must be the same exception with the same message (for text .NET cannot normalize: ArgumentException on
 /// both sides; the wording of that one differs since piece 2).
+/// The four general Unicode helpers (<c>UnicodeCaseFold.Fold</c>, <c>.Truncate</c>, <c>UnicodeText.Trim</c>,
+/// <c>UnicodeCodePointComparer.Compare</c>) are C# in the app; the library's own copies of them (operations 202 – 205,
+/// used inside the chapter and tag logic) are compared here against those app methods.
 /// </summary>
 internal static class BloodCatalogueParityTests
 {
+    // The library's copies of the Unicode helpers, shaped like the app methods they are compared with.
+    private static string LibraryFold(string text) => BloodCatalogue.CaseFold(text);
+    private static string LibraryTruncate(string text, int runes) => BloodCatalogue.Truncate(text, runes);
+    private static string LibraryTrim(string text)
+    {
+        var (start, end) = BloodCatalogue.RetainedTrim(text);
+        return text[start..end];
+    }
+    // The order of two texts; a missing text (null) is the comparer's own business in C# and never reaches the library.
+    private static int LibraryCompare(string? left, string? right) =>
+        left is null || right is null ? UnicodeCodePointComparer.Instance.Compare(left, right) : BloodCatalogue.CompareCodePoints(left, right);
+
     public static void Register(TestSuite suite)
     {
         suite.Add("blood parity: catalogue tables are the generator's and the catalogue operations refuse malformed requests", Tables);
@@ -84,11 +99,11 @@ internal static class BloodCatalogueParityTests
             // A surrogate value is one unit on its own: text .NET strings can hold and JSON from a source can carry.
             var one = codePoint is >= 0xD800 and <= 0xDFFF ? ((char)codePoint).ToString() : char.ConvertFromUtf32(codePoint);
             var inside = "A" + one + "ß";
-            tally.Same("Fold", one, UnicodeCaseFoldReference.Fold(one), UnicodeCaseFold.Fold(one));
-            tally.Same("Fold", inside, UnicodeCaseFoldReference.Fold(inside), UnicodeCaseFold.Fold(inside));
-            tally.Same("Truncate", inside, UnicodeCaseFoldReference.Truncate(inside, 2), UnicodeCaseFold.Truncate(inside, 2));
-            tally.Same("Trim", one, UnicodeTextReference.Trim(one + "x" + one), UnicodeText.Trim(one + "x" + one));
-            tally.Same("Compare", one, Sign(UnicodeCodePointComparerReference.Instance.Compare(one, "\uFF5E")), Sign(UnicodeCodePointComparer.Instance.Compare(one, "\uFF5E")));
+            tally.Same("Fold", one, UnicodeCaseFold.Fold(one), LibraryFold(one));
+            tally.Same("Fold", inside, UnicodeCaseFold.Fold(inside), LibraryFold(inside));
+            tally.Same("Truncate", inside, UnicodeCaseFold.Truncate(inside, 2), LibraryTruncate(inside, 2));
+            tally.Same("Trim", one, UnicodeText.Trim(one + "x" + one), LibraryTrim(one + "x" + one));
+            tally.Same("Compare", one, Sign(UnicodeCodePointComparer.Instance.Compare(one, "\uFF5E")), Sign(LibraryCompare(one, "\uFF5E")));
             tally.Same("Digits", one, ChapterNumbersReference.Digits(inside), BloodCatalogue.ChapterDigits(inside, separators: false));
             tally.Same("RegexText", one, ChapterNumbersReference.RegexText(inside), ChapterNumbers.RegexText(inside));
             tally.Same("Normalize", inside, () => GalleryTagEquivalenceReference.Normalize(inside), () => GalleryTagEquivalence.Normalize(inside));
@@ -121,11 +136,11 @@ internal static class BloodCatalogueParityTests
         var random = new Random(Seed + 42);
         void Compare(string text)
         {
-            tally.Same("Fold", text, UnicodeCaseFoldReference.Fold(text), UnicodeCaseFold.Fold(text));
+            tally.Same("Fold", text, UnicodeCaseFold.Fold(text), LibraryFold(text));
             var runes = random.Next(8) switch { 0 => -1, 1 => 0, 2 => int.MaxValue, 3 => int.MinValue, 4 => 200, _ => random.Next(1, 40) };
-            tally.Same("Truncate", text + "|" + runes, UnicodeCaseFoldReference.Truncate(text, runes), UnicodeCaseFold.Truncate(text, runes));
+            tally.Same("Truncate", text + "|" + runes, UnicodeCaseFold.Truncate(text, runes), LibraryTruncate(text, runes));
             var padded = random.Next(3) == 0 ? corpus.CodePoints(1) + text + corpus.CodePoints(1) : text;
-            tally.Same("Trim", padded, UnicodeTextReference.Trim(padded), UnicodeText.Trim(padded));
+            tally.Same("Trim", padded, UnicodeText.Trim(padded), LibraryTrim(padded));
         }
         var fixtures = 0;
         foreach (var text in FixtureTexts()) { fixtures++; Compare(text); }
@@ -138,8 +153,8 @@ internal static class BloodCatalogueParityTests
             var left = random.Next(3) == 0 ? OrderText(random) : text;
             var right = random.Next(6) switch { 0 => left, 1 => left + OrderText(random), 2 => previous, 3 => null, 4 => OrderText(random) + left, _ => OrderText(random) };
             if (random.Next(40) == 0) left = null!;
-            tally.Same("Compare", left + "|" + right, Sign(UnicodeCodePointComparerReference.Instance.Compare(left, right)), Sign(UnicodeCodePointComparer.Instance.Compare(left, right)));
-            tally.Same("Compare", right + "|" + left, Sign(UnicodeCodePointComparerReference.Instance.Compare(right, left)), Sign(UnicodeCodePointComparer.Instance.Compare(right, left)));
+            tally.Same("Compare", left + "|" + right, Sign(UnicodeCodePointComparer.Instance.Compare(left, right)), Sign(LibraryCompare(left, right)));
+            tally.Same("Compare", right + "|" + left, Sign(UnicodeCodePointComparer.Instance.Compare(right, left)), Sign(LibraryCompare(right, left)));
             previous = text;
         }
         tally.Finish(Number(fixtures) + " fixture texts, " + Number(Generated) + " generated texts (seed " + (Seed + 41) + ")");

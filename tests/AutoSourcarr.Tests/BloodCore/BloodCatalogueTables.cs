@@ -79,7 +79,7 @@ internal static class BloodCatalogueTables
             + "// Tables of the catalogue area (ops_catalogue.blood): the expressions of chapter numbering and tag parsing compiled\n"
             + "// for the matcher in cat_regex.blood with the character classes of .NET " + Environment.Version.ToString(2) + " (Copyright Unicode, Inc., see\n"
             + "// NOTICES/Unicode-LICENSE.txt), the decimal digits of that .NET, and the retained Unicode 15.0 case-fold table\n"
-            + "// (tests/AutoSourcarr.Tests/BloodCore/Reference/unicode-casefold.json).\n"
+            + "// (src/AutoSourcarr.Core/Unicode/unicode-casefold.json, the table UnicodeCaseFold uses in the app).\n"
             + "// Instruction: (op, a, b). 0 match; 1 unit in class a; 2 try a then b; 3 jump a; 4 save slot a; 5 start of text;\n"
             + "// 6 end of text (or before a final line feed); 8 unit a; 9 step back a units; 10 look around (a = 1: must not match;\n"
             + "// b = the instruction after it); 11 end of a look around. Targets are instruction numbers inside the expression's\n"
@@ -467,7 +467,12 @@ internal static class BloodCatalogueTables
 
     private static void CaseFold(StringBuilder output, List<string> problems)
     {
-        var mapping = UnicodeCaseFoldReference.Load().OrderBy(item => item.Key).ToArray();
+        // The table the app's UnicodeCaseFold reads: the resource embedded in AutoSourcarr.Core.
+        using var input = typeof(AutoSourcarr.Core.Unicode.UnicodeCaseFold).Assembly.GetManifestResourceStream("AutoSourcarr.Core.Unicode.unicode-casefold.json")
+            ?? throw new InvalidOperationException("Retained case-fold table is missing");
+        using var document = System.Text.Json.JsonDocument.Parse(input);
+        var mapping = document.RootElement.GetProperty("mapping").EnumerateObject()
+            .Select(item => new KeyValuePair<int, string>(int.Parse(item.Name, CultureInfo.InvariantCulture), item.Value.GetString()!)).OrderBy(item => item.Key).ToArray();
         var keys = new List<int>(); var offsets = new List<int>(); var units = new List<int>();
         foreach (var (key, value) in mapping)
         {

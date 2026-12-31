@@ -20,7 +20,6 @@ database access and imaging stay in C#.
 | 3 (matching) | `EditionSignals`: `Decide`, `Combine`; `EditionDecision.Strong` (collecting the evidence, `Color` and `Media`, stays in C#: tag synonyms, host names, its own expressions) | `editions.blood` |
 | 3 (matching) | `MatchProfiles`: `OptionsFor` (the numbers, after C# read them from JSON), `Stricter`, `Combine`; `PolicyTags.Overlap` (`Keys` stays in C#: JSON, tag synonyms) | `profiles.blood` |
 | 3 (matching) | `DuplicateEvidence.MergeScore`: the score and reason from the rows C# read (the reads, the edition and review checks before them and the identity's name stay in C#) | `merge_score.blood` |
-| 4 | `UnicodeCaseFold`: `Fold`, `Truncate`; `UnicodeText.Trim`; `UnicodeCodePointComparer.Compare` | `cat_unicode.blood` + `gen_catalogue.blood` |
 | 4 | `ChapterNumbering`: `Parse`, `WithPart`, `Resolve`, `Title`, `Compare`; `SeasonContinuation`: `Plan`, `Apply`; `ChapterNumbers`: `RegexText`, `Digits` | `chapters.blood`, `cat_regex.blood` + `gen_catalogue.blood` |
 | 4 | `GalleryTagEquivalence`: `Normalize`, `Tag`, `CanonicalKeys`, `Mapping`; `TagSynonyms`: `BuiltIn`, `Validate`; `TagSynonymMap`: `Mapping`, `Canonical`, `CanonicalKey`, `CanonicalKeys`, `Annotate` | `tags.blood`, `cat_regex.blood` + `gen_catalogue.blood` |
 | 5 | `ExtensionIndex.Parse` (the messages of an index.pb document) | `proto_wire.blood`, `index_pb.blood` |
@@ -40,6 +39,7 @@ Still done by .NET, on purpose (thin code around the call, `BloodScore.cs`):
 | The result caches | See "Caches". |
 | Chapter numbers as text (`ChapterNumbers.Format`, `ChapterNumbers.Key`, `ChapterResolver.DisplayName`, the text assembly of `ChapterNumbering.DisplayName`) and `ChapterNumbers.Float` | .NET's number formatting and general number parsing. The numbers inside chapter labels are read in the library: the expressions admit only 1 to 6 digits with an optional fraction of 1 to 6 digits, for which one division of two exact doubles gives what `double.TryParse` gives. |
 | Reading tag values out of JSON (`GalleryJson`), the synonym store (`TagSynonyms.Load`, `Save`), `TagSynonyms.Revision` (SHA-256), the limit of 2,000 entries | JSON, SQLite and hashing stay in .NET. `TagSynonymMap` keeps the library's answers for keys outside its mapping in a bounded cache of its own (4,096 keys per map). |
+| `UnicodeCaseFold.Fold`, `.Truncate`, `UnicodeText.Trim`, `UnicodeCodePointComparer.Compare` | General helpers used in 44 files, among them sign-in identity keys (`Api/Security/UiIdentity.cs`), notification access, repair code rules, source packages and canonical JSON: security parts stay in C#, and a library call per sort comparison is the wrong cost. They never throw `MatchingCoreException`. The library has its own copies (`cat_unicode.blood`, operations 202 – 205) for the chapter and tag logic; the app does not call them, and the parity tests check them against these C# methods. |
 | `ChapterResolver` (reader), `BoundedLruCache` | Not part of piece 4: the reader's resolver is unchanged C#, and the cache is a stateful, locked .NET collection (the library holds no state). |
 
 ## File parsing (piece 5)
@@ -258,7 +258,7 @@ tests fail until all of them agree.
 | `gen_unidecode.blood` | the table of the Unidecode.NET 2.2.1 package, read from the package itself | MIT, `NOTICES/Unidecode.NET-LICENSE.txt` |
 | `gen_patterns.blood` | the expressions, the character classes of the running .NET (checked against UCD **16.0.0**), `unicode-properties.json` | Unicode License v3 for the class data |
 | `gen_extra.blood` | per expression the units a match can begin with, the Latin ranges of `unicode-properties.json`, the units .NET lower-cases to ASCII | same |
-| `gen_catalogue.blood` | the chapter and tag expressions as programs for `cat_regex.blood` with the character classes of the running .NET, .NET's decimal digits and their values, Unicode **15.0** full case folding (`Reference/unicode-casefold.json`, moved from `src/AutoSourcarr.Core/Unicode/`) | Unicode License v3 for the class, digit and case-fold data |
+| `gen_catalogue.blood` | the chapter and tag expressions as programs for `cat_regex.blood` with the character classes of the running .NET, .NET's decimal digits and their values, Unicode **15.0** full case folding (`src/AutoSourcarr.Core/Unicode/unicode-casefold.json`, the table the app's `UnicodeCaseFold` embeds) | Unicode License v3 for the class, digit and case-fold data |
 
 Unicode versions: the tables normalize with Unicode 15.1, which is what `string.Normalize` gave in 0.6.2 (.NET 10 uses
 the operating system's ICU: libicu 74 in the release image, Windows 11 today). The app no longer asks the operating

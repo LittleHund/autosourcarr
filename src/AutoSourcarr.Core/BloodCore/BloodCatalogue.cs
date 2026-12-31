@@ -35,6 +35,10 @@ internal static class BloodCatalogue
     }
 
     // ---- Unicode ----
+    // The app does not call these four: UnicodeCaseFold, UnicodeText and UnicodeCodePointComparer are C# (they serve
+    // sign-in identity keys, package checks, canonical JSON and sorts, and must not depend on the library). The library
+    // has its own copies for the chapter and tag logic; these methods exist so the parity tests can check the copies
+    // against the C# originals.
 
     public static string CaseFold(string text) => TextToText(CaseFoldOp, "case fold", text);
 

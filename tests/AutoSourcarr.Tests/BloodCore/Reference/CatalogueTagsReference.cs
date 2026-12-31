@@ -9,6 +9,9 @@ using System.Text.RegularExpressions;
 using AutoSourcarr.Core.Catalogue.Gallery;
 using AutoSourcarr.Core.Catalogue.Tags;
 using AutoSourcarr.Core.Serialization;
+// The general Unicode helpers stayed in the app as C# (they serve sign-in keys and sorts): the reference uses them as
+// it always did. Inside the library the tag logic uses its own copies (cat_unicode.blood), checked against these.
+using AutoSourcarr.Core.Unicode;
 
 namespace AutoSourcarr.Tests.BloodCore.Reference;
 
@@ -18,14 +21,14 @@ internal static class GalleryTagEquivalenceReference
     private static readonly Dictionary<string, string> Namespaces = new(StringComparer.Ordinal) { ["artists"]="artist",["authors"]="author",["groups"]="circle",["group"]="circle",["languages"]="language",["characters"]="character",["parodies"]="parody",["genres"]="tag",["genre"]="tag",["tags"]="tag",["misc"]="tag",["general"]="tag" };
     internal static readonly Regex TagSpace = new(@"[\s\x1c-\x1f]+");
     internal static readonly Regex TagNamespace = new("^[a-zA-Z _-]{1,30}$");
-    public static string Normalize(string value) => Regex.Replace(UnicodeCaseFoldReference.Fold(value.Normalize(NormalizationForm.FormKC)).Replace('_', ' '), @"[\s\x1c-\x1f]+", " ").Trim();
+    public static string Normalize(string value) => Regex.Replace(UnicodeCaseFold.Fold(value.Normalize(NormalizationForm.FormKC)).Replace('_', ' '), @"[\s\x1c-\x1f]+", " ").Trim();
     public static JsonObject? Tag(JsonNode? value)
     {
         string name, ns;
-        if (value is JsonObject obj) { name = UnicodeCaseFoldReference.Truncate(GalleryJson.First(obj["name"], obj["tag"]).Trim(), 200); ns = UnicodeCaseFoldReference.Truncate(Normalize(GalleryJson.First(obj["namespace"], JsonValue.Create("tag"))), 50); }
+        if (value is JsonObject obj) { name = UnicodeCaseFold.Truncate(GalleryJson.First(obj["name"], obj["tag"]).Trim(), 200); ns = UnicodeCaseFold.Truncate(Normalize(GalleryJson.First(obj["namespace"], JsonValue.Create("tag"))), 50); }
         else
         {
-            name = UnicodeCaseFoldReference.Truncate(GalleryJson.String(value).Trim(), 200); ns = "tag"; var index = name.IndexOf(':');
+            name = UnicodeCaseFold.Truncate(GalleryJson.String(value).Trim(), 200); ns = "tag"; var index = name.IndexOf(':');
             if (index >= 0 && Regex.IsMatch(name[..index], "^[a-zA-Z _-]{1,30}$") && name[(index + 1)..].Trim().Length > 0) { ns = Normalize(name[..index]); name = name[(index + 1)..].Trim(); }
         }
         ns = Namespaces.GetValueOrDefault(ns, ns);
@@ -54,11 +57,11 @@ internal static class GalleryTagEquivalenceReference
             left = Root(left); right = Root(right); if (left == right) return;
             var conflict = blocked.Any(pair => members[left].Contains(pair.Item1) && members[right].Contains(pair.Item2) || members[left].Contains(pair.Item2) && members[right].Contains(pair.Item1));
             if (conflict) { if (strict && manual) throw new ArgumentException("This would contradict a Separate decision. Clear the conflicting review first."); return; }
-            if (UnicodeCodePointComparerReference.Instance.Compare(left, right) > 0) (left, right) = (right, left);
+            if (UnicodeCodePointComparer.Instance.Compare(left, right) > 0) (left, right) = (right, left);
             parent[right] = left; members[left].UnionWith(members[right]); members.Remove(right);
         }
         foreach (var row in reviews) if (GalleryJson.String(row["decision"]) == "same") Union(keys[GalleryJson.Integer(row["left_id"])], keys[GalleryJson.Integer(row["right_id"])], true);
-        foreach (var key in all.Order(UnicodeCodePointComparerReference.Instance)) Union(key, Automatic(key));
+        foreach (var key in all.Order(UnicodeCodePointComparer.Instance)) Union(key, Automatic(key));
         return all.ToDictionary(key => key, Root, StringComparer.Ordinal);
     }
     private static string Key(JsonObject tag) => GalleryJson.String(tag["namespace"]) + ":" + Normalize(GalleryJson.String(tag["name"]));

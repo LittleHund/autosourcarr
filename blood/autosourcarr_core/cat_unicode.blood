@@ -2,7 +2,9 @@ namespace autosourcarr_core
 
 // Ports of AutoSourcarr.Core.Unicode: the retained Unicode 15.0 case folding (UnicodeCaseFold), the retained text
 // boundaries (UnicodeText) and Python's code point ordering (UnicodeCodePointComparer). Text is UTF-16 units; where the
-// C# code walked runes (`EnumerateRunes`), a surrogate without its partner reads as U+FFFD, as it did there.
+// C# code walked runes (`EnumerateRunes`), a surrogate without its partner reads as U+FFFD, as it does there.
+// These are the library's own copies, for the chapter and tag logic. The app keeps the C# classes and never calls the
+// library for them (they serve sign-in keys and sorts); operations 202 - 205 exist for the parity tests only.
 
 /// Where `cp` is in CAT_FOLD_KEYS, when it folds.
 fn fold_index(cp: u32) -> Option<u64> {

@@ -28,8 +28,6 @@
     <Protobuf Include="../../src/AutoSourcarr.Core/Sources/Repositories/ExtensionIndex.proto" ProtoRoot="../../src/AutoSourcarr.Core" Link="BloodCore/Reference/ExtensionIndex.proto" GrpcServices="None" Access="Internal" />
     <Protobuf Include="../../src/AutoSourcarr.Core/Imports/Backup/MihonBackup.proto" ProtoRoot="../../src/AutoSourcarr.Core" Link="BloodCore/Reference/MihonBackup.proto" GrpcServices="None" Access="Internal" />
     <EmbeddedResource Include="BloodCore/Reference/unicode-properties.json" LogicalName="AutoSourcarr.Tests.BloodCore.Reference.unicode-properties.json" />
-    <!-- The retained Unicode 15.0 case-fold table: the reference reads it and gen_catalogue.blood is generated from it. -->
-    <EmbeddedResource Include="BloodCore/Reference/unicode-casefold.json" LogicalName="AutoSourcarr.Tests.BloodCore.Reference.unicode-casefold.json" />
     <None Update="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
     <!-- The tests load the library from their own folder. The app projects never copy it: the release image takes the
          Linux library from its own pinned build stage (docker/Dockerfile). -->
