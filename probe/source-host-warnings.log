@@ -1,42 +1,42 @@
-22:41:15.756 [webview-start] INFO autosourcarr.host.WebViewEngine -- Downloading the WebView Chromium build (jbr-release-25.0.4b508.27)
-22:41:15.887 [main] INFO autosourcarr.host.Main -- AutoSourcarr source host blood-0.1.0 listening on 127.0.0.1:4567
-22:41:18.755 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 64 constructors that R8 removed (extension-8139756977498415920.apk)
-22:41:23.661 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 19 constructors that R8 removed (extension-11444789604412011832.apk)
-22:41:25.558 [webview-start] INFO autosourcarr.host.WebViewEngine -- Downloaded the WebView Chromium build
-22:41:25.827 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 23 constructors that R8 removed (extension-430520414061760348.apk)
-[35855:35983:1231/224126.369896:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[35855:35983:1231/224126.464233:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[35855:35979:1231/224126.489503:WARNING:chrome/browser/signin/account_consistency_mode_manager.cc:74] Desktop Identity Consistency cannot be enabled as no OAuth client ID and client secret have been configured.
-[35855:35983:1231/224126.492018:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[35855:35983:1231/224126.512429:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[35855:35979:1231/224126.516348:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-[35855:35979:1231/224126.516949:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-[35855:35983:1231/224126.517657:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[35855:35979:1231/224126.519855:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-[35855:35979:1231/224126.522488:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-[35855:35983:1231/224126.525759:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[35855:35979:1231/224126.528365:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-22:41:26.531 [webview-start] INFO autosourcarr.host.WebViewEngine -- WebView ready (Chromium 144.0.7559.172)
-[35855:35979:1231/224126.532339:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-[35855:35983:1231/224126.533506:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[35855:35979:1231/224126.535640:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.Properties.GetAll: object_path= /org/freedesktop/UPower/devices/DisplayDevice: org.freedesktop.DBus.Error.ServiceUnknown: The name org.freedesktop.UPower was not provided by any .service files
-[35855:35979:1231/224126.535654:WARNING:dbus/property.cc:174] GetAll request failed for: org.freedesktop.UPower.Device
-[35855:35979:1231/224126.538991:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-[35855:35983:1231/224126.539050:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[35855:35979:1231/224126.540564:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-[35855:35983:1231/224126.543648:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
-[35855:35979:1231/224126.544570:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
-[35855:35979:1231/224126.544581:WARNING:ui/base/idle/idle_linux.cc:111] None of the known D-Bus ScreenSaver services could be used.
-22:41:32.459 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 29 constructors that R8 removed (extension-6293535723710012442.apk)
-22:41:35.769 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 39 constructors that R8 removed (extension-7504987047327565299.apk)
-22:41:39.759 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 71 constructors that R8 removed (extension-5753500053665773879.apk)
-22:41:44.609 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 27 constructors that R8 removed (extension-6411253791566816833.apk)
-22:41:47.408 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 65 constructors that R8 removed (extension-10455775762989535121.apk)
-22:41:49.286 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 25 constructors that R8 removed (extension-3402432316205256980.apk)
-22:41:53.165 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 20 constructors that R8 removed (extension-6635615129033210464.apk)
-22:41:56.710 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 49 constructors that R8 removed (extension-6343415754055699909.apk)
-22:42:02.306 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 36 constructors that R8 removed (extension-2729695668539164982.apk)
-22:42:07.596 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 20 constructors that R8 removed (extension-12880774741490669146.apk)
+23:36:47.855 [webview-start] INFO autosourcarr.host.WebViewEngine -- Downloading the WebView Chromium build (jbr-release-25.0.4b508.27)
+23:36:48.066 [main] INFO autosourcarr.host.Main -- AutoSourcarr source host blood-0.1.0 listening on 127.0.0.1:4567
+23:36:51.232 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 64 constructors that R8 removed (extension-10281353266932326798.apk)
+23:36:53.428 [webview-start] INFO autosourcarr.host.WebViewEngine -- Downloaded the WebView Chromium build
+[35710:35820:1231/233653.948155:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[35710:35820:1231/233654.015009:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[35710:35816:1231/233654.041116:WARNING:chrome/browser/signin/account_consistency_mode_manager.cc:74] Desktop Identity Consistency cannot be enabled as no OAuth client ID and client secret have been configured.
+[35710:35820:1231/233654.043781:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[35710:35820:1231/233654.056072:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[35710:35816:1231/233654.060617:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[35710:35820:1231/233654.060745:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[35710:35816:1231/233654.061244:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[35710:35816:1231/233654.064506:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[35710:35816:1231/233654.066201:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[35710:35820:1231/233654.066271:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[35710:35816:1231/233654.073167:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[35710:35816:1231/233654.074534:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[35710:35820:1231/233654.076691:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+23:36:54.078 [webview-start] INFO autosourcarr.host.WebViewEngine -- WebView ready (Chromium 144.0.7559.172)
+[35710:35816:1231/233654.079848:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[35710:35816:1231/233654.079912:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.Properties.GetAll: object_path= /org/freedesktop/UPower/devices/DisplayDevice: org.freedesktop.DBus.Error.ServiceUnknown: The name org.freedesktop.UPower was not provided by any .service files
+[35710:35816:1231/233654.079918:WARNING:dbus/property.cc:174] GetAll request failed for: org.freedesktop.UPower.Device
+[35710:35820:1231/233654.080782:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[35710:35816:1231/233654.081567:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[35710:35820:1231/233654.081604:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[35710:35816:1231/233654.081625:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[35710:35816:1231/233654.081628:WARNING:ui/base/idle/idle_linux.cc:111] None of the known D-Bus ScreenSaver services could be used.
+23:36:56.140 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 19 constructors that R8 removed (extension-4956554250767468812.apk)
+23:36:58.753 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 23 constructors that R8 removed (extension-5400080743437476428.apk)
+23:37:05.679 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 29 constructors that R8 removed (extension-2748023910282112493.apk)
+23:37:09.180 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 39 constructors that R8 removed (extension-11106851968198693308.apk)
+23:37:12.171 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 71 constructors that R8 removed (extension-5373576623061022702.apk)
+23:37:15.606 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 27 constructors that R8 removed (extension-2760233562068122518.apk)
+23:37:19.092 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 65 constructors that R8 removed (extension-13095489152985773207.apk)
+23:37:21.416 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 25 constructors that R8 removed (extension-3969953387731557596.apk)
+23:37:25.708 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 20 constructors that R8 removed (extension-4598600104925497294.apk)
+23:37:29.371 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 49 constructors that R8 removed (extension-14712980502316460828.apk)
+23:37:35.107 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 36 constructors that R8 removed (extension-12140692098450038095.apk)
+23:37:40.953 [source-host-http] INFO suwayomi.tachidesk.manga.impl.util.PackageTools -- Added 20 constructors that R8 removed (extension-15139188438133806328.apk)
 [To redirect Truffle log output to a file use one of the following options:
 * '--log.file=<path>' if the option is passed using a guest language launcher.
 * '-Dpolyglot.log.file=<path>' if the option is passed using the host Java launcher.
@@ -74,9 +74,9 @@ To disable this warning use the '--engine.WarnInterpreterOnly=false' option or t
 made a Toast: "Restart Tachiyomi to apply new setting."
 made a Toast: "Restart Tachiyomi to apply new setting."
 made a Toast: "Restart Tachiyomi to apply new setting."
-22:42:14.158 [RxIoScheduler-3] ERROR android.util.Log -- [extension.all.komga]: error while decoding JSON for libraries filter
+23:37:48.047 [RxIoScheduler-2] ERROR android.util.Log -- [extension.all.komga]: error while decoding JSON for libraries filter
 kotlinx.serialization.json.JsonDecodingException: Unexpected JSON token at offset 0: Expected start of the array '[', but had '{' instead at path: $
-JSON input: {"timestamp":"2026-12-31T22:42:13.971+00:00","status":401,"error":"Unauthorized","message":"Unauthorized","path":"/api/v1/libraries"}
+JSON input: {"timestamp":"2026-12-31T23:37:47.950+00:00","status":401,"error":"Unauthorized","message":"Unauthorized","path":"/api/v1/libraries"}
 	at kotlinx.serialization.json.internal.JsonExceptionsKt.decodingExceptionOf(JsonExceptions.kt:48)
 	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail(AbstractJsonLexer.kt:583)
 	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail$default(AbstractJsonLexer.kt:582)
@@ -102,9 +102,9 @@ JSON input: {"timestamp":"2026-12-31T22:42:13.971+00:00","status":401,"error":"U
 	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
 	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
 	at java.base/java.lang.Thread.run(Thread.java:1583)
-22:42:14.840 [RxIoScheduler-2] ERROR android.util.Log -- [extension.all.komga]: error while decoding JSON for libraries filter
+23:37:48.248 [RxIoScheduler-3] ERROR android.util.Log -- [extension.all.komga]: error while decoding JSON for libraries filter
 kotlinx.serialization.json.JsonDecodingException: Unexpected JSON token at offset 0: Expected start of the array '[', but had '{' instead at path: $
-JSON input: {"timestamp":"2026-12-31T22:42:14.732+00:00","status":401,"error":"Unauthorized","message":"Unauthorized","path":"/api/v1/libraries"}
+JSON input: {"timestamp":"2026-12-31T23:37:48.162+00:00","status":401,"error":"Unauthorized","message":"Unauthorized","path":"/api/v1/libraries"}
 	at kotlinx.serialization.json.internal.JsonExceptionsKt.decodingExceptionOf(JsonExceptions.kt:48)
 	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail(AbstractJsonLexer.kt:583)
 	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail$default(AbstractJsonLexer.kt:582)
@@ -130,4 +130,4 @@ JSON input: {"timestamp":"2026-12-31T22:42:14.732+00:00","status":401,"error":"U
 	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
 	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
 	at java.base/java.lang.Thread.run(Thread.java:1583)
-22:42:29.481 [source-host-http] INFO autosourcarr.host.CloudflareWebViewSolver -- WebView passed the Cloudflare check for 127.0.0.1
+23:38:02.218 [source-host-http] INFO autosourcarr.host.CloudflareWebViewSolver -- WebView passed the Cloudflare check for 127.0.0.1

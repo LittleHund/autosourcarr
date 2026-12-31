@@ -61,11 +61,11 @@ blood parity [backup windows]: 120,004 comparisons, 0 different; 0 of them are t
 PASS blood parity: a backup read in windows gives the same result, and a record larger than a window is refused
 blood parity [backup limits and hostile lengths]: 247 comparisons, 0 different; 0 of them are text .NET refuses (both must throw); per function: ExtensionIndex.Parse: 100 nested groups before the list
 PASS blood parity: backup limits and lengths that overflowed the old reader's counters
-blood parity [concurrency]: 32 threads, 1,159,568 comparisons in 14,054 ms (1,488,699 library calls); wrong titles 0, wrong decisions 0, still wrong when asked again 0; 46 of 2000 pairs are text .NET 
+blood parity [concurrency]: 32 threads, 1,159,568 comparisons in 15,602 ms (1,523,931 library calls); wrong titles 0, wrong decisions 0, still wrong when asked again 0; 46 of 2000 pairs are text .NET 
 PASS blood parity: concurrent calls from many threads give the same results
 PASS blood parity: a call the library does not answer is an error, never a match, and is counted and logged within bounds
 PASS blood parity: text .NET cannot normalize throws where 0.6.2 threw and nowhere else
 PASS blood parity: the Status card names the library, its versions and its counters
 PASS blood parity: without a usable library nothing starts, and one message says what is wrong and where the library is expected
-{"total":1500,"passed":1500,"failed":0,"registered":1500,"filtered":false,"filters":[],"outcomes":[{"name":"settings: all149 released defaults","passed":true,"elapsedMs":16},{"name":"settings: canonic
-MATCHING-CORE library=0.2.0 calls=37820629 invalid-text=187983 refused=0 traps=0
+{"total":1500,"passed":1500,"failed":0,"registered":1500,"filtered":false,"filters":[],"outcomes":[{"name":"settings: all149 released defaults","passed":true,"elapsedMs":15},{"name":"settings: canonic
+MATCHING-CORE library=0.2.0 calls=37855872 invalid-text=187983 refused=0 traps=0

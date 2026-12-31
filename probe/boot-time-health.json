@@ -1,8 +1,8 @@
 {
   "ok": true,
-  "version": "0.6.2",
-  "captured_at": "2026-12-25T23:42:49.3834371+00:00",
-  "instance_id": "1c42b042ddc3",
+  "version": "blood-0.1.0",
+  "captured_at": "2026-12-31T23:41:58.5583464+00:00",
+  "instance_id": "635351a58127",
   "source_host": {
     "ok": true,
     "checked": true,
@@ -18,7 +18,7 @@
     },
     "detail": {
       "ok": true,
-      "version": "0.6.2",
+      "version": "blood-0.1.0",
       "compat_version": "v2.4.2366",
       "extensions": 0,
       "extension_load_errors": 0,
@@ -146,9 +146,9 @@
       "database_bytes": 1249800,
       "database_files": 6,
       "data_dir": "/data",
-      "data_bytes": 9027329,
+      "data_bytes": 9027598,
       "data_files": 150,
-      "total_bytes": 9027329,
+      "total_bytes": 9027598,
       "total_files": 150,
       "scanning": false,
       "library_bytes": 0,
@@ -175,7 +175,7 @@
       "continuous_catalog_running": true,
       "continuous_catalog_cursor": {}
     },
-    "captured_at": "2026-12-25T23:42:49.3775080+00:00",
+    "captured_at": "2026-12-31T23:41:58.5520975+00:00",
     "cache_age_seconds": 0
   },
   "errors": {
