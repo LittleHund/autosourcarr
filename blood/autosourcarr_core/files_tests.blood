@@ -74,17 +74,39 @@ test "index.pb: one extension with resources and a source" {
     assert index_reply(empty).len() == 13
 }
 
-test "backup: the lenient count stops at what it does not understand and reports a manga that does not fit" {
-    // Two manga, the second with two chapters, then a group start the count stops at.
-    let fixed: Vec<u8> = [0x0a, 0x00, 0x0a, 0x06, 0x82, 0x01, 0x00, 0x82, 0x01, 0x00, 0x0b]
-    let whole = backup_count(fixed, 0, 100, 100, 0)
-    assert whole.outcome == COUNT_DONE && whole.count == 2
-    let few = backup_count(fixed, 0, 1, 100, 0)
-    assert few.outcome == COUNT_TOO_MANY_MANGA
-    let chapters = backup_count(fixed, 0, 100, 1, 0)
-    assert chapters.outcome == COUNT_TOO_MANY_CHAPTERS
-    let part = backup_count(fixed[..5], 6, 100, 100, 0)
-    assert part.outcome == COUNT_CONTINUE && part.next == 2 && part.need == 8 && part.count == 1
+fn backup_outcome(data: [u8], last: bool, max_records: u64, max_chapters: u64, counted: u64) -> u8 {
+    let out = std.bytes.Bytes.new()
+    let found: u64 = 0
+    try {
+        backup_parse(data, 0, last, max_records, max_chapters, counted, mut out, mut found)?
+    } catch {
+        ProtoFault.Bad => 0
+        ProtoFault.Cut => 0
+    }
+}
+
+test "backup: the limits are enforced by the reading itself, also behind what the old count did not understand" {
+    // Two manga, the second with two chapters.
+    let fixed: Vec<u8> = [0x0a, 0x00, 0x0a, 0x06, 0x82, 0x01, 0x00, 0x82, 0x01, 0x00]
+    assert backup_outcome(fixed, true, 2, 2, 0) == BACKUP_READ
+    assert backup_outcome(fixed, true, 1, 2, 0) == BACKUP_TOO_MANY_MANGA
+    assert backup_outcome(fixed, true, 2, 1, 0) == BACKUP_TOO_MANY_CHAPTERS
+    // Manga of earlier windows count.
+    assert backup_outcome(fixed, true, 3, 2, 1) == BACKUP_READ
+    assert backup_outcome(fixed, true, 3, 2, 2) == BACKUP_TOO_MANY_MANGA
+    // Behind an (empty) group, and with the tag written with bits above the 32nd: still a manga.
+    let grouped: Vec<u8> = [0x9b, 0x06, 0x9c, 0x06, 0x0a, 0x00, 0x0a, 0x00]
+    assert backup_outcome(grouped, true, 1, 9, 0) == BACKUP_TOO_MANY_MANGA
+    let masked: Vec<u8> = [0x0a, 0x00, 0x8a, 0x80, 0x80, 0x80, 0x80, 0x01, 0x00]
+    assert backup_outcome(masked, true, 2, 9, 0) == BACKUP_READ
+    assert backup_outcome(masked, true, 1, 9, 0) == BACKUP_TOO_MANY_MANGA
+    // Chapters behind a group inside the manga.
+    let inner: Vec<u8> = [0x0a, 0x08, 0x0b, 0x0c, 0x82, 0x01, 0x00, 0x82, 0x01, 0x00]
+    assert backup_outcome(inner, true, 9, 2, 0) == BACKUP_READ
+    assert backup_outcome(inner, true, 9, 1, 0) == BACKUP_TOO_MANY_CHAPTERS
+    // What the reading does not understand is not readable, whatever the limits.
+    let lone_end: Vec<u8> = [0x0a, 0x00, 0x0c]
+    assert backup_outcome(lone_end, true, 9, 9, 0) == 0
 }
 
 test "backup: a window ends between fields or inside one" {
@@ -95,13 +117,13 @@ test "backup: a window ends between fields or inside one" {
         0xaa, 0x06, 0x05, 0x0a, 0x01, 0x53, 0x10, 0x09,
     ]
     let out = std.bytes.Bytes.new()
-    backup_parse(backup, 0, true, mut out)?
+    let found: u64 = 0
+    assert backup_parse(backup, 0, true, 100, 100, 0, mut out, mut found)? == BACKUP_READ && found == 1
     let reply = out.view_of()
     // consumed 19, need 0, 1 category, 0 repositories, no newer repository, 1 source
     assert reply[0] == 19 && reply[8] == 0 && reply[16] == 1 && reply[20] == 0 && reply[24] == 0 && reply[25] == 0 && reply[29] == 1
     let part = std.bytes.Bytes.new()
-    backup_parse(backup[..15], 0, false, mut part)?
+    let _ = backup_parse(backup[..15], 0, false, 100, 100, 0, mut part, mut found)?
     assert part.view_of()[0] == 11 && part.view_of()[8] == 8
-    let cut = std.bytes.Bytes.new()
-    assert (try backup_parse(backup[..15], 0, true, mut cut)) is .Err(_)
+    assert backup_outcome(backup[..15], true, 100, 100, 0) == 0
 }

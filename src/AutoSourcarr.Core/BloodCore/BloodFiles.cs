@@ -38,7 +38,11 @@ internal sealed class BackupFacts
     public byte Dates { get; set; }
 }
 
-internal enum BackupCountOutcome { Ok, TooManyManga, TooManyChapters, RecordTooLarge }
+/// <summary>
+/// How reading a backup ended. Everything but <see cref="Ok"/> refuses the whole backup. <see cref="NotReadable"/>: not
+/// a protobuf backup the reader understands (never "within the limits" for what it did not understand).
+/// </summary>
+internal enum BackupCountOutcome { Ok, TooManyManga, TooManyChapters, RecordTooLarge, NotReadable }
 
 /// <summary>
 /// The file parsers of the Blood library (operations 300 – 399, blood/autosourcarr_core/ops_files.blood): the messages of
@@ -138,55 +142,39 @@ internal static class BloodFiles
     // top-level field; the library answers where it stopped and the next window starts there. A top-level field that
     // does not fit into one window (BackupWindow) cannot be read: the backup is refused.
 
-    /// <summary>
-    /// The count that runs before anything is read (the limits are the caller's): manga in the backup, chapters per
-    /// manga. Like the C# scan it replaces, it stops quietly at anything it does not understand.
-    /// </summary>
-    public static BackupCountOutcome BackupCount(ReadOnlySpan<byte> data, int maximumRecords, int maximumChaptersPerManga)
-    {
-        Span<byte> scratch = stackalloc byte[32];
-        var capacity = WindowSize;
-        long offset = 0; uint counted = 0;
-        while (offset < data.Length)
-        {
-            var window = data.Slice((int)offset, (int)Math.Min(capacity, data.Length - offset));
-            var writer = new WireWriter(scratch);
-            try
-            {
-                writer.UInt32((uint)maximumRecords); writer.UInt32((uint)maximumChaptersPerManga); writer.UInt32(counted);
-                UInt64(ref writer, (ulong)(data.Length - offset - window.Length));
-                writer.Record(window);
-                var reader = new WireReader(MatchingCore.Call(BackupCountOperation, "BackupCount", writer.Written));
-                var outcome = reader.Byte(); counted = reader.UInt32();
-                var next = UInt64(ref reader); var need = UInt64(ref reader);
-                reader.End();
-                switch (outcome)
-                {
-                    case 0: return BackupCountOutcome.Ok;
-                    case 2: return BackupCountOutcome.TooManyManga;
-                    case 3: return BackupCountOutcome.TooManyChapters;
-                    case 1 when next > 0 && next <= (ulong)(data.Length - offset): offset += (long)next; break;
-                    // The window already starts at this manga and it still does not fit.
-                    case 1 when next == 0 && need > (ulong)window.Length && window.Length == capacity: return BackupCountOutcome.RecordTooLarge;
-                    default: throw MatchingCore.MalformedReply();
-                }
-            }
-            finally { writer.Dispose(); }
-        }
-        return BackupCountOutcome.Ok;
-    }
+    //
+    // The two limits (most manga, most chapters of one manga) are the caller's. They are enforced where the result is
+    // built, three times over: the library refuses the manga or chapter over the limit before it reads it, in the
+    // check and in the reading alike (both run the same function of the library, so they cannot read a file
+    // differently); and this class counts again while it adds what the library returned.
 
     /// <summary>
-    /// Reads the messages of a decoded backup. Null when it is not a readable protobuf backup;
-    /// <paramref name="recordTooLarge"/> then says that the reason is a single top-level record larger than one window.
+    /// The check that runs before anything is kept: the whole backup is read by the library with the same function
+    /// that <see cref="BackupParse"/> uses, and the result is thrown away.
     /// </summary>
-    public static BackupFacts? BackupParse(ReadOnlySpan<byte> data, out bool recordTooLarge)
+    public static BackupCountOutcome BackupCount(ReadOnlySpan<byte> data, int maximumRecords, int maximumChaptersPerManga) =>
+        Windows(data, maximumRecords, maximumChaptersPerManga, null);
+
+    /// <summary>
+    /// Reads the messages of a decoded backup. Null when the backup is refused; <paramref name="outcome"/> says why.
+    /// A backup with more manga than <paramref name="maximumRecords"/>, or with a manga of more chapters than
+    /// <paramref name="maximumChaptersPerManga"/>, is refused as a whole, whatever <see cref="BackupCount"/> said.
+    /// </summary>
+    public static BackupFacts? BackupParse(ReadOnlySpan<byte> data, int maximumRecords, int maximumChaptersPerManga, out BackupCountOutcome outcome)
     {
-        recordTooLarge = false;
         var facts = new BackupFacts();
+        outcome = Windows(data, maximumRecords, maximumChaptersPerManga, facts);
+        return outcome == BackupCountOutcome.Ok ? facts : null;
+    }
+
+    /// <summary>Sends the backup window by window; with <paramref name="facts"/> the reading (operation 312), without the check (311).</summary>
+    private static BackupCountOutcome Windows(ReadOnlySpan<byte> data, int maximumRecords, int maximumChaptersPerManga, BackupFacts? facts)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maximumRecords);
+        ArgumentOutOfRangeException.ThrowIfNegative(maximumChaptersPerManga);
         Span<byte> scratch = stackalloc byte[32];
         var capacity = WindowSize;
-        long offset = 0;
+        long offset = 0, counted = 0;
         while (offset < data.Length)
         {
             var window = data.Slice((int)offset, (int)Math.Min(capacity, data.Length - offset));
@@ -195,29 +183,54 @@ internal static class BloodFiles
             try
             {
                 writer.Bool(last); UInt64(ref writer, (ulong)offset);
+                writer.UInt32((uint)maximumRecords); writer.UInt32((uint)maximumChaptersPerManga); writer.UInt32((uint)counted);
                 writer.Record(window);
-                var reader = new WireReader(MatchingCore.Call(BackupParseOperation, "BackupParse", writer.Written));
-                if (!reader.Bool()) { reader.End(); return null; }
+                var reader = facts is null
+                    ? new WireReader(MatchingCore.Call(BackupCountOperation, "BackupCount", writer.Written))
+                    : new WireReader(MatchingCore.Call(BackupParseOperation, "BackupParse", writer.Written));
+                var answer = reader.Byte();
+                if (answer != 1)
+                {
+                    reader.End();
+                    return answer switch
+                    {
+                        0 => BackupCountOutcome.NotReadable,
+                        2 => BackupCountOutcome.TooManyManga,
+                        3 => BackupCountOutcome.TooManyChapters,
+                        _ => throw MatchingCore.MalformedReply(),
+                    };
+                }
                 var consumed = UInt64(ref reader); var need = UInt64(ref reader);
                 if (consumed > (ulong)window.Length || last && consumed != (ulong)window.Length) throw MatchingCore.MalformedReply();
-                Window(ref reader, facts);
+                long found;
+                if (facts is null) found = reader.UInt32();
+                else
+                {
+                    var before = facts.Manga.Count;
+                    var refusal = Window(ref reader, facts, maximumRecords, maximumChaptersPerManga);
+                    if (refusal != BackupCountOutcome.Ok) return refusal;
+                    found = facts.Manga.Count - before;
+                }
                 reader.End();
+                // Counted here as well: the library was told the limit, and a reply over it is not taken on trust.
+                counted += found;
+                if (counted > maximumRecords) return BackupCountOutcome.TooManyManga;
                 if (consumed == 0)
                 {
                     // The first field of a full window does not end inside it. When the file is too short for the
                     // field's own length the backup is truncated; otherwise the record is larger than a window.
-                    if (window.Length != capacity) throw MatchingCore.MalformedReply();
-                    recordTooLarge = need == 0 || need <= (ulong)(data.Length - offset);
-                    return null;
+                    if (window.Length != capacity || found != 0) throw MatchingCore.MalformedReply();
+                    return need == 0 || need <= (ulong)(data.Length - offset) ? BackupCountOutcome.RecordTooLarge : BackupCountOutcome.NotReadable;
                 }
                 offset += (long)consumed;
             }
             finally { writer.Dispose(); }
         }
-        return facts;
+        return BackupCountOutcome.Ok;
     }
 
-    private static void Window(ref WireReader reader, BackupFacts facts)
+    /// <summary>Adds what one window holds. Anything but Ok: a limit is passed and nothing more is added.</summary>
+    private static BackupCountOutcome Window(ref WireReader reader, BackupFacts facts, int maximumRecords, int maximumChaptersPerManga)
     {
         facts.Categories = checked(facts.Categories + (int)Math.Min(reader.UInt32(), int.MaxValue));
         facts.ExtensionRepos = checked(facts.ExtensionRepos + (int)Math.Min(reader.UInt32(), int.MaxValue));
@@ -227,10 +240,14 @@ internal static class BloodFiles
         for (var left = Count(ref reader, 1); left > 0; left--) facts.LegacySources.Add(Source(ref reader));
         for (var left = Count(ref reader, 3); left > 0; left--)
         {
+            // Refused before the record over the limit is added.
+            if (facts.Manga.Count >= maximumRecords) return BackupCountOutcome.TooManyManga;
             var manga = Manga(ref reader);
+            if (manga.Item.Chapters > maximumChaptersPerManga) return BackupCountOutcome.TooManyChapters;
             facts.Dates |= manga.Dates;
             facts.Manga.Add(manga);
         }
+        return BackupCountOutcome.Ok;
     }
 
     private static BackupSourceName Source(ref WireReader reader)

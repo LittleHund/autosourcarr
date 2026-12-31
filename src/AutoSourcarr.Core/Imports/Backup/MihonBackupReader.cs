@@ -144,16 +144,14 @@ public static class MihonBackupReader
             if (first >= 0 && span[first] is (byte)'{' or (byte)'[')
                 throw new BackupDecodeException("JSON backups are not supported by current Mihon backup format");
 
-            // The count runs before anything is read, as it always did (it stops quietly at what it does not understand).
-            switch (BloodFiles.BackupCount(span, MaxRecords, MaxChaptersPerManga))
-            {
-                case BackupCountOutcome.TooManyManga: throw new BackupDecodeException("Backup has too many manga records");
-                case BackupCountOutcome.TooManyChapters:
-                    throw new BackupDecodeException("A backup manga has more than " + MaxChaptersPerManga.ToString(System.Globalization.CultureInfo.InvariantCulture) + " chapters");
-                case BackupCountOutcome.RecordTooLarge: throw new BackupDecodeException(RecordTooLarge);
-            }
-            var backup = BloodFiles.BackupParse(span, out var recordTooLarge)
-                ?? throw new BackupDecodeException(recordTooLarge ? RecordTooLarge : "Backup could not be decoded as a Mihon/Tachiyomi protobuf backup");
+            // The check runs before anything is kept. It and the reading are the same function of the library, and the
+            // reading enforces the two limits again while it builds the result (BloodFiles): what the check let
+            // through cannot become more records than the limit. Whatever is not understood refuses the backup.
+            var check = BloodFiles.BackupCount(span, MaxRecords, MaxChaptersPerManga);
+            if (check != BackupCountOutcome.Ok) throw Refused(check);
+            var backup = BloodFiles.BackupParse(span, MaxRecords, MaxChaptersPerManga, out var outcome) ?? throw Refused(outcome);
+            if (backup.Manga.Count > MaxRecords || backup.Manga.Any(manga => manga.Item.Chapters > MaxChaptersPerManga))
+                throw Refused(backup.Manga.Count > MaxRecords ? BackupCountOutcome.TooManyManga : BackupCountOutcome.TooManyChapters);
             decoded?.Dispose(); decoded = null;
             if (backup.Manga.Count == 0) throw new BackupDecodeException("No manga entries were found in the backup");
 
@@ -169,6 +167,14 @@ public static class MihonBackupReader
         }
         finally { decoded?.Dispose(); }
     }
+
+    private static BackupDecodeException Refused(BackupCountOutcome outcome) => new(outcome switch
+    {
+        BackupCountOutcome.TooManyManga => "Backup has too many manga records",
+        BackupCountOutcome.TooManyChapters => "A backup manga has more than " + MaxChaptersPerManga.ToString(System.Globalization.CultureInfo.InvariantCulture) + " chapters",
+        BackupCountOutcome.RecordTooLarge => RecordTooLarge,
+        _ => "Backup could not be decoded as a Mihon/Tachiyomi protobuf backup",
+    });
 
     private static ArraySegment<byte> Segment(MemoryStream buffer) =>
         buffer.TryGetBuffer(out var segment) ? segment : new ArraySegment<byte>(buffer.ToArray());

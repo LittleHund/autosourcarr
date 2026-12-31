@@ -23,7 +23,7 @@ database access and imaging stay in C#.
 | 4 | `ChapterNumbering`: `Parse`, `WithPart`, `Resolve`, `Title`, `Compare`; `SeasonContinuation`: `Plan`, `Apply`; `ChapterNumbers`: `RegexText`, `Digits` | `chapters.blood`, `cat_regex.blood` + `gen_catalogue.blood` |
 | 4 | `GalleryTagEquivalence`: `Normalize`, `Tag`, `CanonicalKeys`, `Mapping`; `TagSynonyms`: `BuiltIn`, `Validate`; `TagSynonymMap`: `Mapping`, `Canonical`, `CanonicalKey`, `CanonicalKeys`, `Annotate` | `tags.blood`, `cat_regex.blood` + `gen_catalogue.blood` |
 | 5 | `ExtensionIndex.Parse` (the messages of an index.pb document) | `proto_wire.blood`, `index_pb.blood` |
-| 5 | `MihonBackupReader.Read` (the count before reading and the messages of a decoded backup) | `proto_wire.blood`, `mihon_backup.blood` |
+| 5 | `MihonBackupReader.Read` (the check of the limits before reading and the messages of a decoded backup) | `proto_wire.blood`, `mihon_backup.blood` |
 
 **The app has no C# implementation of these.** The C# code of 0.6.2 lives in the test project only
 (`tests/AutoSourcarr.Tests/BloodCore/Reference/`) as the reference the library is checked against; it is not shipped.
@@ -71,6 +71,12 @@ Rules of these parsers (`proto_wire.blood`):
   top-level record; the library reads the records that lie completely inside and says where it stopped. One record
   (one manga with all its chapters) larger than a window (8 MiB minus 64 bytes) cannot be read: the backup is refused
   with a message that says so. 0.6.2 read such a record.
+- **The limits of a backup (100,000 manga, 20,000 chapters of one manga) are enforced where the result is built.**
+  The check before reading (311) and the reading (312) run the same function, so they cannot read a file differently;
+  that function refuses the manga or chapter over the limit before it reads it, and `BloodFiles` counts again while
+  it adds what came back. What the reader does not understand is "not readable", never "within the limits". 0.6.2
+  counted with a separate, lenient scan that stopped at a group, at a tag with bits above the 32nd or at an odd
+  packed length, and then let the parser build everything: such a backup over a limit was read and is now refused.
 - Operation numbers 301 – 309 are left free (the boundary test asks 301 and expects "unknown operation").
 
 ## The library is required

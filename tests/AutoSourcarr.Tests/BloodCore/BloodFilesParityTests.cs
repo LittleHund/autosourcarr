@@ -31,7 +31,7 @@ internal static class BloodFilesParityTests
     {
         suite.Add("blood parity: index.pb documents are read as the generated protobuf parser read them (samples, generated, damaged and hostile documents)", IndexDocuments);
         suite.Add("blood parity: Mihon and Tachiyomi backups are read as the generated protobuf parser read them (samples, generated, damaged and hostile backups)", Backups);
-        suite.Add("blood parity: the backup count before reading stops and refuses where the C# count did, also across windows", BackupCounts);
+        suite.Add("blood parity: the backup limits are enforced by the check and by the reading alike, on what the generated parser reads, also across windows", BackupCounts);
         suite.Add("blood parity: a backup read in windows gives the same result, and a record larger than a window is refused", BackupWindows);
         suite.Add("blood parity: backup limits and lengths that overflowed the old reader's counters", BackupLimitsAndHostileLengths);
     }
@@ -596,55 +596,52 @@ internal static class BloodFilesParityTests
     // ---- the count before reading ----
 
     /// <summary>
-    /// MihonBackupReader.CountManga of the reference with its two limits as parameters (the reference has them as
-    /// constants of 100,000 and 20,000, which small inputs never reach), and with the one rule windows add: a manga
-    /// that does not fit into a window ends the count as "record too large". <paramref name="window"/> 0: no windows.
+    /// What the limits must answer, from what the generated parser read (not from the old count, MihonBackupReader.
+    /// CountManga, which stopped quietly at a group or an odd tag and so counted fewer records than the parser then
+    /// built). Null: the generated parser refuses the bytes, and then any refusal is right, but never "Ok".
+    /// Otherwise the first thing over a limit in file order: a top-level record longer than the window
+    /// (<paramref name="window"/> 0: no windows), the manga after <paramref name="maximumRecords"/>, a manga with more
+    /// chapters than <paramref name="maximumChapters"/>.
     /// </summary>
-    private static BackupCountOutcome CountReference(ReadOnlySpan<byte> data, int maximumRecords, int maximumChapters, int window)
+    private static BackupCountOutcome? LimitsReference(byte[] data, int maximumRecords, int maximumChapters, int window)
     {
-        var position = 0; var count = 0;
+        AutoSourcarr.Core.Imports.Backup.Generated.Backup parsed;
+        try { parsed = AutoSourcarr.Core.Imports.Backup.Generated.Backup.Parser.ParseFrom(data); }
+        catch (Exception error) when (error is InvalidProtocolBufferException or IndexOutOfRangeException or ArgumentOutOfRangeException or OutOfMemoryException) { return null; }
+        var position = 0; var manga = 0;
         while (position < data.Length)
         {
             var at = position;
-            if (!TryVarint(data, ref position, out var key)) return BackupCountOutcome.Ok;
-            var field = key >> 3; var wire = (int)(key & 7);
-            if (wire != 2) { if (!SkipScalar(data, ref position, wire)) return BackupCountOutcome.Ok; continue; }
-            if (!TryVarint(data, ref position, out var size) || size > (ulong)(data.Length - position)) return BackupCountOutcome.Ok;
-            if (field == 1)
-            {
-                if (window > 0 && position - at + (long)size > window) return BackupCountOutcome.RecordTooLarge;
-                if (++count > maximumRecords) return BackupCountOutcome.TooManyManga;
-                if (CountChapters(data.Slice(position, (int)size), maximumChapters) > maximumChapters) return BackupCountOutcome.TooManyChapters;
-            }
-            position += (int)size;
+            var key = Record(data, ref position);
+            if (window > 0 && position - at > window) return BackupCountOutcome.RecordTooLarge;
+            if ((uint)key != 10) continue;
+            if (++manga > maximumRecords) return BackupCountOutcome.TooManyManga;
+            if (parsed.Manga[manga - 1].Chapters.Count > maximumChapters) return BackupCountOutcome.TooManyChapters;
         }
+        Check.Equal(parsed.Manga.Count, manga);
         return BackupCountOutcome.Ok;
     }
 
-    private static int CountChapters(ReadOnlySpan<byte> manga, int maximumChapters)
+    /// <summary>Steps over one top-level field (a group with everything in it) of bytes the generated parser accepted; returns its tag.</summary>
+    private static ulong Record(ReadOnlySpan<byte> data, ref int position)
     {
-        var position = 0; var chapters = 0;
-        while (position < manga.Length)
+        TryVarint(data, ref position, out var first);
+        var key = first; var open = 0;
+        do
         {
-            if (!TryVarint(manga, ref position, out var key)) return chapters;
-            var wire = (int)(key & 7);
-            if (wire != 2) { if (!SkipScalar(manga, ref position, wire)) return chapters; continue; }
-            if (!TryVarint(manga, ref position, out var size) || size > (ulong)(manga.Length - position)) return chapters;
-            if (key >> 3 == 16 && ++chapters > maximumChapters) return chapters;
-            position += (int)size;
-        }
-        return chapters;
-    }
-
-    private static bool SkipScalar(ReadOnlySpan<byte> data, ref int position, int wire)
-    {
-        switch (wire)
-        {
-            case 0: return TryVarint(data, ref position, out _);
-            case 1: position += 8; return position <= data.Length;
-            case 5: position += 4; return position <= data.Length;
-            default: return false;
-        }
+            switch ((int)(key & 7))
+            {
+                case 0: TryVarint(data, ref position, out _); break;
+                case 1: position += 8; break;
+                case 5: position += 4; break;
+                case 2: TryVarint(data, ref position, out var size); position += (int)(uint)size; break;
+                case 3: open++; break;
+                case 4: open--; break;
+                default: throw new InvalidOperationException("The reference accepted a wire type that does not exist.");
+            }
+            if (open > 0) TryVarint(data, ref position, out key);
+        } while (open > 0);
+        return first;
     }
 
     private static bool TryVarint(ReadOnlySpan<byte> data, ref int position, out ulong value)
@@ -663,29 +660,45 @@ internal static class BloodFilesParityTests
     {
         var tally = new Tally("backup count");
         var fuzzer = new Fuzzer(Seed + 311, BackupSchema);
-        var seen = new long[4];
+        var seen = new long[5];
         for (var index = 0; index < Generated; index++)
         {
             var data = fuzzer.Next("Backup", 12);
             var records = fuzzer.Random.Next(0, 6); var chapters = fuzzer.Random.Next(0, 4);
-            var expected = CountReference(data, records, chapters, 0);
-            seen[(int)expected]++;
-            tally.Same("CountManga", Hex(data) + " limits " + records + "/" + chapters, expected.ToString(), Count(data, records, chapters, 0));
-            var window = fuzzer.Random.Next(32, 400);
-            var windowed = CountReference(data, records, chapters, window);
-            seen[(int)windowed]++;
-            tally.Same("CountManga in windows", Hex(data) + " limits " + records + "/" + chapters + " window " + window, windowed.ToString(), Count(data, records, chapters, window));
+            foreach (var window in new[] { 0, fuzzer.Random.Next(32, 400) })
+            {
+                var reference = LimitsReference(data, records, chapters, window);
+                seen[(int)(reference ?? BackupCountOutcome.NotReadable)]++;
+                var input = Hex(data) + " limits " + records + "/" + chapters + (window == 0 ? "" : " window " + window);
+                // The check and the reading must each give this answer on their own: neither relies on the other.
+                tally.Same(window == 0 ? "the check" : "the check in windows", input, Limits(reference), Limits(data, records, chapters, window, read: false, reference is null));
+                tally.Same(window == 0 ? "the reading" : "the reading in windows", input, Limits(reference), Limits(data, records, chapters, window, read: true, reference is null));
+            }
         }
-        tally.Finish(Number(Generated) + " generated backups with limits of 0 to 5 manga and 0 to 3 chapters, each counted whole and in windows of 32 to 399 bytes (seed " + (Seed + 311) + "); outcomes: "
+        tally.Finish(Number(Generated) + " generated backups with limits of 0 to 5 manga and 0 to 3 chapters, each checked and read whole and in windows of 32 to 399 bytes (seed " + (Seed + 311) + "); expected outcomes: "
             + string.Join(", ", Enum.GetValues<BackupCountOutcome>().Select(outcome => outcome + " " + Number(seen[(int)outcome]))));
         tally.RequireEach();
-        Check.True(seen.All(count => count > 2000), "Every outcome of the count must be well represented.");
+        Check.True(seen.All(count => count > 2000), "Every outcome must be well represented.");
     }
 
-    private static string Count(byte[] data, int records, int chapters, int window)
+    private static string Limits(BackupCountOutcome? reference) => reference is { } outcome ? outcome.ToString() : "refused";
+
+    /// <summary>The library's answer; where the generated parser refuses the bytes, every refusal counts the same.</summary>
+    private static string Limits(byte[] data, int records, int chapters, int window, bool read, bool anyRefusal)
     {
         BloodFiles.WindowForTests = window;
-        try { return BloodFiles.BackupCount(data, records, chapters).ToString(); }
+        try
+        {
+            var outcome = BackupCountOutcome.Ok;
+            if (!read) outcome = BloodFiles.BackupCount(data, records, chapters);
+            else
+            {
+                var facts = BloodFiles.BackupParse(data, records, chapters, out outcome);
+                if (facts is null == (outcome == BackupCountOutcome.Ok)) return "a result and a refusal at once";
+                if (facts is not null && (facts.Manga.Count > records || facts.Manga.Any(manga => manga.Item.Chapters > chapters))) return "a result over the limits";
+            }
+            return anyRefusal && outcome != BackupCountOutcome.Ok ? "refused" : outcome.ToString();
+        }
         catch (MatchingCoreException error) { return "NOT ANSWERED: " + error.Message; }
         finally { BloodFiles.WindowForTests = 0; }
     }
@@ -699,22 +712,7 @@ internal static class BloodFilesParityTests
         while (position < data.Length)
         {
             var at = position;
-            TryVarint(data, ref position, out var key);
-            var open = 0;
-            do
-            {
-                switch ((int)(key & 7))
-                {
-                    case 0: TryVarint(data, ref position, out _); break;
-                    case 1: position += 8; break;
-                    case 5: position += 4; break;
-                    case 2: TryVarint(data, ref position, out var size); position += (int)(uint)size; break;
-                    case 3: open++; break;
-                    case 4: open--; break;
-                    default: throw new InvalidOperationException("The reference accepted a wire type that does not exist.");
-                }
-                if (open > 0) TryVarint(data, ref position, out key);
-            } while (open > 0);
+            Record(data, ref position);
             longest = Math.Max(longest, position - at);
         }
         return longest;
@@ -823,20 +821,75 @@ internal static class BloodFilesParityTests
             Compare(tally, outcomes, "ExtensionIndex.Parse: " + what, data.Length <= 8192 ? data : [], IndexOutcome(() => ExtensionIndexReference.Parse(data, PbUrl), outcomes), IndexOutcome(() => ExtensionIndex.Parse(data, PbUrl), null));
 
         byte[] manga = [0x0a, 0x00], chapter = [0x82, 0x01, 0x00];
-        // The limits themselves (100,000 manga, 20,000 chapters per manga) and the count's blind spots, which are the
-        // C# code's own: a tag written with bits above the 32nd, or anything after a group, is not counted.
+        var bypasses = 0;
+        const string TooManyManga = "refused: Backup has too many manga records", TooManyChapters = "refused: A backup manga has more than 20000 chapters";
+        // A backup the old code let through although it is over a limit: its count before reading (CountManga) stopped
+        // quietly at a group, at a tag written with bits above the 32nd and at a packed length past its counter, and
+        // the parser then built every record. The reference (that old code) must still accept it here, with more
+        // records than the limit, which shows the bypass; the app must refuse it.
+        void Bypass(string what, byte[] data, string refusal, int records, int chaptersOfFirst)
+        {
+            BackupLibrary old;
+            try { old = MihonBackupReaderReference.Read(data); }
+            catch (BackupDecodeException error) { throw new InvalidOperationException("The old reader was expected to accept this backup (" + what + "): " + error.Message); }
+            Check.Equal(records, old.Manga.Count);
+            Check.Equal(chaptersOfFirst, old.Manga[0].Chapters);
+            Check.True(records > MihonBackupReader.MaxRecords || chaptersOfFirst > MihonBackupReader.MaxChaptersPerManga, "over a limit: " + what);
+            bypasses++;
+            Compare(tally, outcomes, "MihonBackupReader.Read, over a limit behind what the old count did not understand: " + what, [], refusal, BackupOutcome(() => MihonBackupReader.Read(data), null));
+        }
+
+        // The limits themselves (100,000 manga, 20,000 chapters per manga): exactly at the limit is read, one over is not.
         Backup("100,000 manga", Repeat(manga, MihonBackupReader.MaxRecords));
         Backup("100,001 manga", Repeat(manga, MihonBackupReader.MaxRecords + 1));
-        Backup("100,001 manga, one behind a tag the count does not take for a manga", [.. Repeat(manga, MihonBackupReader.MaxRecords), 0x8a, 0x80, 0x80, 0x80, 0x10, 0x00]);
-        Backup("100,001 manga behind a group", [0x9b, 0x06, 0x9c, 0x06, .. Repeat(manga, MihonBackupReader.MaxRecords + 1)]);
         Backup("100,001 manga behind a category", [0x12, 0x00, .. Repeat(manga, MihonBackupReader.MaxRecords + 1)]);
+        Backup("100,000 manga, one with its tag written with bits above the 32nd", [.. Repeat(manga, MihonBackupReader.MaxRecords - 1), 0x8a, 0x80, 0x80, 0x80, 0x10, 0x00]);
+        Backup("100,000 manga behind a group", [0x9b, 0x06, 0x9c, 0x06, .. Repeat(manga, MihonBackupReader.MaxRecords)]);
+        Bypass("100,001 manga, one with its tag written with bits above the 32nd", [.. Repeat(manga, MihonBackupReader.MaxRecords), 0x8a, 0x80, 0x80, 0x80, 0x10, 0x00], TooManyManga, MihonBackupReader.MaxRecords + 1, 0);
+        Bypass("100,001 manga behind a group", [0x9b, 0x06, 0x9c, 0x06, .. Repeat(manga, MihonBackupReader.MaxRecords + 1)], TooManyManga, MihonBackupReader.MaxRecords + 1, 0);
+        Bypass("300,000 manga behind a group", [0x9b, 0x06, 0x9c, 0x06, .. Repeat(manga, 3 * MihonBackupReader.MaxRecords)], TooManyManga, 3 * MihonBackupReader.MaxRecords, 0);
         foreach (var extra in new[] { 0, 1 })
         {
             var chapters = Repeat(chapter, MihonBackupReader.MaxChaptersPerManga + extra);
             Backup("a manga with 20,00" + extra + " chapters", [0x0a, .. LengthBytes(chapters.Length), .. chapters]);
-            Backup("a manga with 20,00" + extra + " chapters behind a field the count stops at", [0x0a, .. LengthBytes(chapters.Length + 2), 0x0b, 0x0c, .. chapters]);
             Backup("the second manga with 20,00" + extra + " chapters", [.. manga, 0x0a, .. LengthBytes(chapters.Length), .. chapters, .. manga]);
+            byte[] grouped = [0x0a, .. LengthBytes(chapters.Length + 2), 0x0b, 0x0c, .. chapters];
+            // A packed list (field 17) with a length the old parser took as empty: its count stopped there.
+            byte[] packed = [0x0a, .. LengthBytes(chapters.Length + 7), 0x8a, 0x01, 0xff, 0xff, 0xff, 0xff, 0x07, .. chapters];
+            if (extra == 0)
+            {
+                Backup("a manga with 20,000 chapters behind a group", grouped);
+                Backup("a manga with 20,000 chapters behind a packed length past the counter", packed);
+            }
+            else
+            {
+                Bypass("a manga with 20,001 chapters behind a group", grouped, TooManyChapters, 1, MihonBackupReader.MaxChaptersPerManga + 1);
+                Bypass("a manga with 20,001 chapters behind a packed length past the counter", packed, TooManyChapters, 1, MihonBackupReader.MaxChaptersPerManga + 1);
+            }
         }
+        // The limit of manga across the end of a real window (8 MiB): manga of about 100 bytes, so that 100,000 of them
+        // are 10 MiB and the count runs over two windows.
+        byte[] wide = [0x0a, 100, 0x1a, 98, .. Enumerable.Repeat((byte)'t', 98)];
+        Check.True(wide.Length * (long)MihonBackupReader.MaxRecords > BloodFiles.BackupWindow, "two windows");
+        Backup("100,000 manga over two windows", Repeat(wide, MihonBackupReader.MaxRecords));
+        Backup("100,001 manga over two windows", Repeat(wide, MihonBackupReader.MaxRecords + 1));
+        Bypass("100,001 manga over two windows behind a group", [0x9b, 0x06, 0x9c, 0x06, .. Repeat(wide, MihonBackupReader.MaxRecords + 1)], TooManyManga, MihonBackupReader.MaxRecords + 1, 0);
+        // Small limits across small windows, at the limit and one over: the check and the reading each on their own.
+        foreach (var window in new[] { 32, 33, 47, 64 })
+            foreach (var limit in new[] { 1, 2, 7, 40 })
+                foreach (var extra in new[] { 0, 1 })
+                {
+                    // Manga of 12 bytes with two chapters each, a group in front of every second one.
+                    byte[] unit = [0x0a, 0x0a, 0x1a, 0x02, 0x74, 0x74, 0x82, 0x01, 0x00, 0x82, 0x01, 0x00];
+                    var data = new List<byte>();
+                    for (var index = 0; index < limit + extra; index++) { if (index % 2 == 1) data.AddRange([0x9b, 0x06, 0x9c, 0x06]); data.AddRange(unit); }
+                    byte[] bytes = [.. data];
+                    var expected = extra == 0 ? "Ok" : "TooManyManga";
+                    tally.Same("limits across small windows", "manga " + (limit + extra) + " of " + limit + ", window " + window, expected, Limits(bytes, limit, 2, window, read: false, false));
+                    tally.Same("limits across small windows", "manga " + (limit + extra) + " of " + limit + ", window " + window + ", reading", expected, Limits(bytes, limit, 2, window, read: true, false));
+                    tally.Same("limits across small windows", "chapters 2 of " + (2 - extra) + ", window " + window, extra == 0 ? "Ok" : "TooManyChapters", Limits(bytes, limit + 1, 2 - extra, window, read: false, false));
+                    tally.Same("limits across small windows", "chapters 2 of " + (2 - extra) + ", window " + window + ", reading", extra == 0 ? "Ok" : "TooManyChapters", Limits(bytes, limit + 1, 2 - extra, window, read: true, false));
+                }
         // Lengths at the edge of the old reader's 32-bit position counter. A packed list (manga field 17) whose length
         // carried that counter past its end was taken as empty and reading went on behind the length; a message with
         // such a length made the old reader fail without its own refusal. `at` is where the length's five bytes end.
@@ -877,8 +930,8 @@ internal static class BloodFilesParityTests
             Index(depth + " nested groups before the list", [.. groups, 0xaa, 0x06, 0x00]);
             if (depth <= 5000) Index(depth + " nested groups inside a source", Nested(groups, 0x42, 0x0a, 0xaa06));
         }
-        tally.Finish(outcomes.Detail());
-        Check.True(tally.Compared > 100 && outcomes.Accepted > 10 && outcomes.Refused > 30);
+        tally.Finish(outcomes.Detail() + "; " + bypasses + " backups over a limit that the old reader accepted are refused");
+        Check.True(tally.Compared > 100 && outcomes.Accepted > 10 && outcomes.Refused > 30 && bypasses == 6);
     }
 
     /// <summary>Wraps content into length-delimited fields, innermost tag first (a two-byte tag is given as its two bytes).</summary>

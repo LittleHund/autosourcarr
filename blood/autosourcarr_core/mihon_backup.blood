@@ -9,126 +9,24 @@ namespace autosourcarr_core
 // stopped; the next window starts there. A single top-level field that does not fit into a window cannot be read
 // (the C# side refuses the backup). Nothing is kept between calls.
 //
-// Two passes, as the C# code had them:
-//   1. backup_count: the lenient count of manga and of chapters per manga (MihonBackupReader.CountManga), which
-//      stops quietly at anything it does not understand;
-//   2. backup_parse: the strict read with the rules of proto_wire.blood.
+// Two passes over the file, and both are the same function (backup_parse): OP_BACKUP_COUNT runs it and throws the
+// parsed values away, OP_BACKUP_PARSE returns them. So the pass that checks the limits (most manga, most chapters of
+// one manga) cannot read a file differently from the pass that builds the result, and the limits are enforced in
+// both: a manga over the limit is refused before it is read, a chapter over the limit before it is counted. What the
+// reader does not understand is "not readable", never "within the limits".
+// (Until this was changed the first pass was a port of the lenient C# count, MihonBackupReader.CountManga, which
+// stopped quietly at a group or a tag it did not know and so let a backup with more records than the limit through.)
 //
 // Top-level fields of Backup: 1 manga, 2 categories, 100 legacy source (bytes, read by hand: Tachiyomi wrote field
 // number 0 in it), 101 sources, 104 preferences, 105 source preferences, 106 extension repositories.
 // Messages nest three deep at most (Backup, BackupManga, BackupChapter), so plain functions calling downwards do.
 
-// ---- pass 1: the lenient count ----
-
-const COUNT_DONE: u8 = 0
-const COUNT_CONTINUE: u8 = 1
-const COUNT_TOO_MANY_MANGA: u8 = 2
-const COUNT_TOO_MANY_CHAPTERS: u8 = 3
-
-@derive(Copy)
-struct CountResult {
-    outcome: u8 = 0
-    /// Manga counted so far, the ones of earlier windows included.
-    count: u64 = 0
-    /// With COUNT_CONTINUE: where the next window starts, from the start of this one (it may lie behind this window).
-    next: u64 = 0
-    /// With COUNT_CONTINUE and a manga that does not fit: the bytes it needs, from `next`.
-    need: u64 = 0
-}
-
-/// `SkipScalar` of the C# pre-scan: PROTO_OK, PROTO_CUT (the bytes end first) or PROTO_BAD (a wire type it stops at).
-fn count_skip_scalar(data: [u8], mut pos: u64, limit: u64, wire: u64) -> u8 {
-    if wire == 0 {
-        let ignored: u64 = 0
-        return varint_step(data, mut pos, limit, mut ignored)
-    }
-    if wire == 1 {
-        if limit - pos < 8 { return PROTO_CUT }
-        pos += 8
-        return PROTO_OK
-    }
-    if wire == 5 {
-        if limit - pos < 4 { return PROTO_CUT }
-        pos += 4
-        return PROTO_OK
-    }
-    PROTO_BAD
-}
-
-/// `CountChapters`: the field-16 entries of one encoded manga, counted until there are more than `max`.
-fn backup_count_chapters(data: [u8], body: Span, max: u64) -> u64 {
-    let pos = body.at
-    let limit = body.at + body.len
-    let chapters: u64 = 0
-    while pos < limit {
-        let key: u64 = 0
-        if varint_step(data, mut pos, limit, mut key) != PROTO_OK { return chapters }
-        let wire = key & 7
-        if wire != 2 {
-            if count_skip_scalar(data, mut pos, limit, wire) != PROTO_OK { return chapters }
-            continue
-        }
-        let size: u64 = 0
-        if varint_step(data, mut pos, limit, mut size) != PROTO_OK { return chapters }
-        if size > limit - pos { return chapters }
-        if key >> 3 == 16 {
-            chapters += 1
-            if chapters > max { return chapters }
-        }
-        pos += size
-    }
-    chapters
-}
-
-/// `CountManga` over one window. `after` is the number of bytes of the file behind the window.
-fn backup_count(window: [u8], after: u64, max_records: u64, max_chapters: u64, counted: u64) -> CountResult {
-    let n = window.len()
-    let pos: u64 = 0
-    let count = counted
-    while true {
-        if pos >= n {
-            return CountResult { outcome: if after == 0 { COUNT_DONE } else { COUNT_CONTINUE }, count, next: pos }
-        }
-        let at = pos
-        // A field cut by the end of the window is read again with the next window; cut by the end of the file it
-        // ends the scan, as does anything the scan does not understand.
-        let cut = CountResult { outcome: if after == 0 { COUNT_DONE } else { COUNT_CONTINUE }, count, next: at }
-        let done = CountResult { outcome: COUNT_DONE, count, next: at }
-        let key: u64 = 0
-        let status = varint_step(window, mut pos, n, mut key)
-        if status == PROTO_CUT { return cut }
-        if status == PROTO_BAD { return done }
-        let wire = key & 7
-        if wire != 2 {
-            let skipped = count_skip_scalar(window, mut pos, n, wire)
-            if skipped == PROTO_CUT { return cut }
-            if skipped == PROTO_BAD { return done }
-            continue
-        }
-        let size: u64 = 0
-        let sized = varint_step(window, mut pos, n, mut size)
-        if sized == PROTO_CUT { return cut }
-        if sized == PROTO_BAD { return done }
-        // Longer than the rest of the file: the scan stops.
-        if size > after && size - after > n - pos { return done }
-        if key >> 3 == 1 {
-            if size > n - pos {
-                return CountResult { outcome: COUNT_CONTINUE, count, next: at, need: pos - at + size }
-            }
-            count += 1
-            if count > max_records { return CountResult { outcome: COUNT_TOO_MANY_MANGA, count, next: at } }
-            if backup_count_chapters(window, Span { at: pos, len: size }, max_chapters) > max_chapters {
-                return CountResult { outcome: COUNT_TOO_MANY_CHAPTERS, count, next: at }
-            }
-        }
-        pos += size
-    }
-    CountResult {}
-}
-
-// ---- pass 2: the strict read ----
+// ---- the read ----
 //
-// Reply of OP_BACKUP_PARSE when the window is readable:
+// Outcome of a window (the first byte of both replies): 0 not readable, 1 read, 2 the backup has more manga than the
+// limit, 3 a manga has more chapters than the limit. Only after 1 does anything follow.
+// Reply of OP_BACKUP_COUNT: u8 1, u64 consumed, u64 need, u32 manga in this window.
+// Reply of OP_BACKUP_PARSE:
 //   u8 1, u64 consumed (where the next window starts, from the start of this one), u64 need (when the first field of
 //   the window does not fit: its size, if known), u32 categories, u32 extension repositories,
 //   u8 an extension repository has a 0.20 field, u32 legacy source entries (unreadable ones included),
@@ -145,7 +43,10 @@ fn backup_count(window: [u8], after: u64, max_records: u64, max_chapters: u64, c
 //   favorite_modified_at or an excluded scanlator, 64 a legacy history entry.
 //   For artist, author, description and thumbnail_url the bit says the field is present (it may be empty); every
 //   other bit says the value is not empty or zero.
-// Reply when it is not readable: u8 0.
+
+const BACKUP_READ: u8 = 1
+const BACKUP_TOO_MANY_MANGA: u8 = 2
+const BACKUP_TOO_MANY_CHAPTERS: u8 = 3
 
 @derive(Copy)
 struct Chapter {
@@ -190,7 +91,9 @@ fn backup_packed_varints(data: [u8], mut pos: u64, limit: u64, base: u64) fails 
     }
 }
 
-fn backup_manga(data: [u8], body: Span, base: u64, mut out: std.bytes.Bytes, mut genre: std.bytes.Bytes, mut excluded: std.bytes.Bytes) fails { ProtoFault } {
+/// Reads one manga and appends it to `out`. False, with nothing appended, when it has more than `max_chapters`
+/// chapters: the reading stops at the first chapter over the limit, before that chapter is read or counted.
+fn backup_manga(data: [u8], body: Span, base: u64, max_chapters: u64, mut out: std.bytes.Bytes, mut genre: std.bytes.Bytes, mut excluded: std.bytes.Bytes) -> bool fails { ProtoFault } {
     let source: u64 = 0
     let url = Span {}
     let title = Span {}
@@ -256,7 +159,9 @@ fn backup_manga(data: [u8], body: Span, base: u64, mut out: std.bytes.Bytes, mut
         } else if tag == 104 {
             date_added = proto_varint(data, mut pos, limit)?
         } else if tag == 130 {
-            let chapter = backup_chapter(data, proto_span(data, mut pos, limit)?)?
+            let chapter_body = proto_span(data, mut pos, limit)?
+            if chapters >= max_chapters { return false }
+            let chapter = backup_chapter(data, chapter_body)?
             chapters += 1
             if chapter.read { read += 1 }
             if chapter.memo { memo = true }
@@ -355,6 +260,7 @@ fn backup_manga(data: [u8], body: Span, base: u64, mut out: std.bytes.Bytes, mut
     if modified || favorite_modified || excludes > 0 { dates = dates | 32 }
     if history { dates = dates | 64 }
     out.push_byte(dates)
+    true
 }
 
 fn push_source(mut out: std.bytes.Bytes, data: [u8], id: u64, name: Span) {
@@ -461,8 +367,11 @@ fn backup_extension_repo(data: [u8], body: Span) -> bool fails { ProtoFault } {
 }
 
 /// Reads the top-level fields that lie completely inside `window` and writes the reply described above (without its
-/// first byte). `base` is the offset of the window in the file; `last` says the file ends with this window.
-fn backup_parse(window: [u8], base: u64, last: bool, mut out: std.bytes.Bytes) fails { ProtoFault } {
+/// first byte) when the outcome is BACKUP_READ. `base` is the offset of the window in the file; `last` says the file
+/// ends with this window; `counted` is the number of manga in the windows before this one. The limits are checked
+/// here, in the function that builds the result: the manga that would be number `max_records` + 1 of the backup is
+/// not read, and neither is a chapter over `max_chapters` (backup_manga). `found` becomes the number of manga read.
+fn backup_parse(window: [u8], base: u64, last: bool, max_records: u64, max_chapters: u64, counted: u64, mut out: std.bytes.Bytes, mut found: u64) -> u8 fails { ProtoFault } {
     let n = window.len()
     let categories: u64 = 0
     let repos: u64 = 0
@@ -511,7 +420,8 @@ fn backup_parse(window: [u8], base: u64, last: bool, mut out: std.bytes.Bytes) f
             let body = Span { at: pos, len: size }
             pos += size
             if tag == 10 {
-                backup_manga(window, body, base, mut manga, mut genre, mut excluded)?
+                if counted + manga_count >= max_records { return BACKUP_TOO_MANY_MANGA }
+                if !backup_manga(window, body, base, max_chapters, mut manga, mut genre, mut excluded)? { return BACKUP_TOO_MANY_CHAPTERS }
                 manga_count += 1
             } else if tag == 18 {
                 proto_check_message(window, body, 1)?
@@ -558,4 +468,6 @@ fn backup_parse(window: [u8], base: u64, last: bool, mut out: std.bytes.Bytes) f
     out.push_bytes(legacy.view_of())
     out.push_u32_le(manga_count.to_u32())
     out.push_bytes(manga.view_of())
+    found = manga_count
+    BACKUP_READ
 }

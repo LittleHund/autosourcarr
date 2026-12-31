@@ -12,12 +12,12 @@ namespace autosourcarr_core
 const OP_FILES_PROBE: u32 = 300
 /// Request: the bytes of an index.pb document (nothing else). Reply: index_pb.blood.
 const OP_INDEX_PB: u32 = 310
-/// Request: u32 most manga, u32 most chapters per manga, u32 manga counted in earlier windows, u64 bytes of the file
-/// behind this window, then the window. Reply: u8 outcome (0 done, 1 go on at `next`, 2 too many manga, 3 a manga
-/// with too many chapters), u32 manga counted, u64 next, u64 need (mihon_backup.blood, `CountResult`).
+/// The check before reading and the reading itself are the same function (mihon_backup.blood, backup_parse); 311
+/// answers only the outcome and where to go on, 312 also what was read. Both enforce the two limits.
+/// Request of both: u8 the file ends with this window, u64 offset of the window in the file, u32 most manga,
+/// u32 most chapters per manga, u32 manga in the windows before this one, then the window.
+/// Reply of both: mihon_backup.blood, "the read".
 const OP_BACKUP_COUNT: u32 = 311
-/// Request: u8 the file ends with this window, u64 offset of the window in the file, then the window.
-/// Reply: mihon_backup.blood, "pass 2".
 const OP_BACKUP_PARSE: u32 = 312
 
 /// A decoded backup is at most this long (MihonBackupReader.MaxDecodedBytes is 64 MiB); offsets beyond it are refused.
@@ -39,33 +39,32 @@ fn dispatch_files(op: u32, request: [u8], mut reply: std.bytes.Bytes) -> bool fa
         }
         push_bool(mut reply, readable)
         if readable { reply.push_bytes(body.view_of()) }
-    } else if op == OP_BACKUP_COUNT {
-        let max_records = read_u32(mut r)?.to_u64()
-        let max_chapters = read_u32(mut r)?.to_u64()
-        let counted = read_u32(mut r)?.to_u64()
-        let .Some(after) = r.u64_le() else { fail .BadInput }
-        if after > MAX_FILE_OFFSET { fail .BadInput }
-        let .Some(window) = r.take(r.remaining()) else { fail .BadInput }
-        let result = backup_count(window, after, max_records, max_chapters, counted)
-        reply.push_byte(result.outcome)
-        reply.push_u32_le(result.count.to_u32())
-        reply.push_u64_le(result.next)
-        reply.push_u64_le(result.need)
-    } else if op == OP_BACKUP_PARSE {
+    } else if op == OP_BACKUP_COUNT || op == OP_BACKUP_PARSE {
         let last = read_bool(mut r)?
         let .Some(base) = r.u64_le() else { fail .BadInput }
         if base > MAX_FILE_OFFSET { fail .BadInput }
+        let max_records = read_u32(mut r)?.to_u64()
+        let max_chapters = read_u32(mut r)?.to_u64()
+        let counted = read_u32(mut r)?.to_u64()
         let .Some(window) = r.take(r.remaining()) else { fail .BadInput }
         let body = std.bytes.Bytes.with_capacity(window.len() + 64)
-        let readable = try {
-            backup_parse(window, base, last, mut body)?
-            true
+        let found: u64 = 0
+        let outcome = try {
+            backup_parse(window, base, last, max_records, max_chapters, counted, mut body, mut found)?
         } catch {
-            ProtoFault.Bad => false
-            ProtoFault.Cut => false
+            ProtoFault.Bad => 0
+            ProtoFault.Cut => 0
         }
-        push_bool(mut reply, readable)
-        if readable { reply.push_bytes(body.view_of()) }
+        reply.push_byte(outcome)
+        if outcome == BACKUP_READ {
+            if op == OP_BACKUP_PARSE {
+                reply.push_bytes(body.view_of())
+            } else {
+                // consumed and need, as the reading answers them, then the manga of this window.
+                reply.push_bytes(body.view_of()[..16])
+                reply.push_u32_le(found.to_u32())
+            }
+        }
     } else {
         return false
     }
