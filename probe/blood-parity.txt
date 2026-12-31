@@ -1,0 +1,71 @@
+PASS blood parity: boundary version, table fingerprint, statuses, limits and the areas of operations
+PASS blood parity: a trap inside the library is contained and reported, and the process goes on
+blood parity [NFKC]: 1,414,002 comparisons, 0 different; 4,174 of them are text .NET refuses (both must throw); per function: nfkc 1,414,002; tables: Unicode 15.1.0
+PASS blood parity: Unicode normalization (NFKC) equals .NET for every code point and for random sequences
+blood parity [Unidecode]: 1,211,217 comparisons, 0 different; 0 of them are text .NET refuses (both must throw); per function: unidecode 1,211,217
+PASS blood parity: transliteration equals Unidecode.NET for every code point
+blood parity [expressions]: 301,950 comparisons, 0 different; 0 of them are text .NET refuses (both must throw); per function: ALIAS_FRAGMENT_RE.Match 6,100, ALIAS_FRAGMENT_RE.Replace 1,525, ALIAS_FRA
+PASS blood parity: every matching expression gives the same first match, replacement and split as .NET
+blood parity [titles]: 3,324,752 comparisons, 0 different; 64,036 of them are text .NET refuses (both must throw); per function: ColorBaseTitle 207,797, EditionBaseTitle 207,797, IsAliasFragment 207,7
+PASS blood parity: title functions on fixture texts and 200,000 generated titles
+blood parity [title kinds]: 5,242,880 comparisons, 0 different; 0 of them are text .NET refuses (both must throw); per function: IsMatchEvidenceTitle 5,242,880; every UTF-16 unit at the start, inside,
+PASS blood parity: title kinds are lower-cased as .NET does, for every UTF-16 unit
+blood parity [summaries]: 615,408 comparisons, 0 different; 8,226 of them are text .NET refuses (both must throw); per function: CleanSummary 205,136, IsMeaningfulSummary 205,136, NormalizeDescription
+PASS blood parity: summary functions on fixture texts and 200,000 generated descriptions
+blood parity [alternative titles]: 205,139 comparisons, 0 different; 2,155 of them are text .NET refuses (both must throw); per function: ExtractAltTitles 205,139; 5,136 fixture texts, 200,000 generat
+PASS blood parity: alternative titles from fixture texts and 200,000 generated descriptions
+blood parity [source suffixes]: 200,000 comparisons, 0 different; 732 of them are text .NET refuses (both must throw); per function: StripKnownSourceSuffix 200,000; 40,589 titles lost a suffix
+PASS blood parity: source suffixes on 200,000 generated titles
+blood parity [numbers]: 2,000,000 comparisons, 0 different; 34,481 of them are text .NET refuses (both must throw); per function: AutomaticTitleSimilarity 200,000, BestDescriptionScore 200,000, Descri
+PASS blood parity: similarity numbers are bit-identical on 200,000 generated pairs each
+blood parity [title lists]: 600,000 comparisons, 0 different; 13,262 of them are text .NET refuses (both must throw); per function: BestAutomaticTitleScore 200,000, BestTitleScore 200,000, ScoreMatch 
+PASS blood parity: best scores of title lists and the released text score on 200,000 generated pairs each
+blood parity [editions, creators, options]: 1,200,000 comparisons, 0 different; 13,204 of them are text .NET refuses (both must throw); per function: AuthorEvidence 200,000, ColorEdition 200,000, Crea
+PASS blood parity: editions, creators and options on 200,000 generated inputs each
+blood parity [decisions]: 200,258 comparisons, 0 different; 13,453 of them are text .NET refuses (both must throw); per function: Score 200,258; 129 labelled pairs (both directions), 200,000 generated
+PASS blood parity: decisions for labelled pairs and 200,000 generated pairs are identical
+blood parity [page colour]: 800,012 comparisons, 0 different; 0 of them are text .NET refuses (both must throw); per function: Classify 200,000, Inspect 200,012, LongStrip 200,000, SampleIndexes 200,0
+PASS blood parity: page colour analysis for every colour and on 200,000 generated inputs each
+blood parity [editions]: 840,005 comparisons, 0 different; 0 of them are text .NET refuses (both must throw); per function: Combine 200,000, Decide 240,005, Decide, NaN payloads 200,000, Strong 200,00
+PASS blood parity: edition decisions on 200,000 generated inputs each
+blood parity [profiles and tags]: 800,044 comparisons, 0 different; 0 of them are text .NET refuses (both must throw); per function: Combine 200,000, OptionsFor 200,044, Overlap 200,000, Stricter 200,
+PASS blood parity: matching profile options and tag overlap on 200,000 generated inputs each
+blood parity [merge score]: 204,096 comparisons, 0 different; 3,272 of them are text .NET refuses (both must throw); per function: MergeScore (database) 4,096, MergeScore (rows) 200,000; 4,096 pairs o
+PASS blood parity: the merge score on 200,000 generated row sets and on entries in a database
+blood parity [matching, malformed requests]: status 1 74,962, status 3 365,038; no trap
+PASS blood parity: matching logic the library does not answer is an error, never a result, and malformed requests never trap
+PASS blood parity: catalogue tables are the generator's and the catalogue operations refuse malformed requests
+blood parity [catalogue code points]: 10,027,008 comparisons, 0 different; 2,049 of them are text .NET refuses (both must throw); per function: Compare 1,114,112, Digits 1,114,112, Fold 2,228,224, Nor
+PASS blood parity: case folding, truncation, trimming, digits and tag normal form for every code point
+blood parity [catalogue unicode]: 1,024,939 comparisons, 0 different; 0 of them are text .NET refuses (both must throw); per function: Compare 400,000, Fold 208,313, Trim 208,313, Truncate 208,313; 8,
+PASS blood parity: case folding, truncation, trimming and code point order on fixture texts and 200,000 generated texts
+blood parity [chapter labels]: 1,246,824 comparisons, 0 different; 3,370 of them are text .NET refuses (both must throw); per function: Digits 207,797, DisplayName 207,811, Parse 207,811, RegexText 20
+PASS blood parity: chapter labels (digits, parse, resolve, title, display name) on fixture texts and 200,000 generated labels
+blood parity [chapter arithmetic]: 463,021 comparisons, 0 different; 0 of them are text .NET refuses (both must throw); per function: Compare 200,000, WithPart 263,021; 120,969 generated numbers got a
+PASS blood parity: chapter arithmetic (part numbers, order) is bit-identical on 200,000 generated inputs each
+blood parity [seasons]: 400,000 comparisons, 0 different; 0 of them are text .NET refuses (both must throw); per function: Apply 200,000, Plan 200,000; 33,203 lists with a continued season
+PASS blood parity: season continuation plans and continued numbers on 200,000 generated chapter lists
+blood parity [tags]: 616,110 comparisons, 0 different; 1,011 of them are text .NET refuses (both must throw); per function: CanonicalKeys 200,000, Normalize 208,313, Tag 207,797; 8,313 fixture texts, 
+PASS blood parity: tag normal form, tag parsing and canonical keys on fixture texts and 200,000 generated tags
+blood parity [tag groups]: 200,000 comparisons, 0 different; 55 of them are text .NET refuses (both must throw); per function: Mapping 200,000; 99,075 lists with a joined group, 28,919 refused (an id 
+PASS blood parity: tag groups from 200,000 generated tag and review lists
+blood parity [synonyms]: 1,587,625 comparisons, 0 different; 575 of them are text .NET refuses (both must throw); per function: Annotate 197,937, Canonical 197,937, CanonicalKey 197,937, CanonicalKey(
+PASS blood parity: synonym validation and synonym maps on 200,000 generated lists each
+blood parity [index.pb]: 224,849 comparisons, 0 different; 0 of them are text .NET refuses (both must throw); per function: ExtensionIndex.Parse 224,849; 6 sample documents with every cut and 4,000 da
+PASS blood parity: index.pb documents are read as the generated protobuf parser read them (samples, generated, damaged and hostile documents)
+blood parity [backups]: 247,719 comparisons, 0 different; 0 of them are text .NET refuses (both must throw); per function: MihonBackupReader.Read 247,719; 9 sample backups (as files, expanded, every c
+PASS blood parity: Mihon and Tachiyomi backups are read as the generated protobuf parser read them (samples, generated, damaged and hostile backups)
+blood parity [backup count]: 800,000 comparisons, 0 different; 0 of them are text .NET refuses (both must throw); per function: the check 200,000, the check in windows 200,000, the reading 200,000, th
+PASS blood parity: the backup limits are enforced by the check and by the reading alike, on what the generated parser reads, also across windows
+blood parity [backup windows]: 120,004 comparisons, 0 different; 0 of them are text .NET refuses (both must throw); per function: MihonBackupReader.Read in windows 120,000, MihonBackupReader.Read, 20 
+PASS blood parity: a backup read in windows gives the same result, and a record larger than a window is refused
+blood parity [backup limits and hostile lengths]: 247 comparisons, 0 different; 0 of them are text .NET refuses (both must throw); per function: ExtensionIndex.Parse: 100 nested groups before the list
+PASS blood parity: backup limits and lengths that overflowed the old reader's counters
+blood parity [concurrency]: 32 threads, 1,159,568 comparisons in 14,054 ms (1,488,699 library calls); wrong titles 0, wrong decisions 0, still wrong when asked again 0; 46 of 2000 pairs are text .NET 
+PASS blood parity: concurrent calls from many threads give the same results
+PASS blood parity: a call the library does not answer is an error, never a match, and is counted and logged within bounds
+PASS blood parity: text .NET cannot normalize throws where 0.6.2 threw and nowhere else
+PASS blood parity: the Status card names the library, its versions and its counters
+PASS blood parity: without a usable library nothing starts, and one message says what is wrong and where the library is expected
+{"total":1500,"passed":1500,"failed":0,"registered":1500,"filtered":false,"filters":[],"outcomes":[{"name":"settings: all149 released defaults","passed":true,"elapsedMs":16},{"name":"settings: canonic
+MATCHING-CORE library=0.2.0 calls=37820629 invalid-text=187983 refused=0 traps=0

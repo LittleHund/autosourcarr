@@ -1,12 +1,9 @@
 ::warning::UNSIGNED-FOR-RELEASE: AUTOSOURCARR_EXT_KEYSTORE_B64 is not set; the reader extension is signed with a throwaway debug key.
 ProGuard, version 7.10.0
-Validated Tachiyomi/Mihon extension APK: /home/runner/work/autosourcarr/autosourcarr/.build/keiyoushi/src/all/autosourcarr/build/outputs/apk/release/tachiyomi-all.autosourcarr-v1.4.6002.apk
+Validated Tachiyomi/Mihon extension APK: /home/runner/work/autosourcarr/autosourcarr/.build/keiyoushi/src/all/autosourcarr/build/outputs/apk/release/tachiyomi-all.autosourcarr-v1.4.101000.apk
 OK: JVM extension JAR structure checks passed
-File: tachiyomi-all.autosourcarr-v1.4.6002.jar
-Size: 111528 bytes
+File: tachiyomi-all.autosourcarr-v1.4.101000.jar
+Size: 111533 bytes
 JVM classes: 36
-SHA-256: 71d66724921685d27134e6e23eb0665dfde94238134519743c720c4aaa108e21
-index: eu.kanade.tachiyomi.extension.all.autosourcarr 1.4.6002 (code 110002), 5 server slots
-Reader extension repository: .build/reader-extension
-  APK: apk/tachiyomi-all.autosourcarr-v1.4.6002.apk  JAR: jar/tachiyomi-all.autosourcarr-v1.4.6002.jar  signing SHA-256: 940f6a9207c04cbd82df6b21aed2fe726c458610d95a7fb8911c5f5a05b37826
-UNSIGNED-FOR-RELEASE: signed with a throwaway debug key. Add the AUTOSOURCARR_EXT_* secrets before releasing.
+SHA-256: 9f73e4cd09c04807b7bd875f7cb3b7076665bbb2938f79fb5f5a54ba84cf13f6
+The extension was built with version code 205000, expected 101000 for blood-0.1.0.

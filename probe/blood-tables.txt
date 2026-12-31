@@ -1,0 +1,10 @@
+/home/runner/work/_temp/ucd/15.1.0/UnicodeData.txt: OK
+/home/runner/work/_temp/ucd/15.1.0/CompositionExclusions.txt: OK
+/home/runner/work/_temp/ucd/16.0.0/UnicodeData.txt: OK
+/home/runner/work/_temp/ucd/16.0.0/CompositionExclusions.txt: OK
+Unicode Character Database files are in /home/runner/work/_temp/ucd
+Blood tables written, fingerprint 948adb507c489916b7813bee9ab6b5234d96686afdce933d10eed6e35c28991d
+gen_extra.blood written
+Wrote gen_catalogue.blood (65133 characters, fingerprint 69d343c3b771144546e40e574552f31d5fbebe5b3e350b31f144afe77a0eb387) to blood/autosourcarr_core
+ blood/autosourcarr_core/gen_patterns.blood | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)

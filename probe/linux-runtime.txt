@@ -1,3 +1,4 @@
 PASS source host sandbox (linux): the launcher allows writes only in the data folder and reports Landlock
 PASS repair isolation (linux): the installed repair runner passes the self-check with Landlock proof
-{"total":2,"passed":2,"failed":0,"registered":1458,"filtered":true,"filters":["repair isolation (linux)","source host sandbox (linux)"],"outcomes":[{"name":"source host sandbox (linux): the launcher allows writes only in the data folder and reports Landlock","passed":true,"elapsedMs":20},{"name":"repair isolation (linux): the installed repair runner passes the self-check with Landlock proof","passed":true,"elapsedMs":42}]}
+{"total":2,"passed":2,"failed":0,"registered":1502,"filtered":true,"filters":["repair isolation (linux)","source host sandbox (linux)"],"outcomes":[{"name":"source host sandbox (linux): the launcher allows writes only in the data folder and reports Landlock","passed":true,"elapsedMs":25},{"name":"repair isolation (linux): the installed repair runner passes the self-check with Landlock proof","passed":true,"elapsedMs":46}]}
+MATCHING-CORE library=0.2.0 calls=12 invalid-text=0 refused=0 traps=0
