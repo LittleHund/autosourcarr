@@ -67,6 +67,8 @@ jobs:
         run: |
           sh blood/tools/fetch-ucd.sh "${{ runner.temp }}/ucd"
           dotnet run --project tests/AutoSourcarr.Tests -c Release --no-build -- --write-blood-tables "${{ runner.temp }}/ucd" blood/autosourcarr_core
+          dotnet run --project tests/AutoSourcarr.Tests -c Release --no-build -- --write-blood-extra-tables blood/autosourcarr_core
+          dotnet run --project tests/AutoSourcarr.Tests -c Release --no-build -- --write-blood-catalogue-tables blood/autosourcarr_core
           git diff --exit-code -- blood/autosourcarr_core || { echo "::error::The generated Blood tables are out of date; regenerate them (blood/README.md) and commit."; exit 1; }
       - name: Repair runner isolation (Landlock, connect and signal gates, egress proxy)
         run: bash scripts/repair-runner-check.sh
