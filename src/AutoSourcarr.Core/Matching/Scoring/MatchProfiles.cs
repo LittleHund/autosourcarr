@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AutoSourcarr.Core.BloodCore;
 using AutoSourcarr.Core.Matching.Decisions;
 using AutoSourcarr.Core.Matching.Review;
 using AutoSourcarr.Core.Persistence;
@@ -66,37 +67,18 @@ public static class MatchProfiles
     /// <summary>Scorer options for a stored rule plus optional simple/advanced settings.</summary>
     public static MatchScoringOptions OptionsFor(JsonObject? rule, JsonObject? settings)
     {
-        var options = MatchScoringOptions.Default;
-        if (rule?["checks"] is JsonObject checks)
-        {
-            if (Number(checks["title"]) is { } title) options = options with { Floor = title };
-            if (Number(checks["author"]) is { } author) options = options with { RequiredAuthor = author };
-            if (Number(checks["summary"]) is { } summary) options = options with { RequiredSummary = summary };
-        }
-        if (settings is not null)
-        {
-            if (Flag(settings["require_identity_evidence"])) options = options with { AlwaysRequireIdentityEvidence = true };
-            if (Flag(settings["exact_year"])) options = options with { YearTolerance = 0 };
-            options = options with
-            {
-                GenericFloor = Number(settings["generic_floor"]) ?? options.GenericFloor,
-                AuthorAgreement = Number(settings["author_agreement"]) ?? options.AuthorAgreement,
-                AuthorConflict = Number(settings["author_conflict"]) ?? options.AuthorConflict,
-                YearTolerance = Number(settings["year_tolerance"]) is { } years ? (int)Math.Round(years) : options.YearTolerance,
-                CoverAgreementDistance = Number(settings["cover_agreement_distance"]) is { } near ? (int)Math.Round(near) : options.CoverAgreementDistance,
-                CoverConflictDistance = Number(settings["cover_conflict_distance"]) is { } far ? (int)Math.Round(far) : options.CoverConflictDistance,
-                SummaryCorroboration = Number(settings["summary_corroboration"]) ?? options.SummaryCorroboration,
-            };
-            if (settings["weights"] is JsonObject weights)
-                options = options with
-                {
-                    AuthorWeight = Number(weights["author"]) ?? options.AuthorWeight,
-                    YearWeight = Number(weights["year"]) ?? options.YearWeight,
-                    CoverWeight = Number(weights["cover"]) ?? options.CoverWeight,
-                    SummaryWeight = Number(weights["summary"]) ?? options.SummaryWeight,
-                };
-        }
-        return options.Normalized();
+        // The numbers are read from JSON here; what they mean for the options (which value wins, rounding, clamping,
+        // the 0.94 floor) is decided by the Blood library (blood/autosourcarr_core/profiles.blood).
+        var checks = rule?["checks"] as JsonObject;
+        var weights = settings?["weights"] as JsonObject;
+        return BloodMatching.OptionsFor(MatchScoringOptions.Default, new ProfileNumbers(
+            Title: Number(checks?["title"]), Author: Number(checks?["author"]), Summary: Number(checks?["summary"]),
+            HasSettings: settings is not null,
+            RequireIdentityEvidence: Flag(settings?["require_identity_evidence"]), ExactYear: Flag(settings?["exact_year"]),
+            GenericFloor: Number(settings?["generic_floor"]), AuthorAgreement: Number(settings?["author_agreement"]), AuthorConflict: Number(settings?["author_conflict"]),
+            YearTolerance: Number(settings?["year_tolerance"]), CoverAgreementDistance: Number(settings?["cover_agreement_distance"]),
+            CoverConflictDistance: Number(settings?["cover_conflict_distance"]), SummaryCorroboration: Number(settings?["summary_corroboration"]),
+            AuthorWeight: Number(weights?["author"]), YearWeight: Number(weights?["year"]), CoverWeight: Number(weights?["cover"]), SummaryWeight: Number(weights?["summary"])));
     }
 
     /// <summary>
@@ -175,27 +157,16 @@ public static class MatchProfiles
     public static MatchScoringOptions Stricter(MatchScoringOptions first, MatchScoringOptions second)
     {
         ArgumentNullException.ThrowIfNull(first); ArgumentNullException.ThrowIfNull(second);
-        static double? Max(double? a, double? b) => a is null ? b : b is null ? a : Math.Max(a.Value, b.Value);
-        return (first with
-        {
-            Floor = Math.Max(first.Floor, second.Floor), GenericFloor = Math.Max(first.GenericFloor, second.GenericFloor),
-            AlwaysRequireIdentityEvidence = first.AlwaysRequireIdentityEvidence || second.AlwaysRequireIdentityEvidence,
-            YearTolerance = Math.Min(first.YearTolerance, second.YearTolerance),
-            AuthorAgreement = Math.Max(first.AuthorAgreement, second.AuthorAgreement), AuthorConflict = Math.Max(first.AuthorConflict, second.AuthorConflict),
-            CoverAgreementDistance = Math.Min(first.CoverAgreementDistance, second.CoverAgreementDistance),
-            CoverConflictDistance = Math.Min(first.CoverConflictDistance, second.CoverConflictDistance),
-            SummaryCorroboration = Math.Max(first.SummaryCorroboration, second.SummaryCorroboration),
-            RequiredAuthor = Max(first.RequiredAuthor, second.RequiredAuthor), RequiredSummary = Max(first.RequiredSummary, second.RequiredSummary),
-        }).Normalized();
+        return BloodMatching.Stricter(first, second);
     }
 
     /// <summary>The stricter combination of several option sets, or null when there are none.</summary>
     public static MatchScoringOptions? Combine(IEnumerable<MatchScoringOptions> options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        MatchScoringOptions? result = null;
-        foreach (var item in options) result = result is null ? item.Normalized() : Stricter(result, item);
-        return result;
+        var items = options.ToArray();
+        for (var index = 1; index < items.Length; index++) ArgumentNullException.ThrowIfNull(items[index], "second");
+        return BloodMatching.Combine(items);
     }
 
     internal static double? Number(JsonNode? node) => node is JsonValue value && value.GetValueKind() == JsonValueKind.Number

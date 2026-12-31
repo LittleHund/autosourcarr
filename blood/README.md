@@ -16,6 +16,10 @@ database access and imaging stay in C#.
 | 1 + 2 | `TextMatcher`: `CleanSummary`, `NormalizeDescription`, `IsMeaningfulSummary`, `DescriptionSimilarity`, `BestDescriptionScore`, `ExtractAltTitles` | `text.blood`, `alias.blood` |
 | 1 + 2 | `MatchScorer`: `Score`, `TitleScore`, `MissingWordPenalty`, `EditionBaseTitle`, `IsDistinctive`, `ColorEdition`, `MediaEdition`, `IsAnimated`, `AuthorEvidence`, `CreatorsDiverge`, `SamePerson`; `MatchScoringOptions.Normalized`; `IndelSimilarity` | `scorer.blood`, `decision.blood`, `indel.blood` |
 | 1 | the matching expressions | `regex.blood` + `gen_patterns.blood`, `gen_extra.blood` |
+| 3 (matching) | `PageColorAnalysis`: `Inspect`, `Classify`, `LongStrip`, `SampleIndexes` (on decoded pixels; decoding images stays in C#) | `page_color.blood` |
+| 3 (matching) | `EditionSignals`: `Decide`, `Combine`; `EditionDecision.Strong` (collecting the evidence, `Color` and `Media`, stays in C#: tag synonyms, host names, its own expressions) | `editions.blood` |
+| 3 (matching) | `MatchProfiles`: `OptionsFor` (the numbers, after C# read them from JSON), `Stricter`, `Combine`; `PolicyTags.Overlap` (`Keys` stays in C#: JSON, tag synonyms) | `profiles.blood` |
+| 3 (matching) | `DuplicateEvidence.MergeScore`: the score and reason from the rows C# read (the reads, the edition and review checks before them and the identity's name stay in C#) | `merge_score.blood` |
 
 **The app has no C# implementation of these.** The C# code of 0.6.2 lives in the test project only
 (`tests/AutoSourcarr.Tests/BloodCore/Reference/`) as the reference the library is checked against; it is not shipped.

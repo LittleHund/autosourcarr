@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using AutoSourcarr.Core.BloodCore;
 using AutoSourcarr.Core.Catalogue.Tags;
 using AutoSourcarr.Core.Unicode;
 
@@ -22,7 +23,8 @@ public sealed record EditionRecordFacts(string SourceId, long MangaId, string Ti
 public sealed record EditionDecision(string Mode, double Confidence, IReadOnlyList<EditionSignal> Evidence)
 {
     public static EditionDecision Unknown { get; } = new("unknown", 0, []);
-    public bool Strong(double minimum) => Mode is "colored" or "monochrome" or "manga" or "webtoon" && Confidence >= minimum;
+    /// <summary>A real mode (not unknown, not mixed) at or above the wanted confidence; answered by the Blood library.</summary>
+    public bool Strong(double minimum) => BloodMatching.Strong(Mode, Confidence, minimum);
 }
 
 /// <summary>
@@ -31,6 +33,10 @@ public sealed record EditionDecision(string Mode, double Confidence, IReadOnlyLi
 /// strips mean webtoon), tags/genres through the synonym map, a known webtoon-only source, and explicit description
 /// phrases. Independent kinds of evidence for the same mode add up (1 − Π(1 − c)); opposite evidence subtracts half of
 /// its weight, so a weak hint can never override a page analysis or an explicit title.
+/// Collecting the evidence (<see cref="Color"/>, <see cref="Media"/>) is C#; deciding from it (<see cref="Decide"/>,
+/// <see cref="Combine"/>, <see cref="EditionDecision.Strong"/>) is done by the Blood library
+/// (blood/autosourcarr_core/editions.blood, blood/README.md). A call the library does not answer throws
+/// <see cref="MatchingCoreException"/>: there is then no decision, never a guessed edition.
 /// </summary>
 public static partial class EditionSignals
 {
@@ -100,31 +106,24 @@ public static partial class EditionSignals
     {
         ArgumentNullException.ThrowIfNull(signals);
         if (signals.Count == 0) return EditionDecision.Unknown;
-        var weights = signals.GroupBy(signal => signal.Mode, StringComparer.Ordinal).ToDictionary(group => group.Key, group =>
-        {
-            // One value per kind of evidence: two tags saying the same thing are not independent.
-            var kinds = group.GroupBy(signal => Kind(signal.Evidence), StringComparer.Ordinal).Select(kind => kind.Max(signal => signal.Confidence));
-            return Math.Min(.995, 1 - kinds.Aggregate(1.0, (rest, value) => rest * (1 - Math.Clamp(value, 0, 1))));
-        }, StringComparer.Ordinal);
-        var ordered = weights.OrderByDescending(pair => pair.Value).ThenBy(pair => pair.Key, StringComparer.Ordinal).ToArray();
-        var top = ordered[0]; var other = ordered.Length > 1 ? ordered[1].Value : 0;
-        var confidence = Math.Round(Math.Max(0, top.Value - other / 2), 4);
-        if (confidence <= 0 || ordered.Length > 1 && top.Value - other < .05) return new("unknown", 0, signals);
-        return new(top.Key, confidence, signals);
+        // The library weighs the signals (one value per kind of evidence and mode, the runner-up subtracts half) and
+        // names a signal that carries the decided mode.
+        var (index, confidence) = BloodMatching.Decide(signals);
+        return index < 0 ? new("unknown", 0, signals) : new(signals[index].Mode, confidence, signals);
     }
 
     /// <summary>Combines record decisions into the entry's mode: several strong modes make it "mixed" (the released rule).</summary>
     public static EditionDecision Combine(IEnumerable<EditionDecision> records, double minimum)
     {
         ArgumentNullException.ThrowIfNull(records);
-        var all = records.ToArray(); var strong = all.Where(item => item.Strong(minimum)).ToArray();
+        var all = records.ToArray();
+        var (mode, confidence) = BloodMatching.Combine(all, minimum);
         var evidence = all.SelectMany(item => item.Evidence).ToArray();
-        var modes = strong.Select(item => item.Mode).Distinct(StringComparer.Ordinal).ToArray();
-        if (modes.Length > 1) return new("mixed", strong.Min(item => item.Confidence), evidence);
-        return modes.Length == 1 ? new EditionDecision(modes[0], strong.Max(item => item.Confidence), evidence) : new EditionDecision("unknown", 0, evidence);
+        return new(CombinedModes[mode], confidence, evidence);
     }
 
-    private static string Kind(string evidence) { var index = evidence.IndexOf(':', StringComparison.Ordinal); return index < 0 ? evidence : evidence[..index]; }
+    private static readonly string[] CombinedModes = ["unknown", "colored", "monochrome", "manga", "webtoon", "mixed"];
+
     private static string Name(string key) { var index = key.IndexOf(':', StringComparison.Ordinal); return index < 0 ? key : key[(index + 1)..]; }
     private static string Fold(string text) => UnicodeCaseFold.Fold(text.Length > 4000 ? text[..4000] : text);
 

@@ -1,0 +1,127 @@
+namespace autosourcarr_core
+
+// PageColorAnalysis of 0.6.2 (the C# code is now the reference in the test project): what the already decoded pixels
+// of sampled chapter pages say about colour and layout. Decoding the images stays in C# (an imaging library); this
+// file sees raw RGB bytes and numbers only. The floating point operations are the same operations in the same order
+// as the C# code, so results are bit-identical.
+
+/// A page at least this many times taller than wide is a vertical-scroll strip.
+const LONG_STRIP_RATIO: f64 = 2.5
+
+/// `PageColorSample` without the page size (the C# side keeps that).
+@derive(Copy)
+struct PageSample {
+    colored_fraction: f64
+    mean_saturation: f64
+    hue_bins: i64
+}
+
+/// Pillow's RGB to HSV (Convert.c, rgb2hsv): hue, saturation and value, each 0..255.
+fn hsv(r: u8, g: u8, b: u8) -> (i64, i64, i64) {
+    let max = std.num.max(r, std.num.max(g, b)).to_i64()
+    let min = std.num.min(r, std.num.min(g, b)).to_i64()
+    if max == min { return (0, 0, max) }
+    let range = (max - min).to_f64()
+    let s = range / max.to_f64()
+    let rc = (max - r.to_i64()).to_f64() / range
+    let gc = (max - g.to_i64()).to_f64() / range
+    let bc = (max - b.to_i64()).to_f64() / range
+    let h = if r.to_i64() == max { bc - gc } else if g.to_i64() == max { 2.0 + rc - bc } else { 4.0 + gc - rc }
+    // `(h / 6.0 + 1.0) % 1.0`: the sum lies between 5/6 and 11/6, where the remainder is the sum itself or the sum
+    // minus one, and that subtraction is exact.
+    let turned = h / 6.0 + 1.0
+    let wrapped = if turned >= 1.0 { turned - 1.0 } else { turned }
+    (std.num.clamp(std.f64.to_i64(wrapped * 255.0), 0, 255), std.num.clamp(std.f64.to_i64(s * 255.0), 0, 255), max)
+}
+
+/// `PageColorAnalysis.Inspect` on RGB bytes (3 per pixel; bytes after the last whole pixel are ignored).
+/// Nearly black and nearly white pixels (text, gutters) do not count.
+fn inspect_page(rgb: [u8]) -> PageSample {
+    let pixels = rgb.len() / 3
+    if pixels == 0 { return PageSample { colored_fraction: 0.0, mean_saturation: 0.0, hue_bins: 0 } }
+    let eligible: i64 = 0
+    let colored: i64 = 0
+    let saturation: i64 = 0
+    let hues: Vec<i64> = Vec.filled(12, 0)
+    for i in 0..pixels {
+        let pixel = hsv(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2])
+        if pixel.2 < 18 || pixel.2 > 242 { continue }
+        eligible += 1
+        saturation += pixel.1
+        if pixel.1 >= 30 {
+            colored += 1
+            let bin = std.num.min(11, pixel.0 * 12 / 256).to_u64()
+            hues[bin] = hues[bin] + 1
+        }
+    }
+    let denominator = std.num.max(1, eligible).to_f64()
+    let meaningful: i64 = 0
+    for count in hues {
+        if count.to_f64() / denominator >= 0.01 { meaningful += 1 }
+    }
+    PageSample { colored_fraction: colored.to_f64() / denominator, mean_saturation: saturation.to_f64() / denominator / 255.0, hue_bins: meaningful }
+}
+
+/// `PageColorAnalysis.Classify`: the mode (0 unknown, 1 monochrome, 2 colored), its confidence and the average
+/// colored fraction. At least 60% colored pages is colored, at most 20% is monochrome.
+fn classify_pages(samples: Vec<PageSample>, colored_pixel_fraction: f64) -> (u8, f64, f64) {
+    if samples.len() == 0 { return (0, 0.0, 0.0) }
+    let threshold = dotnet_clamp(colored_pixel_fraction, 0.01, 0.5)
+    // A uniform sepia or scan tint is saturated but monochrome; real colour spans several hue families.
+    let votes: u64 = 0
+    let sum = 0.0
+    let first = true
+    for sample in samples {
+        if (sample.colored_fraction >= threshold && sample.hue_bins >= 3) || (sample.mean_saturation >= 0.18 && sample.hue_bins >= 2) { votes += 1 }
+        if first { sum = sample.colored_fraction } else { sum = sum + sample.colored_fraction }
+        first = false
+    }
+    let ratio = votes.to_f64() / samples.len().to_f64()
+    let average = sum / samples.len().to_f64()
+    if ratio >= 0.6 { return (2, dotnet_min(0.99, 0.6 + 0.3 * ratio + dotnet_min(0.09, average)), average) }
+    if ratio <= 0.2 { return (1, dotnet_min(0.99, 0.7 + 0.25 * (1.0 - ratio)), average) }
+    (0, 0.45, average)
+}
+
+/// `PageColorAnalysis.LongStrip`: most pages with a known size are tall strips. `sizes` holds width, height pairs.
+fn is_long_strip(sizes: Vec<(i64, i64)>) -> bool {
+    let sized: u64 = 0
+    let tall: u64 = 0
+    for size in sizes {
+        if size.0 <= 0 || size.1 <= 0 { continue }
+        sized += 1
+        if size.1.to_f64() / size.0.to_f64() >= LONG_STRIP_RATIO { tall += 1 }
+    }
+    sized != 0 && tall * 2 > sized
+}
+
+/// A product of two 32-bit integers as C# computes it without overflow checking: the low 32 bits, signed.
+fn wrapped_i32(value: i64) -> i64 {
+    let low = value & 0xFFFFFFFF
+    if low >= 0x80000000 { low - 0x100000000 } else { low }
+}
+
+/// `PageColorAnalysis.SampleIndexes`: interior page indexes, ascending and distinct (cover, title and end cards are
+/// avoided). `count` and `wanted` are 32-bit values.
+fn sample_indexes(count: i64, wanted: i64) -> Vec<i64> {
+    let sample_count = std.num.clamp(wanted, 2, 6)
+    let out: Vec<i64> = []
+    if count <= 0 { return out }
+    if count <= sample_count {
+        let k: i64 = 0
+        while k < count {
+            out.push(k)
+            k += 1
+        }
+        return out
+    }
+    let i: i64 = 0
+    while i < sample_count {
+        let position = std.f64.round_ties_even(wrapped_i32((i + 1) * (count - 1)).to_f64() / (sample_count + 1).to_f64())
+        let index = std.num.clamp(std.f64.to_i32_sat(position).to_i64(), 0, count - 1)
+        if !out.contains(index) { out.push(index) }
+        i += 1
+    }
+    out.sort()
+    out
+}

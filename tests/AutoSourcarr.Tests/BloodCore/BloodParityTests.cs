@@ -28,6 +28,7 @@ public static class BloodParityTests
         suite.Add("blood parity: transliteration equals Unidecode.NET for every code point", Transliteration);
         suite.Add("blood parity: every matching expression gives the same first match, replacement and split as .NET", Expressions);
         BloodFunctionParityTests.Register(suite);
+        BloodMatchingParityTests.Register(suite);
         suite.Add("blood parity: concurrent calls from many threads give the same results", Concurrency);
         suite.Add("blood parity: a call the library does not answer is an error, never a match, and is counted and logged within bounds", Refusals);
         suite.Add("blood parity: text .NET cannot normalize throws where 0.6.2 threw and nowhere else", InvalidText);
