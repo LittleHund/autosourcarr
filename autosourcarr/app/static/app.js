@@ -1,4 +1,6 @@
-const UI_BUILD_VERSION=(()=>{const source=document.currentScript?.src||document.querySelector('script[src*="/static/app.js"]')?.src||'';return source.match(/[?&]v=(\d+\.\d+\.\d+)(?=&|$)/)?.[1]||'unknown';})();
+const UI_BUILD_VERSION=(()=>{const source=document.currentScript?.src||document.querySelector('script[src*="/static/app.js"]')?.src||'';return source.match(/[?&]v=((?:[a-z][a-z0-9]*-)?\d+\.\d+\.\d+)(?=&|$)/)?.[1]||'unknown';})();
+// A version is a plain number ("0.6.2", the all-C# line: shown as v0.6.2) or a line and a number ("blood-0.1.0": shown as it is).
+const versionLabel=version=>{const text=String(version||'');return /^\d/.test(text)?'v'+text:text;};
 const $ = s => document.querySelector(s);
 let token = '';
 let adminAuthDismissed = false;
@@ -722,7 +724,7 @@ function ensureSettingsPane(){
   return loadEnvSettings();
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
-if($('#riSidebarVersion'))$('#riSidebarVersion').textContent=UI_BUILD_VERSION?'v'+UI_BUILD_VERSION:'';
+if($('#riSidebarVersion'))$('#riSidebarVersion').textContent=UI_BUILD_VERSION?versionLabel(UI_BUILD_VERSION):'';
 
 // 0.5.4 update notice: a newer published version shows an orange badge on Settings and a banner until dismissed; the
 // dialog lists what to do (by UPDATE_IMAGE_TAG) and the CHANGELOG of every version since this one.
@@ -749,7 +751,7 @@ function renderReleaseUpdate(){
   const body=$('#updateBody');if(!body)return;
   if(!u){body.innerHTML='<p class="muted">The update check has not run yet.</p>';return;}
   $('#updateTitle').textContent=show?`AutoSourcarr ${u.latest} is available`:'AutoSourcarr is up to date';
-  const steps=show?`<div class="updateSteps"><p><strong>How to update</strong></p><ul>${(u.instructions||[]).map(line=>`<li>${esc(line)}</li>`).join('')}</ul><p class="muted">Set UPDATE_IMAGE_TAG to latest or pinned (Settings → Application settings) to see only the step for your setup.</p></div>`:`<p>You have ${esc(u.current)}, the newest published version.</p>`;
+  const steps=show?`<div class="updateSteps"><p><strong>How to update</strong></p><ul>${(u.instructions||[]).map(line=>`<li>${esc(line)}</li>`).join('')}</ul><p class="muted">Set UPDATE_IMAGE_TAG to latest (a moving tag such as blood-latest) or pinned (Settings → Application settings) to see only the step for your setup.</p></div>`:`<p>You have ${esc(u.current)}, the newest published version.</p>`;
   const notes=(u.notes||[]).map(note=>`<h3>${esc(note.version)}${note.date?' · '+esc(note.date):''}</h3>${updateNotesHtml(note.text)}`).join('');
   const missing=show&&!(u.notes||[]).length?`<p class="muted">The list of changes is not available right now: <a href="${esc(u.changes_url)}" target="_blank" rel="noopener noreferrer">open the changelog on GitHub</a>.</p>`:'';
   body.innerHTML=steps+notes+missing+(u.error?`<p class="muted">${esc(u.error)}</p>`:'');
@@ -1782,13 +1784,13 @@ function renderStatus(h){
   // 0.6.0: the main Suwayomi is optional; it never decides the headline.
   const ready=sourceOk;
   $('#statusHeadline').textContent=ready?'AutoSourcarr is ready':'AutoSourcarr needs attention';
-  if($('#statusVersion'))$('#statusVersion').textContent='v'+String(h.version||'unknown');
-  if($('#riSidebarVersion')&&h.version)$('#riSidebarVersion').textContent='v'+String(h.version);
+  if($('#statusVersion'))$('#statusVersion').textContent=h.version?versionLabel(h.version):'unknown';
+  if($('#riSidebarVersion')&&h.version)$('#riSidebarVersion').textContent=versionLabel(h.version);
   $('#statusHeadlineSub').textContent=ready?`${entries} entries · ${matchedPct}% matched · ${cache.persistent_browse_feeds??0} saved browse feeds`:'Check the highlighted items below first.';
   /* 0.6.1: no translator is a normal state (provider titles are always used); the server's own note is shown when it sends one. */
   const TRANSLATION_NOTE='Alternative search names come from the titles the metadata providers publish; a LibreTranslate connection under Settings → Connections adds machine translation on top.';
   $('#statusOverview').innerHTML=[
-    connectionRow('AutoSourcarr',true,`v${h.version}`,'Backend and databases loaded'),
+    connectionRow('AutoSourcarr',true,versionLabel(h.version),'Backend and databases loaded'),
     connectionRow('Source engine',unchecked(h.source_host)?null:sourceOk,h.source_host?.url||'',h.source_host?.warning||h.source_host?.error||(h.source_host?.degraded?'Web server reachable · GraphQL busy':'Mihon extension host reachable')),
     connectionRow('Main Suwayomi',mainConfigured?(unchecked(h.main_suwayomi)?null:mainOk):true,mainConfigured?(h.main_suwayomi?.url||''):'Not configured',mainConfigured?(h.main_suwayomi?.warning||h.main_suwayomi?.error||'Library connection reachable'):'Optional. Add one under Settings → Connections to sync its library.'),
     connectionRow('Title translation',!transConfigured?true:unchecked(h.translation)?null:transOk,transConfigured?(h.translation?.url||'Configured'):'Provider titles',transConfigured?(h.translation?.warning||h.translation?.error||`${h.translation?.languages||0} languages reported`):(h.translation?.note||TRANSLATION_NOTE)),

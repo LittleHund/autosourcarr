@@ -52,7 +52,7 @@ const style = /<link\b[^>]*\bhref="(\/static\/ui\.css(?:\?[^"]*)?)"[^>]*\brel="s
 if (!style) fail('index.html does not link /static/ui.css.');
 if (!scripts.length) fail('index.html has no scripts.');
 const versions = new Set(scripts.map(item => item.version));
-if (versions.size !== 1 || !/^\d+\.\d+\.\d+$/.test([...versions][0] || '')) fail(`index.html scripts must share one ?v=X.Y.Z (found ${[...versions].join(', ') || 'none'}).`);
+if (versions.size !== 1 || !/^(?:[a-z][a-z0-9]*-)?\d+\.\d+\.\d+$/.test([...versions][0] || '')) fail(`index.html scripts must share one ?v=X.Y.Z or ?v=<line>-X.Y.Z (found ${[...versions].join(', ') || 'none'}).`);
 const version = [...versions][0] || '';
 
 // Every other /static/ file the page names (icons and the like) must exist too.

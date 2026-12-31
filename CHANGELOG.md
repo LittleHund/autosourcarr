@@ -1,3 +1,33 @@
+## blood-0.1.0 - YYYY-MM-DD
+
+The first release of the **Blood line**. AutoSourcarr is moving from C# to the [Blood](https://blood-lang.org)
+language piece by piece, and that work now has its own version series, counted from 0.1.0 again and always written
+with the line in front: `blood-0.1.0`. **0.6.2 remains the last all-C# release.** It is not changed by this line: its
+image tags `0.6.2` and `latest` stay where they are, and its code is kept on the branch `csharp-backup`.
+
+**Before you update:** to move from 0.6.2 to the Blood line, change the image in your Compose file to
+`ghcr.io/littlehund/autosourcarr:blood-latest` (or the fixed `:blood-0.1.0`). `latest` still means the all-C# line
+and never becomes a Blood image. Nothing else changes: the same folders, settings and databases are used, and a
+backup made by 0.5.x–0.6.2 restores into blood-0.1.0. The app makes its usual copy of the databases before the first
+start on the new version. Going back to 0.6.2 afterwards is the usual way back: restore that copy or a backup.
+
+- **What is in Blood.** The matching core is one Blood library that the app loads and cannot start without: title
+  text and scoring, the matching logic (page colour, editions, profiles, duplicate scores), chapter numbering, seasons
+  and tags, and reading extension indexes and Mihon/Tachiyomi backups. Sign-in, two-factor, encrypted backups, web
+  push, HTTP, the databases and imaging stay in C#. System > Status has a card "Matching core". Details:
+  `blood/README.md`.
+- **Versions have a line.** The version is shown as `blood-0.1.0` everywhere: the sidebar, System > Status, the API,
+  backups and exported files. Numbers are only compared inside one line, so 0.6.2 is not "newer" than blood-0.1.0.
+- **Updates stay on your line.** The update notice of a Blood image only announces `blood-*` releases and tells you
+  to use `blood-latest`; a 0.6.x image only announces plain-number releases. Neither offers the other line.
+- **Reader extension.** The extension of this line has version code 101000 (shown as 1.4.101000), above every
+  all-C# code (0.6.2 is 1.4.6002), so Mihon and Suwayomi offer it as an update and never as a downgrade.
+- **Backups and shared files.** Unchanged formats: backup format 4, catalogue file format 2, matching profile format
+  3, and the same database schema as 0.6.2. Files written by this line name `blood-0.1.0` as their writer. As before,
+  what decides whether a file can be read is its format and schema number, not the app version.
+- **One limit in backup imports.** A Mihon/Tachiyomi backup in which one single title with all its chapters is
+  larger than 8 MiB is refused with a message that says so; 0.6.2 read such a file.
+
 ## 0.6.2 - 2026-12-26
 
 0.6.2 makes the navigation and the themes calmer and adds guests: people you invite can look at the catalogue, ask

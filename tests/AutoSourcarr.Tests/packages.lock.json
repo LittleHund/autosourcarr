@@ -128,7 +128,7 @@
       "autosourcarr.api": {
         "type": "Project",
         "dependencies": {
-          "AutoSourcarr.Core": "[0.6.2, )"
+          "AutoSourcarr.Core": "[0.1.0, )"
         }
       },
       "autosourcarr.core": {

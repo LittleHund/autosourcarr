@@ -30,10 +30,18 @@ def chapter(cid: int, number: float, pages: int):
     return {"id": cid, "url": f"/c/{cid}", "name": f"Chapter {number:g}", "uploadDate": 0, "chapterNumber": number, "scanlator": "", "mangaId": 0, "sourceOrder": cid, "realUrl": "", "pageCount": pages}
 
 
+def release_order(r: Path) -> tuple:
+    """The root release version as something that can be compared with the old plain versions. The root VERSION is a
+    plain number and a LINE file names the release line ("blood"): that line continues after 0.6.2 and counts from
+    0.1.0 again, so its number alone says nothing. A named line sorts after every plain version."""
+    number = tuple(int(x) for x in (r / "VERSION").read_text().strip().split("."))
+    line = (r / "LINE").read_text().strip() if (r / "LINE").exists() else ""
+    return ((1,) if line else (0,)) + number
+
+
 def test_v076_release_history_and_ui_markers():
     r = root()
-    current = tuple(int(x) for x in (r / "VERSION").read_text().strip().split("."))
-    assert current >= (0, 2, 76)
+    assert release_order(r) >= (0, 0, 2, 76)
     js = (r / "autosourcarr/app/static/app.js").read_text()
     assert "Source display groups" in (r / "autosourcarr/app/static/index.html").read_text()
     assert "Reject episode" in js

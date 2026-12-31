@@ -160,8 +160,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,t
 COPY --from=jdk21 /opt/java/openjdk /opt/jdk21
 ENV JAVA_HOME=/opt/jdk21 PATH=/opt/jdk21/bin:${PATH}
 WORKDIR /src
-COPY VERSION ./
-COPY scripts/build-reader-extension.sh scripts/
+# VERSION is the number, LINE the release line (blood); scripts/release-version.sh joins them.
+COPY VERSION LINE ./
+COPY scripts/build-reader-extension.sh scripts/release-version.sh scripts/
 COPY extension extension
 RUN --mount=type=cache,target=/root/.gradle,sharing=locked \
     --mount=type=secret,id=ext_keystore_b64,env=AUTOSOURCARR_EXT_KEYSTORE_B64 \
@@ -175,7 +176,8 @@ COPY --from=reader-extension-build /out/ /
 
 # ---------------------------------------------------------------------------------------------------------------
 FROM ${DOTNET_RUNTIME} AS runtime
-ARG VERSION=0.6.2
+# The full release version, line included (blood-0.1.0; the all-C# line used plain numbers, last 0.6.2).
+ARG VERSION=blood-0.1.0
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="AutoSourcarr" \
       org.opencontainers.image.source="https://github.com/LittleHund/autosourcarr" \

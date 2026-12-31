@@ -22,7 +22,9 @@ namespace AutoSourcarr.Api;
 /// Additional domain routes remain migration work; this is not default-runtime promotion.</summary>
 internal sealed partial class ApplicationRuntime : IAsyncDisposable
 {
-    internal const string Version = "0.6.2";
+    /// <summary>The release version as it is shown, tagged and written into files: line and number
+    /// (<see cref="AutoSourcarr.Core.Compatibility.ReleaseVersion"/>). The all-C# line used plain numbers (last: 0.6.2).</summary>
+    internal const string Version = "blood-0.1.0";
     private readonly object _closeGate = new();
     private readonly object _catalogueWriteGate = new();
     private readonly OperationOwner _http = new();

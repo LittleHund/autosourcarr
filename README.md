@@ -11,9 +11,21 @@ create one big, complete library.
 Use AutoSourcarr as its own source for Tachiyomi/Mihon, or use it as a downloader
 for your own Komga/Suwayomi servers.
 
-**Current release: 0.6.2** (C#/.NET 10; see the [changelog](CHANGELOG.md)) · [Install](#install-050) (the steps written
-for 0.5.0 apply to every later version; the published image is `ghcr.io/littlehund/autosourcarr`, tags `latest` and the version number) ·
+**This is the Blood line: blood-0.1.0** (not released yet; see the [changelog](CHANGELOG.md)) · **Last all-C# release:
+0.6.2** (C#/.NET 10) · [Install](#install-050) (the steps written for 0.5.0 apply to every later version of both lines) ·
 [Upgrade from 0.4.x](docs/upgrade-from-0.4.md) · [User guide](docs/USER_GUIDE.md) · [Changelog](CHANGELOG.md)
+
+AutoSourcarr has two version series. The published image is `ghcr.io/littlehund/autosourcarr` for both; the tag
+chooses the line:
+
+| Line | What it is | Versions | Image tags | Code |
+| --- | --- | --- | --- | --- |
+| Blood | The app being moved from C# to [Blood](https://blood-lang.org) piece by piece ([what is in Blood](blood/README.md)) | `blood-0.1.0`, counted from 0.1.0 again | `blood-0.1.0` (fixed), `blood-latest` (moving) | this branch |
+| All-C# | The app as it was up to 0.6.2 | plain numbers, last `0.6.2` | `0.6.2` (fixed), `latest` (moving) | branch `csharp-backup` |
+
+**`latest` still means the all-C# line** and never becomes a Blood image: to run the Blood line, name `blood-latest`
+or a fixed `blood-X.Y.Z` in your Compose file. Both lines use the same folders, settings and databases; a backup made
+by 0.5.x–0.6.2 restores into the Blood line. The update notice only announces releases of the line you run.
 
 ## Features
 

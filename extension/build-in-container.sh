@@ -262,7 +262,12 @@ done
 cd "$WORK"
 
 export AUTOSOURCARR_VERSION="$(tr -d '\r\n' < "$ROOT/VERSION")"
-printf 'Building AutoSourcarr backend/source version: %s\n' "$AUTOSOURCARR_VERSION"
+# The release line (a LINE file next to VERSION: "blood"); none = a version without a line, as in 0.4.x-0.6.2. It
+# decides the extension's version code (build.gradle.kts) and what publish-apk.sh expects.
+AUTOSOURCARR_LINE=""
+if [[ -f "$ROOT/LINE" ]]; then AUTOSOURCARR_LINE="$(tr -d '\r\n \t' < "$ROOT/LINE")"; fi
+export AUTOSOURCARR_LINE
+printf 'Building AutoSourcarr backend/source version: %s\n' "${AUTOSOURCARR_LINE:+$AUTOSOURCARR_LINE-}$AUTOSOURCARR_VERSION"
 
 # Make the Gradle wrapper tolerant of slower/interrupted downloads. The wrapper
 # itself has no useful retry policy, so bootstrap it separately before building.

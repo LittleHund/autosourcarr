@@ -210,8 +210,8 @@ if command -v node >/dev/null 2>&1; then
     echo 'ERROR: giant duplicate-candidate query-string regression returned' >&2
     exit 1
   fi
-  # Static asset ?v= is the release version (root VERSION, 0.5.x): the 0.5.x image serves this UI (step 7 checks all).
-  release_version=$(tr -d '\r\n' < VERSION)
+  # Static asset ?v= is the release version with its line (root VERSION and LINE: blood-0.1.0); step 7 checks all.
+  release_version=$(bash scripts/release-version.sh full)
   grep -q "/static/mixed-entries.js?v=$release_version" autosourcarr/app/static/index.html
   grep -q "/static/app.js?v=$release_version" autosourcarr/app/static/index.html
   grep -q "/static/ui.css?v=$release_version" autosourcarr/app/static/index.html
@@ -334,36 +334,69 @@ fi
 grep -q 'libVersion = "1.4"' extension/module/build.gradle.kts
 grep -q 'name = "AutoSourcarr"' extension/module/build.gradle.kts
 if grep -q 'name = "AutoSourcarr v\$autosourcarrVersion"' extension/module/build.gradle.kts; then echo 'Extension display name must stay AutoSourcarr.' >&2; exit 1; fi
-# Version alignment (0.5.0 version split, CLAUDE.md section 4). Two sides, each aligned on its own:
-#   release / C# 0.5.0: root VERSION (docker/Dockerfile copies it, scripts/build-reader-extension.sh reads it),
-#     Directory.Build.props VersionPrefix, ApplicationRuntime.Version, docker/Dockerfile ARG VERSION, the
-#     compatibility list app_version, every static asset ?v= and the reader extension fallback version;
+# Version alignment (CLAUDE.md section 4). Two sides, each aligned on its own:
+#   release: root VERSION (the plain number) and LINE (the release line: "blood"; absent or empty = the all-C# line,
+#     whose last release is 0.6.2). The full version is <line>-<number> (blood-0.1.0); scripts/release-version.sh
+#     has the rules and scripts/release-version-check.sh tests them for both lines. Numeric: Directory.Build.props
+#     VersionPrefix. Full: the reader extension fallback version, ApplicationRuntime.Version, docker/Dockerfile ARG
+#     VERSION, the compatibility list app_version, the source host version, every static asset ?v=. Line:
+#     Directory.Build.props ReleaseLine;
 #   Python 0.4.5 (the rollback until the owner confirms the 0.5.0 deploy): autosourcarr/VERSION (the Python app and
 #     its image read it), autosourcarr/bundled/build/VERSION (synced from it), the repair worker status version and
 #     the Python image tag in scripts/build-integrated-image.sh.
-python - <<'PYVER'
+bash scripts/release-version-check.sh
+release_extension_code=$(bash scripts/release-version.sh extension-code)
+RELEASE_EXTENSION_CODE=$release_extension_code python - <<'PYVER'
 from pathlib import Path
 import json, re
 def code(v):
     p=[int(x) for x in v.split('.')]; return p[0]*1000000+p[1]*1000+p[2]
+import os
 release=Path('VERSION').read_text().strip()
-assert release=='0.6.2' and code(release)==6002, f'release VERSION {release}'
+line=Path('LINE').read_text().strip() if Path('LINE').exists() else ''
+full=f'{line}-{release}' if line else release
+# The all-C# line keeps its codes (0.6.2 = 6002, always below 100000); the Blood line adds 100000.
+def extension_code(line, v):
+    assert line in ('', 'blood'), f'no reader extension code for line {line!r}'
+    assert line or code(v) < 100000, f'all-C# code {code(v)} reaches the Blood range'
+    return code(v) + (100000 if line else 0)
+assert code('0.6.2')==6002 and extension_code('', '0.6.2')==6002, 'the all-C# reader extension code of 0.6.2 must stay 6002'
+assert (line, release)==('blood', '0.1.0') and full=='blood-0.1.0' and extension_code(line, release)==101000, f'release {full}'
+assert extension_code(line, release)==int(os.environ['RELEASE_EXTENSION_CODE']), 'scripts/release-version.sh gives another reader extension code'
+assert extension_code(line, release) > extension_code('', '0.6.2'), 'the reader extension code must rise from 0.6.2'
 props=Path('Directory.Build.props').read_text()
 assert f'<VersionPrefix>{release}</VersionPrefix>' in props and '<VersionSuffix>' not in props, 'Directory.Build.props version drifted'
-assert f'internal const string Version = "{release}";' in Path('src/AutoSourcarr.Api/ApplicationRuntime.cs').read_text(), 'ApplicationRuntime.Version drifted'
-assert f'ARG VERSION={release}' in Path('docker/Dockerfile').read_text(), 'docker/Dockerfile ARG VERSION drifted'
-assert json.loads(Path('src/AutoSourcarr.Core/Compatibility/compatibility.json').read_text())['app_version']==release, 'compatibility list app_version drifted'
-assert f'orElse("{release}")' in Path('extension/module/build.gradle.kts').read_text(), 'reader extension fallback version drifted'
-assert f'const val HOST_VERSION = "{release}"' in Path('source-host/src/main/kotlin/autosourcarr/host/HostConfig.kt').read_text(), 'source host version drifted'
-assert '"$root/VERSION"' in Path('scripts/build-reader-extension.sh').read_text(), 'reader extension must take the release VERSION'
-assets=set(re.findall(r'\?v=(\d+\.\d+\.\d+)"', Path('autosourcarr/app/static/index.html').read_text()))
-assert assets=={release}, f'static asset ?v= must all be {release}: {sorted(assets)}'
+assert f'<ReleaseLine>{line}</ReleaseLine>' in props and "<InformationalVersion Condition=\"'$(ReleaseLine)' != ''\">$(ReleaseLine)-$(VersionPrefix)</InformationalVersion>" in props, 'Directory.Build.props release line drifted'
+assert f'internal const string Version = "{full}";' in Path('src/AutoSourcarr.Api/ApplicationRuntime.cs').read_text(), 'ApplicationRuntime.Version drifted'
+assert f'ARG VERSION={full}' in Path('docker/Dockerfile').read_text(), 'docker/Dockerfile ARG VERSION drifted'
+assert json.loads(Path('src/AutoSourcarr.Core/Compatibility/compatibility.json').read_text())['app_version']==full, 'compatibility list app_version drifted'
+gradle=Path('extension/module/build.gradle.kts').read_text()
+assert f'environmentVariable("AUTOSOURCARR_VERSION").orElse("{full}")' in gradle, 'reader extension fallback version drifted'
+assert 'environmentVariable("AUTOSOURCARR_LINE").orElse("")' in gradle, 'a plain number without AUTOSOURCARR_LINE must stay a version without a line (the 0.4.x builder)'
+for legacy in ('extension/build-in-container.sh', 'extension/publish-apk.sh'):
+    assert Path(legacy).read_text()==Path('autosourcarr/bundled/build/'+legacy).read_text(), legacy+': the bundled copy drifted'
+assert 'AUTOSOURCARR_LINE' in Path('extension/build-in-container.sh').read_text() and 'CODE=$((CODE + 100000))' in Path('extension/publish-apk.sh').read_text(), 'the per-instance builder must follow the release line'
+assert 'val bloodLineCodeOffset = 100_000' in gradle and '"blood" -> autosourcarrNumberCode + bloodLineCodeOffset' in gradle, 'reader extension version code rule drifted'
+assert Path('autosourcarr/bundled/build/extension/module/build.gradle.kts').read_text()==gradle, 'the bundled copy of the reader extension build file drifted'
+assert f'const val HOST_VERSION = "{full}"' in Path('source-host/src/main/kotlin/autosourcarr/host/HostConfig.kt').read_text(), 'source host version drifted'
+builder=Path('scripts/build-reader-extension.sh').read_text()
+assert all(f'release-version.sh" {what} "$root"' in builder for what in ('number', 'line', 'full', 'extension-code')), 'reader extension must take the release VERSION and LINE'
+assets=set(re.findall(r'\?v=((?:[a-z][a-z0-9]*-)?\d+\.\d+\.\d+)"', Path('autosourcarr/app/static/index.html').read_text()))
+assert assets=={full}, f'static asset ?v= must all be {full}: {sorted(assets)}'
+pages=[p for p in Path('autosourcarr/app/static').glob('*.html') if re.search(r'/static/[^"]+\?v=', p.read_text())]
+for page in pages:
+    found=set(re.findall(r'/static/[^"?]+\?v=([^"]*)"', page.read_text()))
+    assert found=={full}, f'{page.name}: static asset ?v= must all be {full}: {sorted(found)}'
+# The release workflow takes its tags from scripts/release-version.sh and names no moving tag itself.
+workflow=Path('.github/workflows/release.yml').read_text()
+assert 'scripts/release-version.sh image-tags' in workflow and 'scripts/release-version.sh full' in workflow, 'release.yml must take version and tags from scripts/release-version.sh'
+assert not re.search(r'for tag in [^\n]*\blatest\b', workflow) and '"$IMAGE:latest"' not in workflow, 'release.yml must not name the tag latest itself'
 python=Path('autosourcarr/VERSION').read_text().strip()
 assert python=='0.4.5' and code(python)==4005, f'Python app VERSION {python}'
 assert Path('autosourcarr/bundled/build/VERSION').read_text().strip()==python, 'bundled build VERSION must equal autosourcarr/VERSION'
 assert Path('repair-worker/server.py').read_text().count("'version': '"+python+"'")==2, 'Repair status/new-job version drifted'
 assert '"$PROJECT_ROOT/autosourcarr/VERSION"' in Path('scripts/build-integrated-image.sh').read_text(), 'Python image tag must use autosourcarr/VERSION'
-print(f'version alignment OK: release/C# {release} -> reader extension 1.4.{code(release)}; Python app {python} -> 1.4.{code(python)}')
+print(f'version alignment OK: release {full} -> reader extension 1.4.{extension_code(line, release)}; Python app {python} -> 1.4.{code(python)}')
 PYVER
 grep -q 'HttpSource' extension/module/src/autosourcarr/AutoSourcarr.kt
 if grep -R -qE '^[[:space:]]*import kotlinx\.serialization|@Serializable|parseAs<' extension/module/src/autosourcarr; then
@@ -632,7 +665,11 @@ grep -q 'Every future AutoSourcarr release must add a new version section here' 
 test "$(grep -c '^## 0.4.5 - ' CHANGELOG.md)" -eq 1 || { echo 'CHANGELOG must contain exactly one 0.4.5 section' >&2; exit 1; }
 test "$(grep -c '^## 0.5.0 - ' CHANGELOG.md)" -eq 1 || { echo 'CHANGELOG must contain exactly one 0.5.0 section' >&2; exit 1; }
 test "$(grep -c '^## 0.6.2 - ' CHANGELOG.md)" -eq 1 || { echo 'CHANGELOG must contain exactly one 0.6.2 section' >&2; exit 1; }
-test "$(grep -m1 '^## ' CHANGELOG.md)" = "$(grep -m1 '^## 0.6.2 - ' CHANGELOG.md)" || { echo 'CHANGELOG must start with the 0.6.2 section' >&2; exit 1; }
+# The Blood line's sections ("## blood-X.Y.Z - date") are on top; 0.6.2, the last all-C# release, follows them.
+changelog_heading=$(bash scripts/release-version.sh changelog-heading)
+test "$(grep -c "^$changelog_heading - " CHANGELOG.md)" -eq 1 || { echo "CHANGELOG must contain exactly one '$changelog_heading - ' section" >&2; exit 1; }
+test "$(grep -m1 '^## ' CHANGELOG.md)" = "$(grep -m1 "^$changelog_heading - " CHANGELOG.md)" || { echo "CHANGELOG must start with the $changelog_heading section" >&2; exit 1; }
+test "$(grep '^## ' CHANGELOG.md | grep -v '^## blood-' | head -n 1)" = "$(grep -m1 '^## 0.6.2 - ' CHANGELOG.md)" || { echo 'The first all-C# section of the CHANGELOG must be 0.6.2 (the last all-C# release)' >&2; exit 1; }
 if grep -qE '^## (0\.5\.0 \(in progress\)|Unreleased)' CHANGELOG.md; then echo 'CHANGELOG still has an in-progress or Unreleased section' >&2; exit 1; fi
 echo 'single CHANGELOG policy + complete version history OK'
 

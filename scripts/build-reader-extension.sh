@@ -20,7 +20,11 @@ out=${1:-$root/.build/reader-extension}
 work=${READER_EXTENSION_WORK:-$root/.build/keiyoushi}
 pin=$(tr -d '\r\n ' < "$root/extension/keiyoushi-default.lock")
 [[ "$pin" =~ ^[a-f0-9]{40}$ ]] || { echo 'extension/keiyoushi-default.lock must hold one full commit SHA.' >&2; exit 2; }
-version=$(tr -d '\r\n' < "$root/VERSION")
+# The release version: the number from "$root/VERSION", the line from LINE (scripts/release-version.sh has the rules).
+number=$(bash "$root/scripts/release-version.sh" number "$root")
+line=$(bash "$root/scripts/release-version.sh" line "$root")
+version=$(bash "$root/scripts/release-version.sh" full "$root")
+expected_code=$(bash "$root/scripts/release-version.sh" extension-code "$root")
 for tool in git unzip python3; do command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 2; }; done
 
 find_apksigner() {
@@ -89,7 +93,7 @@ fi
 # 4. Build (release APK + Keiyoushi's release JAR). No address: the gradle base URL is metadata only.
 (
   cd "$work"
-  export AUTOSOURCARR_VERSION="$version" AUTOSOURCARR_EXTENSION_BASE_URL="https://autosourcarr.invalid"
+  export AUTOSOURCARR_VERSION="$number" AUTOSOURCARR_LINE="$line" AUTOSOURCARR_EXTENSION_BASE_URL="https://autosourcarr.invalid"
   # Keiyoushi's spotless check formats module sources its own way; format the staged copy (not our sources) first.
   ./gradlew --no-daemon -q src:all:autosourcarr:spotlessApply
   ./gradlew --no-daemon -q src:all:autosourcarr:assembleRelease
@@ -113,11 +117,14 @@ apk_name=$(basename "$apk"); jar_name=$(basename "$jar")
 cp "$apk" "$out.tmp/apk/$apk_name"; cp "$jar" "$out.tmp/jar/$jar_name"
 cp "$root/extension/module/res/mipmap-xxxhdpi/ic_launcher.png" "$out.tmp/icon/eu.kanade.tachiyomi.extension.all.autosourcarr.png"
 website=${AUTOSOURCARR_EXT_WEBSITE:-${GITHUB_REPOSITORY:+https://github.com/$GITHUB_REPOSITORY}}
-python3 -I - "$info" "$out.tmp" "$apk_name" "$jar_name" "$fingerprint" "$signed" "$version" "$website" <<'PY'
+python3 -I - "$info" "$out.tmp" "$apk_name" "$jar_name" "$fingerprint" "$signed" "$version" "$website" "$expected_code" <<'PY'
 import hashlib, json, sys
 from pathlib import Path
-info, out, apk, jar, fingerprint, signed, version, website = sys.argv[1:]
+info, out, apk, jar, fingerprint, signed, version, website, expected_code = sys.argv[1:]
 meta = json.loads(Path(info).read_text())
+# The built code must be the one the release rules give (a reader updates only to a higher code).
+if int(meta["versionCode"]) != int(expected_code):
+    sys.exit(f"The extension was built with version code {meta['versionCode']}, expected {expected_code} for {version}.")
 out = Path(out)
 digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
 index = [{

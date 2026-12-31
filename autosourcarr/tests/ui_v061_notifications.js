@@ -53,7 +53,7 @@ const tabs=[...html.matchAll(/data-settings-subtab="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(tabs[tabs.indexOf('connections')+1],'notifications');
 assert(html.includes('<div class="settingsSubpane" hidden id="settingsNotificationsPane" data-settings-pane="notifications">'),'the pane exists and starts hidden');
 for(const id of new Set([...script.matchAll(/\$\('([A-Za-z]+)'\)/g)].map(m=>m[1])))assert(html.includes('id="'+id+'"'),'index.html has #'+id);
-assert(/<script src="\/static\/notifications\.js\?v=[0-9.]+"><\/script>/.test(html),'the script is loaded');
+assert(/<script src="\/static\/notifications\.js\?v=(?:[a-z][a-z0-9]*-)?[0-9.]+"><\/script>/.test(html),'the script is loaded');
 assert(html.indexOf('/static/notifications.js')>html.indexOf('/static/app.js'),'after app.js, which has api() and toast()');
 
 // 6. Navigation: the tab is a known Settings section everywhere that lists them, has its own address and is in the search.

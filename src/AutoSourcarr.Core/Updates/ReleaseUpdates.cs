@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using AutoSourcarr.Core.Compatibility;
 
 namespace AutoSourcarr.Core.Updates;
 
@@ -16,6 +17,9 @@ public sealed record ReleaseNote(string Version, string Date, string Text);
 /// this instance is sent: the requests are an anonymous registry token, the tag list and, only when a new version
 /// appears, the CHANGELOG file. The container cannot see which tag it was started with, so UPDATE_IMAGE_TAG says
 /// whether the Compose file uses <c>latest</c> (restart to update) or a fixed version (change the tag).
+/// The check stays inside the release line of this build (<see cref="ReleaseVersion"/>): an all-C# build ("0.6.2")
+/// sees only plain version tags and the moving tag <c>latest</c>, a Blood build ("blood-0.1.0") only
+/// <c>blood-*</c> tags and <c>blood-latest</c>. A release of the other line is never announced as an update.
 /// </summary>
 public sealed partial class ReleaseUpdates : IDisposable
 {
@@ -66,7 +70,7 @@ public sealed partial class ReleaseUpdates : IDisposable
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             using var tags = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
             tags.EnsureSuccessStatusCode();
-            latest = Newest(ParseTags(await ReadLimited(tags, MaxTagBytes, cancellationToken).ConfigureAwait(false))) ?? "";
+            latest = Newest(ParseTags(await ReadLimited(tags, MaxTagBytes, cancellationToken).ConfigureAwait(false)), _current) ?? "";
         }
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException or InvalidDataException or InvalidOperationException
             && !cancellationToken.IsCancellationRequested)
@@ -152,7 +156,7 @@ public sealed partial class ReleaseUpdates : IDisposable
                 ["available"] = available,
                 ["dismissed"] = available && _dismissed == _latest,
                 ["image_tag"] = mode,
-                ["instructions"] = available ? new JsonArray(Instructions(_latest, mode).Select(line => (JsonNode?)line).ToArray()) : new JsonArray(),
+                ["instructions"] = available ? new JsonArray(Instructions(_latest, mode, ReleaseVersion.LineOf(_current) ?? "").Select(line => (JsonNode?)line).ToArray()) : new JsonArray(),
                 ["notes"] = available ? new JsonArray(_notes.Select(note => (JsonNode?)new JsonObject { ["version"] = note.Version, ["date"] = note.Date, ["text"] = note.Text }).ToArray()) : new JsonArray(),
                 ["changes_url"] = "https://github.com/LittleHund/autosourcarr/blob/main/CHANGELOG.md",
                 ["checked_at"] = _checkedAt?.ToString("O", CultureInfo.InvariantCulture),
@@ -161,34 +165,43 @@ public sealed partial class ReleaseUpdates : IDisposable
         }
     }
 
-    /// <summary>What to do, by how the Compose file names the image.</summary>
-    public static IReadOnlyList<string> Instructions(string latest, string mode)
+    /// <summary>What to do, by how the Compose file names the image. <paramref name="line"/> is the release line of
+    /// this build: its moving tag is <c>latest</c> (C# line) or <c>blood-latest</c>.</summary>
+    public static IReadOnlyList<string> Instructions(string latest, string mode, string line = "")
     {
-        var restart = "If your Compose file uses ghcr.io/littlehund/autosourcarr:latest: restart AutoSourcarr so it pulls the new image (on TrueNAS: Edit → Save, or Pull images).";
+        var restart = "If your Compose file uses ghcr.io/littlehund/autosourcarr:" + ReleaseVersion.LatestTag(line) + ": restart AutoSourcarr so it pulls the new image (on TrueNAS: Edit → Save, or Pull images).";
         var pinned = "If your Compose file names a version: change the image to ghcr.io/littlehund/autosourcarr:" + latest + " and redeploy.";
         return mode switch { "latest" => [restart], "pinned" => [pinned], _ => [restart, pinned] };
     }
 
-    /// <summary>Release tags only ("0.5.3"), from a registry tag list.</summary>
+    /// <summary>Release tags only ("0.5.3", "blood-0.1.0"), of every line, from a registry tag list.</summary>
     public static IReadOnlyList<string> ParseTags(string json)
     {
         if (JsonNode.Parse(json)?["tags"] is not JsonArray tags) return [];
         return tags.Select(tag => tag is JsonValue value && value.TryGetValue<string>(out var text) ? text : "")
-            .Where(tag => ReleaseTag().IsMatch(tag)).ToArray();
+            .Where(tag => ReleaseVersion.TryParse(tag, out _)).ToArray();
     }
 
-    public static string? Newest(IEnumerable<string> versions) =>
-        versions.Select(text => (Text: text, Version: Version.TryParse(text, out var parsed) ? parsed : null))
-            .Where(item => item.Version is not null).OrderByDescending(item => item.Version).Select(item => item.Text).FirstOrDefault();
+    /// <summary>The highest version among <paramref name="versions"/> that is on the line of <paramref name="current"/>
+    /// (the C# line when it is omitted); versions of other lines are not looked at.</summary>
+    public static string? Newest(IEnumerable<string> versions, string current = "0.0.0")
+    {
+        if (ReleaseVersion.LineOf(current) is not { } line) return null;
+        return versions.Select(text => (Text: text, Parsed: ReleaseVersion.TryParse(text, out var parsed), Version: parsed))
+            .Where(item => item.Parsed && item.Version.Line == line).OrderByDescending(item => item.Version.Number).Select(item => item.Text).FirstOrDefault();
+    }
 
-    /// <summary>True when <paramref name="candidate"/> is a release newer than <paramref name="current"/>.</summary>
-    public static bool Newer(string candidate, string current) =>
-        Version.TryParse(candidate, out var a) && Version.TryParse(current, out var b) && a > b;
+    /// <summary>True when <paramref name="candidate"/> is a release newer than <paramref name="current"/> on the same
+    /// line. A release of another line is never newer: 0.6.2 is no update for blood-0.1.0, nor the other way round.</summary>
+    public static bool Newer(string candidate, string current) => ReleaseVersion.IsUpdate(candidate, current);
 
-    /// <summary>The CHANGELOG sections "## X.Y.Z - date" above <paramref name="current"/> up to <paramref name="latest"/>, newest first.</summary>
+    /// <summary>The CHANGELOG sections "## X.Y.Z - date" ("## blood-X.Y.Z - date" on the Blood line) of the line of
+    /// <paramref name="current"/>, above it up to <paramref name="latest"/>, newest first.</summary>
     public static IReadOnlyList<ReleaseNote> ParseChangelog(string changelog, string current, string latest)
     {
         var notes = new List<ReleaseNote>();
+        // Both ends are on one line; anything else has no sections in between.
+        if (ReleaseVersion.LineOf(current) is not { } ownLine || ReleaseVersion.LineOf(latest) != ownLine) return notes;
         string? version = null, date = null;
         var body = new StringBuilder();
         void Flush()
@@ -204,7 +217,7 @@ public sealed partial class ReleaseUpdates : IDisposable
             if (version is not null) body.Append(line).Append('\n');
         }
         Flush();
-        return notes.OrderByDescending(note => Version.Parse(note.Version)).ToArray();
+        return notes.OrderByDescending(note => ReleaseVersion.TryParse(note.Version, out var parsed) ? parsed.Number : new Version(0, 0)).ToArray();
     }
 
     private static string ReadDismissed(string path)
@@ -236,10 +249,7 @@ public sealed partial class ReleaseUpdates : IDisposable
         catch (IOException error) { throw new HttpRequestException("The response broke off: " + error.Message, error); }
     }
 
-    [GeneratedRegex(@"^\d{1,4}\.\d{1,4}\.\d{1,6}$")]
-    private static partial Regex ReleaseTag();
-
-    [GeneratedRegex(@"^## (\d{1,4}\.\d{1,4}\.\d{1,6})(?: - (\S+))?\s*$")]
+    [GeneratedRegex(@"^## ((?:[a-z][a-z0-9]{0,15}-)?\d{1,4}\.\d{1,4}\.\d{1,6})(?: - (\S+))?\s*$")]
     private static partial Regex SectionHeading();
 
     public void Dispose() { if (_ownsHttp) _http.Dispose(); }

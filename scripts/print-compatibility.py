@@ -4,7 +4,9 @@
 Reads src/AutoSourcarr.Core/Compatibility/compatibility.json and adds what the build derives itself:
 the database schema (latest FluentMigrator migration per database file, as SchemaMigrator.LatestMigration does).
 It also checks that the listed extension API equals libVersion in extension/module/build.gradle.kts, so a release
-cannot publish a stale list, and that app_version equals the release version in the root VERSION file.
+cannot publish a stale list, and that app_version equals the release version: the number in the root VERSION file
+with the release line of the root LINE file in front (blood-0.1.0; no LINE file or an empty one = the all-C# line,
+plain 0.6.2-style versions). The reader rows keep the app version that first read each format (all-C# versions).
 
 Usage (CI, per release):
     python scripts/print-compatibility.py > compatibility-<version>.json      # attach to the release
@@ -39,12 +41,22 @@ def lib_version():
     return match.group(1)
 
 
+def release_version(root=ROOT):
+    """The full release version: <line>-<number>, or the plain number when there is no line (scripts/release-version.sh)."""
+    number = (root / 'VERSION').read_text(encoding='utf-8').strip()
+    line_file = root / 'LINE'
+    line = line_file.read_text(encoding='utf-8').strip() if line_file.exists() else ''
+    if not re.fullmatch(r'\d+\.\d+\.\d+', number) or not re.fullmatch(r'(?:[a-z][a-z0-9]{0,15})?', line):
+        raise SystemExit(f'VERSION must be X.Y.Z and LINE one lower-case word: {number!r}, {line!r}')
+    return f'{line}-{number}' if line else number
+
+
 def build():
     data = json.loads(LIST.read_text(encoding='utf-8'))
     problems = []
-    release = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+    release = release_version()
     if data['app_version'] != release:
-        problems.append(f"app_version {data['app_version']} != release VERSION {release}")
+        problems.append(f"app_version {data['app_version']} != release version {release} (VERSION and LINE)")
     if data['extension_api']['version'] != lib_version():
         problems.append(f"extension_api.version {data['extension_api']['version']} != libVersion {lib_version()}")
     for name in ('share_format', 'profile_format', 'backup_format'):

@@ -714,7 +714,7 @@
     },
     "UPDATE_IMAGE_TAG": {
       "group": "Runtime",
-      "description": "How your Compose file names the image, so the update notice says what to do: latest (restart to update), pinned (a fixed version such as 0.5.4: change the tag) or auto (shows both).",
+      "description": "How your Compose file names the image, so the update notice says what to do: latest (a moving tag: blood-latest on the Blood line, latest on the all-C# line; restart to update), pinned (a fixed version such as blood-0.1.0 or 0.6.2: change the tag) or auto (shows both).",
       "compose": "allowed"
     },
     "BACKUP_SCHEDULE_ENABLED": {
