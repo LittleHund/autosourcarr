@@ -32,7 +32,6 @@ internal sealed partial class ApplicationRuntime
             ["suwayomi"] = SuwayomiService(settings),
             ["builder"] = ReaderExtensionService(),
             ["app_install"] = InstallService(), // 0.6.1 (UI-15)
-            ["blood_core"] = BloodCoreService(),
         };
         return new JsonObject
         {
@@ -55,22 +54,6 @@ internal sealed partial class ApplicationRuntime
 
     private static JsonObject Service(string label, string state, string message) =>
         new() { ["label"] = label, ["state"] = state, ["message"] = message };
-
-    /// <summary>
-    /// The matching core (Blood library, blood/README.md): its version, boundary version and tables, and since the start
-    /// how many calls it answered, how many texts it refused as invalid Unicode (those are reported to the caller as
-    /// before), how many calls it refused and how many trapped. Refused calls and traps matched nothing; they make the
-    /// card "degraded" so that they are looked at (the log has one line each, source "matching-core").
-    /// </summary>
-    internal static JsonObject BloodCoreService()
-    {
-        var status = Core.BloodCore.MatchingCore.Status();
-        static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
-        var counts = " Since the start: " + Number(status.Calls) + " calls answered, " + Number(status.Refused) + " refused, " + Number(status.Traps) + " trapped, "
-            + Number(status.InvalidText) + " texts with invalid Unicode.";
-        var trouble = status.Refused > 0 || status.Traps > 0 ? " A refused or trapped call matched nothing; see the log (matching-core)." : "";
-        return Service("Matching core", !status.Ready ? "unavailable" : status.Refused > 0 || status.Traps > 0 ? "degraded" : "running", status.Message + counts + trouble);
-    }
 
     private JsonObject SourceHostService()
     {

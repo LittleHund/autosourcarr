@@ -10,10 +10,6 @@ name: release
 # publish. The publish job pushes the exact image this run built and tested (saved as an artifact, image ID checked);
 # it never rebuilds.
 #
-# Release lines: the version is the number in VERSION plus the line in LINE (scripts/release-version.sh). This tree is
-# the Blood line: version blood-0.1.0, git tag blood-0.1.0, image tags blood-0.1.0 and blood-latest. It never pushes
-# "latest" or a plain-number tag; those belong to the all-C# line (last release 0.6.2, branch csharp-backup).
-#
 # Owner note (PIPE-3 "pins updated by the pipeline"): the scheduled pin refresh below stays DISABLED on purpose. The
 # owner does not want extra GitHub runs or notification mail. Run `python3 scripts/update-pins.py` by hand before a
 # release instead: it refreshes image digests (content addresses from the registries) and only REPORTS upstream
@@ -34,7 +30,7 @@ on:
         type: boolean
         default: false
   push:
-    tags: ["v*", "blood-*"]
+    tags: ["v*"]
   # PIPE-3 pin refresh: scripts/update-pins.py on a schedule, opening its diff for review. Disabled by the owner's
   # choice (no extra runs/notifications); see the owner note above. Do not enable without the owner.
   # schedule:
@@ -64,7 +60,6 @@ jobs:
     timeout-minutes: 180
     outputs:
       version: ${{ steps.meta.outputs.version }}
-      image_tags: ${{ steps.meta.outputs.image_tags }}
       image_id: ${{ steps.saved.outputs.image_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,29 +68,17 @@ jobs:
 
       - name: Version, previous release and changed areas
         id: meta
-        env:
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
         run: |
-          # The full version with its line (blood-0.1.0), the release tag and the image tags: scripts/release-version.sh.
-          bash scripts/release-version-check.sh
-          version=$(bash scripts/release-version.sh full)
-          git_tag=$(bash scripts/release-version.sh git-tag)
-          image_tags=$(bash scripts/release-version.sh image-tags | tr '\n' ' ' | sed 's/ $//')
-          if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "$git_tag" ]; then
-            echo "::error::The pushed tag $REF_NAME is not this tree's release tag $git_tag (VERSION and LINE)."; exit 1
-          fi
-          # The previous release: of this line first, else the last all-C# release (v*) this line started from.
-          previous=$(git describe --tags --abbrev=0 --match "${git_tag%%[0-9]*}[0-9]*" HEAD^ 2>/dev/null || true)
-          [ -n "$previous" ] || previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
+          version=$(tr -d '\r\n' < VERSION)
+          previous=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
           ui=true
           if [ -n "$previous" ] && git diff --quiet "$previous" HEAD -- autosourcarr/app/static tests/e2e playwright.config.js \
                scripts/bundle-ui.mjs package-lock.json; then ui=false; fi
           [ "${{ inputs.force_playwright }}" = true ] && ui=true
           {
-            echo "version=$version"; echo "image_tags=$image_tags"; echo "previous=$previous"; echo "ui_changed=$ui"
+            echo "version=$version"; echo "previous=$previous"; echo "ui_changed=$ui"
           } >> "$GITHUB_OUTPUT"
-          echo "version $version (release tag $git_tag, image tags: $image_tags), previous release ${previous:-none}, UI changed: $ui"
+          echo "version $version, previous release ${previous:-none}, UI changed: $ui"
 
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
@@ -155,14 +138,6 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
-      - name: Matching core library for the test runner (Blood; pinned toolchain, SHA-256 verified; blood/README.md)
-        # The test project needs blood/out/libautosourcarr_core.so and refuses to build without it. The image builds
-        # its own copy in its "blood" stage; this one is only for the test runner on the runner machine.
-        run: |
-          command -v clang >/dev/null && command -v ld.lld >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q clang lld; }
-          sudo BLOOD_HOME=/opt/blood sh blood/tools/install-blood.sh
-          PATH=/opt/blood:$PATH BLOOD_OFFLINE=1 sh blood/build.sh
-          sh blood/tools/check-library.sh blood/out/libautosourcarr_core.so
       - name: Build the test runner (benchmark and Linux runtime tests)
         run: |
           dotnet restore AutoSourcarr.slnx --locked-mode
@@ -286,9 +261,9 @@ jobs:
         run: |
           set +e -o pipefail
           mkdir -p previous-screenshots
-          # Baseline = the newest successful run on a release tag (v*, blood-*), else on the default branch; never another manual run.
+          # Baseline = the newest successful run on a v* tag, else on the default branch; never another manual run.
           runs=$(gh run list --workflow release.yml --status success --limit 50 --json databaseId,headBranch,event \
-            -q '[.[] | select(.event == "push" and ((.headBranch | startswith("v")) or (.headBranch | startswith("blood-"))))] + [.[] | select(.headBranch == env.DEFAULT_BRANCH)] | .[].databaseId')
+            -q '[.[] | select(.event == "push" and (.headBranch | startswith("v")))] + [.[] | select(.headBranch == env.DEFAULT_BRANCH)] | .[].databaseId')
           for id in $runs; do
             [ "$id" = "${{ github.run_id }}" ] && continue
             gh run download "$id" -n ui-screenshots -D previous-screenshots 2>/dev/null && { echo "previous screenshots: run $id"; break; }
@@ -381,7 +356,7 @@ jobs:
             echo "No UI file changed since ${{ steps.meta.outputs.previous }}: browser checks skipped."
           fi
           # A real release (a tag push, or a run with publish ticked) needs the dated CHANGELOG section; a rehearsal run only warns.
-          version=$(bash scripts/release-version.sh full)
+          version=$(tr -d '\r\n' < VERSION)
           if ! grep -qE "^## ${version//./[.]} - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md; then
             if [ "${{ github.event_name }}" = push ] || [ "${{ inputs.publish }}" = true ]; then
               echo "::error::CHANGELOG.md has no dated '## ${version} - YYYY-MM-DD' section (the date is still a placeholder)."; fail=1
@@ -424,23 +399,10 @@ jobs:
       - name: Push the tested image
         env:
           VERSION: ${{ needs.image.outputs.version }}
-          IMAGE_TAGS: ${{ needs.image.outputs.image_tags }}
           TESTED_ID: ${{ needs.image.outputs.image_id }}
         run: |
           set -euo pipefail
-          # The tags come from scripts/release-version.sh image-tags (the image job): the version and the moving tag
-          # of its line. Checked again here: the first is the version, and a version with a line (blood-0.1.0) pushes
-          # only tags of that line, so it can never move "latest" or a plain-number tag of the all-C# line.
-          [ -n "$VERSION" ] && [ -n "$IMAGE_TAGS" ] && [ "${IMAGE_TAGS%% *}" = "$VERSION" ] || { echo "::error::The image tags ($IMAGE_TAGS) do not start with the version ($VERSION)."; exit 1; }
-          case "$VERSION" in
-            [0-9]*) allowed='^([0-9]+\.[0-9]+\.[0-9]+|latest)$' ;;
-            *-[0-9]*) allowed="^${VERSION%%-*}-([0-9]+\\.[0-9]+\\.[0-9]+|latest)\$" ;;
-            *) echo "::error::$VERSION is not a release version."; exit 1 ;;
-          esac
-          for tag in $IMAGE_TAGS; do
-            printf '%s\n' "$tag" | grep -qE "$allowed" || { echo "::error::Tag $tag does not belong to the release line of $VERSION; nothing more is pushed."; exit 1; }
-          done
-          for tag in $IMAGE_TAGS; do
+          for tag in "$VERSION" latest; do
             docker tag autosourcarr:ci "$IMAGE:$tag"
             [ "$(docker image inspect -f '{{.Id}}' "$IMAGE:$tag")" = "$TESTED_ID" ] || { echo "::error::Tag $tag does not point at the tested image."; exit 1; }
             docker push "$IMAGE:$tag"

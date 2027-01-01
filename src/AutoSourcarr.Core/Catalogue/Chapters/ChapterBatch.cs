@@ -79,10 +79,15 @@ public static class ChapterNumbers
         return ("t:" + TextMatcher.NormalizeTitle(name), -1);
     }
     public static (string Key, double Number) Key(JsonObject chapter) => Key(Float(chapter["chapterNumber"]), chapter["name"]?.GetValue<string>() ?? "");
-    // The digits of every script as ASCII digits, and for RegexText the information separators as spaces: in the
-    // matching core library (blood/autosourcarr_core/chapters.blood, operation 210).
-    internal static string RegexText(string value) => value.Length == 0 ? "" : AutoSourcarr.Core.BloodCore.BloodCatalogue.ChapterDigits(value, separators: true);
-    private static string Digits(string value) => value.Length == 0 ? "" : AutoSourcarr.Core.BloodCore.BloodCatalogue.ChapterDigits(value, separators: false);
+    internal static string RegexText(string value) => Digits(value).Replace('\x1c', ' ').Replace('\x1d', ' ').Replace('\x1e', ' ').Replace('\x1f', ' ');
+    private static string Digits(string value)
+    {
+        var result = new StringBuilder(value.Length);
+        foreach (var rune in value.EnumerateRunes())
+            if (Rune.GetUnicodeCategory(rune) == UnicodeCategory.DecimalDigitNumber) result.Append((char)('0' + (int)Rune.GetNumericValue(rune)));
+            else result.Append(rune.ToString());
+        return result.ToString();
+    }
 }
 
 internal sealed record OldChapter(long Id, long MangaId, long Order, long VirtualId);

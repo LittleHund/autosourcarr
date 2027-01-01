@@ -227,16 +227,6 @@ public static class MatchProfileFileTests
             Check.Equal("Version mismatch: version 0.8.0 required", Check.Throws<MatchingProfileException>(() => world.Files.Preview(Bytes(newer))).Message);
             newer["app_version"] = "not a version!";
             Check.Equal("Version mismatch: version 4 required", Check.Throws<MatchingProfileException>(() => world.Files.Apply(Bytes(newer), new string('0', 64), "n.json", DecisionActor.User("owner"))).Message);
-            // Release lines: the format number decides, never the writer's version. A newer format from a later Blood
-            // release is refused and named with its line; a file of this format written by 0.6.2 (the last all-C# release,
-            // a higher number than blood-0.1.0) or by a later Blood release is read.
-            newer["app_version"] = "blood-0.2.0";
-            Check.Equal("Version mismatch: version blood-0.2.0 required", Check.Throws<MatchingProfileException>(() => world.Files.Preview(Bytes(newer))).Message);
-            foreach (var writer in new[] { "0.6.2", "0.6.1", "blood-0.1.0", "blood-0.2.0" })
-            {
-                var same = File(world); same["app_version"] = writer;
-                Check.Equal(writer, world.Files.Preview(Bytes(same))["app_version"]!.GetValue<string>());
-            }
 
             // Profile format 1 (0.4.x): a name and a rule. It is read, upgraded and says so.
             using var target = new World();

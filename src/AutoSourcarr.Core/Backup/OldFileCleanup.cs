@@ -157,6 +157,7 @@ public sealed partial class OldFileCleanup(Func<string> appRoot, string configur
     {
         var items = new List<Candidate>();
         var count = 0; var limited = false;
+        var current = Numeric(appVersion);
         // 1. The app folder: old release reports at the top, orphaned bytecode in app/__pycache__.
         var root = Path.GetFullPath(appRoot());
         if (System.IO.Directory.Exists(root))
@@ -185,7 +186,7 @@ public sealed partial class OldFileCleanup(Func<string> appRoot, string configur
                         var old = match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value;
                         string header;
                         using (var reader = new StreamReader(file.FullName)) { var buffer = new char[512]; header = new string(buffer, 0, reader.Read(buffer, 0, buffer.Length)); }
-                        if (OlderRelease(old, appVersion) && Regex.IsMatch(header, @"^#.*AutoSourcarr.*" + Regex.Escape(old) + @"\b", RegexOptions.Multiline | RegexOptions.IgnoreCase))
+                        if (Compare(Numeric(old), current) < 0 && Regex.IsMatch(header, @"^#.*AutoSourcarr.*" + Regex.Escape(old) + @"\b", RegexOptions.Multiline | RegexOptions.IgnoreCase))
                             items.Add(new("app", relative, "old release report", file.Length, file.FullName, false));
                     }
                     else if (file.Extension == ".pyc" && file.Directory?.Name == "__pycache__" && relative is var path
@@ -234,18 +235,6 @@ public sealed partial class OldFileCleanup(Func<string> appRoot, string configur
                     && day < trashCutoff)
                     items.Add(new("data", "trash/" + folder.Name, "expired trash (older than 30 days)", 0, folder.FullName, true, Delete: true));
         return (items.OrderBy(item => item.Area + "/" + item.Relative, StringComparer.Ordinal).ToList(), count, limited);
-    }
-
-    /// <summary>
-    /// True when a release report named after the plain version <paramref name="old"/> is from before the running
-    /// build. Line-aware: a build of a named line ("blood-0.1.0") continues from the last all-C# release, so every
-    /// report up to that release is old although its number is higher than 0.1.0; a C#-line build compares numbers.
-    /// </summary>
-    internal static bool OlderRelease(string old, string running)
-    {
-        if (AutoSourcarr.Core.Compatibility.ReleaseVersion.LineOf(running) is not { Length: > 0 }) return Compare(Numeric(old), Numeric(running)) < 0;
-        var last = AutoSourcarr.Core.Compatibility.ReleaseVersion.LastSharedRelease;
-        return Compare(Numeric(old), [last.Major, last.Minor, last.Build]) <= 0;
     }
 
     private static int[] Numeric(string version)

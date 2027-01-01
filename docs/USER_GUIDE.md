@@ -524,29 +524,6 @@ itself. It waits until an admin looks at it.
 - A database reset and a full reset keep the reports. After a reset an open report is shown again at the entry that
   holds its source records; when that is not clear it is shown as gone, and an admin decides.
 
-## Versions and updates
-
-AutoSourcarr has two version series, both published as `ghcr.io/littlehund/autosourcarr`:
-
-| Line | Versions | Image tags |
-| --- | --- | --- |
-| Blood (the app being moved to the Blood language piece by piece) | `blood-0.1.0`, `blood-0.1.1`, ... | `blood-0.1.0` (fixed), `blood-latest` (moving) |
-| All-C# (the app up to 0.6.2) | `0.5.0` ... `0.6.2` | `0.6.2` (fixed), `latest` (moving) |
-
-- The version at the bottom of the left bar and under **System → Status** names the line: `blood-0.1.0`, or
-  `v0.6.2` on the all-C# line.
-- `latest` still means the all-C# line. A Blood image is only pulled when the Compose file names `blood-latest` or a
-  fixed `blood-X.Y.Z`.
-- The update notice (**What's new** at the top of the app) only announces releases of the line you run: a Blood
-  image never offers 0.6.2 or another plain-number release as an update, and a 0.6.x image never offers `blood-*`.
-  Numbers are only compared inside one line, so 0.6.2 is not "newer" than blood-0.1.0.
-- Moving from 0.6.2 to the Blood line is an ordinary update: change the image tag and redeploy. The app copies the
-  databases first, as before every update. A backup made by 0.5.x–0.6.2 restores into the Blood line. Whether a
-  backup, catalogue file or matching profile can be read depends on its format and database schema number, not on
-  the version that wrote it.
-- The reader extension of the Blood line has a higher version code than every all-C# extension (blood-0.1.0 is
-  1.4.101000, 0.6.2 is 1.4.6002), so Mihon and Suwayomi offer it as an update.
-
 ## Diagnostics and recovery
 
 Open **Status → Download diagnostic logs** for one redacted file with bounded app,

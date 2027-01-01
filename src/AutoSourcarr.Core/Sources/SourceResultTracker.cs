@@ -35,9 +35,6 @@ public sealed class SourceResultTracker(Func<AutoSourcarrSettings> settings, Tim
     {
         // SourceEngineUnavailableException is a SourceWorkDeferredException.
         SourceWorkDeferredException or TimeoutException or OperationCanceledException or Concurrency.WorkDeferredException => true,
-        // The matching core (Blood library) did not answer a call: the app's own fault, whatever source's title was
-        // being compared. Nothing was matched on it and it says nothing about the source or the title's existence.
-        BloodCore.MatchingCoreException => true,
         AggregateException aggregate => aggregate.InnerExceptions.Count > 0 && aggregate.InnerExceptions.All(IsLocal),
         // A transport failure has no HTTP status: the app could not reach its source engine (the engine reports a site's
         // own failure as an answer with its message), so it is never the source's fault.

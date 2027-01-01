@@ -22,7 +22,3 @@ extension/.build
 extension/dist-instances
 config/.extension-signing
 config/extension-downloads
-# Matching core: the image builds the library itself (stage "blood"); a locally built one never enters the context.
-blood/out
-blood/.blood
-blood/.ucd

@@ -1,7 +1,9 @@
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json.Nodes;
-using AutoSourcarr.Core.BloodCore;
+using Google.Protobuf;
+using ProtoBackup = AutoSourcarr.Core.Imports.Backup.Generated.Backup;
+using ProtoManga = AutoSourcarr.Core.Imports.Backup.Generated.BackupManga;
 
 namespace AutoSourcarr.Core.Imports.Backup;
 
@@ -65,12 +67,9 @@ public sealed record BackupLibrary(string Format, string Compression, string Ver
 }
 
 /// <summary>
-/// Reads Mihon / Tachiyomi library backups (PIPE-9): gzip or raw protobuf, bounded (64 MiB upload, 64 MiB decoded,
-/// 100 000 manga, 20 000 chapters per manga), unknown and fork fields ignored. The protobuf messages are read by the
-/// Blood library (<see cref="BloodFiles"/>, blood/autosourcarr_core/mihon_backup.blood) after the hand-maintained
-/// schema MihonBackup.proto; gzip, the limits, the text rules and what becomes of the result stay here. The library
-/// takes the decoded bytes in windows of at most 8 MiB, each starting at a top-level record, so one record (one manga
-/// with all its chapters) larger than that cannot be read and the backup is refused. Replaces backup_import.py.
+/// Reads Mihon / Tachiyomi library backups through the generated parser of the hand-maintained MihonBackup.proto
+/// (PIPE-9): gzip or raw protobuf, bounded like CheckedZipArchive (128 MiB upload, 512 MiB decoded, 100 000 manga),
+/// unknown and fork fields ignored, Tachiyomi's field-0 source list read by hand. Replaces backup_import.py.
 /// </summary>
 public static class MihonBackupReader
 {
@@ -87,7 +86,6 @@ public static class MihonBackupReader
     public static readonly IReadOnlyList<string> Versions =
         ["tachiyomi-legacy", "tachiyomi", "mihon-0.16", "mihon-0.17", "mihon-0.19", "mihon-0.20", "mihon-0.21"];
 
-    private const string RecordTooLarge = "A single record of the backup (one manga with all its chapters) is larger than 8 MiB; this backup cannot be read";
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     /// <summary>One decode at a time: a decoded backup and its materialized model are the largest allocation of the app.</summary>
     private static readonly SemaphoreSlim DecodeGate = new(1, 1);
@@ -144,37 +142,25 @@ public static class MihonBackupReader
             if (first >= 0 && span[first] is (byte)'{' or (byte)'[')
                 throw new BackupDecodeException("JSON backups are not supported by current Mihon backup format");
 
-            // The check runs before anything is kept. It and the reading are the same function of the library, and the
-            // reading enforces the two limits again while it builds the result (BloodFiles): what the check let
-            // through cannot become more records than the limit. Whatever is not understood refuses the backup.
-            var check = BloodFiles.BackupCount(span, MaxRecords, MaxChaptersPerManga);
-            if (check != BackupCountOutcome.Ok) throw Refused(check);
-            var backup = BloodFiles.BackupParse(span, MaxRecords, MaxChaptersPerManga, out var outcome) ?? throw Refused(outcome);
-            if (backup.Manga.Count > MaxRecords || backup.Manga.Any(manga => manga.Item.Chapters > MaxChaptersPerManga))
-                throw Refused(backup.Manga.Count > MaxRecords ? BackupCountOutcome.TooManyManga : BackupCountOutcome.TooManyChapters);
+            CountManga(raw);
+            ProtoBackup backup;
+            try { backup = ProtoBackup.Parser.ParseFrom(raw.Array!, raw.Offset, raw.Count); }
+            catch (InvalidProtocolBufferException error) { throw new BackupDecodeException("Backup could not be decoded as a Mihon/Tachiyomi protobuf backup: " + error.Message, error); }
             decoded?.Dispose(); decoded = null;
             if (backup.Manga.Count == 0) throw new BackupDecodeException("No manga entries were found in the backup");
 
-            var sources = backup.Sources.ToList();
-            foreach (var old in backup.LegacySources)
-                if (sources.All(source => source.SourceId != old.SourceId)) sources.Add(old);
+            var sources = backup.Sources.Select(source => new BackupSourceName(source.SourceId, source.Name)).ToList();
+            foreach (var legacy in backup.LegacyBrokenSources)
+                if (ReadLegacySource(legacy.ToByteArray()) is { } old && sources.All(source => source.SourceId != old.SourceId)) sources.Add(old);
             var names = new Dictionary<long, string>();
             foreach (var source in sources)
                 if (source.Name.Trim().Length > 0) names[source.SourceId] = source.Name.Trim();
 
             var manga = backup.Manga.Select(item => Item(item, names)).ToList();
-            return new BackupLibrary(Format, compression, DetectVersion(backup), manga, sources, backup.Categories, backup.ExtensionRepos);
+            return new BackupLibrary(Format, compression, DetectVersion(backup), manga, sources, backup.Categories.Count, backup.ExtensionRepos.Count);
         }
         finally { decoded?.Dispose(); }
     }
-
-    private static BackupDecodeException Refused(BackupCountOutcome outcome) => new(outcome switch
-    {
-        BackupCountOutcome.TooManyManga => "Backup has too many manga records",
-        BackupCountOutcome.TooManyChapters => "A backup manga has more than " + MaxChaptersPerManga.ToString(System.Globalization.CultureInfo.InvariantCulture) + " chapters",
-        BackupCountOutcome.RecordTooLarge => RecordTooLarge,
-        _ => "Backup could not be decoded as a Mihon/Tachiyomi protobuf backup",
-    });
 
     private static ArraySegment<byte> Segment(MemoryStream buffer) =>
         buffer.TryGetBuffer(out var segment) ? segment : new ArraySegment<byte>(buffer.ToArray());
@@ -185,29 +171,140 @@ public static class MihonBackupReader
     /// 0.20; notes/initialized → 0.19; version or extension repos → 0.17; lastModifiedAt/excludedScanlators → 0.16;
     /// field-0 sources/history → Tachiyomi legacy; otherwise Tachiyomi.
     /// </summary>
-    private static string DetectVersion(BackupFacts backup)
+    private static string DetectVersion(ProtoBackup backup)
     {
-        // The library reports, over all manga and their chapters, which dating fields occur (BackupMangaFacts.Dates).
-        bool Any(int bit) => (backup.Dates & bit) != 0;
-        var nextUpdate = Any(1);
-        var memo = Any(2);
-        var sync = Any(4);
-        var stores = backup.NewerExtensionRepo;
+        var manga = backup.Manga;
+        var nextUpdate = manga.Any(item => item.HasNextUpdate);
+        var memo = manga.Any(item => item.HasMemo || item.Chapters.Any(chapter => chapter.HasMemo));
+        var sync = manga.Any(item => item.HasVersion || item.HasLastModifiedAt || item.Chapters.Any(chapter => chapter.HasVersion || chapter.HasLastModifiedAt));
+        var stores = backup.ExtensionRepos.Any(repo => repo.HasContactDiscord || repo.HasIsLegacy || repo.HasExtensionListUrl);
         if (nextUpdate || ((memo || stores) && !sync)) return "mihon-0.21";
         if (memo || stores) return "mihon-0.20";
-        if (Any(8)) return "mihon-0.19";
-        if (Any(16) || backup.ExtensionRepos > 0) return "mihon-0.17";
-        if (Any(32)) return "mihon-0.16";
-        if (backup.LegacyEntries > 0 || Any(64)) return "tachiyomi-legacy";
+        if (manga.Any(item => item.HasNotes || item.HasInitialized)) return "mihon-0.19";
+        if (manga.Any(item => item.HasVersion) || backup.ExtensionRepos.Count > 0) return "mihon-0.17";
+        if (manga.Any(item => item.HasLastModifiedAt || item.HasFavoriteModifiedAt || item.ExcludedScanlators.Count > 0)) return "mihon-0.16";
+        if (backup.LegacyBrokenSources.Count > 0 || manga.Any(item => item.LegacyBrokenHistory.Count > 0)) return "tachiyomi-legacy";
         return "tachiyomi";
     }
 
-    private static BackupMangaItem Item(BackupMangaFacts item, IReadOnlyDictionary<long, string> names)
+    private static BackupMangaItem Item(ProtoManga item, IReadOnlyDictionary<long, string> names)
     {
         string url;
-        try { url = StrictUtf8.GetString(item.Url); }
+        try { url = StrictUtf8.GetString(item.Url.ToByteArray()); }
         catch (DecoderFallbackException error) { throw new BackupDecodeException("Backup URL contains invalid UTF-8", error); }
-        return item.Item with { SourceName = names.TryGetValue(item.Item.Source, out var name) ? name : "", Url = url };
+        return new BackupMangaItem
+        {
+            Source = item.Source,
+            SourceName = names.TryGetValue(item.Source, out var name) ? name : "",
+            Url = url,
+            Title = item.Title,
+            Artist = item.HasArtist ? item.Artist : null,
+            Author = item.HasAuthor ? item.Author : null,
+            Description = item.HasDescription ? item.Description : null,
+            Genre = item.Genre.ToArray(),
+            Status = item.Status,
+            ThumbnailUrl = item.HasThumbnailUrl ? item.ThumbnailUrl : null,
+            DateAdded = item.DateAdded,
+            Favorite = !item.HasFavorite || item.Favorite,
+            Version = item.HasVersion ? item.Version : 0,
+            Notes = item.HasNotes ? item.Notes : "",
+            Initialized = item.HasInitialized && item.Initialized,
+            Chapters = item.Chapters.Count,
+            ReadChapters = item.Chapters.Count(chapter => chapter.Read),
+            Tracking = item.Tracking.Count,
+            ExcludedScanlators = item.ExcludedScanlators.ToArray(),
+        };
+    }
+
+    /// <summary>
+    /// Counts the top-level manga (<see cref="MaxRecords"/>) and each manga's chapters (<see cref="MaxChaptersPerManga"/>)
+    /// before anything is materialized, skipping every other field. The scan stops quietly at anything it does not
+    /// understand (a group, a truncated field): the protobuf parser then gives the real error or reads the fork's data.
+    /// </summary>
+    private static void CountManga(ArraySegment<byte> raw)
+    {
+        var data = raw.AsSpan();
+        var position = 0; var count = 0;
+        while (position < data.Length)
+        {
+            if (!TryVarint(data, ref position, out var key)) return;
+            var field = key >> 3; var wire = (int)(key & 7);
+            if (wire != 2) { if (!SkipScalar(data, ref position, wire)) return; continue; }
+            if (!TryVarint(data, ref position, out var size) || size > (ulong)(data.Length - position)) return;
+            if (field == 1)
+            {
+                if (++count > MaxRecords) throw new BackupDecodeException("Backup has too many manga records");
+                if (CountChapters(data.Slice(position, (int)size)) > MaxChaptersPerManga)
+                    throw new BackupDecodeException("A backup manga has more than " + MaxChaptersPerManga.ToString(System.Globalization.CultureInfo.InvariantCulture) + " chapters");
+            }
+            position += (int)size;
+        }
+    }
+
+    /// <summary>The BackupManga.chapters (field 16) entries of one encoded manga.</summary>
+    private static int CountChapters(ReadOnlySpan<byte> manga)
+    {
+        var position = 0; var chapters = 0;
+        while (position < manga.Length)
+        {
+            if (!TryVarint(manga, ref position, out var key)) return chapters;
+            var wire = (int)(key & 7);
+            if (wire != 2) { if (!SkipScalar(manga, ref position, wire)) return chapters; continue; }
+            if (!TryVarint(manga, ref position, out var size) || size > (ulong)(manga.Length - position)) return chapters;
+            if (key >> 3 == 16 && ++chapters > MaxChaptersPerManga) return chapters;
+            position += (int)size;
+        }
+        return chapters;
+    }
+
+    private static bool SkipScalar(ReadOnlySpan<byte> data, ref int position, int wire)
+    {
+        switch (wire)
+        {
+            case 0: return TryVarint(data, ref position, out _);
+            case 1: position += 8; return position <= data.Length;
+            case 5: position += 4; return position <= data.Length;
+            default: return false;
+        }
+    }
+
+    /// <summary>Tachiyomi BrokenBackupSource { 0: name (bytes), 1: sourceId (varint) }; null when unreadable.</summary>
+    private static BackupSourceName? ReadLegacySource(byte[] data)
+    {
+        var position = 0; var name = ""; long id = 0;
+        while (position < data.Length)
+        {
+            if (!TryVarint(data, ref position, out var key)) return null;
+            var field = key >> 3; var wire = (int)(key & 7);
+            if (wire == 0)
+            {
+                if (!TryVarint(data, ref position, out var value)) return null;
+                if (field == 1) id = unchecked((long)value);
+            }
+            else if (wire == 2)
+            {
+                if (!TryVarint(data, ref position, out var size) || size > (ulong)(data.Length - position)) return null;
+                if (field == 0) name = Encoding.UTF8.GetString(data, position, (int)size);
+                position += (int)size;
+            }
+            else if (wire == 1) position += 8;
+            else if (wire == 5) position += 4;
+            else return null;
+            if (position > data.Length) return null;
+        }
+        return name.Length > 0 || id != 0 ? new BackupSourceName(id, name) : null;
+    }
+
+    private static bool TryVarint(ReadOnlySpan<byte> data, ref int position, out ulong value)
+    {
+        value = 0;
+        for (var shift = 0; shift < 64 && position < data.Length; shift += 7)
+        {
+            var current = data[position++];
+            value |= (ulong)(current & 0x7f) << shift;
+            if ((current & 0x80) == 0) return true;
+        }
+        return false;
     }
 
     /// <summary>Copies at most <paramref name="limit"/> bytes into one growing buffer (the caller parses it in place).</summary>

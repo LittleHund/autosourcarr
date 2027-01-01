@@ -43,8 +43,6 @@ public static class BackupTests
             RoundTrip);
         suite.Add("phase 12 backup: password-protected round trip; wrong or missing passphrase, tampered, newer-format and 0.4.x files are refused",
             Refusals);
-        suite.Add("release line backup: a backup written by 0.6.2 restores into blood-0.1.0; a blood-0.2.0 backup of a newer format or schema is refused; the update from 0.6.2 is an update, not a downgrade",
-            VersionLines);
         suite.Add("phase 12 backup crypto: chunked AES-GCM streams any size, refuses truncation and appended data, still reads ASCBK3", Crypto);
         suite.Add("phase 12 swap journal: a failed check or a crash mid-swap (mixed databases) is undone on the next start; after the check it is finished", SwapCrash);
         suite.Add("phase 12 config.json: unknown top-level keys survive rewrites and never enter a backup", UnknownConfigKeys);
@@ -403,104 +401,6 @@ public static class BackupTests
         var planted = Rezip(plain, (name, data) => name == "settings/config.json"
             ? Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(data).Replace("\"secrets\": {}", "\"secrets\": {\"ADMIN_TOKEN\": \"x\"}", StringComparison.Ordinal)) : data);
         Check.Throws<BackupRefusedException>(() => store.Stage(FixChecksums(planted), null, "upload"));
-    }
-
-    /// <summary>
-    /// The Blood line counts from 0.1.0 again, so "0.6.2" is a higher number than "blood-0.1.0". Nothing may read that as
-    /// "written by a newer version": what gates a backup is its format number and the schema revision of its databases.
-    /// </summary>
-    private static void VersionLines()
-    {
-        using var temp = new Sandbox();
-        // An instance that ran the last all-C# release makes a backup.
-        using var a = Populated(Path.Combine(temp.Path, "a-data"));
-        var configA = Path.Combine(temp.Path, "a-config");
-        WriteConfig(configA, "en,ja", SecretA, connection: true);
-        var old = new InstanceBackupStore(Path.Combine(temp.Path, "a-data"), configA, a, "0.6.2");
-        var summary = old.Create("manual", "before moving to the Blood line");
-        Check.Equal("0.6.2", summary.AppVersion);
-        var raw = File.ReadAllBytes(old.FilePath(summary.Id));
-        Check.Equal("0.6.2", JsonNode.Parse(ManifestOf(raw))!["app_version"]!.GetValue<string>());
-
-        // A clean instance on blood-0.1.0 takes it: checked, armed, restored at the next start, row for row.
-        using var b = Clean(Path.Combine(temp.Path, "b-data"));
-        var configB = Path.Combine(temp.Path, "b-config");
-        WriteConfig(configB, "de", SecretB, connection: false);
-        var blood = new InstanceBackupStore(Path.Combine(temp.Path, "b-data"), configB, b, "blood-0.1.0");
-        var preview = blood.Stage(raw, null, "upload");
-        Check.True(preview["version_check"]!["ok"]!.GetValue<bool>() && preview["backup"]!["app_version"]!.GetValue<string>() == "0.6.2", "a 0.6.2 backup passes the version check of blood-0.1.0: " + preview["version_check"]!.ToJsonString());
-        blood.Arm(preview["stage_id"]!.GetValue<string>(), preview["preview_token"]!.GetValue<string>());
-        SqliteConnection.ClearAllPools();
-        var result = blood.ApplyAtStart()!;
-        Check.True(result["status"]!.GetValue<string>() == "restored", result.ToJsonString());
-        foreach (var table in Compared) Check.Equal(Dump(a.Paths.Catalog, table), Dump(b.Paths.Catalog, table));
-        foreach (var table in ComparedOrigins) Check.Equal(Dump(a.Paths.Origins, table), Dump(b.Paths.Origins, table));
-        Check.Equal("en,ja", new ConfigStore(configB).Load().Settings["SOURCE_LANGUAGES"]);
-        // The pre-restore backup the Blood build made names its own version, line included.
-        Check.Equal("blood-0.1.0", blood.Find(result["pre_restore_backup"]!.GetValue<string>())!.AppVersion);
-        // The same holds for every earlier all-C# writer and for the Blood line's own backups (same format, same schema).
-        foreach (var writer in new[] { "0.5.0", "0.5.4", "0.6.0", "0.6.1", "0.6.2", "blood-0.1.0" })
-        {
-            var rewritten = Rezip(raw, (name, data) =>
-            {
-                if (name != "manifest.json") return data;
-                var manifest = JsonNode.Parse(data)!.AsObject(); manifest["app_version"] = writer;
-                return Encoding.UTF8.GetBytes(manifest.ToJsonString());
-            });
-            Check.True(blood.Stage(rewritten, null, "upload")["version_check"]!["ok"]!.GetValue<bool>(), writer + " is accepted by blood-0.1.0");
-        }
-
-        // A backup of a later Blood release in a newer format is refused, and the message names it with its line.
-        byte[] Newer(string writer, int format) => Rezip(raw, (name, data) =>
-        {
-            if (name != "manifest.json") return data;
-            var manifest = JsonNode.Parse(data)!.AsObject();
-            manifest["format_version"] = format; manifest["min_reader_version"] = format; manifest["app_version"] = writer;
-            return Encoding.UTF8.GetBytes(manifest.ToJsonString());
-        });
-        var future = InstanceBackupStore.FormatVersion + 1;
-        var staged = Directory.Exists(blood.Staged) ? Directory.GetDirectories(blood.Staged).Length : 0;
-        var message = Check.Throws<BackupRefusedException>(() => blood.Stage(Newer("blood-0.2.0", future), null, "upload")).Message;
-        Check.True(message.StartsWith("Version mismatch: version blood-0.2.0 required", StringComparison.Ordinal), "a blood-0.2.0 backup of a newer format is refused by blood-0.1.0: " + message);
-        Check.Equal(staged, Directory.Exists(blood.Staged) ? Directory.GetDirectories(blood.Staged).Length : 0); // nothing staged
-        Check.True(blood.PendingRestore() is null, "nothing armed");
-        // The same refusal on the all-C# line for a Blood backup, and for a plain newer one on the Blood line: the format decides.
-        Check.True(Check.Throws<BackupRefusedException>(() => old.Stage(Newer("blood-0.2.0", future), null, "upload")).Message.StartsWith("Version mismatch: version blood-0.2.0 required", StringComparison.Ordinal), "0.6.2 refuses a newer Blood format");
-        Check.True(Check.Throws<BackupRefusedException>(() => blood.Stage(Newer("0.7.0", future), null, "upload")).Message.StartsWith("Version mismatch: version 0.7.0 required", StringComparison.Ordinal), "blood-0.1.0 refuses a newer plain format");
-        // A database of a later Blood release (a schema revision this build does not have) is refused the same way.
-        var later = Path.Combine(temp.Path, "later.sqlite");
-        File.Copy(a.Paths.Catalog, later);
-        Execute(later, "INSERT INTO VersionInfo(Version,AppliedOn,Description) VALUES(2099010101,'2099-01-01','a later Blood release')");
-        Check.True(Check.Throws<BackupRefusedException>(() => BackupDatabases.Check(later, BackupDatabases.Files[0], "blood-0.2.0")).Message.StartsWith("Version mismatch: version blood-0.2.0 required", StringComparison.Ordinal), "newer schema of blood-0.2.0 refused");
-        // And a database at this build's schema is accepted whoever wrote it: 0.6.2 is not "newer than the app".
-        foreach (var writer in new[] { "0.6.2", "blood-0.1.0", "blood-0.2.0" })
-            Check.True(BackupDatabases.Check(a.Paths.Catalog, BackupDatabases.Files[0], writer).Intact, writer + " at this schema is read");
-
-        // The update guard: an instance last opened by 0.6.2 that starts blood-0.1.0 is updated (with the usual backup
-        // first), not refused as a downgrade and not put in safe mode.
-        using var temp2 = new Sandbox();
-        var data = Path.Combine(temp2.Path, "data"); var config = Path.Combine(temp2.Path, "config");
-        using var database = Populated(data);
-        WriteConfig(config, "en", SecretA, connection: false);
-        Check.True(!UpgradeGuard.Run(new InstanceBackupStore(data, config, database, "0.6.2"), database, () => new SchemaMigrator(database).Initialize()).SafeMode, "0.6.2 opens the instance");
-        SqliteConnection.ClearAllPools();
-        var next = new InstanceBackupStore(data, config, database, "blood-0.1.0");
-        var before = next.List().Count; var migrated = 0;
-        var outcome = UpgradeGuard.Run(next, database, () => { migrated++; new SchemaMigrator(database).Initialize(); });
-        Check.True(outcome.Status == "updated" && !outcome.SafeMode && outcome.FromVersion == "0.6.2" && outcome.ToVersion == "blood-0.1.0" && migrated == 1, "0.6.2 to blood-0.1.0: " + outcome.Status + " " + outcome.Error);
-        Check.True(next.List().Count == before + 1 && next.List().Any(row => row.Kind == "automatic" && row.Reason == "Before the update from 0.6.2 to blood-0.1.0" && row.AppVersion == "blood-0.1.0"), "the copy before the update: " + string.Join(" | ", next.List().Select(row => row.Kind + ":" + row.Reason)));
-        Check.True(UpgradeGuard.Marker(next) is null && UpgradeGuard.SafeModeNotice(next) is null, "no marker and no safe mode");
-        // The next start on the same version is an ordinary start: no further backup.
-        SqliteConnection.ClearAllPools();
-        var again = UpgradeGuard.Run(new InstanceBackupStore(data, config, database, "blood-0.1.0"), database, () => new SchemaMigrator(database).Initialize());
-        Check.True(again.Status == "unchanged" && next.List().Count == before + 1, "a second start on blood-0.1.0 takes no backup: " + again.Status);
-    }
-
-    private static string ManifestOf(byte[] raw)
-    {
-        using var zip = new ZipArchive(new MemoryStream(raw), ZipArchiveMode.Read);
-        using var reader = new StreamReader(zip.GetEntry("manifest.json")!.Open());
-        return reader.ReadToEnd();
     }
 
     private static byte[] WithEntry(byte[] raw)

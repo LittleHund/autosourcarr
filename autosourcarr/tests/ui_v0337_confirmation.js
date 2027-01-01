@@ -14,18 +14,10 @@ const document={body:new Element('body'),activeElement:null,createElement:tag=>n
 const context={window:null,document,console};context.window=context;
 vm.createContext(context);
 const appSource=fs.readFileSync(__dirname+'/../app/static/app.js','utf8');
-// A version is a plain number (the all-C# line) or <line>-<number> (blood-0.1.0); both are read from the cache key.
-for(const version of ['0.3.37','0.3.36','blood-0.1.0','blood-12.34.56']){
+for(const version of ['0.3.37','0.3.36']){
  const versionContext={document:{currentScript:{src:'https://private.invalid/static/app.js?v='+version},querySelector:()=>null}};
  vm.createContext(versionContext);vm.runInContext(appSource.split('\n')[0]+';globalThis.reported=UI_BUILD_VERSION;',versionContext);
  assert.equal(versionContext.reported,version);
- vm.runInContext(appSource.split('\n')[2]+';globalThis.label=versionLabel(UI_BUILD_VERSION);',versionContext);
- assert.equal(versionContext.label,/^\d/.test(version)?'v'+version:version,'the sidebar writes v0.6.2 but blood-0.1.0');
-}
-for(const bad of ['latest','blood-latest','0.1','Blood-0.1.0','blood-0.1.0-rc1']){
- const badContext={document:{currentScript:{src:'https://private.invalid/static/app.js?v='+bad},querySelector:()=>null}};
- vm.createContext(badContext);vm.runInContext(appSource.split('\n')[0]+';globalThis.reported=UI_BUILD_VERSION;',badContext);
- assert.equal(badContext.reported,'unknown',bad);
 }
 vm.runInContext(fs.readFileSync(__dirname+'/../app/static/confirmation-dialog.js','utf8'),context);
 const walk=node=>[node,...node.children.flatMap(walk)],find=(node,id)=>walk(node).find(x=>x.id===id);

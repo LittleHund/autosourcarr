@@ -98,19 +98,6 @@ public static class CatalogueSharingVersionTests
             newer.Remove("min_reader_app_version"); newer["app_version"] = "not a version!";
             Check.Equal("Version mismatch: version 5 required", Check.Throws<CatalogueVersionMismatchException>(() => b.Exchange.Preview(Bytes(newer))).Message);
             Check.Equal(0L, b.Scalar("SELECT COUNT(*) FROM catalogue_exchange_stages"));
-            // Release lines: what decides is the format number, never the writer's version. A file of this format written
-            // by 0.6.2 (the last all-C# release, a higher number than blood-0.1.0) or by a later Blood release is read;
-            // a newer format is refused whatever line wrote it, and the message names the version with its line.
-            foreach (var writer in new[] { "0.6.2", "0.5.0", "blood-0.1.0", "blood-0.2.0", "9.9.9" })
-            {
-                var same = Parse(raw); same["app_version"] = writer;
-                Check.Equal(writer, b.Exchange.Preview(Bytes(same))["file"]!["app_version"]!.GetValue<string>());
-            }
-            foreach (var writer in new[] { "blood-0.2.0", "0.6.2", "0.7.0" })
-            {
-                var later = Parse(raw); later["format_version"] = 3; later["min_reader_version"] = 3; later["app_version"] = writer; later.Remove("min_reader_app_version");
-                Check.Equal("Version mismatch: version " + writer + " required", Check.Throws<CatalogueVersionMismatchException>(() => b.Exchange.Preview(Bytes(later))).Message);
-            }
             // A current-format file from before the field existed is still read; a malformed one is refused.
             var without = Parse(raw); without.Remove("min_reader_app_version");
             Check.Equal("false", b.Exchange.Preview(Bytes(without))["file"]!["legacy"]!.ToJsonString());

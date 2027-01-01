@@ -259,7 +259,7 @@ def main() -> int:
         print("\n".join(retired))
     code = 0
     if problems:
-        print("The Mihon backup model changed; update MihonBackup.proto and the Blood parser that follows it (blood/autosourcarr_core/mihon_backup.blood), add a sample backup and extend MihonBackupReader.DetectVersion:")
+        print("The Mihon backup model changed; update MihonBackup.proto, add a sample backup and extend MihonBackupReader.DetectVersion:")
         print("\n".join(problems))
         code = 1
     else:

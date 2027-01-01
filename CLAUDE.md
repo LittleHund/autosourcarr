@@ -175,18 +175,12 @@ After each C# edit, read the csharp-ls diagnostics (§7) before starting a build
   `tests/python-baseline-failures.txt`), 4 skipped. Known flaky (retried by `ci-pytest.sh`):
   `test_v094_runtime.py::test_websocket_relays_text_binary_and_closes_remote`.
 - **Version split (phase 14, until the Python app retires).** Two sides, each aligned on its own;
-  `check-project.sh` step 7 ("version alignment") asserts both (three rows since the Blood line has its own series):
+  `check-project.sh` step 7 ("version alignment") asserts both:
 
   | Side | Files | Value |
   | --- | --- | --- |
-  | Release (Blood line) | Number: root `VERSION` (plain `X.Y.Z`), `Directory.Build.props` `VersionPrefix`, `extension/module/build.gradle.kts` fallback number (and its bundled copy). Line: root `LINE`, `Directory.Build.props` `ReleaseLine`, the gradle fallback line. Full version `<line>-<number>`: `ApplicationRuntime.Version`, the assembly informational version (`CompatibilityList.RunningVersion`), `docker/Dockerfile` `ARG VERSION`, `compatibility.json` `app_version` (`print-compatibility.py --check`), `HostConfig.HOST_VERSION`, static asset `?v=` in every page (`UI_BUILD_VERSION` reads it), the top CHANGELOG section, the git tag and the image tags (`scripts/release-version.sh`, used by `release.yml` and `scripts/build-reader-extension.sh`) | number 0.1.0, line `blood`, full `blood-0.1.0`; image tags `blood-0.1.0` and `blood-latest`; reader extension version code 101000 (100000 + the all-C# formula) |
-  | All-C# line (branch `csharp-backup`, not this tree) | the same files without `LINE` / with an empty `ReleaseLine` | 0.6.2, image tags `0.6.2` and `latest`, reader extension version code 6002 |
+  | Release / C# / 0.5.0 image | root `VERSION` (copied by `docker/Dockerfile`, read by `scripts/build-reader-extension.sh`), `Directory.Build.props` `VersionPrefix`, `ApplicationRuntime.Version`, `docker/Dockerfile` `ARG VERSION`, `compatibility.json` `app_version` (`print-compatibility.py --check` compares it with `VERSION`), static asset `?v=` in `index.html` (the 0.5.0 image serves the UI; `UI_BUILD_VERSION` reads it), `extension/module/build.gradle.kts` fallback | 0.5.0 (reader extension version code 5000) |
   | Python 0.4.5 (rollback) | `autosourcarr/VERSION` (read by the Python app and its `autosourcarr/Dockerfile`), `autosourcarr/bundled/build/VERSION` (synced from it by `sync-bundled-tools.py`), `repair-worker/server.py` status version, the image tag in `scripts/build-integrated-image.sh` | 0.4.5 |
-
-  Release lines (2026-12-31): an absent or empty `LINE` means the all-C# line and plain versions. Numbers are compared
-  only inside one line (`ReleaseVersion` in `src/AutoSourcarr.Core/Compatibility`): the update notice never offers the
-  other line, and 0.6.2 is older than blood-0.1.0. The Blood line never pushes `latest` or a plain-number tag.
-  `bash scripts/release-version-check.sh` tests the tag and version-code rules for both lines.
 
   The `?v=` change does not affect the Python app (it is a cache key and the UI's diagnostic version). When the
   Python app retires, drop the Python side of the check.

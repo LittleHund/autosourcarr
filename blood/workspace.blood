@@ -1,4 +1,0 @@
-Workspace {
-    members: ["autosourcarr_core"]
-    toolchain: "0.0.26"
-}

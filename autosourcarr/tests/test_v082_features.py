@@ -6,18 +6,9 @@ def root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
-def release_order(r: Path) -> tuple:
-    """The root release version as something that can be compared with the old plain versions. The root VERSION is a
-    plain number and a LINE file names the release line ("blood"): that line continues after 0.6.2 and counts from
-    0.1.0 again, so its number alone says nothing. A named line sorts after every plain version."""
-    number = tuple(int(x) for x in (r / "VERSION").read_text().strip().split("."))
-    line = (r / "LINE").read_text().strip() if (r / "LINE").exists() else ""
-    return ((1,) if line else (0,)) + number
-
-
 def test_manual_actions_ui_and_version():
     r = root()
-    assert release_order(r) >= (0, 0, 2, 82)
+    assert tuple(map(int, (r / "VERSION").read_text().strip().split("."))) >= (0, 2, 82)
     html = (r / "autosourcarr/app/static/index.html").read_text()
     js = (r / "autosourcarr/app/static/app.js").read_text()
     assert 'data-tab="manual-actions"' in html
