@@ -1,4 +1,4 @@
-## blood-0.1.0 - YYYY-MM-DD
+## blood-0.1.0 - 2027-01-01
 
 The first release of the **Blood line**. AutoSourcarr is moving from C# to the [Blood](https://blood-lang.org)
 language piece by piece, and that work now has its own version series, counted from 0.1.0 again and always written
