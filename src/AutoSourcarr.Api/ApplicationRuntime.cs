@@ -988,11 +988,14 @@ internal sealed partial class ApplicationRuntime : IAsyncDisposable
     {
         var settings = Settings;
         JsonObject stats;
+        // 0.6.3: the source host is asked while the counts are read (the two waits used to run one after the other).
+        var sourceHealth = SourceHealthAsync(settings, cancellationToken);
         try { stats = await _apiV1!.Status!.SnapshotAsync(cancellationToken).ConfigureAwait(false); }
+        catch (OperationCanceledException) { _ = sourceHealth.ContinueWith(static task => _ = task.Exception, TaskScheduler.Default); throw; }
         catch (Exception error) when (error is not OperationCanceledException)
         { stats = new JsonObject { ["error"] = "Status counts are not available (" + error.GetType().Name + ")." }; }
         var errors = Errors.Snapshot(5, includeResolved: false);
-        var source = await SourceHealthAsync(settings, cancellationToken).ConfigureAwait(false);
+        var source = await sourceHealth.ConfigureAwait(false);
         // 0.6.0: the app's own library counts (stats.library, cached with the other counts), so the Status and Statistics
         // tiles have numbers without a main Suwayomi; null while the counts are not available.
         var library = LibraryStatus();

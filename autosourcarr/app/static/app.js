@@ -614,18 +614,23 @@ function patchCompactSummary(summary){
   if(!summary)return false;
   const id=Number(summary.canonical_id||summary.id);if(!id)return false;
   let structuralChanged=false;
-  const merge=(obj)=>{
+  const merge=(obj,keep=null)=>{
     if(!obj||Number(obj.canonical_id||obj.id)!==id)return;
     const before=[obj.preferred_title,obj.description,obj.status_label,obj.match_count,obj.thumbnail_url].map(x=>String(x??'')).join('\u241f');
-    const score=obj.import_score;Object.assign(obj,summary,{id:Number(obj.id||id)});if(score!=null)obj.import_score=score;
+    const kept=keep?Object.fromEntries(keep.filter(k=>k in obj).map(k=>[k,obj[k]])):null;
+    const score=obj.import_score;Object.assign(obj,summary,{id:Number(obj.id||id)},kept||{});if(score!=null)obj.import_score=score;
     const after=[obj.preferred_title,obj.description,obj.status_label,obj.match_count,obj.thumbnail_url].map(x=>String(x??'')).join('\u241f');
     if(before!==after)structuralChanged=true;
   };
   for(const kind of ['matrix','subbed']){
     const d=matrixDataset(kind),e=(d?.entries||[]).find(x=>Number(x.id)===id);
     if(e){
-      const recordsChanged=['match_count','entry_match_count'].some(k=>summary[k]!=null&&Number(summary[k])!==Number(e[k]));
-      merge(e);
+      // 0.6.3: a library row keeps its own source count and its shortened description. The summary counts sources
+      // differently and carries the full text, so merging them redrew the whole library and reloaded it after any
+      // finished job.
+      const library=kind==='subbed';
+      const recordsChanged=(library?['entry_match_count']:['match_count','entry_match_count']).some(k=>summary[k]!=null&&e[k]!=null&&Number(summary[k])!==Number(e[k]));
+      merge(e,library?['match_count','description']:null);
       if(recordsChanged&&activeSurface(kind)&&!matrixRecordReload[kind])matrixRecordReload[kind]=setTimeout(()=>{matrixRecordReload[kind]=null;loadMatrixView(kind).catch(()=>{});},150);
     }
   }
@@ -823,7 +828,7 @@ if($('#updateCheckNow'))$('#updateCheckNow').onclick=async()=>{
   finally{button.disabled=false;}
 };
 setTimeout(loadReleaseUpdate,1500);
-setInterval(loadReleaseUpdate,5*60*1000);
+setInterval(()=>{if(!document.hidden)loadReleaseUpdate();},5*60*1000);
 
 
 let attentionState={items:[]},attentionPromise=null,attentionLastLoad=0,attentionSignature='';
@@ -1133,6 +1138,10 @@ async function refreshPendingImportActions(){
   let changed=false,finished=false;
   for(const result of results){
     const {action}=result,key=importActionKey(action.runId,action.itemId);
+    // 0.6.3: an item that is gone (its run was cleared) or that cannot be read for ten minutes is no longer asked for;
+    // it used to be requested every few seconds until the page was reloaded.
+    action.checkedSince||=Date.now();
+    if(result.error&&pendingImportActions.get(key)===action&&(Number(result.error?.status_code)===404||Date.now()-action.checkedSince>600000)){pendingImportActions.delete(key);continue;}
     if(result.error||pendingImportActions.get(key)!==action)continue;
     const item=result.data?.item;
     if(!item)continue;
@@ -1159,6 +1168,7 @@ function schedulePendingImportPoll(delay=700){
   if(importsPendingPollTimer||!pendingImportActions.size)return;
   importsPendingPollTimer=setTimeout(async()=>{
     importsPendingPollTimer=null;
+    if(document.hidden){schedulePendingImportPoll(15000);return;}
     await refreshPendingImportActions().catch(()=>{});
   },Math.max(150,Number(delay)||700));
 }
@@ -1353,7 +1363,7 @@ function manualMemberCard(member, groupId='') {
   </div>`;
 }
 function manualActionDate(value){const d=new Date(String(value||''));return Number.isNaN(d.getTime())?'':d.toLocaleString();}
-function manualActionEntryButton(entryId,title=''){return Number(entryId)>0?`<button class="miniButton" onclick="switchTab('matrix');document.querySelector('#matrixSearch').value='${jsq(title||String(entryId))}';loadMatrix()">Open in matrix</button>`:'';}
+function manualActionEntryButton(entryId,title=''){return Number(entryId)>0?`<button class="miniButton" onclick="document.querySelector('#matrixSearch').value='${jsq(title||String(entryId))}';switchTab('matrix');loadMatrix()">Open in matrix</button>`:'';}
 function setManualActionsSubtab(name){
   const wanted=['matches','titles','separate','chapters','duplicates','tags'].includes(String(name))?String(name):'matches';manualActionsSubtab=wanted;
   document.querySelectorAll('.manualActionSubtab').forEach(b=>{const on=b.dataset.manualActionSubtab===wanted;b.classList.toggle('active',on);b.setAttribute('aria-selected',on?'true':'false');});
@@ -1658,9 +1668,9 @@ function startTaskUpdates(){
 }
 function subscribeTaskUpdates(){
   // 0.6.3: a running job reports progress every second or two, and each report used to fetch the whole task list
-  // (about 17 KB) on every page. Progress now waits 5 s unless the Tasks page is open; a start, finish or failure
-  // still shows at once.
-  liveSubscribe({name:'tasks',topics:['tasks','jobs'],delayMs:event=>event.topic==='jobs'&&String(event.data?.change||'')==='progress'&&!surfaceIsActive('tasks')?5000:200,refresh:()=>refreshTasksLive()});
+  // (about 17 KB) on every page. Progress (and the coalesced "updated" pulse of the task list) now waits 5 s unless
+  // the Tasks page is open; a finish, failure, pause or cleared history still shows at once.
+  liveSubscribe({name:'tasks',topics:['tasks','jobs'],delayMs:event=>!surfaceIsActive('tasks')&&['progress','queued','started','updated'].includes(String(event.data?.change||''))?5000:200,refresh:()=>refreshTasksLive()});
   liveSubscribe({name:'attention',topics:['tasks','errors','source-health','repairs'],delayMs:event=>event.topic==='tasks'?10000:3000,refresh:()=>loadAttention(true)});
   liveSubscribe({name:'errors',topics:['errors'],delayMs:500,when:()=>{const panel=document.getElementById('errorPanel');return !!panel&&!panel.hidden;},refresh:()=>loadErrors()});
 }
@@ -3530,8 +3540,8 @@ function duplicateEntryCard(e,selectedId=null){
   const sources=(e.sources||[]).map(x=>typeof x==='string'?x:(x.name||x.source_name||x.source_id)).filter(Boolean);
   const candidate=Number(selectedId)>0&&Number(selectedId)!==Number(e.id);
   const actions=candidate
-    ? `<button class="goodAction" ${duplicateReviewButtonAttributes(selectedId,e.id)} onclick="reviewDuplicate(${Number(selectedId)},${Number(e.id)},'duplicate')">Match to selected</button><button ${duplicateReviewButtonAttributes(selectedId,e.id)} onclick="reviewDuplicate(${Number(selectedId)},${Number(e.id)},'not_duplicate')">Different work</button><button class="miniButton" onclick="closeDuplicateManager();switchTab('matrix');document.querySelector('#matrixSearch').value='${jsq(e.preferred_title)}';loadMatrix()">Open in matrix</button>`
-    : `<button onclick="closeDuplicateManager();switchTab('matrix');document.querySelector('#matrixSearch').value='${jsq(e.preferred_title)}';loadMatrix()">Open in matrix</button>`;
+    ? `<button class="goodAction" ${duplicateReviewButtonAttributes(selectedId,e.id)} onclick="reviewDuplicate(${Number(selectedId)},${Number(e.id)},'duplicate')">Match to selected</button><button ${duplicateReviewButtonAttributes(selectedId,e.id)} onclick="reviewDuplicate(${Number(selectedId)},${Number(e.id)},'not_duplicate')">Different work</button><button class="miniButton" onclick="closeDuplicateManager();document.querySelector('#matrixSearch').value='${jsq(e.preferred_title)}';switchTab('matrix');loadMatrix()">Open in matrix</button>`
+    : `<button onclick="closeDuplicateManager();document.querySelector('#matrixSearch').value='${jsq(e.preferred_title)}';switchTab('matrix');loadMatrix()">Open in matrix</button>`;
   return `<article class="duplicateEntryCard" data-entry-id="${e.id}">
     <div class="duplicateEntryTop"><img loading="lazy" fetchpriority="low" decoding="async" src="${entryCoverUrl(e.id)}" data-entry-cover="${e.id}" class="duplicateCover"><div class="grow"><span class="entryIdPill">ID ${e.id}</span><h3>${esc(e.preferred_title)}</h3><div class="muted">${plural(e.match_count,'source')} · ${plural(e.additional_records,'additional record')} · ${esc(e.status_label||'Unknown')}</div></div></div>
     <p class="duplicateDescription">${esc(shortText(plainText(e.description)||'No usable summary available.',420))}</p>

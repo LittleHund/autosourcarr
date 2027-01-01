@@ -231,6 +231,10 @@ public sealed class LibraryStore
     public IReadOnlyList<DownloadItem> Queue() => database.Read(DatabaseFile.Catalog, c =>
         c.Query("SELECT * FROM download_queue WHERE state<>'removed' ORDER BY position,id").Select(Item).ToArray());
 
+    /// <summary>0.6.3: the queued chapters of one work, without reading and parsing every row of the queue.</summary>
+    public IReadOnlySet<long> QueuedChapters(long entryId) => database.Read(DatabaseFile.Catalog, c =>
+        c.Query("SELECT chapter_id FROM download_queue WHERE entry_id=$entry AND state<>'removed'", ("$entry", entryId)).Select(row => row.Integer("chapter_id")).ToHashSet());
+
     public DownloadItem? Queued(long chapterId) => database.Read(DatabaseFile.Catalog, c =>
         c.Query("SELECT * FROM download_queue WHERE chapter_id=$chapter AND state<>'removed'", ("$chapter", chapterId)).Select(Item).FirstOrDefault());
 

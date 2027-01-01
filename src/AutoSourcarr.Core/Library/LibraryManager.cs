@@ -79,7 +79,9 @@ public sealed class LibraryManager : IAsyncDisposable
         {
             ["ok"] = true, ["refreshing"] = false, ["source"] = "library", ["count"] = members.Count, ["library_root"] = _options.Root,
         };
-        return LibraryProjection.Page(_database, query, members, Duplicates?.Invoke() ?? [], subscription, Display);
+        // 0.6.3: the duplicate groups are copied only for the one filter that reads them (every library page copied them).
+        var duplicates = query.MatchStatus == "duplicates" ? Duplicates?.Invoke() ?? [] : [];
+        return LibraryProjection.Page(_database, query, members, duplicates, subscription, Display);
     }
 
     /// <summary>GET /library/{id}/controls: tracking, membership, the series folder and download counts.</summary>
@@ -91,7 +93,7 @@ public sealed class LibraryManager : IAsyncDisposable
         result["in_library"] = series?.InLibrary ?? false;
         result["series_folder"] = series?.Folder;
         result["downloaded"] = _store.Downloaded(entryId).Count;
-        result["queued"] = _store.Queue().Count(item => item.EntryId == entryId);
+        result["queued"] = _store.QueuedChapters(entryId).Count;
         result["library_root"] = _options.Root;
         return result;
     }
@@ -223,7 +225,7 @@ public sealed class LibraryManager : IAsyncDisposable
         // 0.6.0: after a fresh, complete chapter read the work's rebuild is finished: download keys of a reset that still
         // match no chapter are dropped and counted (reset_downloads_unmatched).
         var downloaded = PresentDownloads(entryId, out var unmatched, rebuilt: refresh && coverageChecked);
-        var queued = _store.Queue().Where(item => item.EntryId == entryId).Select(item => item.ChapterId).ToHashSet();
+        var queued = _store.QueuedChapters(entryId);
         // 0.6.1: a chapter no source can serve yet (locked, or released at a set time) is listed and counted as a chapter,
         // but it is not a missing download: nothing can fetch it. It becomes one when a refresh finds it open or unlocked.
         var missing = chapters.Count(chapter => !downloaded.Contains(chapter.ChapterId) && !chapter.Locked);

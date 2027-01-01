@@ -151,7 +151,12 @@ public static class LibraryProjection
         var (total, rows) = database.Read(DatabaseFile.Catalog, c =>
         {
             var all = parameters.ToArray();
-            var count = carriedTotal ?? Convert.ToInt64(c.Scalar(records + filtered + "SELECT COUNT(*) FROM filtered", all) ?? 0L, CultureInfo.InvariantCulture);
+            // 0.6.3: "matched" has at most one row per work, so it changes the count only when a filter reads it. Without
+            // such a filter the first page no longer groups every source record a second time just to count.
+            var countSql = System.Text.RegularExpressions.Regex.IsMatch(where, @"\bm\.")
+                ? records + filtered + "SELECT COUNT(*) FROM filtered"
+                : records + "SELECT COUNT(*) FROM entries e LEFT JOIN library_tracking lt ON lt.entry_id=e.id WHERE " + where;
+            var count = carriedTotal ?? Convert.ToInt64(c.Scalar(countSql, all) ?? 0L, CultureInfo.InvariantCulture);
             var page = c.Query(records + filtered + "SELECT * FROM filtered " + after + " ORDER BY " + key + " " + direction + ",id " + direction + " LIMIT $limit", all);
             return (count, page);
         });

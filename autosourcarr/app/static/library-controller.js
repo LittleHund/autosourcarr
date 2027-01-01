@@ -36,7 +36,11 @@
       const sourceSite=s=>{try{return new URL(s.base_url).host;}catch{return '';}};
       fillOptions(byId('subbedSource'),result.sources.map(s=>[s.source_id,sourceSeen.get(sourceLabel(s))>1?`${sourceLabel(s)} · ${[sourceSite(s)||`id ${String(s.source_id).slice(-6)}`,s.available===false?'unavailable':''].filter(Boolean).join(' · ')}`:sourceLabel(s)]),'All connected sources');
       render();
-    }catch(error){if(own===generation&&!controller.signal.aborted){byId('subbedCount').textContent='Library unavailable: '+error.message;byId('subbedNotice').hidden=false;byId('subbedNotice').textContent='Your current page and saved decisions are retained. Refresh to try again.';}}
+    }catch(error){
+      // 0.6.3: a saved position is refused (409) once the library changed. It was sent again on every refresh and
+      // after a reload, so pages after the first stayed stuck; the list now starts again from the first page, once.
+      if(own===generation&&!controller.signal.aborted&&cursor&&Number(error?.status_code)===409){if(request===controller)request=null;return load({reset:true});}
+      if(own===generation&&!controller.signal.aborted){byId('subbedCount').textContent='Library unavailable: '+error.message;byId('subbedNotice').hidden=false;byId('subbedNotice').textContent='Your current page and saved decisions are retained. Refresh to try again.';}}
     finally{if(request===controller)request=null;}
     return payload;
   }
