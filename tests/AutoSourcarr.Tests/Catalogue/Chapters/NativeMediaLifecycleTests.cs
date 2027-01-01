@@ -140,8 +140,11 @@ public static class NativeMediaLifecycleTests
     private static async Task InvalidAuthority()
     {
         await using var f = await Fixture.Create(Pair());
-        Check.Throws<InvalidOperationException>(() => f.Runtime.Database.Write(DatabaseFile.Catalog,
-            _ => f.Runtime.Catalogue.Structure.SeparateMixedMedia(1, f.Runtime.Catalogue.NativeMetadata)));
+        // The catalogue gate comes before the database writer, as everywhere in the app. Without it this deliberate
+        // nested call held the writer while startup work held the gate, and the two waited on each other (Linux CI).
+        lock (f.Runtime.CatalogueWriteGate)
+            Check.Throws<InvalidOperationException>(() => f.Runtime.Database.Write(DatabaseFile.Catalog,
+                _ => f.Runtime.Catalogue.Structure.SeparateMixedMedia(1, f.Runtime.Catalogue.NativeMetadata)));
         f.Runtime.Database.Write(DatabaseFile.Catalog, c => c.Execute("INSERT INTO source_variants(entry_id,source_id,source_manga_id,source_title,genre,last_checked) VALUES(1,'a',101,'Work','webtoon','now')"));
         try { await f.Run(); throw new InvalidOperationException("Ambiguous native authority was inferred."); } catch (InvalidOperationException error) { Check.True(error.Message.Contains("unambiguous", StringComparison.Ordinal)); }
         Check.Equal(1L, f.Count("entries")); Check.Equal(0L, f.Count("pending_entry_splits"));
