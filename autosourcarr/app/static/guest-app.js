@@ -49,6 +49,26 @@
   const when = seconds => { const n = Number(seconds); if (!(n > 0)) return ''; return new Date(n > 1e11 ? n : n * 1000).toLocaleString(); };
   const day = value => { const n = Number(value); if (!(n > 0)) return ''; return new Date(n > 1e11 ? n : n * 1000).toLocaleDateString(); };
   const plural = (count, one, many) => count + ' ' + (count === 1 ? one : many);
+  // The same text rules as the admin pages (plainText and distinctTitles in app.js; this page loads no admin script).
+  // A summary's Markdown becomes plain text (links keep their name, rules and emphasis marks go); it is still set as
+  // text. Each distinct name is listed once: case and spacing do not make a new one.
+  function plainText(value) {
+    let s = String(value ?? '').replace(/\r\n?/g, '\n').replace(/<br\s*\/?>/gi, '\n');
+    s = s.replace(/!?\[([^\]\n]*)\]\(\s*<?([^)\s>]*)>?(?:\s+"[^"\n]*")?\s*\)/g, (_, name, url) => name.trim() || url);
+    s = s.replace(/^[ \t]*(?:[-*_][ \t]*){3,}$/gm, '').replace(/^[ \t]*#{1,6}[ \t]+/gm, '').replace(/^[ \t]*>[ \t]?/gm, '').replace(/^([ \t]*)[*+-][ \t]+/gm, '$1• ');
+    for (let pass = 0; pass < 2; pass++) s = s.replace(/(\*\*|__|~~)(?=\S)([^\n]*?\S)\1/g, '$2').replace(/(^|[^\w*])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?!\w)/g, '$1$2').replace(/(^|[^\w_])_(?=[^\s_])([^_\n]*?[^\s_])_(?!\w)/g, '$1$2');
+    s = s.replace(/`([^`\n]+)`/g, '$1').replace(/\\([\\`*_{}\[\]()#+.!>~-])/g, '$1');
+    return s.replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  const titleKey = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+  function otherTitles(rows, mainTitle) {
+    const seen = new Set([titleKey(mainTitle)]), names = [];
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const name = row && typeof row.title === 'string' ? row.title.replace(/\s+/g, ' ').trim() : '', key = titleKey(name);
+      if (key && !seen.has(key)) { seen.add(key); names.push(name); }
+    }
+    return names;
+  }
   let toastTimer = null;
   function toast(message) {
     const box = $('toast'); if (!box) return;
@@ -256,7 +276,7 @@
     $('guestEntrySubtitle').textContent = [entry.status_label, [entry.author, entry.artist].filter((name, index, all) => name && all.indexOf(name) === index).join(', ')].filter(Boolean).join(' · ');
     document.title = title + ' · AutoSourcarr';
     const genre = Array.isArray(entry.genre) ? entry.genre.filter(item => typeof item === 'string').join(', ') : typeof entry.genre === 'string' ? entry.genre : '';
-    const names = [...new Set((Array.isArray(entry.titles) ? entry.titles : []).map(row => row && row.title).filter(name => typeof name === 'string' && name && name !== title))].slice(0, 20);
+    const names = otherTitles(entry.titles, title).slice(0, 20), description = plainText(entry.description);
     const records = [...(Array.isArray(entry.matches) ? entry.matches : []), ...(Array.isArray(entry.source_variants) ? entry.source_variants : [])];
     const sources = records.length ? el('ul', { class: 'guestSources' }, records.map(record => {
       const link = webLink(record.real_url);
@@ -269,7 +289,7 @@
         el('span', { class: 'guestCover guestEntryCover' }, [typeof entry.cover_url === 'string' && /^\/api\/v1\/covers\/[0-9]+$/.test(entry.cover_url) ? el('img', { src: entry.cover_url, alt: '' }) : null]),
         el('div', { class: 'guestEntryInfo' }, [
           genre ? el('p', { class: 'muted', text: genre }) : null,
-          entry.description ? el('p', { class: 'guestDescription', text: String(entry.description) }) : null,
+          description ? el('p', { class: 'guestDescription', text: description }) : null,
           names.length ? el('p', { class: 'muted', text: 'Also known as: ' + names.join(' · ') }) : null,
           el('div', { class: 'toolbar wrap' }, [reportButton({ entry_id: Number(entry.id), label: title }, 'Mark this entry as incorrect')])])]),
       el('div', { class: 'statusPanel' }, [el('h3', { text: 'Sources (' + records.length + ')' }), sources]),

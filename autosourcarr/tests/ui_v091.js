@@ -30,6 +30,7 @@ function harness(initial=snapshot()){
     esc:String,jsq:String,shortText:String,entryCoverUrl:id=>`/cover/${id}`};
   ctx.window=ctx;
   vm.createContext(ctx);
+  vm.runInContext(extract('// Shared text rules','// End of shared text rules.'),ctx);
   vm.runInContext(extract('async function loadDuplicates(','$(\'#closeDuplicateManager\').onclick='),ctx);
   return {ctx,requests,toasts,buttons,scheduled};
 }

@@ -120,7 +120,7 @@ byId('sourcePreferencesForm').onsubmit=async event=>{
    state.snapshots.set(id,snapshot);if(equal(drafts.get(key),value))drafts.delete(key);saved++;
   }
   if(state.id===id&&!modal.hidden)status(message);
- }catch(error){message=(saved?`${saved} setting(s) saved. `:'')+'Unable to save remaining settings: '+error.message+' Your unsaved edits are retained.';}
+ }catch(error){message=(saved?`${saved} ${saved===1?'setting':'settings'} saved. `:'')+'Unable to save remaining settings: '+error.message+' Your unsaved edits are retained.';}
  finally{state.saving.delete(id);if(state.id===id&&!modal.hidden&&!state.controller){render(state.snapshots.get(id));status(message);controls();}}
 };
 modal.addEventListener('keydown',event=>{

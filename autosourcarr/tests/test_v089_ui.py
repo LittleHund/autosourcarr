@@ -163,7 +163,7 @@ def test_metadata_snapshot_preserves_blurred_title_draft_and_refreshes_clean_inp
       const browseInput={value:'Unsubmitted browse title',defaultValue:'Original'};
       const heading={textContent:''};
       const root={querySelector:selector=>selector.startsWith('#mainTitle-')?matrixInput:
-        selector==='.inspectorTop h2'?heading:null};
+        selector==='[data-entry-title]'?heading:null};
       const activeInspector={matrix:1,subbed:null};const browseState={selectedEntryId:1};
       const document={activeElement:null};const matrixControls=()=>({inspector:root});
       const browseInspectorIsOpen=()=>true;const esc=String;

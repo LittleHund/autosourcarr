@@ -20,7 +20,8 @@ ctx.openEntrySourceWebview('https://b.example/title/2','222');
 ctx.openEntrySourceWebview('','111');
 assert.deepEqual(opened,[['https://b.example/title/2','222'],['','111']],'Missing address falls back to the source id');
 
-for(const marker of ['${entryWebviewButton(e)}<button class="danger" onclick="deleteEntry(','</span>${entryWebviewButton(e)}</div><div class="entryDescription"'])
- assert(app.includes(marker),'Entry views must render the header button: '+marker);
+// One shared layout renders both entry views; the button is the first item of its "More" menu.
+assert(app.includes('const more=entryWebviewButton(e)+(browse'),'Both entry views must render the button in the More menu');
+assert(app.includes('<details class="toolbarMenu entryMoreMenu"><summary>More</summary><div class="menuContent">${more}</div></details>'),'The More menu holds the button');
 assert.equal((app.match(/openEntrySourceWebview\('\$\{jsq\(m\.real_url\|\|''\)\}'/g)||[]).length,3,'Both entry views and the header use the cached source address');
 console.log('PASS v0.4.5 entries open their primary source in the WebView');

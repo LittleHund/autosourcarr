@@ -79,15 +79,19 @@ def test_inspector_metadata_and_sources_are_independent_collapsible_sections():
     root = Path(__file__).resolve().parents[1]
     css = (root / "app/static/workbench.css").read_text(encoding="utf-8")
     js = (root / "app/static/app.js").read_text(encoding="utf-8")
+    # The sections became the tabs of one shared layout (entryDetailsHtml) used by both details views.
     renderer = js.split("async function renderInlineEntry(", 1)[1].split("window.closeInlineEntry=", 1)[0]
-    markers = ["entryDetailSection('titles'", "entryDetailSection('tags'",
-               "entryDetailSection('metadata'", "entryDetailSection('matches'",
-               "entryChapterSections(kind)"]
-    positions = [renderer.index(marker) for marker in markers]
+    shared = js.split("function entryDetailsHtml(", 1)[1].split("function syncEntryDescription(", 1)[0]
+    tabs = js.split("const ENTRY_DETAIL_TABS=", 1)[1].split("\n", 1)[0]
+    markers = ["'overview'", "'chapters'", "'sources'", "'titles'", "'history'"]
+    positions = [tabs.index(marker) for marker in markers]
     assert positions == sorted(positions)
-    assert '<details class="card spaced entryDetailSection"' in js
-    assert ".entryDetailContent { min-width:0;" in css
-    assert "data-identity-list" in renderer and "sourceInspectorList" in renderer
+    assert 'role="tablist"' in js and 'role="tabpanel"' in js
+    reimagined = (root / "app/static/reimagined.css").read_text(encoding="utf-8")
+    assert ".entryTabPanel[hidden]{display:none}" in reimagined
+    assert ".entryDetailSection" not in css and ".entryDetailSection" not in reimagined
+    assert "data-identity-list" in shared and "sourceInspectorList" in renderer
+    assert "entryDetailsHtml(kind,id,e," in renderer and "entryDetailsHtml('browse',id,e," in js
 
 
 def test_import_live_search_keeps_discovered_entry_ids_and_avoids_alias_cross_product_batches():

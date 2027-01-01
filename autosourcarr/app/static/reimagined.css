@@ -172,16 +172,71 @@ html[data-ui=reimagined] .entryWorkspace .inlineInspector{position:static;max-wi
 html[data-ui=reimagined] .workbenchDrawer{position:static;inset:auto;padding:0;max-height:none;overflow:visible;border:0;background:none;box-shadow:none}
 html[data-ui=reimagined] .workbenchDrawer .browseDetailDrawer{position:static;width:100%;max-width:none;overflow:visible;border:0;border-radius:0;box-shadow:none;background:transparent}
 html[data-ui=reimagined] .workbenchDrawer .browseInspectorBody{padding:0}
-html[data-ui=reimagined] .browseDetailHeader{padding:0 0 20px;margin:0 0 20px;border-bottom:1px solid var(--line);background:none;position:static}
-html[data-ui=reimagined] :is(.workbenchDrawer,.inlineInspector) .inspectorTop{display:flex;align-items:flex-start;gap:24px;padding:0 0 24px;border-bottom:1px solid var(--line);margin:0 0 22px}
-html[data-ui=reimagined] :is(.workbenchDrawer,.inlineInspector) .inspectorCover{float:none;width:calc(var(--inspector-thumb-width,120px) * 1.3333)!important;height:calc(var(--inspector-thumb-height,175px) * 1.37)!important;min-width:calc(var(--inspector-thumb-width,120px) * 1.3333);margin:0;object-fit:cover;border-radius:10px}
-html[data-ui=reimagined] :is(.workbenchDrawer,.inlineInspector) .inspectorInfo{min-width:0;flex:1}
-html[data-ui=reimagined] :is(.workbenchDrawer,.inlineInspector) .inspectorInfo h2{font-size:27px;font-weight:500;line-height:1.25;letter-spacing:-.03em;margin:0 0 10px}
-html[data-ui=reimagined] :is(.workbenchDrawer,.inlineInspector) .entryDescription{font-size:12px;line-height:1.85;max-width:110ch;color:var(--muted);max-height:none;overflow:visible;margin:12px 0 20px}
-html[data-ui=reimagined] :is(.workbenchDrawer,.inlineInspector) .inspectorGrid{grid-template-columns:minmax(0,1fr);gap:18px}
-html[data-ui=reimagined] .entryDetailSection{padding:0;background:transparent;border:0!important;border-top:1px solid var(--line)!important;border-radius:0;margin-top:15px}
-html[data-ui=reimagined] .entryDetailSection>summary{padding:14px 0;font-size:14px;font-weight:500;color:var(--text)}
-html[data-ui=reimagined] .entryDetailContent{padding:0 0 15px}
+/* Entry details are a view of their own: while they are open the list's heading, search, filters, page size and
+   pager are hidden, and "Back to results" (or the browser's Back) returns to the list. One layout for Add new,
+   Library and the match matrix: a cover column with the actions and facts, the title and tabs beside it. */
+html[data-ui=reimagined] .tab:has(>.entryWorkspace>.inlineInspector:not([hidden]))>:not(.entryWorkspace),html[data-ui=reimagined] .tab:has(>.browseWorkspace>.workbenchDrawer:not([hidden]))>:not(.browseWorkspace){display:none!important}
+html[data-ui=reimagined] .entryDetails{--entry-aside-width:clamp(180px,calc(var(--inspector-thumb-width,120px) * 1.5),260px);min-width:0}
+html[data-ui=reimagined] :is(.inlineInspector,.browseInspectorBody)>.closeInline,html[data-ui=reimagined] .entryDetails>.closeInline{display:inline-flex;align-items:center;gap:6px;float:none;position:static;width:auto;height:auto;min-height:32px;margin:0 0 14px;padding:4px 10px 4px 0;border:0;background:none;color:var(--muted);font-size:13px}
+html[data-ui=reimagined] :is(.inlineInspector,.browseInspectorBody,.entryDetails)>.closeInline::before{content:'\2190'}
+html[data-ui=reimagined] :is(.inlineInspector,.browseInspectorBody,.entryDetails)>.closeInline:hover{color:var(--text);background:none}
+html[data-ui=reimagined] .entryDetailsLayout{display:grid;grid-template-columns:var(--entry-aside-width) minmax(0,1fr);gap:28px;align-items:start}
+html[data-ui=reimagined] .entryAside{display:grid;gap:14px;min-width:0}
+html[data-ui=reimagined] .entryDetails .entryAside .inspectorCover{display:block;float:none;width:100%;min-width:0;height:auto;aspect-ratio:2/3;margin:0;object-fit:cover;border-radius:8px;background:var(--control)}
+html[data-ui=reimagined] .entryActions{display:grid;gap:8px}
+html[data-ui=reimagined] .entryActions>button,html[data-ui=reimagined] .entryMoreMenu>summary{width:100%;justify-content:center;text-align:center}
+html[data-ui=reimagined] .entryMoreMenu{position:relative}
+html[data-ui=reimagined] .entryMoreMenu>.menuContent{left:0;right:auto;min-width:100%;width:max-content;max-width:min(320px,calc(100vw - 24px))}
+html[data-ui=reimagined] .entryMoreMenu>.menuContent>button{width:100%;justify-content:flex-start;text-align:left}
+html[data-ui=reimagined] .entryFacts{display:grid;gap:10px;margin:4px 0 0;font-size:12px}
+html[data-ui=reimagined] .entryFact{display:grid;gap:2px;min-width:0}
+html[data-ui=reimagined] .entryFact[hidden]{display:none}
+html[data-ui=reimagined] .entryFact dt{color:var(--muted);font-size:11px}
+html[data-ui=reimagined] .entryFact dd{margin:0;color:var(--text);overflow-wrap:anywhere}
+html[data-ui=reimagined] .entryId{font-size:11px}
+html[data-ui=reimagined] .entryMain{min-width:0}
+html[data-ui=reimagined] .entryTitle{font-size:26px;font-weight:500;line-height:1.25;letter-spacing:-.02em;margin:0 0 16px;overflow-wrap:anywhere}
+html[data-ui=reimagined] .entryTabs{display:flex;gap:4px;margin:0 0 20px;border-bottom:1px solid var(--line);overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+html[data-ui=reimagined] .entryTabs [role=tab]{flex:0 0 auto;margin:0 0 -1px;padding:10px 14px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);font-size:13px;font-weight:500;white-space:nowrap}
+html[data-ui=reimagined] .entryTabs [role=tab]:hover{background:none;color:var(--text)}
+html[data-ui=reimagined] .entryTabs [role=tab][aria-selected=true]{color:var(--text);border-bottom-color:var(--accent)}
+html[data-ui=reimagined] .entryTabPanel{min-width:0}
+html[data-ui=reimagined] .entryTabPanel[hidden]{display:none}
+html[data-ui=reimagined] .entryTabPanel h3{margin:0 0 10px;font-size:14px;font-weight:500}
+html[data-ui=reimagined] .entryDetails .entryDescription{max-width:90ch;max-height:none;margin:0;color:var(--text);font-size:13px;line-height:1.7;white-space:pre-line;overflow-wrap:anywhere}
+html[data-ui=reimagined] .entryDetails .entryDescription[data-clamped]{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;line-clamp:6;overflow:hidden}
+html[data-ui=reimagined] .entryDescriptionToggle{margin:6px 0 0;padding:0;border:0;background:none;color:var(--accent-text);font-size:12px}
+html[data-ui=reimagined] .entryDescriptionToggle[hidden]{display:none}
+html[data-ui=reimagined] .entryTabPanel>.entryTagMetadata,html[data-ui=reimagined] .entryIdentityHeading{margin-top:24px}
+html[data-ui=reimagined] .entryTabPanel .entryTagMetadata>button{margin-top:12px}
+html[data-ui=reimagined] .entryIdentityList{display:grid;gap:10px}
+html[data-ui=reimagined] .metadataIdentity{display:grid;gap:2px;font-size:13px}
+html[data-ui=reimagined] .metadataIdentity small{font-size:11px;overflow-wrap:anywhere}
+html[data-ui=reimagined] .entryTitleList{display:grid;max-width:70ch;margin:0 0 20px;padding:0;list-style:none}
+html[data-ui=reimagined] .entryTitleList li{padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+html[data-ui=reimagined] .entryTitleList li:last-child{border-bottom:0}
+html[data-ui=reimagined] .entryTitleForms{display:grid;gap:10px;max-width:70ch}
+html[data-ui=reimagined] .entryTitleForms input{flex:1;min-width:160px;max-width:100%}
+html[data-ui=reimagined] .entryTabPanel .chapterlist{display:grid;grid-template-columns:minmax(0,1fr)}
+html[data-ui=reimagined] .entryTabPanel .sourceMatchLine{flex-wrap:wrap;align-items:flex-start}
+html[data-ui=reimagined] .entryTabPanel .sourceMatchLine>.grow{min-width:min(160px,100%);overflow-wrap:anywhere}
+html[data-ui=reimagined] .entryTabPanel pre{white-space:pre-wrap;overflow-wrap:anywhere}
+html[data-ui=reimagined] .entryTabPanel .galleryMetadata{margin-top:12px}
+html[data-ui=reimagined] :is(.inlineInspector,.workbenchDrawer){scroll-margin-top:calc(var(--header-height) + 12px)}
+/* Narrow screens: the cover column folds above the tabs (small cover beside the title and facts, the buttons in
+   one row); the tab bar scrolls sideways. */
+@media(max-width:800px){
+  html[data-ui=reimagined] .entryDetailsLayout{grid-template-columns:96px minmax(0,1fr);gap:12px 14px}
+  html[data-ui=reimagined] .entryAside,html[data-ui=reimagined] .entryMain{display:contents}
+  html[data-ui=reimagined] .entryDetails .entryAside .inspectorCover{grid-column:1;grid-row:1 / span 2;align-self:start}
+  html[data-ui=reimagined] .entryTitle{grid-column:2;grid-row:1;margin:0;font-size:20px}
+  html[data-ui=reimagined] .entryFacts{grid-column:2;grid-row:2;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));margin:0}
+  html[data-ui=reimagined] .entryActions{grid-column:1 / -1;grid-row:3;display:flex;flex-wrap:wrap}
+  html[data-ui=reimagined] .entryActions>*{flex:1 1 auto;width:auto}
+  html[data-ui=reimagined] .entryId{grid-column:1 / -1;grid-row:4}
+  html[data-ui=reimagined] .entryTabs,html[data-ui=reimagined] .entryTabPanel{grid-column:1 / -1}
+  html[data-ui=reimagined] .entryTabs{margin-bottom:8px}
+}
 html[data-ui=reimagined] .chapterServingRows{gap:8px}
 html[data-ui=reimagined] .chapterServingRow{border-radius:6px;background:var(--panel)}
 html[data-ui=reimagined] .browseMatchList{grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
@@ -410,7 +465,7 @@ html[data-ui=reimagined] .riCommandResults button{border-radius:var(--ri-radius-
 html[data-ui=reimagined] .activityCell,html[data-ui=reimagined] .activityCell strong,html[data-ui=reimagined] .activityCell span{font-size:11px}
 
 @media(max-width:1199px){html[data-ui=reimagined]{--ri-page-pad:24px}.riLibraryGrid,html[data-ui=reimagined] .browseGrid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:22px 18px}.riStatisticsMetrics{grid-template-columns:repeat(2,1fr)}html[data-ui=reimagined] .riHeaderRight{gap:8px}.riExperiment{display:none}html[data-ui=reimagined] .compareDesk,html[data-ui=reimagined] .importWorkbench{grid-template-columns:190px minmax(0,1fr);gap:16px}html[data-ui=reimagined] .comparePair{grid-template-columns:1fr}}
-@media(max-width:991px){.riStatisticsPanels{grid-template-columns:1fr}.riStatPanel{margin-bottom:0}html[data-ui=reimagined] :is(.workbenchDrawer,.inlineInspector) .inspectorCover{width:115px!important;height:172px!important;min-width:115px}html[data-ui=reimagined] .settingsFieldGrid{grid-template-columns:1fr}html[data-ui=reimagined] .compareDesk,html[data-ui=reimagined] .importWorkbench{grid-template-columns:1fr}.riHeaderRight #riPreviewBadge{display:none}}
+@media(max-width:991px){.riStatisticsPanels{grid-template-columns:1fr}.riStatPanel{margin-bottom:0}html[data-ui=reimagined] .settingsFieldGrid{grid-template-columns:1fr}html[data-ui=reimagined] .compareDesk,html[data-ui=reimagined] .importWorkbench{grid-template-columns:1fr}.riHeaderRight #riPreviewBadge{display:none}}
 @media(max-width:767px){
   html[data-ui=reimagined]{--ri-page-pad:16px;--activity-height:36px;scroll-padding-top:80px}
   html[data-ui=reimagined] .appHeader.riHeader{padding:0 12px;gap:10px;height:56px}
@@ -447,11 +502,6 @@ html[data-ui=reimagined] .activityCell,html[data-ui=reimagined] .activityCell st
   .riLibraryGrid[data-view=overview] .riPosterSources{font-size:9px}
   html[data-ui=reimagined] .browseGrid[data-view=table] .browseCardBody{grid-template-columns:1fr}
   html[data-ui=reimagined] .browseGrid[data-view=table] .cardActions{display:none}
-  html[data-ui=reimagined] :is(.workbenchDrawer,.inlineInspector) .inspectorTop{gap:15px;flex-wrap:wrap}
-  html[data-ui=reimagined] :is(.workbenchDrawer,.inlineInspector) .inspectorCover{width:85px!important;height:127px!important;min-width:85px;float:none}
-  html[data-ui=reimagined] :is(.workbenchDrawer,.inlineInspector) .inspectorInfo{flex-basis:calc(100% - 110px)}
-  html[data-ui=reimagined] :is(.workbenchDrawer,.inlineInspector) .inspectorInfo h2{font-size:20px}
-  html[data-ui=reimagined] :is(.workbenchDrawer,.inlineInspector) .entryDescription{font-size:11px}
   html[data-ui=reimagined] .activityStrip{left:0;padding:0 16px;gap:16px}
   html[data-ui=reimagined] .modalBackdrop{padding:8px}
   html[data-ui=reimagined] .modalShell{max-width:100%;border-radius:10px}

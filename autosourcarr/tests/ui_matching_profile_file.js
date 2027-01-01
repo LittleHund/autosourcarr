@@ -39,7 +39,7 @@ const el=id=>nodes.get(id),choose=async file=>{el('matchingProfileFile').files=f
  assert.deepEqual(JSON.parse(calls.at(-1)[1].body),{name:'Careful rules',description:'For friends'});
  assert.equal(downloads.length,1);assert.equal(downloads[0][1],'AutoSourcarr-matching-profile-2026-12-24.json');
  const text=await downloads[0][0].text();assert(text.includes('\n  "profile_format": 3'),'the file is indented, human-readable JSON');
- assert(el('matchingProfileExportStatus').textContent.includes('2 saved preset(s) and 1 rule(s)'));assert(el('matchingProfileExportStatus').textContent.includes('no portable id'),'rules left out of the file are named');
+ assert(el('matchingProfileExportStatus').textContent.includes('2 saved presets and 1 rule.'));assert(el('matchingProfileExportStatus').textContent.includes('no portable id'),'rules left out of the file are named');
 
  // A file over 256 KiB is refused in the browser, without an upload.
  const before=calls.length;await choose({name:'big.json',size:256*1024+1});
@@ -54,7 +54,7 @@ const el=id=>nodes.get(id),choose=async file=>{el('matchingProfileFile').files=f
  assert(html.includes('<tr><td>Kind</td><td>Checks only</td><td>Checks only</td></tr>'),'an unchanged value is not marked');
  assert(html.includes('Not here yet'),'a new preset has no current value');assert(html.includes('Source A (en) · 1001 · different sources'));
  assert(html.includes('Skipped, because this instance does not have them:')&&html.includes('Source Z (en) · 7777 (different sources): This instance does not have this source.'));
- assert(html.includes('1 new preset(s) · 1 changed preset(s) · 1 new rule(s) · 1 skipped'));assert(html.includes('older profile format 2'),'an upgraded file says so');
+ assert(html.includes('1 new preset · 1 changed preset · 1 new rule · 1 skipped'));assert(html.includes('older profile format 2'),'an upgraded file says so');
  assert(html.includes('Existing matches, manual decisions, rejected matches and separate entries stay exactly as they are.'));
  assert(!el('matchingProfileApply').hidden);assert(el('matchingProfileImportStatus').textContent.includes('Nothing has been changed yet'));
  assert(!calls.some(([path])=>path.includes('/apply')),'previewing never applies');

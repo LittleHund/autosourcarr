@@ -139,14 +139,10 @@
 <button id="runBrowse">Browse</button>
 <details class="advancedFilters"><summary>Filters</summary><div class="menuContent"><select aria-label="All enabled languages" id="browseLanguage"><option value="">All enabled languages</option></select><select aria-label="Any match count" id="browseMatchCount"><option value="">Any match count</option></select><select aria-label="Extension order / relevance" id="browseSort"><option value="relevance">Extension order / relevance</option><option value="sources">Most matched sources</option><option value="title">Title</option></select></div></details></div>
 <div class="browserStatus muted" id="browseStatus"></div>
-<div class="browseWorkspace"><div class="browseGrid" id="browseGrid"></div><div class="browseInspectorBackdrop workbenchDrawer" hidden="" id="browseInspectorBackdrop">
-<aside aria-labelledby="browseInspectorTitle" aria-modal="false" class="browseDetailDrawer" id="browseInspector" role="dialog">
-<div class="modalHeader browseDetailHeader">
-<div><h2 id="browseInspectorTitle">Entry details</h2><div class="muted" id="browseInspectorSubtitle">Browse details</div></div>
-<button aria-label="Close" class="ghost" id="closeBrowseInspector">Close</button>
+<div class="browseWorkspace"><div class="browseGrid" id="browseGrid"></div><div aria-label="Entry details" class="browseInspectorBackdrop workbenchDrawer" hidden="" id="browseInspectorBackdrop" tabindex="-1">
+<div class="browseDetailDrawer" id="browseInspector">
+<div class="browseInspectorBody" id="browseInspectorBody"></div>
 </div>
-<div class="browseInspectorBody" id="browseInspectorBody"><div class="muted">Select an entry to view its details.</div></div>
-</aside>
 </div></div>
 <div class="browserPager browsePager"><button id="browsePrev">Previous</button><span id="browsePage">Page 1</span><button id="browseNext">Next</button></div>
 </section>

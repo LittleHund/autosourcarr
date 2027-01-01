@@ -119,7 +119,7 @@ def test_paused_discovery_keeps_candidates_without_a_false_searching_indicator()
           +workspace_block('function importCandidateChoices(', 'function selectImportCandidate(')
           +block('function importItemHtml(','function updateImportCounts('))
     filters=block('function importHasEnglishHint(','function importPassesStateFilter(')
-    esc=block('function esc(','function fmtScore(')
+    esc=block('function esc(','function fmtScore(')+block('// Shared text rules','// End of shared text rules.')
     node("const assert=require('assert');"+esc+'''
       const cleanImportDisplayTitle=x=>x,importStateLabel=x=>x;
       const importReasonHtml=()=>'',importCandidateHtml=()=>'<span>Existing candidate</span>';

@@ -39,7 +39,8 @@ def test_redo_ui_replaces_two_manual_cleanup_buttons_and_refresh_is_single_actio
     assert '>Redo automation</button>' in js
     assert '>Unbind automatic matches</button>' not in js
     assert '>Split / unbind duplicates</button>' not in js
-    assert 'onclick="refreshEntry(${id},\'${kind}\',this)">Refresh</button>' in js
+    # One "Refresh" button in the shared details layout: the inline views call refreshEntry, Add new its own.
+    assert '`refreshEntry(${entryId},\'${kind}\',this)`}">Refresh</button>' in js
     assert 'Refresh metadata + chapters</button><button onclick="refreshEntryCover' not in js
     assert "/redo-automation" in main
     assert "/refresh-all" in main

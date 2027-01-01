@@ -4,7 +4,8 @@
   if(!panel)return;
   const state={generation:0,catalogGeneration:0,offset:0,total:0,busy:false,
     pickerGeneration:{Left:0,Right:0},pickers:{Left:[],Right:[]},selected:{Left:null,Right:null}};
-  const label=tag=>`${tag.namespace||'general'}: ${tag.name||'Unnamed tag'}`;
+  // app.js tagLabel: "Action" for an ordinary tag, "Artist: Mothman" for a tag with a role.
+  const label=tag=>tagLabel(tag);
   const button=(text,action,className='')=>{const el=document.createElement('button');el.type='button';el.textContent=text;el.className=className;el.onclick=()=>action(el);return el;};
   const note=(node,message)=>{node.replaceChildren();const p=document.createElement('p');p.className='muted';p.textContent=message;node.append(p);};
   function selectionChanged(side){
@@ -136,9 +137,22 @@
       const result=await api(`/api/v1/entries/${Number(id)}/tags`,{signal,timeoutMs:10000,suppressClientError:true});
       if(!current())return;
       const title=document.createElement('h3');title.textContent=metadataTarget?'Tags':'Tags & gallery metadata';target.replaceChildren(title);
-      const basis=document.createElement('p');basis.className='muted';basis.textContent=result.metadata_basis==='source'?'Metadata from saved source records and parsed gallery titles. An external database match is not required.':'Saved tags and gallery details from matched source records.';target.append(basis);
-      const chips=document.createElement('div');chips.className='chipList';
-      for(const tag of result.tags||[]){const chip=document.createElement('span');chip.className='titleChip';chip.textContent=label(tag);chips.append(chip);}
+      if(result.metadata_basis==='source'){const basis=document.createElement('p');basis.className='muted';basis.textContent='Metadata from saved source records and parsed gallery titles. An external database match is not required.';target.append(basis);}
+      // Authors and artists are people, not genres: they go to the facts beside the cover when the entry's own
+      // author/artist fields left those lines empty, and are never repeated among the tag chips.
+      const chips=document.createElement('div');chips.className='chipList';const creators={author:[],artist:[]},seen=new Set();
+      for(const tag of result.tags||[]){
+        const role=tagRole(tag),text=label(tag),key=text.toLowerCase();
+        if(Object.hasOwn(creators,role)){if(tag.name)creators[role].push(String(tag.name));continue;}
+        if(seen.has(key))continue;seen.add(key);
+        const chip=document.createElement('span');chip.className='titleChip';chip.textContent=text;chips.append(chip);
+      }
+      const details=target.closest?.('[data-entry-details]');
+      for(const [role,names] of Object.entries(creators)){
+        const fact=details?.querySelector(`[data-entry-creators="${role}"]`);
+        if(fact&&!fact.textContent&&names.length){fact.textContent=[...new Set(names)].join(', ');if(fact.parentElement)fact.parentElement.hidden=false;}
+        else if(!fact)for(const name of names){const chip=document.createElement('span');chip.className='titleChip';chip.textContent=label({namespace:role,name});chips.append(chip);}
+      }
       if(chips.children.length)target.append(chips);else{const p=document.createElement('p');p.className='muted';p.textContent='No tags saved for this entry yet.';target.append(p);}
       if(metadataTarget)metadataTarget.replaceChildren();
       const galleryRoot=metadataTarget||target;
@@ -157,7 +171,7 @@
     }catch(error){
       if(!current())return;
       note(target,'Saved tags could not be loaded: '+error.message);
-      target.append(button('Retry tags',()=>window.loadEntryTags(target,id,signal)));
+      target.append(button('Retry tags',()=>window.loadEntryTags(target,id,signal,metadataTarget)));
     }
   };
 })();

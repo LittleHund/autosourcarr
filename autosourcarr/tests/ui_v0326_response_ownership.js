@@ -30,6 +30,7 @@ function harness(extra={}){
     subbedData:{},matrixData:{},browseState:{items:[]},requestSurfaceRender:()=>{},patchBrowseCardNode:()=>{},entrySyncTimers:new Map(),
     api:(url,options={})=>{const pending=deferred();requests.push({url,options,...pending});return pending.promise;},...extra};
   context.window=context;vm.createContext(context);
+  vm.runInContext(block(app,'// Shared text rules','// End of shared text rules.'),context);
   return {context,$,requests,timers,notices,snapshots,run:code=>vm.runInContext(code,context)};
 }
 function matchHarness(){

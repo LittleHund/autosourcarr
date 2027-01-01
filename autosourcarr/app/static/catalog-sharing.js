@@ -31,7 +31,7 @@
       });}finally{busy(false);}
     };
     get('[data-export-reset]').onclick=()=>{if(writing)return;exportAfter=0;exportPart=1;get('[data-export]').textContent='Download catalogue file';get('[data-export-reset]').hidden=true;get('[data-export-status]').textContent='New export starts at the first entry.';};
-    files.onchange=()=>{if(writing)return;previewRead?.abort();previewGeneration++;queue=[...files.files];fileIndex=0;stage=null;uncertain=false;get('[data-preview-result]').replaceChildren();get('[data-next]').hidden=true;get('[data-result]').disabled=true;busy(false);get('[data-file-status]').textContent=queue.length?`${queue.length} file(s) selected. Preview each before adding it.`:'Select exported catalogue files.';};
+    files.onchange=()=>{if(writing)return;previewRead?.abort();previewGeneration++;queue=[...files.files];fileIndex=0;stage=null;uncertain=false;get('[data-preview-result]').replaceChildren();get('[data-next]').hidden=true;get('[data-result]').disabled=true;busy(false);get('[data-file-status]').textContent=queue.length?`${queue.length} ${queue.length===1?'file':'files'} selected. Preview each before adding it.`:'Select exported catalogue files.';};
     function renderPreview(result){
       const host=get('[data-preview-result]');host.replaceChildren();
       if(result.state==='applied'){renderResult(result.result);return;}

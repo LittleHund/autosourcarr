@@ -427,6 +427,43 @@ function esc(x) { return String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;',
 function jsq(x) { return esc(String(x ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')); }
 function fmtScore(x) { return x == null ? '—' : Number(x).toFixed(1); }
 function shortText(x, n=300) { const s=String(x||'').replace(/\s+/g,' ').trim(); return s.length>n ? s.slice(0,n-1)+'…' : s; }
+// Shared text rules: every screen that shows a description, a title list, a tag or a count uses these.
+// plainText turns the Markdown that sources put in summaries into plain text. Its result is text, never markup:
+// callers still pass it through esc() or textContent. Links keep their name only; rules and emphasis marks go.
+function plainText(value) {
+  let s=String(value??'').replace(/\r\n?/g,'\n').replace(/<br\s*\/?>/gi,'\n');
+  s=s.replace(/!?\[([^\]\n]*)\]\(\s*<?([^)\s>]*)>?(?:\s+"[^"\n]*")?\s*\)/g,(_,name,url)=>name.trim()||url);
+  s=s.replace(/^[ \t]*(?:[-*_][ \t]*){3,}$/gm,'').replace(/^[ \t]*#{1,6}[ \t]+/gm,'').replace(/^[ \t]*>[ \t]?/gm,'').replace(/^([ \t]*)[*+-][ \t]+/gm,'$1• ');
+  for(let pass=0;pass<2;pass++)s=s.replace(/(\*\*|__|~~)(?=\S)([^\n]*?\S)\1/g,'$2').replace(/(^|[^\w*])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?!\w)/g,'$1$2').replace(/(^|[^\w_])_(?=[^\s_])([^_\n]*?[^\s_])_(?!\w)/g,'$1$2');
+  s=s.replace(/`([^`\n]+)`/g,'$1').replace(/\\([\\`*_{}\[\]()#+.!>~-])/g,'$1');
+  return s.replace(/[ \t]+$/gm,'').replace(/\n{3,}/g,'\n\n').trim();
+}
+function plural(count, one, many=one+'s') { const n=Number(count)||0; return `${n.toLocaleString()} ${n===1?one:many}`; }
+const titleKey = value => String(value??'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
+// Each distinct title once (case and spacing do not make a new title). The main title comes first, then manual
+// ones; the label is a plain word and only where it says something: "main" or "manual".
+function distinctTitles(titles, mainTitle='') {
+  const main=titleKey(mainTitle), seen=new Map();
+  for(const row of titles||[]) {
+    const title=String((typeof row==='string'?row:row?.title)??'').replace(/\s+/g,' ').trim(), key=titleKey(title);
+    if(!key)continue;
+    if(!seen.has(key))seen.set(key,{title,manual:false});
+    if(row?.title_type==='manual')seen.get(key).manual=true;
+  }
+  if(main&&!seen.has(main))seen.set(main,{title:String(mainTitle).replace(/\s+/g,' ').trim(),manual:false});
+  const rank=([key,row])=>key===main?0:row.manual?1:2;
+  return [...seen.entries()].sort((a,b)=>rank(a)-rank(b)).map(([key,row])=>({title:row.title,main:key===main,manual:row.manual,label:key===main?'main':row.manual?'manual':''}));
+}
+const PLAIN_TAG_ROLES = new Set(['','tag','tags','general','genre','genres','misc','other']);
+const tagRole = tag => String(tag?.namespace??'').trim().toLowerCase();
+// "Action" for an ordinary tag, "Artist: Mothman" for a tag with a role. Never the raw "tag: Action".
+function tagLabel(tag) {
+  const role=tagRole(tag), name=String(tag?.name??'').trim()||'Unnamed tag';
+  return PLAIN_TAG_ROLES.has(role)?name:role.charAt(0).toUpperCase()+role.slice(1)+': '+name;
+}
+// The other names of a work (strings or title rows), each distinct one once, without the main title.
+function otherTitles(titles, mainTitle='') { return distinctTitles(titles,mainTitle).filter(row=>!row.main).map(row=>row.title); }
+// End of shared text rules.
 
 // Placeholder covers are deliberately not retried by the browser. The backend already
 // fills the persistent cache asynchronously; retry storms competed with Matrix, Status
@@ -814,9 +851,9 @@ function importStateLabel(state){
 function importCandidateHtml(runId,item,c){
   const title=cleanImportDisplayTitle(c.preferred_title||`Entry ${c.id}`);
   const sources=(c.sources||[]).slice(0,4).join(', ');
-  const desc=String(c.description||'').trim();
+  const desc=plainText(c.description);
   const score=Number(c.import_score||0);
-  return comparisonCard('B · Candidate in AutoSourcarr',title,entryCoverUrl(Number(c.id)),`Entry ${Number(c.id)}${score>0?` · ${Math.round(score*100)}% suggestion`:''}`,[['Aliases',reviewText((c.titles||[]).join(' · '),180)],['Sources',reviewText((c.sources||[]).join(' · '),180)],['Summary',reviewText(desc)],['Publication',esc(c.status_label||'Unknown')]],`<div class="reviewCardActions"><button class="goodAction" onclick="matchImportItem('${jsq(runId)}',${Number(item.id)},${Number(c.id)},this)">Match and add to main library</button></div>`);
+  return comparisonCard('B · Candidate in AutoSourcarr',title,entryCoverUrl(Number(c.id)),`Entry ${Number(c.id)}${score>0?` · ${Math.round(score*100)}% suggestion`:''}`,[['Aliases',reviewText(otherTitles(c.titles,c.preferred_title).join(' · '),180)],['Sources',reviewText((c.sources||[]).join(' · '),180)],['Summary',reviewText(desc)],['Publication',esc(c.status_label||'Unknown')]],`<div class="reviewCardActions"><button class="goodAction" onclick="matchImportItem('${jsq(runId)}',${Number(item.id)},${Number(c.id)},this)">Match and add to main library</button></div>`);
 }
 function importAcceptedMatchHtml(runId,item){
   const c=item.applied_match||item.matched_entry||{};
@@ -824,7 +861,7 @@ function importAcceptedMatchHtml(runId,item){
   if(!entryId)return '';
   const title=cleanImportDisplayTitle(c.preferred_title||`Entry ${entryId}`);
   const sources=(c.sources||[]).slice(0,6).join(', ');
-  const desc=String(c.description||'').trim();
+  const desc=plainText(c.description);
   const cover=String(c.cover_url||`/api/v1/covers/${entryId}`);
   return comparisonCard(item.historical_snapshot_missing?'B · Current match (historical snapshot unavailable)':'B · Imported match',title,entryCoverUrl(entryId),`AutoSourcarr entry ${entryId}`,[['Sources',reviewText(sources,180)],['Summary',reviewText(desc)]],`<div class="reviewCardActions"><button class="dangerAction" onclick="rejectImportMatch('${jsq(runId)}',${Number(item.id)},this)">Reject match</button></div>`);
 }
@@ -847,13 +884,13 @@ function importItemHtml(run,item){
   const english=String(item.english_title||'').trim();
   const showEnglish=english&&english.toLocaleLowerCase()!==originalTitle.toLocaleLowerCase();
   const backupCover=importBackupCover(item);
-  const backupDesc=String(item.backup_description||'').trim();
+  const backupDesc=plainText(item.backup_description);
   const backupAuthor=String(item.backup_author||'').trim();
   const metadataMatches=((item.metadata_identity||{}).matches||[]);
   const metadataLine=metadataMatches.length?`<div class="importMetadataIdentity" title="Confidence in the work identity, not a verified chapter-source match"><span>Metadata identity:</span> ${metadataMatches.map(x=>`${esc(x.provider_name||x.provider||'DB')} ${Math.round(Number(x.confidence||0)*100)}%`).join(' · ')}</div>`:'';
   const referenceId=Number(item.reference_entry_id||0);
   const referenceTitle=String(item.reference_title||'').trim();
-  const referenceDesc=String(item.reference_description||'').trim();
+  const referenceDesc=plainText(item.reference_description);
   const referenceCover=String(item.reference_thumbnail_url||(referenceId?`/api/v1/covers/${referenceId}`:''));
   const actions=(state==='unresolved'||state==='failed')?`<div class="importResolveActions"><button onclick="retryImportItem('${jsq(run.id)}',${Number(item.id)},this)">Retry unresolved</button><button class="dangerAction" onclick="skipImportItem('${jsq(run.id)}',${Number(item.id)},this)">Skip</button></div><div class="importSearchRow"><input id="importSearch-${Number(item.id)}" placeholder="Search AutoSourcarr catalog by title"><button onclick="searchImportCandidates('${jsq(run.id)}',${Number(item.id)},this)">Search</button></div>`:'';
   const paused=String(item.suggestion_state||'')==='paused';
@@ -1773,8 +1810,8 @@ function renderStatus(h){
   const attention=[];
   if(!sourceOk)attention.push({tone:'bad',title:'Source engine is unavailable',body:'Browsing and chapter refreshes cannot query Mihon extensions until it reconnects.',action:'goUnavailableSources()',label:'Review sources'});
   if(mainConfigured&&!mainOk)attention.push({tone:'warn',title:'Main Suwayomi is unavailable',body:'Its library changes are not synced until it answers again. Your AutoSourcarr library keeps working.',action:"AutoSourcarrReimagined?.navigate('/settings/connections')",label:'Open Connections'});
-  if(duplicateReady&&duplicateCount>0)attention.push({tone:'warn',title:`${duplicateCount} entries need duplicate review`,body:`${duplicateGroups||'Multiple'} candidate group(s) remain after automatic merging. Open the review page to see exactly which entries are being compared.`,action:'goDuplicates()',label:'Review duplicates'});
-  if(Number(src.unavailable_variants||0)>0)attention.push({tone:'warn',title:`${src.unavailable_variants} source variant(s) unavailable`,body:'Their history is kept, but AutoSourcarr will not query them until they return.',action:'goUnavailableSources()',label:'Show unavailable sources'});
+  if(duplicateReady&&duplicateCount>0)attention.push({tone:'warn',title:`${duplicateCount} entries need duplicate review`,body:`${duplicateGroups?plural(duplicateGroups,'candidate group')+(Number(duplicateGroups)===1?' remains':' remain'):'Multiple candidate groups remain'} after automatic merging. Open the review page to see exactly which entries are being compared.`,action:'goDuplicates()',label:'Review duplicates'});
+  if(Number(src.unavailable_variants||0)>0)attention.push({tone:'warn',title:`${plural(src.unavailable_variants,'source variant')} unavailable`,body:'Their history is kept, but AutoSourcarr will not query them until they return.',action:'goUnavailableSources()',label:'Show unavailable sources'});
   if(transConfigured&&!transOk)attention.push({tone:'warn',title:'Title translator is configured but unavailable',body:'Provider titles are still used for alternative search names. Only the added machine translation is skipped until the LibreTranslate connection answers again.',action:"AutoSourcarrReimagined?.navigate('/settings/connections')",label:'Open Connections'});
   if(unmatched>0)attention.push({tone:'warn',title:`${unmatched} unmatched catalog entries`,body:'These entries have no active source match and may need a manual search.',action:'goUnmatched()',label:'Show unmatched'});
   if(!attention.length)attention.push({tone:'good',title:'No action needed',body:'Connections, matching and cached browsing are currently in a usable state.'});
@@ -1803,15 +1840,15 @@ function renderStatus(h){
     simpleMetric('Downloaded chapters',Number(lib.own_downloaded_chapters||0).toLocaleString(),'Chapters saved by AutoSourcarr')]:[]),
     ...(mainConfigured||lib.ok===true?[simpleMetric('Subbed entries',lib.ok?Number(lib.subbed_entries||0).toLocaleString():'Unavailable',lib.ok?'AutoSourcarr titles in the main Suwayomi library':(lib.error||'Main Suwayomi library unavailable')),
     simpleMetric('Main Suwayomi downloads',lib.ok?Number(lib.downloaded_chapters||0).toLocaleString():'Unavailable','Chapter count reported by the main Suwayomi library')]:[]),
-    !duplicateReady?simpleMetric('Duplicate review','Preparing…','The duplicate index is building in the background'):duplicateCount?simpleMetricAction('Duplicate candidates',duplicateCount,`${duplicateGroups} group(s) waiting for review`,'goDuplicates()','warn'):simpleMetric('Duplicate candidates',0,'Nothing waiting for review','good'),
+    !duplicateReady?simpleMetric('Duplicate review','Preparing…','The duplicate index is building in the background'):duplicateCount?simpleMetricAction('Duplicate candidates',duplicateCount,`${plural(duplicateGroups,'group')} waiting for review`,'goDuplicates()','warn'):simpleMetric('Duplicate candidates',0,'Nothing waiting for review','good'),
     unmatched?simpleMetricAction('Unmatched',unmatched,'Open the matrix filtered to exactly 0 matches','goUnmatched()','warn'):simpleMetric('Unmatched',0,'Every entry has at least one source','good'),
     simpleMetricAction('Multi-record works',cat.entries_with_additional_matches??0,`${cat.alternate_source_records??0} additional source records contribute coverage`,"switchTab('matrix');$('#matrixStatus').value='multiple_records';renderMatrix('matrix')"),
   ].join('');
   // 0.6.0: the data folder is counted in the background (storage.scanning until the first count is done).
   $('#statusStorage').innerHTML=[
     simpleMetric('AutoSourcarr size',storage.total_bytes==null?'Counting…':fmtBytes(storage.total_bytes),storage.total_bytes==null?'The data folder is being counted':`${Number(storage.total_files||0).toLocaleString()} files · data folder and databases · downloads excluded`),
-    simpleMetric('Database size',fmtBytes(storage.database_bytes||0),`${Number(storage.database_files||0).toLocaleString()} SQLite file(s) including WAL/SHM`),
-    simpleMetric('Downloaded size',fmtBytes(storage.library_bytes||0),`${Number(storage.library_files||0).toLocaleString()} chapter file(s) saved by AutoSourcarr`),
+    simpleMetric('Database size',fmtBytes(storage.database_bytes||0),`${plural(storage.database_files,'SQLite file')} including WAL/SHM`),
+    simpleMetric('Downloaded size',fmtBytes(storage.library_bytes||0),`${plural(storage.library_files,'chapter file')} saved by AutoSourcarr`),
     ...(downloadSize.configured?[simpleMetric('Main Suwayomi downloads',downloadSizeValue,downloadSizeNote)]:[]),
   ].join('');
   const latest=cache.latest_browse_refresh?fmtWhen(cache.latest_browse_refresh):'Not yet';
@@ -1820,9 +1857,9 @@ function renderStatus(h){
   const crawlerNote=perf.continuous_catalog_discovery?(crawler.updated_at?`${crawler.last_mode||''} page ${crawler.last_page||1} · ${crawler.last_items||0} seen / ${crawler.last_new_items||0} new · ${fmtWhen(crawler.updated_at)}`:'Low-priority source walk starts after startup'):'Enable CONTINUOUS_CATALOG_DISCOVERY to keep expanding the catalog';
   $('#statusCache').innerHTML=[
     simpleMetric('Saved feeds',cache.persistent_browse_feeds??0,'Popular/Latest/search results can open from SQLite'),
-    simpleMetric('Last feed refresh',latest,cache.active_background_refreshes?`${cache.active_background_refreshes} background refresh job(s) running`:'No feed refresh currently running'),
+    simpleMetric('Last feed refresh',latest,cache.active_background_refreshes?`${plural(cache.active_background_refreshes,'background refresh job')} running`:'No feed refresh currently running'),
     simpleMetric('Cached covers',cache.cover_files??0,fmtBytes(cache.cover_bytes??0)),
-    simpleMetric('Translation cache',cache.translation_cache_rows??0,cache.translation_jobs?`${cache.translation_jobs} title-enrichment job(s) running`:'No title-enrichment job running'),
+    simpleMetric('Translation cache',cache.translation_cache_rows??0,cache.translation_jobs?`${plural(cache.translation_jobs,'title-enrichment job')} running`:'No title-enrichment job running'),
     simpleMetric('Catalog crawler',crawlerValue,crawlerNote),
   ].join('');
   const pubs=cat.publication_statuses||{};
@@ -2028,7 +2065,7 @@ function closeErrors(){
 async function putSource(id,body){return api('/api/v1/source-settings/'+encodeURIComponent(id),{method:'PUT',body:JSON.stringify(body)});}
 function renderSourceGroupManager(){
   const root=$('#sourceGroupManager');if(!root)return;
-  root.innerHTML=sourceGroupDefinitions.length?sourceGroupDefinitions.map(g=>`<div class="sourceGroupEditor" data-source-group-id="${Number(g.id)}"><input data-role="name" value="${esc(g.name)}" aria-label="Source group name"><label class="sourceGroupPriorityLabel">Priority <input data-role="priority" type="number" min="1" max="100000" value="${Number(g.priority)||1000}" aria-label="Source group priority"></label><span class="muted">${Number(g.member_variants||0)} variant(s)</span><button onclick="renameSourceGroup(${Number(g.id)},this)">Save</button><button onclick="openMatchingPolicy('group','${Number(g.id)}')">Matching rules</button><button class="danger ghost" onclick="deleteSourceGroup(${Number(g.id)})">Delete</button></div>`).join(''):'<span class="muted">No custom source groups yet.</span>';
+  root.innerHTML=sourceGroupDefinitions.length?sourceGroupDefinitions.map(g=>`<div class="sourceGroupEditor" data-source-group-id="${Number(g.id)}"><input data-role="name" value="${esc(g.name)}" aria-label="Source group name"><label class="sourceGroupPriorityLabel">Priority <input data-role="priority" type="number" min="1" max="100000" value="${Number(g.priority)||1000}" aria-label="Source group priority"></label><span class="muted">${plural(g.member_variants,'variant')}</span><button onclick="renameSourceGroup(${Number(g.id)},this)">Save</button><button onclick="openMatchingPolicy('group','${Number(g.id)}')">Matching rules</button><button class="danger ghost" onclick="deleteSourceGroup(${Number(g.id)})">Delete</button></div>`).join(''):'<span class="muted">No custom source groups yet.</span>';
 }
 function sourceGroupOptions(selected){
   return `<option value="">Individual source</option>`+sourceGroupDefinitions.map(g=>`<option value="${Number(g.id)}" ${Number(selected)===Number(g.id)?'selected':''}>${esc(g.name)}</option>`).join('');
@@ -2276,7 +2313,7 @@ function browseCardHtml(e){
   const id=Number(e.id);
   return `<article class="browseCard ${Number(browseState.selectedEntryId)===id?'selectedBrowseCard':''}" data-entry-id="${id}" onclick="openBrowseEntry(${id},event)">
     <div class="browseCoverWrap"><img loading="lazy" fetchpriority="low" decoding="async" src="${entryCoverUrl(id,browseState.renderNonce)}" data-entry-cover="${id}" class="browseCover"><span class="browseMatchBadge" data-browse-match-count>${Number(e.match_count||0)} matched</span><span class="browseStatusBadge" data-browse-status>${esc(e.status_label||'Unknown')}</span></div>
-    <div class="browseCardBody"><h3 data-browse-title>${esc(e.preferred_title||'Untitled')}</h3><div class="browseSources" data-browse-sources>${(e.sources||[]).slice(0,4).map(x=>`<span class="titleChip">${esc(x)}</span>`).join('')||'<span class="muted">No source label</span>'}</div><p data-browse-description>${esc(shortText(e.description||'Metadata is being acquired…',360))}</p><div class="cardActions"><button onclick="event.stopPropagation();refreshBrowseEntryMetadata(${id},this)">Refresh metadata/data</button><button onclick="event.stopPropagation();openBrowseEntry(${id},event)">Details</button></div></div>
+    <div class="browseCardBody"><h3 data-browse-title>${esc(e.preferred_title||'Untitled')}</h3><div class="browseSources" data-browse-sources>${(e.sources||[]).slice(0,4).map(x=>`<span class="titleChip">${esc(x)}</span>`).join('')||'<span class="muted">No source label</span>'}</div><p data-browse-description>${esc(shortText(plainText(e.description)||'Metadata is being acquired…',360))}</p><div class="cardActions"><button onclick="event.stopPropagation();refreshBrowseEntryMetadata(${id},this)">Refresh metadata/data</button><button onclick="event.stopPropagation();openBrowseEntry(${id},event)">Details</button></div></div>
   </article>`;
 }
 function patchBrowseCardNode(card,e){
@@ -2286,7 +2323,7 @@ function patchBrowseCardNode(card,e){
   const title=card.querySelector('[data-browse-title]');if(title)title.textContent=e.preferred_title||'Untitled';
   const status=card.querySelector('[data-browse-status]');if(status)status.textContent=e.status_label||'Unknown';
   const count=card.querySelector('[data-browse-match-count]');if(count)count.textContent=`${Number(e.match_count||0)} matched`;
-  const desc=card.querySelector('[data-browse-description]');if(desc)desc.textContent=shortText(e.description||'Metadata is being acquired…',360);
+  const desc=card.querySelector('[data-browse-description]');if(desc)desc.textContent=shortText(plainText(e.description)||'Metadata is being acquired…',360);
   if(Array.isArray(e.sources)){
     const sources=card.querySelector('[data-browse-sources]');
     if(sources)sources.innerHTML=e.sources.slice(0,4).map(x=>`<span class="titleChip">${esc(x)}</span>`).join('')||'<span class="muted">No source label</span>';
@@ -2382,15 +2419,18 @@ function restoreBrowseScroll(){
   const y=Number(browseState.scrollY||0);
   requestAnimationFrame(()=>window.scrollTo(0,y));
 }
-function closeBrowseEntry(userEvent=null){
+function closeBrowseEntry(userEvent=null,{replace=false}={}){
   if(!userEvent?.isTrusted)return;
+  // replace: another page takes over this history entry (Open in matrix), so the details close here without a Back.
+  if(!replace&&browseInspectorIsOpen()&&entryCloseIsBack('browse',browseState.selectedEntryId,userEvent))return;
+  if(replace)entryHistory.forget('browse');
   browseInspectorGeneration+=1;
   browseInspectorAbort?.abort();browseInspectorAbort=null;
   browseState.selectedEntryId=null;
   $('#browseInspectorBackdrop').hidden=true;
   $('#browseInspectorBody').innerHTML='';
   setBrowseSelectedCard(null);
-  restoreBrowseScroll();
+  if(activeSurface('browse'))restoreBrowseScroll();
   requestAnimationFrame(flushDeferredUiRenders);
 }
 window.closeBrowseEntry=closeBrowseEntry;
@@ -2401,28 +2441,49 @@ window.openBrowseEntry=async(id,userEvent=null)=>{
   const generation=++browseInspectorGeneration;
   if(!browseInspectorIsOpen())browseState.scrollY=window.scrollY;
   browseState.selectedEntryId=Number(id);
+  // Forward and Back arrive on a history entry that already exists; every other open makes or replaces one.
+  if(userEvent?.type!=='popstate')entryHistory.opened('browse',id);
   setBrowseSelectedCard(id);
   const backdrop=$('#browseInspectorBackdrop'),body=$('#browseInspectorBody');
   backdrop.hidden=false;
-  restoreBrowseScroll();
-  body.innerHTML='<div class="muted">Loading entry details…</div>';
+  body.innerHTML=entryBackButton('browse')+'<div class="muted">Loading entry details…</div>';
   revealEntryInspector(backdrop);
   try{
     const e=await api('/api/v1/catalogue/entries/'+id,{signal:controller.signal,timeoutMs:15000});
     if(generation!==browseInspectorGeneration||Number(browseState.selectedEntryId)!==Number(id))return;
     applyEntrySnapshotEverywhere(e,{render:false});noteEntryThumbnail(e);
-    const matches=[...(e.matches||[]),...(e.source_variants||[])];
-    $('#browseInspectorTitle').textContent=e.preferred_title||'Entry details';
-    $('#browseInspectorSubtitle').textContent=`ID ${id} · ${e.match_count||0} source family(s) · ${matches.length} matched record(s)`;
-    body.innerHTML=`<div class="inspectorTop browseModalInspectorTop"><img src="${entryCoverUrl(id,browseState.renderNonce)}" data-entry-cover="${id}" class="inspectorCover"><div class="inspectorInfo"><div class="toolbar wrap"><h2 class="grow">${esc(e.preferred_title)}</h2><span class="publicationPill" data-inspector-status>${esc(e.status_label||'Unknown')}</span>${entryWebviewButton(e)}</div><div class="entryDescription" data-inspector-description>${esc(e.description||'No description available yet.').replace(/\n/g,'<br>')}</div><div class="toolbar wrap"><button onclick="refreshBrowseEntryAll(${id},this)">Refresh</button><button type="button" data-manage-entry="${id}">Library &amp; serving profile</button><input id="browseMainTitle" value="${esc(e.preferred_title)}" placeholder="Main title"><button onclick="setBrowseMainTitle(${id})">Set main title</button><button class="danger ghost" onclick="clearBrowseManualTitles(${id},this)" ${e.manual_preferred_title||e.titles?.some?.(t=>t.title_type==='manual')?'':'disabled'}>Remove manual titles</button><button onclick="closeBrowseEntry(event);switchTab('matrix');document.querySelector('#matrixSearch').value='${jsq(e.preferred_title)}';loadMatrix()">Open in matrix</button></div></div></div>${entryDetailSection('titles','Alternate titles',entryAlternateTitlesHtml(e))}${entryDetailSection('tags','Tags',`<div class="entryTagMetadata" data-entry-tags="${Number(id)}"><p class="muted">Loading saved tags…</p></div>`)}${entryDetailSection('metadata','Metadata',`<div class="toolbar"><h3 class="grow">Metadata identities</h3><button class="miniButton" onclick="refreshBrowseIdentity(${id},this)">Re-resolve</button></div><div data-browse-identity-list>${metadataIdentityHtml(e)}</div><div data-gallery-metadata></div>`)}${entryDetailSection('matches','Source matches',`<div class="browseMatchList">${matches.map(m=>`<div class="sourceMatchLine"><img src="${sourceCoverUrl(Number(m.source_manga_id),browseState.renderNonce)}" data-source-cover="${Number(m.source_manga_id)}" class="sourceLineCover"><div class="grow"><strong>${esc(m.source_title||'Untitled')}</strong><div class="muted">${esc(m.source_name||m.source_id)} · ${esc(langLabel(m.source_lang||''))}${m.is_variant?' · additional record':''}</div><div class="muted">${esc(shortText(m.description||'No source summary cached.',220))}</div></div><button class="miniButton sourceWebviewButton" onclick="openEntrySourceWebview('${jsq(m.real_url||'')}','${jsq(m.source_id)}')">Open in WebView</button></div>`).join('')||'<span class="muted">No active source records.</span>'}</div>`)}${entryChapterSections('browse')}`;
+    const matches=[...(e.matches||[]),...(e.source_variants||[]).map(m=>({...m,is_variant:true}))];
+    const sourcesHtml=`<div class="browseMatchList">${matches.map(m=>`<div class="sourceMatchLine"><img src="${sourceCoverUrl(Number(m.source_manga_id),browseState.renderNonce)}" data-source-cover="${Number(m.source_manga_id)}" class="sourceLineCover"><div class="grow"><strong>${esc(m.source_title||'Untitled')}</strong><div class="muted">${esc(m.source_name||m.source_id)} · ${esc(langLabel(m.source_lang||''))}${m.is_variant?' · additional record':''}</div><div class="muted">${esc(shortText(plainText(m.description)||'No source summary cached.',220))}</div></div><button class="miniButton sourceWebviewButton" onclick="openEntrySourceWebview('${jsq(m.real_url||'')}','${jsq(m.source_id)}')">Open in WebView</button></div>`).join('')||'<span class="muted">No active source records.</span>'}</div>`;
+    body.innerHTML=entryDetailsHtml('browse',id,e,{coverUrl:entryCoverUrl(id,browseState.renderNonce),sourcesHtml,selected:entryHistory.tab('browse',id)});
     bindEntryDetailSections(body,'browse',id,controller.signal);
     window.loadEntryTags?.(body.querySelector('[data-entry-tags]'),id,controller.signal,body.querySelector('[data-gallery-metadata]'));
 
-  }catch(e){if(generation===browseInspectorGeneration&&Number(browseState.selectedEntryId)===Number(id))body.innerHTML=`<div class="emptyBrowserResult"><strong>Unable to load entry.</strong><span>${esc(e.message)}</span></div>`;}
+  }catch(e){if(generation===browseInspectorGeneration&&Number(browseState.selectedEntryId)===Number(id))body.innerHTML=`${entryBackButton('browse')}<div class="emptyBrowserResult"><strong>Unable to load entry.</strong><span>${esc(e.message)}</span></div>`;}
 };
-$('#closeBrowseInspector').onclick=e=>closeBrowseEntry(e);
-$('#browseInspectorBackdrop').addEventListener('click',e=>{if(e.target===$('#browseInspectorBackdrop'))closeBrowseEntry(e);});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&browseInspectorIsOpen())closeBrowseEntry(e);});
+window.openEntryInMatrix=(title,userEvent)=>{
+  if(!userEvent?.isTrusted)return;
+  closeBrowseEntry(userEvent,{replace:true});switchTab('matrix');$('#matrixSearch').value=title;loadMatrix();
+};
+// Escape leaves the details like "Back to results" does; an open "More" menu closes first.
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||e.defaultPrevented||e.target?.closest?.('input,textarea,select,dialog'))return;
+  if(document.querySelector('dialog[open],.modalBackdrop:not([hidden]),#errorPanel:not([hidden])')||document.documentElement.classList.contains('riSidebarOpen'))return;
+  const menu=document.querySelector('.entryDetails details.toolbarMenu[open]');
+  if(menu){menu.open=false;menu.querySelector('summary')?.focus();return;}
+  if(activeSurface('browse')&&browseInspectorIsOpen())closeBrowseEntry(e);
+  else for(const kind of ['matrix','subbed'])if(activeSurface(kind)&&activeInspector[kind]!=null)window.closeInlineEntry(kind,e);
+});
+// Back closes details that the history entry now showing did not open; Forward (or Back from a later page) onto a
+// details entry reopens them once that page is the one on screen.
+window.addEventListener('popstate',event=>{
+  if(activeSurface('browse')&&browseInspectorIsOpen()&&!entryHistory.owns('browse',browseState.selectedEntryId))closeBrowseEntry(event);
+  for(const kind of ['matrix','subbed'])if(activeSurface(kind)&&activeInspector[kind]!=null&&!entryHistory.owns(kind,activeInspector[kind]))window.closeInlineEntry(kind,event);
+  const arrived=entryHistory.current();
+  if(arrived)setTimeout(()=>{
+    if(!entryHistory.owns(arrived.kind,arrived.id)||!activeSurface(arrived.kind)||Number(inspectorEntryId(arrived.kind))===arrived.id)return;
+    if(arrived.kind==='browse')window.openBrowseEntry(arrived.id,event);else window.openInlineEntry(arrived.kind,arrived.id,event);
+  },0);
+});
 function identityResolutionMessage(result){
   const matches=Number(result.matched||0), errors=Object.keys(result.provider_errors||{}).length;
   const ambiguous=(result.ambiguous_bootstrap_providers||[]).length;
@@ -2443,7 +2504,7 @@ window.refreshBrowseIdentity=async(id,button)=>{
     const r=await api(`/api/v1/entries/${id}/identity/refresh?force=true`,{method:'POST',timeoutMs:120000});
     const entry=r.entry||await api(`/api/v1/catalogue/entries/${id}`,{timeoutMs:10000,suppressClientError:true});
     applyEntrySnapshotEverywhere(entry,{render:false});
-    const list=$('#browseInspectorBody')?.querySelector('[data-browse-identity-list]');
+    const list=$('#browseInspectorBody')?.querySelector('[data-identity-list]');
     if(list&&browseInspectorIsOpen()&&Number(browseState.selectedEntryId)===Number(id))list.innerHTML=metadataIdentityHtml(entry)+identityResolutionDiagnostics(r);
     patchOpenInspectorSnapshot(entry);
     toast(identityResolutionMessage(r));
@@ -2748,7 +2809,7 @@ function renderMatrix(kind='matrix'){
         const labels={owned:'Candidate needs review',verification:'Needs verification',unavailable:'Source unavailable',deferred:'Search deferred',no_results:'No search results',separate:'Manually separated'};
         row+=`<td class="match none" data-source-group="${esc(g.key)}"><div>${esc(labels[report?.state]||'No match')}</div>${report?`<small class="discoveryOutcome" title="${esc(report.message||'')}">${esc(shortText(report.message||'',120))}</small>`:''}${report?.state==='owned'&&Number(report.candidate_entry_id)>0?`<button class="miniButton" onclick="goDuplicates(${Number(e.id)})">Review entry ${Number(report.candidate_entry_id)}</button>`:''}${searchable?`<button class="miniButton" onclick="openMatchBrowser(${e.id},'${jsq(searchable.source_id)}')">Search all names</button>`:''}</td>`;
       }else{
-        const renderedRecords=gm.map(({v,m})=>{const cls=m.confidence>=.94?'good':m.confidence>=.78?'warn':'bad';const coverage=sourceCoverageHtml(m,kind,e.id,v.source_id);const actions=m.is_variant?`<button class="miniButton primaryAction" onclick="promoteVariantPrimary(${e.id},'${jsq(v.source_id)}',${Number(m.source_manga_id)},this)">Use as primary</button><button class="miniButton danger ghost" onclick="clearVariant(${e.id},'${jsq(v.source_id)}',${Number(m.source_manga_id)},'${kind}')">Remove additional</button>`:`<button class="miniButton" onclick="openMatchBrowser(${e.id},'${jsq(v.source_id)}')">Edit matches</button>`;return `<div class="matrixvariant libraryVariant ${m.is_variant?'additionalRecord':''}"><div class="matrixLibraryCard sourceLibraryCard"><img loading="lazy" fetchpriority="low" decoding="async" src="${sourceCoverUrl(m.source_manga_id)}" data-source-cover="${m.source_manga_id}" class="matrixLibraryCover"><span class="matrixCardGradient"></span><span class="matrixCardTitle">${esc(m.source_title)}</span><span class="matrixLangBadge">${esc(v.lang||'—')}</span></div><div class="matrixMatchText libraryMatchMeta"><div><span class="confidence ${cls}">${Math.round(m.confidence*100)}%</span> <span class="tag ${m.locked?'manual':''}">${m.locked?'MANUAL':(m.is_variant?'ADDITIONAL':'AUTO')}</span></div>${coverage}<div class="muted compactMeta"><b>${esc(v.name||v.display_name||v.source_id)}</b>${m.description?` · ${esc(shortText(m.description||'',100))}`:''}</div><div class="compactMatchActions">${actions}</div></div></div>`;});row+=`<td class="match" data-source-group="${esc(g.key)}">`+renderedRecords[0]+(renderedRecords.length>1?`<details class="sourceRecordDetails"><summary>${renderedRecords.length-1} more source record${renderedRecords.length===2?'':'s'}</summary>${renderedRecords.slice(1).join('')}</details>`:'')+'</td>';
+        const renderedRecords=gm.map(({v,m})=>{const cls=m.confidence>=.94?'good':m.confidence>=.78?'warn':'bad';const coverage=sourceCoverageHtml(m,kind,e.id,v.source_id);const actions=m.is_variant?`<button class="miniButton primaryAction" onclick="promoteVariantPrimary(${e.id},'${jsq(v.source_id)}',${Number(m.source_manga_id)},this)">Use as primary</button><button class="miniButton danger ghost" onclick="clearVariant(${e.id},'${jsq(v.source_id)}',${Number(m.source_manga_id)},'${kind}')">Remove additional</button>`:`<button class="miniButton" onclick="openMatchBrowser(${e.id},'${jsq(v.source_id)}')">Edit matches</button>`;return `<div class="matrixvariant libraryVariant ${m.is_variant?'additionalRecord':''}"><div class="matrixLibraryCard sourceLibraryCard"><img loading="lazy" fetchpriority="low" decoding="async" src="${sourceCoverUrl(m.source_manga_id)}" data-source-cover="${m.source_manga_id}" class="matrixLibraryCover"><span class="matrixCardGradient"></span><span class="matrixCardTitle">${esc(m.source_title)}</span><span class="matrixLangBadge">${esc(v.lang||'—')}</span></div><div class="matrixMatchText libraryMatchMeta"><div><span class="confidence ${cls}">${Math.round(m.confidence*100)}%</span> <span class="tag ${m.locked?'manual':''}">${m.locked?'MANUAL':(m.is_variant?'ADDITIONAL':'AUTO')}</span></div>${coverage}<div class="muted compactMeta"><b>${esc(v.name||v.display_name||v.source_id)}</b>${m.description?` · ${esc(shortText(plainText(m.description),100))}`:''}</div><div class="compactMatchActions">${actions}</div></div></div>`;});row+=`<td class="match" data-source-group="${esc(g.key)}">`+renderedRecords[0]+(renderedRecords.length>1?`<details class="sourceRecordDetails"><summary>${renderedRecords.length-1} more source record${renderedRecords.length===2?'':'s'}</summary>${renderedRecords.slice(1).join('')}</details>`:'')+'</td>';
       }
     }
     row+='</tr>';rowHtml.push(row);
@@ -2948,22 +3009,97 @@ for(const kind of ['matrix','subbed']){
   $('#'+kind+'Search').oninput=()=>{clearTimeout(liveTimer);liveTimer=setTimeout(()=>(kind==='matrix'?loadMatrix:loadSubbed)().catch(error=>{if(error?.name!=='AbortError')toast(error.message);}),300);};
 }
 
-function entryDetailSection(key,title,content,{open=true}={}){
-  return `<details class="card spaced entryDetailSection" data-detail-section="${key}"${open?' open':''}><summary>${title}</summary><div class="entryDetailContent">${content}</div></details>`;
+// One details layout for the Add-new, Library and match-matrix views: a cover column with the actions and facts,
+// and the title with tabs beside it. Both views render through entryDetailsHtml, so they cannot drift apart.
+const ENTRY_DETAIL_KINDS=['browse','matrix','subbed'];
+const ENTRY_DETAIL_TABS=[['overview','Overview'],['chapters','Chapters'],['sources','Sources'],['titles','Titles'],['history','History']];
+// Opening details adds a browser-history entry on the same address, so the Back button (or the phone's back gesture)
+// returns to the list and Forward reopens the details. The entry's state also remembers the chosen tab.
+const entryHistory={
+  current(){const value=globalThis.history?.state?.entryDetails;return value&&ENTRY_DETAIL_KINDS.includes(value.kind)&&Number.isSafeInteger(value.id)&&value.id>0?value:null;},
+  write(details,push=false){
+    try{
+      const old=globalThis.history.state,state={...(old&&typeof old==='object'?old:{})};
+      if(details)state.entryDetails=details;else delete state.entryDetails;
+      globalThis.history[push?'pushState':'replaceState'](state,'');
+    }catch(_){}
+  },
+  owns(kind,id){const here=this.current();return !!here&&here.kind===kind&&here.id===Number(id);},
+  // From the list this adds an entry; another manga opened while details are showing replaces it, so nothing piles up.
+  opened(kind,id){const here=this.current();this.write({kind,id:Number(id),tab:this.tab(kind,id)},!here);},
+  tab(kind,id){const here=this.current(),tab=this.owns(kind,id)?here.tab:'';return ENTRY_DETAIL_TABS.some(([key])=>key===tab)?tab:'overview';},
+  setTab(kind,id,tab){if(this.owns(kind,id)&&this.current().tab!==tab)this.write({...this.current(),tab});},
+  forget(kind){if(this.current()?.kind===kind)this.write(null);},
+};
+// "Back to results", Escape and a page change leave the details the way the Back button does when this history entry
+// was made by opening them. True means the history move does the closing (or, for a move that just arrived on this
+// entry, that the details stay); false means the caller closes them itself.
+function entryCloseIsBack(kind,id,userEvent){
+  if(id==null||!entryHistory.owns(kind,id)||userEvent.type==='popstate')return false;
+  if(userEvent.type!=='hashchange')globalThis.history.back();
+  return true;
 }
-function entryAlternateTitlesHtml(e){
-  return `<div class="chipList">${(e.titles||[]).map(t=>`<span class="titleChip">${esc(t.title)} <small>${esc(t.title_type)}</small></span>`).join('')||'<span class="muted">No alternate titles.</span>'}</div>`;
+function entryBackButton(kind){
+  return `<button type="button" class="closeInline" onclick="${kind==='browse'?'closeBrowseEntry(event)':`closeInlineEntry('${kind}',event)`}">Back to results</button>`;
 }
+function entryDetailTabsHtml(kind,panels,selected='overview'){
+  if(!ENTRY_DETAIL_TABS.some(([key])=>key===selected))selected='overview';
+  const tabs=ENTRY_DETAIL_TABS.map(([key,label])=>`<button type="button" role="tab" id="entryTab-${kind}-${key}" data-detail-tab="${key}" aria-controls="entryPanel-${kind}-${key}" aria-selected="${key===selected}" tabindex="${key===selected?0:-1}">${label}</button>`).join('');
+  const bodies=ENTRY_DETAIL_TABS.map(([key])=>`<div class="entryTabPanel" role="tabpanel" id="entryPanel-${kind}-${key}" data-detail-section="${key}" aria-labelledby="entryTab-${kind}-${key}" tabindex="0"${key===selected?'':' hidden'}>${panels[key]||''}</div>`).join('');
+  return `<div class="entryTabs" role="tablist" aria-label="Entry details">${tabs}</div>${bodies}`;
+}
+function entryTitleItemsHtml(e){
+  return distinctTitles(e.titles,e.preferred_title).map(t=>`<li><span>${esc(t.title)}</span>${t.label?` <small class="muted">${t.label}</small>`:''}</li>`).join('')||'<li class="muted">No titles saved.</li>';
+}
+const entryCreatorText=value=>Array.isArray(value)?value.map(item=>String(item??'').trim()).filter(Boolean).join(', '):String(value??'').trim();
+function entrySourcesFact(e){
+  const extra=(e.source_variants||[]).length;
+  return plural(e.match_count,'source')+(extra?' · '+plural(extra,'additional record'):'');
+}
+function entryHasManualTitles(e){return !!e.manual_preferred_title||(e.titles||[]).some(t=>t.title_type==='manual');}
+function entryDescriptionText(e){return plainText(e.description)||'No description available yet.';}
+// kind: 'browse' (Add new) or 'matrix' / 'subbed' (inline). sourcesHtml is the view's own source list.
+function entryDetailsHtml(kind,id,e,{coverUrl,sourcesHtml,selected='overview'}){
+  const browse=kind==='browse',entryId=Number(id),fact=(label,value,mark)=>`<div class="entryFact"${value?'':' hidden'}><dt>${label}</dt><dd ${mark}>${esc(value)}</dd></div>`;
+  const more=entryWebviewButton(e)+(browse
+    ?`<button type="button" onclick="openEntryInMatrix('${jsq(e.preferred_title)}',event)">Open in matrix</button>`
+    :`<button type="button" onclick="discoverAdditional(${entryId},'${kind}')">Find missing + extra source records</button><button type="button" class="dangerAction" onclick="redoEntryAutomation(${entryId},'${kind}',this)">Redo automation</button><button type="button" class="danger" onclick="deleteEntry(${entryId},'${kind}')">Delete entry</button>`);
+  const aside=`<aside class="entryAside" aria-label="Actions and facts"><img src="${coverUrl}" data-entry-cover="${entryId}" class="inspectorCover" alt=""><div class="entryActions"><button type="button" class="primaryAction" data-manage-entry="${entryId}">Library &amp; serving profile</button><button type="button" onclick="${browse?`refreshBrowseEntryAll(${entryId},this)`:`refreshEntry(${entryId},'${kind}',this)`}">Refresh</button><details class="toolbarMenu entryMoreMenu"><summary>More</summary><div class="menuContent">${more}</div></details></div><dl class="entryFacts">${fact('Status',e.status_label||'Unknown','data-inspector-status')}${fact('Sources',entrySourcesFact(e),'data-inspector-meta')}${fact('Authors',entryCreatorText(e.author),'data-entry-creators="author"')}${fact('Artists',entryCreatorText(e.artist),'data-entry-creators="artist"')}</dl><div class="muted entryId">ID ${entryId}</div></aside>`;
+  const mainTitleId=browse?'browseMainTitle':'mainTitle-'+kind;
+  const panels={
+    overview:`<div class="entryDescription" data-inspector-description data-clamped>${esc(entryDescriptionText(e))}</div><button type="button" class="linkButton entryDescriptionToggle" data-description-toggle aria-expanded="false" hidden>Show more</button><div class="entryTagMetadata" data-entry-tags="${entryId}"><p class="muted">Loading saved tags…</p></div><div class="toolbar entryIdentityHeading"><h3 class="grow">Metadata</h3><button type="button" class="miniButton" onclick="${browse?`refreshBrowseIdentity(${entryId},this)`:`refreshIdentity(${entryId},'${kind}',this)`}">Re-resolve</button></div><div class="entryIdentityList" data-identity-list>${metadataIdentityHtml(e)}</div><div data-gallery-metadata></div>`,
+    sources:sourcesHtml,
+    titles:`<ul class="entryTitleList" data-entry-title-list>${entryTitleItemsHtml(e)}</ul><div class="entryTitleForms"><div class="toolbar wrap"><input id="${mainTitleId}" value="${esc(e.preferred_title)}" placeholder="Main title" aria-label="Main title"><button type="button" onclick="${browse?`setBrowseMainTitle(${entryId})`:`setMainTitle(${entryId},'${kind}')`}">Set main title</button></div>${browse?'':`<div class="toolbar wrap"><input id="newAlias-${kind}" placeholder="Add alternate title" aria-label="Add alternate title"><button type="button" onclick="addAlias(${entryId},'${kind}')">Add title</button></div>`}<div class="toolbar wrap"><button type="button" class="danger ghost" data-clear-manual-titles onclick="${browse?`clearBrowseManualTitles(${entryId},this)`:`clearManualTitles(${entryId},'${kind}',this)`}" ${entryHasManualTitles(e)?'':'disabled'}>Remove manual titles</button></div></div>`,
+    ...entryChapterSections(kind),
+  };
+  return `<div class="entryDetails" data-entry-details="${kind}">${entryBackButton(kind)}<div class="entryDetailsLayout">${aside}<div class="entryMain"><h2 class="entryTitle" data-entry-title>${esc(e.preferred_title)}</h2>${entryDetailTabsHtml(kind,panels,selected)}</div></div></div>`;
+}
+// The description shows about six lines; "Show more" appears only when there is more to show.
+function syncEntryDescription(root){
+  const text=root?.querySelector?.('[data-inspector-description]'),toggle=root?.querySelector?.('[data-description-toggle]');
+  if(!text||!toggle||!text.clientHeight)return;
+  const expanded=toggle.getAttribute('aria-expanded')==='true';
+  toggle.hidden=!expanded&&text.scrollHeight<=text.clientHeight+1;
+}
+function setEntryDescriptionExpanded(root,expanded){
+  const text=root.querySelector('[data-inspector-description]'),toggle=root.querySelector('[data-description-toggle]');
+  if(!text||!toggle)return;
+  if(expanded)text.removeAttribute('data-clamped');else text.setAttribute('data-clamped','');
+  toggle.setAttribute('aria-expanded',String(expanded));toggle.textContent=expanded?'Show less':'Show more';
+}
+// What a live refresh must not take from the user: the chosen tab, an expanded description, typed drafts and focus.
 function captureEntryDetailState(root){
-  const open=new Set([...root.querySelectorAll('[data-detail-section][open]')].map(section=>section.dataset.detailSection));
+  const tab=root.querySelector('[role="tab"][aria-selected="true"]')?.dataset.detailTab||'';
+  const expanded=root.querySelector('[data-description-toggle]')?.getAttribute('aria-expanded')==='true';
   const drafts=[];
   for(const input of root.querySelectorAll('input[id],textarea[id]'))if(input.value!==input.defaultValue)drafts.push({id:input.id,value:input.value});
   const focused=document.activeElement;
   const focus=focused?.id&&root.contains?.(focused)?{id:focused.id,start:focused.selectionStart,end:focused.selectionEnd}:null;
-  return {open,drafts,focus};
+  return {tab,expanded,drafts,focus};
 }
 function restoreEntryDetailState(root,state){
   if(!state)return;
+  if(state.expanded)setEntryDescriptionExpanded(root,true);
   for(const draft of state.drafts){const input=root.querySelector('#'+draft.id);if(input)input.value=draft.value;}
   if(state.focus){const input=root.querySelector('#'+state.focus.id);input?.focus?.({preventScroll:true});if(input&&Number.isInteger(state.focus.start))try{input.setSelectionRange(state.focus.start,state.focus.end);}catch(_){}}
 }
@@ -2972,7 +3108,7 @@ function inspectorEntryId(kind){return kind==='browse'?browseState.selectedEntry
 function inspectorGeneration(kind){return kind==='browse'?browseInspectorGeneration:entryInspectorGeneration[kind];}
 function revealEntryInspector(target){
   // Explicit row selection must reveal the details even after scrolling far down.
-  requestAnimationFrame(()=>{if(target.hidden)return;const rect=target.getBoundingClientRect();if(rect.top<0||rect.top>window.innerHeight*.65)target.scrollIntoView({block:'start',behavior:'instant'});target.focus?.({preventScroll:true});});
+  requestAnimationFrame(()=>{if(target.hidden)return;const rect=target.getBoundingClientRect();const header=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height'))||56;if(rect.top<header+8||rect.top>window.innerHeight*.65)target.scrollIntoView({block:'start',behavior:'instant'});target.focus?.({preventScroll:true});});
 }
 // 0.6.1: lock mark with its text ("Locked at the source", "Unlocks <date>") for a chapter or a source copy (reimagined-core.js).
 function chapterLockHtml(row){const mark=globalThis.AutoSourcarrReimaginedCore?.chapterAccess(row)?.html||'';return mark?' '+mark:'';}
@@ -2980,14 +3116,17 @@ function chapterListHtml(ch,id,kind){
   return ch.slice(0,200).map(c=>`<button class="chapterrow chapterServingRow" onclick="openChapter(${c.id},this,'${kind}')"><span class="chapterServingName">${esc(c.display_name)}${chapterLockHtml(c)}</span><span class="chapterServingSource"><b>Source:</b> ${esc(c.serving_source_name||'Unknown')}${c.serving_official?' <span class="tag officialTag">OFFICIAL</span>':''}</span><span class="chapterServingCandidates">${Number(c.candidate_count||0)} candidate${Number(c.candidate_count||0)===1?'':'s'}</span><span class="chapterServingEntry"><b>Entry:</b> ${esc(c.serving_source_entry_title||'')}</span></button>`).join('')||'<span class="muted">No chapters cached yet. Refresh this entry.</span>';
 }
 function entryChapterSections(kind){
-  return entryDetailSection('chapters','Chapters',`<p class="muted">Primary and additional source records contribute their chapter coverage.</p><div class="chapterlist" data-entry-chapters>Open this section to load chapters.</div><div id="chapterDetail-${kind}"></div>`,{open:false})+entryDetailSection('history','Previously served',`<button type="button" data-load-history>Load history</button><pre id="historyBox-${kind}" class="muted"></pre>`,{open:false});
+  return {
+    chapters:`<p class="muted">Primary and additional source records contribute their chapter coverage.</p><div class="chapterlist" data-entry-chapters>Chapters load when this tab is opened.</div><div id="chapterDetail-${kind}"></div>`,
+    history:`<h3>Previously served</h3><button type="button" data-load-history>Load history</button><pre id="historyBox-${kind}" class="muted"></pre>`,
+  };
 }
-function bindEntryDetailSections(root,kind,id,signal=null,savedOpen=null){
-  if(!savedOpen)globalThis.AutoSourcarrNavigation?.entrySectionsRendered(kind);
+// Wires the tabs of a rendered details view. The tab marked selected in the markup is the one shown; chapters and
+// history load the first time their tab is shown.
+function bindEntryDetailSections(root,kind,id,signal=null){
   const generation=inspectorGeneration(kind);
   const current=()=>!signal?.aborted&&root===inspectorRoot(kind)&&Number(inspectorEntryId(kind))===Number(id)&&inspectorGeneration(kind)===generation;
-  if(savedOpen)for(const section of root.querySelectorAll('[data-detail-section]'))section.open=savedOpen.has(section.dataset.detailSection);
-  const chapterSection=root.querySelector('[data-detail-section="chapters"]'),list=root.querySelector('[data-entry-chapters]');
+  const tabs=[...root.querySelectorAll('[role="tab"]')],list=root.querySelector('[data-entry-chapters]');
   let loaded=false,pending=false;
   const loadChapters=async()=>{
     if(loaded||pending||!current()||!list)return;pending=true;list.textContent='Loading chapter sources…';
@@ -2995,11 +3134,33 @@ function bindEntryDetailSections(root,kind,id,signal=null,savedOpen=null){
     catch(error){if(!current()||!list.isConnected)return;list.textContent='Chapters could not be loaded: '+error.message+' ';const retry=document.createElement('button');retry.type='button';retry.textContent='Retry chapters';retry.onclick=()=>loadChapters();list.append(retry);}
     finally{pending=false;}
   };
-  if(chapterSection){chapterSection.ontoggle=()=>{if(chapterSection.open)loadChapters();};if(chapterSection.open)loadChapters();}
-  const history=root.querySelector('[data-detail-section="history"]'),historyButton=root.querySelector('[data-load-history]');
+  const historyButton=root.querySelector('[data-load-history]');
   if(historyButton)historyButton.onclick=()=>loadHistory(id,kind);
-  const loadVisibleHistory=()=>{if(history?.open&&current()&&!$('#historyBox-'+kind)?.textContent)historyButton?.click();};
-  if(history){history.ontoggle=loadVisibleHistory;loadVisibleHistory();}
+  const select=(key,{focus=false,user=false}={})=>{
+    if(!tabs.some(tab=>tab.dataset.detailTab===key))key='overview';
+    for(const tab of tabs){
+      const on=tab.dataset.detailTab===key,panel=root.querySelector(`[data-detail-section="${tab.dataset.detailTab}"]`);
+      tab.setAttribute('aria-selected',String(on));tab.tabIndex=on?0:-1;if(panel)panel.hidden=!on;
+      if(on&&focus)tab.focus?.();
+    }
+    if(key==='chapters')loadChapters();
+    if(key==='history'&&current()&&!$('#historyBox-'+kind)?.textContent)historyButton?.click();
+    if(key==='overview')syncEntryDescription(root);
+    if(user&&current())entryHistory.setTab(kind,id,key);
+  };
+  for(const tab of tabs){
+    tab.onclick=()=>select(tab.dataset.detailTab,{user:true});
+    tab.onkeydown=event=>{
+      const index=tabs.indexOf(tab),last=tabs.length-1;
+      const next={ArrowRight:index===last?0:index+1,ArrowLeft:index===0?last:index-1,Home:0,End:last}[event.key];
+      if(next===undefined)return;
+      event.preventDefault();select(tabs[next].dataset.detailTab,{focus:true,user:true});
+    };
+  }
+  const toggle=root.querySelector('[data-description-toggle]');
+  if(toggle)toggle.onclick=()=>{setEntryDescriptionExpanded(root,toggle.getAttribute('aria-expanded')!=='true');syncEntryDescription(root);};
+  select(tabs.find(tab=>tab.getAttribute('aria-selected')==='true')?.dataset.detailTab||'overview');
+  globalThis.requestAnimationFrame?.(()=>{if(current())syncEntryDescription(root);});
 }
 
 // Inline entry inspector (the old Entry details functionality lives here now).
@@ -3017,6 +3178,8 @@ window.openInlineEntry=async(kind,id,userEvent=null)=>{
   const generation=++entryInspectorGeneration[kind];
   if(activeInspector[kind]==null)inspectorScrollPositions[kind]={x:window.scrollX||0,y:window.scrollY||0};
   activeInspector[kind]=Number(id); selectMatrixRow(kind,id);
+  // Forward and Back arrive on a history entry that already exists; every other open makes or replaces one.
+  if(userEvent?.type!=='popstate')entryHistory.opened(kind,id);
   const target=matrixControls(kind).inspector;
   target.hidden=false;
   revealEntryInspector(target);
@@ -3024,7 +3187,7 @@ window.openInlineEntry=async(kind,id,userEvent=null)=>{
   catch(e){
     if(controller.signal.aborted)return;
     const target=matrixControls(kind).inspector;
-    target.hidden=false;target.innerHTML=`<button class="closeInline" onclick="closeInlineEntry('${kind}',event)">Back to results</button><div class="card errorCard"><strong>Unable to open entry.</strong><div class="muted">${esc(e.message)}</div><button onclick="openInlineEntry('${kind}',${Number(id)},event)">Retry</button></div>`;
+    target.hidden=false;target.innerHTML=`${entryBackButton(kind)}<div class="card errorCard"><strong>Unable to open entry.</strong><div class="muted">${esc(e.message)}</div><button onclick="openInlineEntry('${kind}',${Number(id)},event)">Retry</button></div>`;
     toast('Entry details failed: '+e.message);
   }
 };
@@ -3039,7 +3202,8 @@ function metadataIdentityHtml(e){
     const rawHref=String(x.external_url||'').trim();
     const href=/^https?:\/\//i.test(rawHref)?rawHref:'';
     const label=href?`<a href="${esc(href)}" target="_blank" rel="noopener noreferrer"><strong>${name}</strong></a>`:`<strong>${name}</strong>`;
-    return `<div class="sourceMatchLine metadataIdentity"><div class="grow">${label}<div class="muted">${id} · ${scope} identity · ${pct}% confidence</div></div></div>`;
+    // The provider and how sure the match is come first; the provider's own id is small print.
+    return `<div class="metadataIdentity"><div>${label} <span class="muted">${pct}% confidence · ${scope} identity</span></div><small class="muted">ID ${id}</small></div>`;
   }).join('');
 }
 
@@ -3065,7 +3229,7 @@ async function renderInlineEntry(kind,id,signal=null,options={}){
   // Never change target.hidden here. This function is also used by asynchronous
   // refresh work; visibility belongs exclusively to openInlineEntry/closeInlineEntry.
   if(target.hidden||Number(activeInspector[kind])!==Number(id)||generation!==entryInspectorGeneration[kind])return;
-  if(options.showLoading!==false)target.innerHTML=`<button class="closeInline" onclick="closeInlineEntry('${kind}',event)">Back to results</button><div class="card">Loading entry…</div>`;
+  if(options.showLoading!==false)target.innerHTML=`${entryBackButton(kind)}<div class="muted">Loading entry details…</div>`;
   if(options.scroll!==false&&!document.documentElement.dataset.ui)target.scrollIntoView({behavior:'smooth',block:'nearest'});
   const coverNonce=coverRenderNonce;
   const e=await api('/api/v1/catalogue/entries/'+id,{signal,timeoutMs:15000});
@@ -3087,13 +3251,13 @@ async function renderInlineEntry(kind,id,signal=null,options={}){
     return v?`<div class="inspectorSource missingSource"><div class="grow"><strong>${esc(g.name)}</strong><div class="muted">No match · ${esc(langSummary(g))}</div></div><button onclick="openMatchBrowser(${id},'${jsq(v.source_id)}')">Search all names</button></div>`:'';
   }).join('');
   const interaction=options.showLoading===false?captureEntryDetailState(target):null;
-  target.innerHTML=`<div class="inspectorTop"><button class="closeInline" onclick="closeInlineEntry('${kind}',event)">Back to results</button><img src="${entryCoverUrl(id,coverNonce)}" data-entry-cover="${id}" class="inspectorCover"><div class="inspectorInfo"><div class="toolbar wrap"><h2 class="grow">${esc(e.preferred_title)}</h2><span class="publicationPill" data-inspector-status>${esc(e.status_label||'Unknown')}</span>${entryWebviewButton(e)}<button class="danger" onclick="deleteEntry(${id},'${kind}')">Delete entry</button></div><div class="muted" data-inspector-meta>ID ${id} · ${e.match_count} source family(s) · ${(e.source_variants||[]).length} additional match(es)</div><div class="entryDescription" data-inspector-description>${esc(e.description||'No description available.').replace(/\n/g,'<br>')}</div><div class="toolbar wrap"><button onclick="refreshEntry(${id},'${kind}',this)">Refresh</button><button type="button" data-manage-entry="${id}">Library &amp; serving profile</button><button onclick="discoverAdditional(${id},'${kind}')">Find missing + extra source records</button><button class="dangerAction" onclick="redoEntryAutomation(${id},'${kind}',this)">Redo automation</button><input id="mainTitle-${kind}" value="${esc(e.preferred_title)}" placeholder="Main title"><button onclick="setMainTitle(${id},'${kind}')">Set main title</button><button class="danger ghost" onclick="clearManualTitles(${id},'${kind}',this)" ${e.manual_preferred_title||(e.titles||[]).some(t=>t.title_type==='manual')?'':'disabled'}>Remove manual titles</button><input id="newAlias-${kind}" placeholder="Add alternate title"><button onclick="addAlias(${id},'${kind}')">Add title</button></div></div></div>${entryDetailSection('titles','Alternate titles',entryAlternateTitlesHtml(e))}${entryDetailSection('tags','Tags',`<div class="entryTagMetadata" data-entry-tags="${Number(id)}"><p class="muted">Loading saved tags…</p></div>`)}${entryDetailSection('metadata','Metadata',`<div class="toolbar"><h3 class="grow">Metadata identities</h3><button class="miniButton" onclick="refreshIdentity(${id},'${kind}',this)">Re-resolve</button></div><div class="sourceInspectorList" data-identity-list>${metadataIdentityHtml(e)}</div><div data-gallery-metadata></div>`)}${entryDetailSection('matches','Source matches',`<div class="sourceInspectorList">${sourceCards}</div>`)}${entryChapterSections(kind)}`;
+  target.innerHTML=entryDetailsHtml(kind,id,e,{coverUrl:entryCoverUrl(id,coverNonce),sourcesHtml:`<div class="sourceInspectorList">${sourceCards}</div>`,selected:interaction?.tab||entryHistory.tab(kind,id)});
   restoreEntryDetailState(target,interaction);
-  bindEntryDetailSections(target,kind,id,signal,interaction?.open);
+  bindEntryDetailSections(target,kind,id,signal);
   window.loadEntryTags?.(target.querySelector('[data-entry-tags]'),id,signal,target.querySelector('[data-gallery-metadata]'));
 
 }
-window.closeInlineEntry=(kind,userEvent=null)=>{if(!userEvent?.isTrusted)return;entryInspectorGeneration[kind]+=1;if(entryInspectorAbort[kind]){entryInspectorAbort[kind].abort();entryInspectorAbort[kind]=null;}activeInspector[kind]=null;matrixControls(kind).inspector.hidden=true;matrixControls(kind).inspector.innerHTML='';selectMatrixRow(kind,null);requestAnimationFrame(()=>{const pos=inspectorScrollPositions[kind];if(pos)window.scrollTo(pos.x,pos.y);flushDeferredUiRenders();});};
+window.closeInlineEntry=(kind,userEvent=null)=>{if(!userEvent?.isTrusted)return;if(entryCloseIsBack(kind,activeInspector[kind],userEvent))return;entryInspectorGeneration[kind]+=1;if(entryInspectorAbort[kind]){entryInspectorAbort[kind].abort();entryInspectorAbort[kind]=null;}activeInspector[kind]=null;matrixControls(kind).inspector.hidden=true;matrixControls(kind).inspector.innerHTML='';selectMatrixRow(kind,null);requestAnimationFrame(()=>{const pos=inspectorScrollPositions[kind];if(pos&&activeSurface(kind))window.scrollTo(pos.x,pos.y);flushDeferredUiRenders();});};
 async function refreshInlineEntryStable(kind,id){
   if(Number(activeInspector[kind])!==Number(id))return;
   const generation=++entryInspectorGeneration[kind];
@@ -3147,8 +3311,8 @@ window.addAlias=async(id,kind)=>{const input=$('#newAlias-'+kind);const v=input?
   if(input){input.value='';input.placeholder='Saving…';}
   const entry=await api('/api/v1/entries/'+id+'/aliases',{method:'POST',body:JSON.stringify({title:v}),timeoutMs:8000});
   applyEntrySnapshotEverywhere(entry);
-  const root=matrixControls(kind).inspector;const chips=root?.querySelector('[data-detail-section="titles"] .chipList');
-  if(chips)chips.insertAdjacentHTML('beforeend',`<span class="titleChip">${esc(v)} <small>manual</small></span>`);
+  // applyEntrySnapshotEverywhere has redrawn the title list from the saved entry (each distinct title once).
+  if(!Array.isArray(entry?.titles)&&activeInspector[kind]===Number(id))refreshInlineEntryStable(kind,id).catch(()=>{});
   toast('Alternate title added');
 }catch(e){toast('Unable to add title: '+e.message);}finally{if(input)input.placeholder='Add alternate title';}};
 window.setMainTitle=async(id,kind)=>{const input=$('#mainTitle-'+kind);const v=input?.value.trim();if(!v)return;try{
@@ -3217,19 +3381,23 @@ function patchOpenInspectorSnapshot(entry){
       input.value=entry.preferred_title;input.defaultValue=entry.preferred_title;
     }
   };
-  const patchRoot=(root,kind=null)=>{
+  const patchFact=(node,value)=>{if(!node)return;node.textContent=value;if(node.parentElement)node.parentElement.hidden=!value;};
+  const patchRoot=(root,input)=>{
     if(!root)return;
-    const h=root.querySelector('.inspectorTop h2');if(h&&entry.preferred_title)h.textContent=entry.preferred_title;
+    const h=root.querySelector('[data-entry-title]');if(h&&entry.preferred_title)h.textContent=entry.preferred_title;
     const status=root.querySelector('[data-inspector-status]');if(status&&entry.status_label)status.textContent=entry.status_label;
-    const desc=root.querySelector('[data-inspector-description]');if(desc&&entry.description!=null)desc.innerHTML=esc(entry.description||'No description available.').replace(/\n/g,'<br>');
-    if(kind)patchTitleInput(root.querySelector(`#mainTitle-${kind}`));
+    const desc=root.querySelector('[data-inspector-description]');if(desc&&entry.description!=null){desc.textContent=entryDescriptionText(entry);syncEntryDescription(root);}
+    const meta=root.querySelector('[data-inspector-meta]');if(meta&&entry.match_count!=null&&Array.isArray(entry.source_variants))meta.textContent=entrySourcesFact(entry);
+    for(const role of ['author','artist'])if(entry[role]!=null)patchFact(root.querySelector(`[data-entry-creators="${role}"]`),entryCreatorText(entry[role]));
+    const titles=root.querySelector('[data-entry-title-list]');
+    if(titles&&Array.isArray(entry.titles)){
+      titles.innerHTML=entryTitleItemsHtml(entry);
+      const clear=root.querySelector('[data-clear-manual-titles]');if(clear)clear.disabled=!entryHasManualTitles(entry);
+    }
+    patchTitleInput(input);
   };
-  for(const kind of ['matrix','subbed'])if(activeInspector[kind]===id)patchRoot(matrixControls(kind).inspector,kind);
-  if(browseInspectorIsOpen()&&Number(browseState.selectedEntryId)===id){
-    const root=$('#browseInspectorBody');patchRoot(root,null);
-    patchTitleInput($('#browseMainTitle'));
-    if(entry.preferred_title&&$('#browseInspectorTitle'))$('#browseInspectorTitle').textContent=entry.preferred_title;
-  }
+  for(const kind of ['matrix','subbed'])if(activeInspector[kind]===id){const root=matrixControls(kind).inspector;patchRoot(root,root?.querySelector(`#mainTitle-${kind}`));}
+  if(browseInspectorIsOpen()&&Number(browseState.selectedEntryId)===id)patchRoot($('#browseInspectorBody'),$('#browseMainTitle'));
 }
 
 function applyEntrySnapshotEverywhere(entry,{render=true,matchBrowser=true}={}){
@@ -3296,13 +3464,12 @@ function patchOpenInspectorTitle(id,title){
   for(const kind of ['subbed','matrix']){
     if(activeInspector[kind]!==Number(id))continue;
     const root=matrixControls(kind).inspector;
-    const h=root?.querySelector('.inspectorTop h2');if(h)h.textContent=title;
+    const h=root?.querySelector('[data-entry-title]');if(h)h.textContent=title;
     const input=root?.querySelector(`#mainTitle-${kind}`);if(input)input.value=title;
   }
   if(browseInspectorIsOpen()&&Number(browseState.selectedEntryId)===Number(id)){
-    const h=$('#browseInspectorBody')?.querySelector('.inspectorTop h2');if(h)h.textContent=title;
+    const h=$('#browseInspectorBody')?.querySelector('[data-entry-title]');if(h)h.textContent=title;
     const input=$('#browseMainTitle');if(input)input.value=title;
-    if($('#browseInspectorTitle'))$('#browseInspectorTitle').textContent=title;
   }
 }
 window.promoteVariantPrimary=async(id,sourceId,sourceMangaId,button)=>{
@@ -3335,22 +3502,27 @@ window.deleteEntry=async(id,kind)=>{
       await api(`/api/v1/entries/${id}`,{method:'DELETE',body:JSON.stringify({force:true})});
     }else{throw e;}
   }
-  if(activeInspector[kind]===id){activeInspector[kind]=null;matrixControls(kind).inspector.hidden=true;}
+  if(activeInspector[kind]===id){
+    // The deleted entry's details close; when this history entry was made by opening them, Back returns to the list.
+    const back=entryHistory.owns(kind,id);
+    activeInspector[kind]=null;matrixControls(kind).inspector.hidden=true;matrixControls(kind).inspector.innerHTML='';
+    if(back)globalThis.history.back();
+  }
   removeEntryEverywhere(id);toast('Entry deleted and source records suppressed');health().catch(()=>{});
 };
 
 // Dedicated duplicate browser + per-entry management dialog.
 let duplicateManagerEntryId=null;
 function duplicateEntryCard(e,selectedId=null){
-  const aliases=(e.titles||[]).filter(x=>x&&x!==e.preferred_title).slice(0,6);
+  const aliases=otherTitles(e.titles,e.preferred_title).slice(0,6);
   const sources=(e.sources||[]).map(x=>typeof x==='string'?x:(x.name||x.source_name||x.source_id)).filter(Boolean);
   const candidate=Number(selectedId)>0&&Number(selectedId)!==Number(e.id);
   const actions=candidate
     ? `<button class="goodAction" ${duplicateReviewButtonAttributes(selectedId,e.id)} onclick="reviewDuplicate(${Number(selectedId)},${Number(e.id)},'duplicate')">Match to selected</button><button ${duplicateReviewButtonAttributes(selectedId,e.id)} onclick="reviewDuplicate(${Number(selectedId)},${Number(e.id)},'not_duplicate')">Different work</button><button class="miniButton" onclick="closeDuplicateManager();switchTab('matrix');document.querySelector('#matrixSearch').value='${jsq(e.preferred_title)}';loadMatrix()">Open in matrix</button>`
     : `<button onclick="closeDuplicateManager();switchTab('matrix');document.querySelector('#matrixSearch').value='${jsq(e.preferred_title)}';loadMatrix()">Open in matrix</button>`;
   return `<article class="duplicateEntryCard" data-entry-id="${e.id}">
-    <div class="duplicateEntryTop"><img loading="lazy" fetchpriority="low" decoding="async" src="${entryCoverUrl(e.id)}" data-entry-cover="${e.id}" class="duplicateCover"><div class="grow"><span class="entryIdPill">ID ${e.id}</span><h3>${esc(e.preferred_title)}</h3><div class="muted">${e.match_count||0} source family(s) · ${e.additional_records||0} additional record(s) · ${esc(e.status_label||'Unknown')}</div></div></div>
-    <p class="duplicateDescription">${esc(shortText(e.description||'No usable summary available.',420))}</p>
+    <div class="duplicateEntryTop"><img loading="lazy" fetchpriority="low" decoding="async" src="${entryCoverUrl(e.id)}" data-entry-cover="${e.id}" class="duplicateCover"><div class="grow"><span class="entryIdPill">ID ${e.id}</span><h3>${esc(e.preferred_title)}</h3><div class="muted">${plural(e.match_count,'source')} · ${plural(e.additional_records,'additional record')} · ${esc(e.status_label||'Unknown')}</div></div></div>
+    <p class="duplicateDescription">${esc(shortText(plainText(e.description)||'No usable summary available.',420))}</p>
     <div class="duplicateField"><b>Also known as</b><div class="chipList">${aliases.length?aliases.map(x=>`<span class="titleChip">${esc(x)}</span>`).join(''):'<span class="muted">No other stored titles</span>'}</div></div>
     <div class="duplicateField"><b>Sources</b><div class="muted">${esc(sources.join(' · ')||'No sources')}</div></div>
     <div class="cardActions duplicateDirectActions">${actions}</div>
@@ -3386,7 +3558,7 @@ function duplicateBrowserIndex(){
 }
 function duplicateBrowserCard(rec){
   const e=rec.entry,count=rec.candidateIds.size;
-  return `<article class="duplicateBrowserCard" data-entry-id="${e.id}" onclick="openDuplicateManager(${e.id})"><div class="duplicateBrowserCoverWrap"><img loading="lazy" fetchpriority="low" decoding="async" src="${entryCoverUrl(e.id)}" data-entry-cover="${e.id}" class="duplicateBrowserCover"><span class="duplicateCandidateBadge">${count} possible duplicate${count===1?'':'s'}</span></div><div class="duplicateBrowserBody"><span class="entryIdPill">ID ${e.id}</span><h3>${esc(e.preferred_title||'Untitled')}</h3><div class="muted">${e.match_count||0} source family(s) · ${esc(e.status_label||'Unknown')}</div><p>${esc(shortText(e.description||'No usable summary available.',240))}</p><div class="cardActions"><button type="button">Manage duplicates</button></div></div></article>`;
+  return `<article class="duplicateBrowserCard" data-entry-id="${e.id}" onclick="openDuplicateManager(${e.id})"><div class="duplicateBrowserCoverWrap"><img loading="lazy" fetchpriority="low" decoding="async" src="${entryCoverUrl(e.id)}" data-entry-cover="${e.id}" class="duplicateBrowserCover"><span class="duplicateCandidateBadge">${count} possible duplicate${count===1?'':'s'}</span></div><div class="duplicateBrowserBody"><span class="entryIdPill">ID ${e.id}</span><h3>${esc(e.preferred_title||'Untitled')}</h3><div class="muted">${plural(e.match_count,'source')} · ${esc(e.status_label||'Unknown')}</div><p>${esc(shortText(plainText(e.description)||'No usable summary available.',240))}</p><div class="cardActions"><button type="button">Manage duplicates</button></div></div></article>`;
 }
 function duplicateSubbedSet(){
   return new Set((duplicateData?.subbed_entry_ids||[]).map(Number).filter(Number.isFinite));
@@ -3577,7 +3749,7 @@ async function openAutoMergePreview(){
     const groups=d.groups||[];
     if(!groups.length&&d.pending){body.innerHTML='<div class="emptyDuplicateState"><strong>The duplicate list is being refreshed.</strong><span>Open this preview again when the task "Refresh duplicate review" has finished.</span></div>';return;}
     if(!groups.length){body.innerHTML='<div class="emptyDuplicateState"><strong>Nothing qualifies for automatic merge.</strong><span>Possible duplicates that do not meet the exact-title/summary rules remain available for manual review.</span></div>';return;}
-    body.innerHTML=`<div class="notice"><strong>${Number(d.entry_count||0)} entries across ${Number(d.pair_count||0)} eligible pair(s)</strong><br>Review the works and evidence below. Nothing is merged until you press Confirm and merge.</div>`+groups.map((g,gi)=>`<section class="autoMergePreviewGroup"><h3>Merge group ${gi+1}</h3>${(g.pairs||[]).map(p=>`<div class="autoMergePreviewPair"><div><strong>${esc(autoMergeEntryName(g,p.left_id))}</strong><span> ↔ </span><strong>${esc(autoMergeEntryName(g,p.right_id))}</strong></div><div class="muted">${Number(p.exact_title_count||0)} exact title match${Number(p.exact_title_count||0)===1?'':'es'} · cleaned summary ${Math.round(Number(p.summary_similarity||0)*100)}% · ${esc(p.auto_merge_reason||'eligible')}</div>${(p.exact_titles||[]).length?`<div class="tinyText">Exact: ${(p.exact_titles||[]).map(esc).join(' · ')}</div>`:''}</div>`).join('')}</section>`).join('');
+    body.innerHTML=`<div class="notice"><strong>${plural(d.entry_count,'entry','entries')} across ${plural(d.pair_count,'eligible pair')}</strong><br>Review the works and evidence below. Nothing is merged until you press Confirm and merge.</div>`+groups.map((g,gi)=>`<section class="autoMergePreviewGroup"><h3>Merge group ${gi+1}</h3>${(g.pairs||[]).map(p=>`<div class="autoMergePreviewPair"><div><strong>${esc(autoMergeEntryName(g,p.left_id))}</strong><span> ↔ </span><strong>${esc(autoMergeEntryName(g,p.right_id))}</strong></div><div class="muted">${Number(p.exact_title_count||0)} exact title match${Number(p.exact_title_count||0)===1?'':'es'} · cleaned summary ${Math.round(Number(p.summary_similarity||0)*100)}% · ${esc(p.auto_merge_reason||'eligible')}</div>${(p.exact_titles||[]).length?`<div class="tinyText">Exact: ${(p.exact_titles||[]).map(esc).join(' · ')}</div>`:''}</div>`).join('')}</section>`).join('');
     confirmButton.disabled=false;
   }catch(e){body.innerHTML=`<div class="emptyDuplicateState"><strong>Unable to build merge preview.</strong><span>${esc(e.message)}</span></div>`;}
 }
@@ -3657,7 +3829,7 @@ window.openMatchBrowser=async(entryId,sourceId)=>{
 function renderMatchBrowserTarget(){
   if(!matchBrowserState)return;
   const entry=matchBrowserState.entry||{}, entryId=Number(entry.id||entry.canonical_id||matchBrowserState.entryId);
-  $('#matchTarget').innerHTML=`<img src="${entryCoverUrl(entryId)}" data-entry-cover="${entryId}" class="targetCover"><div><h3>${esc(entry.preferred_title||'Untitled')}</h3><div class="muted">${(entry.titles||[]).length} known title(s) searched automatically · ${(entry.matches||[]).filter(m=>m.active!==0).length} primary source match(es) · ${(entry.source_variants||[]).filter(m=>m.active!==0).length} additional record(s)</div><p>${esc(shortText(entry.description||'No description available.',700))}</p><div class="chipList">${(entry.titles||[]).slice(0,12).map(t=>`<span class="titleChip">${esc(t.title)}</span>`).join('')}</div></div>`;
+  $('#matchTarget').innerHTML=`<img src="${entryCoverUrl(entryId)}" data-entry-cover="${entryId}" class="targetCover"><div><h3>${esc(entry.preferred_title||'Untitled')}</h3><div class="muted">${plural(distinctTitles(entry.titles,entry.preferred_title).length,'known title')} searched automatically · ${plural((entry.matches||[]).filter(m=>m.active!==0).length,'primary source match','primary source matches')} · ${plural((entry.source_variants||[]).filter(m=>m.active!==0).length,'additional record')}</div><p>${esc(shortText(plainText(entry.description)||'No description available.',700))}</p><div class="chipList">${otherTitles(entry.titles,entry.preferred_title).slice(0,12).map(title=>`<span class="titleChip">${esc(title)}</span>`).join('')}</div></div>`;
   const current=(entry.matches||[]).find(m=>String(m.source_id)===String(matchBrowserState.sourceId)&&m.active!==0);
   $('#clearCurrentMatch').hidden=!current;
 }
@@ -3750,7 +3922,7 @@ async function runMatchSearch(page=1){
       $('#matchResults').innerHTML=deferred?'<div class="emptyBrowserResult"><strong>Search deferred.</strong><span>The source host is busy or the live-search time budget was reached. Retry this search; this is not a confirmed miss.</span></div>':'<div class="emptyBrowserResult"><strong>No matches found for the attempted queries.</strong><span>Add an alternate title or enter another search phrase and try again.</span></div>';
       $('#matchSearchStatus').textContent=deferred?`${deferred} deferred · ${liveQueries} live queries attempted`:`0 results · ${liveQueries} live queries attempted`;return;
     }
-    const qn=(d.queries||[]).length, generated=(d.query_meta||[]).filter(x=>x.kind!=='known'&&x.kind!=='manual').length;const warnings=(d.warnings||[]).length;const cached=Number(d.cached_results||0); $('#matchSearchStatus').textContent=`${results.length} ranked result(s) · ${qn} names for ranking · ${liveQueries} live queries attempted${cached?` · ${cached} cached`:''}${generated?` · ${generated} translated/romanized`:''}${warnings?` · partial live search (${warnings} timeout/error${warnings===1?'':'s'})`:''}${deferred?` · ${deferred} deferred; retry available`:''}`;
+    const qn=(d.queries||[]).length, generated=(d.query_meta||[]).filter(x=>x.kind!=='known'&&x.kind!=='manual').length;const warnings=(d.warnings||[]).length;const cached=Number(d.cached_results||0); $('#matchSearchStatus').textContent=`${plural(results.length,'ranked result')} · ${qn} names for ranking · ${liveQueries} live queries attempted${cached?` · ${cached} cached`:''}${generated?` · ${generated} translated/romanized`:''}${warnings?` · partial live search (${warnings} timeout/error${warnings===1?'':'s'})`:''}${deferred?` · ${deferred} deferred; retry available`:''}`;
     renderMatchResults(results);
     enrichMatchResults(results).catch(()=>{});
   }catch(e){if(signal.aborted||generation!==matchBrowserGeneration)return;$('#matchResults').innerHTML=`<div class="emptyBrowserResult"><strong>Search failed.</strong><span>${esc(e.message)}</span></div>`;$('#matchSearchStatus').textContent='';}
@@ -3770,7 +3942,7 @@ function renderMatchResults(results){
     const actions=separate
       ? `<span class="tag bad">SEPARATE ENTRY</span><button class="miniButton" onclick="allowManualCandidate(${Number(m.id)})">Allow match</button>`
       : `${m.auto_match_eligible&&!isPrimary&&!isAdditional?'<span class="tag autoEligibleTag">AUTO ELIGIBLE</span>':''}${isPrimary?'<span class="tag manual">PRIMARY</span>':isAdditional?'<span class="tag manual">ADDITIONAL</span>':''}${!isPrimary?`<button onclick="useManualMatch(${Number(m.id)},'replace')">Use as primary</button>`:''}${!isPrimary&&!isAdditional?`<button onclick="useManualMatch(${Number(m.id)},'add')">Add match</button>`:''}<button class="miniButton danger ghost" onclick="separateManualCandidate(${Number(m.id)})">Separate entry</button>`;
-    return `<article class="mangaCard ${isPrimary||isAdditional?'currentMatch':''} ${separate?'separateCandidate':''}" id="candidate-${m.id}"><div class="cardCoverWrap"><img loading="lazy" fetchpriority="low" decoding="async" src="${sourceCoverUrl(m.id)}" data-source-cover="${m.id}" class="browserCover"><span class="langBadge">${esc(langLabel(sourceRows.find(s=>String(s.source_id)===String(matchBrowserState.sourceId))?.lang||''))}</span><span class="candidateScore">${pct}%</span></div><div class="mangaCardBody"><h3>${esc(m.title||'Untitled')}</h3><div class="candidateMeta">${esc([m.author,m.artist].filter(Boolean).join(' · '))}</div><div class="matchReason">${esc(reason)}</div>${translated}${romanized}<p class="candidateDescription">${esc(shortText(m.description||'Loading description…',420))}</p><div class="cardActions">${actions}</div></div></article>`;
+    return `<article class="mangaCard ${isPrimary||isAdditional?'currentMatch':''} ${separate?'separateCandidate':''}" id="candidate-${m.id}"><div class="cardCoverWrap"><img loading="lazy" fetchpriority="low" decoding="async" src="${sourceCoverUrl(m.id)}" data-source-cover="${m.id}" class="browserCover"><span class="langBadge">${esc(langLabel(sourceRows.find(s=>String(s.source_id)===String(matchBrowserState.sourceId))?.lang||''))}</span><span class="candidateScore">${pct}%</span></div><div class="mangaCardBody"><h3>${esc(m.title||'Untitled')}</h3><div class="candidateMeta">${esc([m.author,m.artist].filter(Boolean).join(' · '))}</div><div class="matchReason">${esc(reason)}</div>${translated}${romanized}<p class="candidateDescription">${esc(shortText(plainText(m.description)||'Loading description…',420))}</p><div class="cardActions">${actions}</div></div></article>`;
   }).join('');
 }
 async function enrichMatchResults(results){
@@ -3789,7 +3961,7 @@ async function enrichMatchResults(results){
         if(controller.signal.aborted||String(matchBrowserState?.sourceId||'')!==sourceId)return;
         Object.assign(m,d||{});const card=$('#candidate-'+m.id);if(!card)continue;
         const desc=card.querySelector('.candidateDescription');const meta=card.querySelector('.candidateMeta');
-        if(desc)desc.textContent=shortText(d.description||m.description||'No description available.',700);
+        if(desc)desc.textContent=shortText(plainText(d.description||m.description)||'No description available.',700);
         if(meta)meta.textContent=[d.author,d.artist].filter(Boolean).join(' · ');
         const h=card.querySelector('h3');if(h&&d.title)h.textContent=d.title;
       }catch(e){if(controller.signal.aborted)return;/* keep usable search result */}
@@ -3876,7 +4048,7 @@ function closeUnmatchDuplicates(){ $('#unmatchDuplicatesModal').hidden=true; if(
 function renderUnmatchDuplicates(){
   const q=($('#unmatchDuplicateSearch')?.value||'').trim().toLowerCase();
   const items=(duplicateSplitData||[]).filter(x=>!q||String(x.entry_id)===q||String(x.preferred_title||'').toLowerCase().includes(q)||(x.records||[]).some(r=>String(r.title||'').toLowerCase().includes(q)||String(r.source_name||'').toLowerCase().includes(q)));
-  $('#unmatchDuplicateList').innerHTML=items.length?items.map(x=>`<section class="duplicateSplitEntry" data-split-entry="${x.entry_id}"><div class="duplicateSplitEntryHead"><img src="${esc(x.cover_url)}" class="duplicateCover"><div><span class="entryIdPill">ID ${x.entry_id}</span><h3>${esc(x.preferred_title)}</h3><div class="muted">${x.merge_count} recorded merge${x.merge_count===1?'':'s'} · select the record(s) that belong to the other work</div></div></div><div class="duplicateSplitRecords">${(x.records||[]).map((r,i)=>`<label class="duplicateSplitRecord"><input type="checkbox" data-split-source="${esc(r.source_id)}" data-split-manga="${Number(r.source_manga_id)}"><span><strong>${esc(r.title||`Manga ${r.source_manga_id}`)}</strong><small>${esc(r.source_name||r.source_id)} · ${r.kind==='additional'?'additional record':'primary record'} · source manga ${r.source_manga_id}</small></span></label>`).join('')}</div><div class="duplicateSplitActions"><button class="dangerAction" onclick="splitDuplicateRecords(${x.entry_id})">Split selected into a new entry</button></div></section>`).join(''):'<div class="emptyDuplicateState"><strong>No recorded merged entries found.</strong><span>Only entries with merge history appear here.</span></div>';
+  $('#unmatchDuplicateList').innerHTML=items.length?items.map(x=>`<section class="duplicateSplitEntry" data-split-entry="${x.entry_id}"><div class="duplicateSplitEntryHead"><img src="${esc(x.cover_url)}" class="duplicateCover"><div><span class="entryIdPill">ID ${x.entry_id}</span><h3>${esc(x.preferred_title)}</h3><div class="muted">${x.merge_count} recorded merge${x.merge_count===1?'':'s'} · select the records that belong to the other work</div></div></div><div class="duplicateSplitRecords">${(x.records||[]).map((r,i)=>`<label class="duplicateSplitRecord"><input type="checkbox" data-split-source="${esc(r.source_id)}" data-split-manga="${Number(r.source_manga_id)}"><span><strong>${esc(r.title||`Manga ${r.source_manga_id}`)}</strong><small>${esc(r.source_name||r.source_id)} · ${r.kind==='additional'?'additional record':'primary record'} · source manga ${r.source_manga_id}</small></span></label>`).join('')}</div><div class="duplicateSplitActions"><button class="dangerAction" onclick="splitDuplicateRecords(${x.entry_id})">Split selected into a new entry</button></div></section>`).join(''):'<div class="emptyDuplicateState"><strong>No recorded merged entries found.</strong><span>Only entries with merge history appear here.</span></div>';
 }
 async function loadUnmatchDuplicates(){ $('#unmatchDuplicateList').innerHTML='<div class="muted">Loading merged entries…</div>';const d=await api('/api/v1/maintenance/unmatch-duplicates');duplicateSplitData=d.items||[];renderUnmatchDuplicates(); }
 window.openUnmatchDuplicatesForEntry=async(entryId)=>{
@@ -3889,12 +4061,12 @@ window.openUnmatchDuplicatesForEntry=async(entryId)=>{
     duplicateSplitData=[item];renderUnmatchDuplicates();
   }catch(e){toast('Unable to load duplicate records: '+e.message);}
 };
-window.splitDuplicateRecords=async(entryId)=>{const box=document.querySelector(`[data-split-entry="${entryId}"]`);const records=[...box.querySelectorAll('input[type=checkbox]:checked')].map(i=>({source_id:i.dataset.splitSource,source_manga_id:Number(i.dataset.splitManga)}));if(!records.length){toast('Select at least one source record to split');return;}if(!confirm(`Split ${records.length} selected source record(s) out of this entry? Associated source-provided titles will be removed from the original entry.`))return;try{const r=await api(`/api/v1/entries/${entryId}/unmatch-duplicates`,{method:'POST',body:JSON.stringify({records})});toast(`Created separate entry ${r.new_entry_id}`);await loadUnmatchDuplicates();await Promise.allSettled([refreshBothMatrices(),loadDuplicates(),health()]);}catch(e){toast('Unable to split duplicate: '+e.message);}};
+window.splitDuplicateRecords=async(entryId)=>{const box=document.querySelector(`[data-split-entry="${entryId}"]`);const records=[...box.querySelectorAll('input[type=checkbox]:checked')].map(i=>({source_id:i.dataset.splitSource,source_manga_id:Number(i.dataset.splitManga)}));if(!records.length){toast('Select at least one source record to split');return;}if(!confirm(`Split ${plural(records.length,'selected source record')} out of this entry? Associated source-provided titles will be removed from the original entry.`))return;try{const r=await api(`/api/v1/entries/${entryId}/unmatch-duplicates`,{method:'POST',body:JSON.stringify({records})});toast(`Created separate entry ${r.new_entry_id}`);await loadUnmatchDuplicates();await Promise.allSettled([refreshBothMatrices(),loadDuplicates(),health()]);}catch(e){toast('Unable to split duplicate: '+e.message);}};
 $('#unmatchDuplicates').onclick=async()=>{$('#unmatchDuplicatesModal').hidden=false;document.body.classList.add('modalOpen');await loadUnmatchDuplicates().catch(e=>toast(e.message));};
 $('#closeUnmatchDuplicates').onclick=closeUnmatchDuplicates;
 $('#reloadUnmatchDuplicates').onclick=()=>loadUnmatchDuplicates().catch(e=>toast(e.message));
 $('#unmatchDuplicateSearch').addEventListener('input',renderUnmatchDuplicates);
-$('#resetCovers').onclick=async()=>{if(!confirm('Reset every cached cover? Covers will be downloaded again from matched sources as they are viewed.'))return;const b=$('#resetCovers');b.disabled=true;try{const r=await api('/api/v1/maintenance/reset-covers',{method:'POST'});renewCoverEpoch();browseState.renderNonce++;await Promise.allSettled([loadBrowse(browseState.page,false),refreshBothMatrices()]);toast(`Cover cache reset · ${r.removed_files||0} cached file(s) removed`);}catch(e){toast('Cover reset failed: '+e.message);}finally{b.disabled=false;}};
+$('#resetCovers').onclick=async()=>{if(!confirm('Reset every cached cover? Covers will be downloaded again from matched sources as they are viewed.'))return;const b=$('#resetCovers');b.disabled=true;try{const r=await api('/api/v1/maintenance/reset-covers',{method:'POST'});renewCoverEpoch();browseState.renderNonce++;await Promise.allSettled([loadBrowse(browseState.page,false),refreshBothMatrices()]);toast(`Cover cache reset · ${plural(r.removed_files,'cached file')} removed`);}catch(e){toast('Cover reset failed: '+e.message);}finally{b.disabled=false;}};
 // 0.5.3: both resets confirm in an in-app dialog with "Deleted" / "Kept" lists (no browser popups).
 const RESET_TEXT={
   normal:{title:'Reset database',phrase:'RESET DATABASE',route:'/api/v1/maintenance/reset-database',
@@ -3916,7 +4088,7 @@ async function runCatalogueReset(kind){
       preview=result;
       const saved=Number(result.total_records)||0;
       const clears=result.clears||{},n=value=>Number(value||0).toLocaleString();
-      return [kind==='full'?`${saved.toLocaleString()} saved manual decision(s) will be forgotten.`:`${saved.toLocaleString()} saved manual decision(s) are kept.`+(Number(clears.decision_works_without_records)>0?` Decisions of ${n(clears.decision_works_without_records)} work(s) without any source record are dropped unless the work is a main-library subscription.`:''),
+      return [kind==='full'?`${plural(saved,'saved manual decision')} will be forgotten.`:`${plural(saved,'saved manual decision')} ${saved===1?'is':'are'} kept.`+(Number(clears.decision_works_without_records)>0?` Decisions of ${plural(clears.decision_works_without_records,'work')} without any source record are dropped unless the work is a main-library subscription.`:''),
         `${n(clears.entries)} entries with ${n(clears.records)} source records (${n(clears.hand_made_records)} of them matched, imported or split by hand), ${n(clears.merges)} completed merges and ${n(clears.identity_links)} provider identity links are cleared and matched again automatically.`];
     });
     ready.catch(error=>{previewError=error;});

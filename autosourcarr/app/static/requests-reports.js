@@ -119,7 +119,8 @@
     return el('li', { class: 'guestAdminCard', 'data-request': row.id }, [
       el('div', { class: 'guestAdminHead' }, [el('strong', { text: row.title || 'Untitled' }), badge(label, tone)]),
       facts ? el('p', { class: 'muted', text: facts }) : null,
-      row.description ? el('p', { class: 'guestClamp', text: String(row.description) }) : null,
+      // plainText (app.js): a provider summary's Markdown is shown as plain text.
+      row.description ? el('p', { class: 'guestClamp', text: typeof plainText === 'function' ? plainText(row.description) : String(row.description) }) : null,
       el('p', { text: 'Asked by: ' + (who || 'nobody listed') }),
       row.status === 'approved' && row.progress ? el('p', { class: 'muted', text: 'Import: ' + row.progress }) : null,
       row.status === 'declined' ? el('p', { class: 'muted', text: 'Declined' + (row.decided_by ? ' by ' + row.decided_by : '') + (when(row.decided_at) ? ' on ' + when(row.decided_at) : '') + (row.note ? '. Note: ' + row.note : '') }) : null,

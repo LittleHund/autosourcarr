@@ -25,6 +25,8 @@ const calls=[],notices=[],navigation=[];
 let apiImpl=()=>{throw Error('Unexpected API call');};
 const ctx={document:{getElementById:id=>nodes[id],createElement:tag=>new Element(tag),hidden:false,addEventListener(){},querySelectorAll:selector=>Object.values(nodes).flatMap(n=>n.querySelectorAll(selector))},console,URL,WeakMap,Promise,Number,setTimeout,clearTimeout,MutationObserver:class{observe(){}},confirm:()=>true,toast:x=>notices.push(x),setSourceSubtab:x=>navigation.push(x),setManualActionsSubtab:x=>navigation.push(x),switchTab:x=>navigation.push(x),api:(path,opts)=>{calls.push({path,opts});return apiImpl(path,opts);}};
 ctx.window=ctx;vm.createContext(ctx);
+// tagLabel and tagRole come from the shared text rules of app.js.
+const appSource=fs.readFileSync(root+'/app.js','utf8');vm.runInContext(appSource.slice(appSource.indexOf('// Shared text rules'),appSource.indexOf('// End of shared text rules.')),ctx);
 vm.runInContext(fs.readFileSync(root+'/tag-review.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync(root+'/orphan-sources.js','utf8'),ctx);
 const event=()=>({preventDefault(){}}),flush=()=>new Promise(resolve=>setImmediate(resolve));

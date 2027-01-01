@@ -72,7 +72,7 @@ def test_preference_sequential_revision_partial_failure_and_reopen_during_save()
  closeSourcePreferences();await openSourcePreferences(0);assert.equal(requests.length,3,'Reopening while save runs does not load a stale preference snapshot');
  pending.shift().reject(Error('Source changed; reload settings'));await saving;
  assert.equal(inputFor(0).value,'new');assert.equal(inputFor(1).checked,true);assert.equal(inputFor(0).disabled,false);assert.equal(ids.sourcePreferencesSave.disabled,false);
- assert(ids.sourcePreferencesStatus.textContent.includes('1 setting(s) saved'));assert(ids.sourcePreferencesStatus.textContent.includes('retained'));
+ assert(ids.sourcePreferencesStatus.textContent.includes('1 setting saved'));assert(ids.sourcePreferencesStatus.textContent.includes('retained'));
  const reload=ids.sourcePreferencesReload.click();pending.shift().resolve(snapshot([pref(0,'text','new'),pref(1,'checkbox',false)],'r3'));await reload;
  const retry=formSubmit();assert.equal(JSON.parse(requests.at(-1).opts.body).index,1);assert.equal(JSON.parse(requests.at(-1).opts.body).revision,'r3');pending.shift().resolve(snapshot([pref(0,'text','new'),pref(1,'checkbox',true)],'r4'));await retry;assert.equal(ids.sourcePreferencesSave.disabled,true);
 })().catch(e=>{console.error(e);process.exitCode=1});

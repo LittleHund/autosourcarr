@@ -220,6 +220,7 @@ After each C# edit, read the csharp-ls diagnostics (§7) before starting a build
 
 | Date | Item | State |
 | --- | --- | --- |
+| 2027-01-01 | Owner returned to the all-C# line (loading felt slow on the Blood variant). `conversion` and `main` carry C# again (0.6.x, image tags `0.6.x` and `latest`). The Blood line (released once as `blood-0.1.0`, image tags `blood-0.1.0` and `blood-latest`) is a side project on branch `blood`; work on it only when the owner asks. `blood` has the C# return recorded as merged, so `git merge conversion` there brings only later C# work. No database change separates the lines. | decision |
 | 2026-11-01 | Phase 10 wired, audited and green (probe b772773); a recheck of phases 0–9 fixed the startup sequence, reset previews, pacing deferral and orphan APK checks; the remaining items have an owner in `docs/handoff/briefs/phase10-checklist.md`. | resolved |
 | 2026-11-01 | This PC has a .NET 10 SDK and nuget access: build and test locally first, then one ci-probe per round (owner decision). | decision |
 | 2026-11-02 | Ingest and import gate decided (option C): a title alone never matches automatically, summaries never admit below 0.94, duplicates rescored after hydration (877306c). | resolved |

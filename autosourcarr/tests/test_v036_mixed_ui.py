@@ -11,7 +11,7 @@ const toast=message=>messages.push(message),entryCoverUrl=id=>'/cover/'+id,sourc
 const switchTab=tab=>navigation.push(tab),openInlineEntry=(...args)=>navigation.push(args);
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 '''
-HELPERS = block('function esc(', 'function fmtScore(') + workspace_block('function reviewText(', 'function duplicateComparisonCard(')
+HELPERS = block('function esc(', 'function fmtScore(') + block('// Shared text rules', '// End of shared text rules.') + workspace_block('function reviewText(', 'function duplicateComparisonCard(')
 
 
 def test_render_uses_source_evidence_and_theme_cover_roles_escapes_metadata():

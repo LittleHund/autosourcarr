@@ -94,7 +94,7 @@
           say('New link for ' + invite.label + '. An older unused link of this invite no longer works.'); await load();
         }) : null, ' ',
         button('Revoke', async () => {
-          if (!window.confirm('Revoke the invite for ' + invite.label + '? Its link and its ' + invite.devices + ' device(s) stop working at once.')) return;
+          if (!window.confirm('Revoke the invite for ' + invite.label + '? Its link and its ' + invite.devices + (Number(invite.devices) === 1 ? ' device stops' : ' devices stop') + ' working at once.')) return;
           await client().revokeGuestInvite(invite.id);
           if (state.fresh?.label === invite.label) state.fresh = null;
           say('Revoked.'); await load();

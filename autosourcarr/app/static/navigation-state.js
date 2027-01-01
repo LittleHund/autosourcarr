@@ -3,6 +3,8 @@
  * Public contract: initialize/beforeSwitch/afterSwitch/filtersReady/rendered/save/isRestore.
  * The open entry is reopened once, after its list has rendered, with a private restore token: background updates can
  * never open or close an entry (UI-12), and the first real click or key press cancels a restore still waiting.
+ * The tab chosen inside the entry details is not kept here: it lives in the details' own browser-history entry
+ * (entryHistory in app.js), which a refresh keeps as well.
  */
 (() => {
   'use strict';
@@ -29,7 +31,6 @@
     browseFilters:'#browse details.advancedFilters',
     importFilters:'#imports details.importAdvancedFilters',
   };
-  const DETAIL_SECTIONS = new Set(['titles','tags','metadata','matches','chapters','history','served']);
   const ENTRY_TABS = ['browse','matrix','subbed'];
   // Library cursors are opaque server tokens: printable ASCII only, bounded.
   const cursorText = value => typeof value === 'string' && value.length<=MAX_CURSOR && /^[\x21-\x7e]*$/.test(value) ? value : '';
@@ -45,14 +46,10 @@
   // Pure normalization supports deterministic tests and rejects unknown keys.
   function normalize(raw) {
     if(!plain(raw) || raw.version!==VERSION) return null;
-    const result = {version:VERSION,owner:text(raw.owner,512),tab:TABS.has(raw.tab)?raw.tab:'browse',controls:{},scroll:{},details:{},entrySections:{}};
+    const result = {version:VERSION,owner:text(raw.owner,512),tab:TABS.has(raw.tab)?raw.tab:'browse',controls:{},scroll:{},details:{}};
     for(const key of CONTROL_IDS) if(plain(raw.controls) && own(raw.controls,key) && typeof raw.controls[key]==='string') result.controls[key]=text(raw.controls[key],300);
     for(const tab of TABS) if(plain(raw.scroll?.[tab])) result.scroll[tab]={x:integer(raw.scroll[tab].x,0,16000000),y:integer(raw.scroll[tab].y,0,16000000)};
     for(const key of Object.keys(STATIC_DETAILS)) if(typeof raw.details?.[key]==='boolean') result.details[key]=raw.details[key];
-    for(const kind of ['browse','matrix','subbed']) {
-      const values={}; for(const key of DETAIL_SECTIONS) if(typeof raw.entrySections?.[kind]?.[key]==='boolean') values[key]=raw.entrySections[kind][key];
-      result.entrySections[kind]=values;
-    }
     result.browse={mode:choice(raw.browse?.mode,['POPULAR','LATEST','SEARCH'],'POPULAR'),page:integer(raw.browse?.page,1,100000,1)};
     result.imports={runId:text(raw.imports?.runId,128),filter:choice(raw.imports?.filter,['all','unresolved','added','existing','failed','skipped'],'all'),review:choice(raw.imports?.review,['all','has_candidates','no_candidates','searching','has_reference','no_reference','has_english','no_english'],'all'),offset:Math.floor(integer(raw.imports?.offset,0,5000000)/50)*50,selected:id(raw.imports?.selected)};
     result.duplicates={scope:choice(raw.duplicates?.scope,['subbed','unsubbed'],'subbed'),left:id(raw.duplicates?.left),right:id(raw.duplicates?.right)};
@@ -90,10 +87,6 @@
     // Preserve pending desired position while the initial render is incomplete.
     if(!pendingScroll || pendingScroll.tab!==result.tab)result.scroll[result.tab]={x:Math.max(0,Math.round(window.scrollX||0)),y:Math.max(0,Math.round(window.scrollY||0))};
     for(const [key,selector] of Object.entries(STATIC_DETAILS)){const detail=document.querySelector(selector);if(detail)result.details[key]=!!detail.open;}
-    for(const kind of ['browse','matrix','subbed']) {
-      const root=element(kind==='browse'?'browseInspectorBody':kind+'Inspector');
-      for(const detail of root?.querySelectorAll('[data-detail-section]')||[]){const key=detail.dataset.detailSection;if(DETAIL_SECTIONS.has(key))result.entrySections[kind][key]=!!detail.open;}
-    }
     result.browse={mode:browseState.mode,page:browseState.page};
     result.imports={runId:importsState.runId,filter:importsState.filter,review:importsState.review,offset:importsState.offset,selected:workbenchState.importId||id(String(workbenchState.importKey||'').split('|').pop())};
     result.duplicates={scope:duplicateScope,left:workbenchState.duplicateLeft,right:workbenchState.duplicateRight};
@@ -226,13 +219,6 @@
   }
   // True only for this module's own one-time restore of an entry the user had open before the refresh.
   function isRestore(event) {return event===RESTORE;}
-  function entrySectionsRendered(kind) {
-    // Restores section expansion only; deliberately does not reopen dialogs or
-    // forge the isTrusted event required by existing inspector-open controls.
-    const values=saved?.entrySections?.[kind];if(!values)return;
-    const root=element(kind==='browse'?'browseInspectorBody':kind+'Inspector');
-    applying=true;for(const detail of root?.querySelectorAll('[data-detail-section]')||[]){const key=detail.dataset.detailSection;if(own(values,key))detail.open=values[key];}applying=false;
-  }
   function identityChanged(newOwner) {
     if(!saved || !saved.owner || saved.owner===newOwner){if(saved)saved.owner=text(newOwner,512);return;}
     cancelPositionRestore();sourceRestorePending=false;restoreOpen=null;globalThis.AutoSourcarrLibrary?.restorePosition?.(null);
@@ -247,5 +233,5 @@
     if(typeof mixedEntriesState!=='undefined')Object.assign(mixedEntriesState,{offset:0,selected:null});
     saved=normalize({version:VERSION,owner:newOwner,tab:currentTab()});
   }
-  window.AutoSourcarrNavigation={get started(){return started;},initialize,beforeSwitch,afterSwitch,filtersReady,rendered,entrySectionsRendered,identityChanged,save,normalize,isRestore};
+  window.AutoSourcarrNavigation={get started(){return started;},initialize,beforeSwitch,afterSwitch,filtersReady,rendered,identityChanged,save,normalize,isRestore};
 })();

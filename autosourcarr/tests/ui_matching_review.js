@@ -33,7 +33,10 @@ const context={console,Number,String,Date,JSON,Promise,encodeURIComponent,docume
   if(path==='/api/v1/matching-policies')return structuredClone(config);
   if(path.startsWith('/api/v1/duplicates/history?')){if(pendingHistory)return pendingHistory;return {items:[{id:9,left_title:'<img src=x>',right_title:'Second title',merged_at:'2026-10-04T12:00:00Z',state:'Recorded merge',reason:'Saved proof',target_entry_id:3,duplicate_entry_id:4,current_entry_id:5}],total:51};}
   return {before:[{role:'Surviving entry',available:true,entry:{id:3,preferred_title:'Original title',description:'<script>bad()</script>'},titles:['Alias'],records:[]}],evidence:{reason:'Saved evidence',direct_pairs:2}};
- }};context.window=context;vm.createContext(context);vm.runInContext(fs.readFileSync(__dirname+'/../app/static/matching-review.js','utf8'),context);
+ }};context.window=context;vm.createContext(context);
+// The shared text rules of app.js (plainText, otherTitles): the merge history shows summaries and aliases through them.
+const appSource=fs.readFileSync(__dirname+'/../app/static/app.js','utf8');vm.runInContext(appSource.slice(appSource.indexOf('// Shared text rules'),appSource.indexOf('// End of shared text rules.')),context);
+vm.runInContext(fs.readFileSync(__dirname+'/../app/static/matching-review.js','utf8'),context);
 (async()=>{
  assert.equal(calls.length,0,'No catalogue boot requests');context.openMatchingPolicy('source','a');await tick();
  assert.equal(nodes.get('matchingPolicyTarget').value,'source:a');

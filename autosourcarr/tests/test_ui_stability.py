@@ -44,7 +44,7 @@ def test_entry_open_and_close_are_owned_by_trusted_user_events():
     source = APP_JS.read_text()
     open_block = _function_block(source, "window.openInlineEntry=async", "function metadataIdentityHtml")
     close_block = _function_block(source, "window.closeInlineEntry=", "async function refreshInlineEntryStable")
-    browse_open = _function_block(source, "window.openBrowseEntry=async", "$('#closeBrowseInspector')")
+    browse_open = _function_block(source, "window.openBrowseEntry=async", "window.openEntryInMatrix=")
     browse_close = _function_block(source, "function closeBrowseEntry", "window.closeBrowseEntry=closeBrowseEntry")
     assert "userEvent?.isTrusted" in open_block
     assert "target.hidden=false" in open_block
