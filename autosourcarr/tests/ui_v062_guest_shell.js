@@ -77,7 +77,7 @@ const cards=n=>Array.from({length:n},(_,i)=>({id:i+1,preferred_title:i?'Title '+
 (async()=>{
   /* ---------- the page as shipped ---------- */
   assert.ok(!/\son[a-z]+\s*=\s*["']/i.test(html),'guest.html has no inline event handlers');
-  assert.deepEqual([...html.matchAll(/<script\b[^>]*src="([^"]+)"/g)].map(m=>m[1]),['/static/guest-app.js?v=0.6.2'],'the guest page loads one script: none of the admin scripts');
+  assert.deepEqual([...html.matchAll(/<script\b[^>]*src="([^"]+)"/g)].map(m=>m[1]),['/static/guest-app.js?v=0.6.3'],'the guest page loads one script: none of the admin scripts');
   assert.ok(!/<script(?![^>]*\bsrc=)/.test(html),'no inline script');
   assert.ok(!/innerHTML|insertAdjacentHTML|outerHTML|document\.write/.test(script),'guest-app.js never builds markup from data');
   assert.ok(!/ui-preferences|\/api\/v1\/(events|tasks|settings|attention|status|health|errors|keys|accounts|notifications|push)/.test(script),'no admin route is named in the guest script');

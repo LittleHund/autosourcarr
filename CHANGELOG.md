@@ -1,3 +1,29 @@
+## 0.6.3 - 2027-01-01
+
+0.6.3 makes the pages load faster and tidies the manga details page.
+
+**Before you update:** nothing to change.
+
+- **Covers.** Lists now load a small copy of each cover and the details page a larger one, instead of the full
+  image every time (one library page went from about 147 MB to a few MB). The small copies are made once and kept;
+  a cover that already loaded is not fetched again when the app reports it as ready. The reader extension still
+  gets the original.
+- **Manga details.** The details pages were rebuilt: the cover and the main facts stay in a column on the left and
+  the rest is in tabs. The browser's Back button returns to the list you came from, at the same place.
+- **Less background traffic.** The task list is no longer fetched after every progress report (at most every
+  5 seconds unless the Tasks page is open), the update check and the import check pause in a hidden tab, "Open in
+  matrix" loads once, and a finished job no longer redraws the whole library.
+- **Search.** A work whose title is exactly what you typed is now always found and listed first; with a common
+  word it could be left out.
+- **Popular and Latest.** A saved page is shown whole. With a page size smaller than the saved one, the rest of
+  each page was skipped.
+- **Library.** Paging no longer gets stuck on "Library changed; start again from the first page"; it starts again
+  by itself. The source count on a card no longer flips between two values.
+- **Status.** The status pill and the counts in the left bar follow changes while the page is open.
+- **Backup import.** The limits on the number of manga and chapters in a Mihon or Tachiyomi backup are checked on
+  what was actually read, so a backup built to hide its size is refused.
+- **Server.** A library page, the controls of one manga and the status check each do less work per request.
+
 ## 0.6.2 - 2026-12-26
 
 0.6.2 makes the navigation and the themes calmer and adds guests: people you invite can look at the catalogue, ask

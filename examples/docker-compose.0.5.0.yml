@@ -18,7 +18,7 @@
 # The image is published from conversion phase 13; until then this file is a preview.
 services:
   autosourcarr:
-    image: ghcr.io/littlehund/autosourcarr:latest   # or a fixed version, for example :0.6.2
+    image: ghcr.io/littlehund/autosourcarr:latest   # or a fixed version, for example :0.6.3
     container_name: autosourcarr
     restart: unless-stopped
     ports:
