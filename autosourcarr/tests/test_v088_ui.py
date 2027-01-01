@@ -6,7 +6,7 @@ def test_manual_search_distinguishes_deferrals_from_exhaustive_misses():
     node('''const assert=require('assert');
       let matchBrowserState={entryId:1,sourceId:'source'},matchSearchAbort=null,matchEnrichAbort=null,matchBrowserGeneration=0;
       const nodes={};const $=id=>nodes[id]||(nodes[id]={value:'',textContent:'',innerHTML:''});
-      const esc=x=>String(x);let rendered=[];
+      const esc=x=>String(x);const plural=(n,word)=>`${n} ${word}${Number(n)===1?'':'s'}`;let rendered=[];
       const renderMatchResults=x=>rendered=x;const enrichMatchResults=async()=>{};
       let response;const api=async()=>response;
     ''' + code + '''
@@ -29,7 +29,7 @@ def test_obsolete_manual_search_response_cannot_replace_new_query():
     node('''const assert=require('assert');
       let matchBrowserState={entryId:1,sourceId:'source'},matchSearchAbort=null,matchEnrichAbort=null,matchBrowserGeneration=0;
       const nodes={};const $=id=>nodes[id]||(nodes[id]={value:'',textContent:'',innerHTML:''});
-      const esc=x=>String(x);let rendered=[];
+      const esc=x=>String(x);const plural=(n,word)=>`${n} ${word}${Number(n)===1?'':'s'}`;let rendered=[];
       const renderMatchResults=x=>rendered=x;const enrichMatchResults=async()=>{};
       const releases=[];const api=()=>new Promise(resolve=>releases.push(resolve));
     ''' + code + '''
