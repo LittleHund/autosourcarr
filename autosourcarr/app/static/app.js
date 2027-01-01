@@ -1672,6 +1672,9 @@ function subscribeTaskUpdates(){
   // the Tasks page is open; a finish, failure, pause or cleared history still shows at once.
   liveSubscribe({name:'tasks',topics:['tasks','jobs'],delayMs:event=>!surfaceIsActive('tasks')&&['progress','queued','started','updated'].includes(String(event.data?.change||''))?5000:200,refresh:()=>refreshTasksLive()});
   liveSubscribe({name:'attention',topics:['tasks','errors','source-health','repairs'],delayMs:event=>event.topic==='tasks'?10000:3000,refresh:()=>loadAttention(true)});
+  // 0.6.3: the status pill and the sidebar counts come from the health snapshot, which was read at start and after a
+  // few actions only: a source engine that came up later, or a new error, left them stale until a reload.
+  liveSubscribe({name:'health',topics:['errors','sources','connections'],delayMs:10000,refresh:()=>health()});
   liveSubscribe({name:'errors',topics:['errors'],delayMs:500,when:()=>{const panel=document.getElementById('errorPanel');return !!panel&&!panel.hidden;},refresh:()=>loadErrors()});
 }
 

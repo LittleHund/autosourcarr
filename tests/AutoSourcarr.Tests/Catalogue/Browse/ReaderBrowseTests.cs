@@ -66,6 +66,37 @@ public static class ReaderBrowseTests
         var search = await browse.BrowseAsync(new ReaderBrowseRequest("SEARCH", Query: "solo"), default);
         Check.Equal(1, search["items"]!.AsArray().Count);
         Check.True(search["items"]![0]!["match_confidence"]!.GetValue<double>() > 0);
+        // 0.6.3: a saved feed page is answered whole; a smaller requested size used to hide the rest of the page for good.
+        world.Database.Write(DatabaseFile.Catalog, s =>
+        {
+            foreach (var id in new[] { 2, 3 })
+            {
+                s.Execute("INSERT INTO entries(id,preferred_title,created_at,updated_at) VALUES($id,$title,'now','now')", ("$id", id), ("$title", "Feed Work " + id));
+                s.Execute("INSERT INTO source_matches(entry_id,source_id,source_manga_id,source_title,last_checked) VALUES($id,'1001',$manga,$title,'now')", ("$id", id), ("$manga", 600 + id), ("$title", "Feed Work " + id));
+            }
+            s.Execute("""
+                INSERT INTO browse_cache(cache_key,mode,page,entry_ids_json,has_next_page,updated_at,last_accessed)
+                VALUES('latest-1','LATEST',1,'[1,2,3]',0,'2020-01-01T00:00:00+00:00','2020-01-01T00:00:00+00:00')
+                """);
+            return 0;
+        });
+        var whole = await browse.BrowseAsync(new JsonObject { ["mode"] = "LATEST", ["page_size"] = 2 }, default);
+        Check.Equal(3, whole["items"]!.AsArray().Count); Check.Equal(3, whole["page_size"]!.GetValue<int>());
+        // 0.6.3: the work whose title is exactly the query is found although more than 200 other titles contain it.
+        world.Database.Write(DatabaseFile.Catalog, s =>
+        {
+            void Add(long id, string title, bool matched)
+            {
+                s.Execute("INSERT INTO entries(id,preferred_title,created_at,updated_at) VALUES($id,$title,'now','now')", ("$id", id), ("$title", title));
+                s.Execute("INSERT INTO titles(entry_id,title,normalized) VALUES($id,$title,$normalized)", ("$id", id), ("$title", title), ("$normalized", AutoSourcarr.Core.Matching.TextMatcher.NormalizeTitle(title)));
+                if (matched) s.Execute("INSERT INTO source_matches(entry_id,source_id,source_manga_id,source_title,last_checked) VALUES($id,'1001',$manga,$title,'now')", ("$id", id), ("$manga", 7000 + id), ("$title", title));
+            }
+            for (var id = 100; id < 305; id++) Add(id, "Hero Tale Side Story " + id, false);
+            Add(900, "Hero Tale", true);
+            return 0;
+        });
+        var exact = await browse.BrowseAsync(new ReaderBrowseRequest("SEARCH", Query: "Hero Tale"), default);
+        Check.Equal(1, exact["items"]!.AsArray().Count); Check.Equal(900L, exact["items"]![0]!["id"]!.GetValue<long>());
         var admin = await browse.BrowseAsync(new JsonObject { ["mode"] = "SEARCH", ["q"] = "story", ["page_size"] = 5 }, default);
         Check.Equal(5, admin["page_size"]!.GetValue<int>());
         // The reader source's private entry-id token resolves one known work locally (no source search, no crawl).

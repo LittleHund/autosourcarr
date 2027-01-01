@@ -138,7 +138,9 @@ public sealed class ReaderBrowse(SqliteDatabase database, object sourceWriteGate
         var refreshing = schedule && age > _freshness().Feeds && ScheduleFeedRefresh?.Invoke() == true;
         IReadOnlyList<long> ids = Canonical(Ids(saved.Text("entry_ids_json")));
         if (request.SourceIds is { Count: > 0 }) ids = Queries.SourceScopedEntryIds(ids, request.SourceIds);
-        var items = Filter(Queries.Summaries(ids), request).Take(size).ToArray();
+        // 0.6.3: a saved feed page is answered whole. The crawl saves BROWSE_PAGE_SIZE works per page and the next page
+        // is the next saved page, so cutting it to a smaller requested size hid the rest of each page for good.
+        var items = Filter(Queries.Summaries(ids), request).ToArray(); size = Math.Max(size, items.Length);
         return new JsonObject
         {
             ["items"] = new JsonArray(items.Select(item => (JsonNode)item).ToArray()), ["page_size"] = size,
@@ -165,7 +167,10 @@ public sealed class ReaderBrowse(SqliteDatabase database, object sourceWriteGate
                 ["exact_local_match"] = found.Length > 0, ["internal_entry_lookup"] = true,
             };
         }
-        var ids = Queries.SearchEntryIds(query, 200, null, request.SourceIds is { Count: > 0 } ? request.SourceIds : null);
+        var scope = request.SourceIds is { Count: > 0 } ? request.SourceIds : null;
+        // 0.6.3: works whose title is exactly the query come first. The 200 candidates below are cut before they are
+        // ranked, so with a common word the exact title could be left out of the result.
+        IReadOnlyList<long> ids = Queries.ExactSearchEntryIds(query, 200, scope).Concat(Queries.SearchEntryIds(query, 200, null, scope)).Distinct().ToArray();
         var titles = database.Read(DatabaseFile.Catalog, session => ids.ToDictionary(id => id, id => session.Query(
             "SELECT title FROM titles WHERE entry_id=$id UNION SELECT preferred_title FROM entries WHERE id=$id", ("$id", id)).Select(row => row.Text("title")).ToArray()));
         var scored = Filter(Queries.Summaries(ids), request).Select(item =>
