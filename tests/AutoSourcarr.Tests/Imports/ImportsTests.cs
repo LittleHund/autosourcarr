@@ -209,6 +209,26 @@ public static partial class ImportsTests
             Check.Throws<BackupDecodeException>(() => MihonBackupReader.Read([0x12, 0x02, 0x0a, 0x00]));
         });
 
+        suite.Add("imports: the manga and chapter limits hold for a backup made to stop the count before reading (0.6.3)", () =>
+        {
+            // An empty group of an unknown field: the count before reading stops there, the parser skips it and reads on.
+            byte[] group = [0x9b, 0x06, 0x9c, 0x06];
+            var manga = new List<byte>(group);
+            for (var index = 0; index <= MihonBackupReader.MaxRecords; index++) { manga.Add(0x0a); manga.Add(0x00); }
+            var tooMany = Check.Throws<BackupDecodeException>(() => MihonBackupReader.Read(manga.ToArray()));
+            Check.True(tooMany.Message.Contains("too many manga", StringComparison.Ordinal), tooMany.Message);
+            // One manga with one chapter (field 16) over the limit; its length is a three-byte varint.
+            var chapters = new List<byte>();
+            for (var index = 0; index <= MihonBackupReader.MaxChaptersPerManga; index++) { chapters.Add(0x82); chapters.Add(0x01); chapters.Add(0x00); }
+            var one = new List<byte>(group) { 0x0a };
+            for (var length = (uint)chapters.Count; ; length >>= 7) { if (length < 0x80) { one.Add((byte)length); break; } one.Add((byte)(length & 0x7f | 0x80)); }
+            one.AddRange(chapters);
+            var tooLong = Check.Throws<BackupDecodeException>(() => MihonBackupReader.Read(one.ToArray()));
+            Check.True(tooLong.Message.Contains("chapters", StringComparison.Ordinal), tooLong.Message);
+            // The same backups without the group were always refused by the count.
+            Check.Throws<BackupDecodeException>(() => MihonBackupReader.Read(manga.Skip(group.Length).ToArray()));
+        });
+
         suite.Add("imports: every sample backup imports end to end", () =>
         {
             foreach (var fixture in Expected()["fixtures"]!.AsArray().OfType<JsonObject>())

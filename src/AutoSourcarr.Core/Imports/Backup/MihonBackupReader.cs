@@ -147,6 +147,12 @@ public static class MihonBackupReader
             try { backup = ProtoBackup.Parser.ParseFrom(raw.Array!, raw.Offset, raw.Count); }
             catch (InvalidProtocolBufferException error) { throw new BackupDecodeException("Backup could not be decoded as a Mihon/Tachiyomi protobuf backup: " + error.Message, error); }
             decoded?.Dispose(); decoded = null;
+            // 0.6.3: the two limits are enforced on what the parser built as well. The count above stops quietly at what
+            // it does not understand (a group, an odd tag) while the parser reads on, so a backup made to stop the count
+            // could carry more manga or chapters than the limit.
+            if (backup.Manga.Count > MaxRecords) throw new BackupDecodeException("Backup has too many manga records");
+            if (backup.Manga.Any(item => item.Chapters.Count > MaxChaptersPerManga))
+                throw new BackupDecodeException("A backup manga has more than " + MaxChaptersPerManga.ToString(System.Globalization.CultureInfo.InvariantCulture) + " chapters");
             if (backup.Manga.Count == 0) throw new BackupDecodeException("No manga entries were found in the backup");
 
             var sources = backup.Sources.Select(source => new BackupSourceName(source.SourceId, source.Name)).ToList();
