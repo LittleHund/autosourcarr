@@ -7,6 +7,7 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function harness({eventSource=true,token='',fetchImpl=null,options={}}={}){
   let now=0,seq=0;const timers=new Map(),sources=[],listeners={};
   const clock={
+    now:()=>now,
     setTimeout:(fn,ms)=>{const id=++seq;timers.set(id,{fn,at:now+Math.max(0,ms)});return id;},
     clearTimeout:id=>{timers.delete(id);},
     async advance(ms){
@@ -31,7 +32,7 @@ function harness({eventSource=true,token='',fetchImpl=null,options={}}={}){
     setHidden(value){this.hidden=value;for(const fn of listeners.visibilitychange||[])fn();}};
   const context={console:{debug(){},error(){}},document};
   context.window=context;vm.createContext(context);vm.runInContext(source,context);
-  const live=context.AutoSourcarrLive.create({window:context,document,setTimeout:clock.setTimeout,clearTimeout:clock.clearTimeout,
+  const live=context.AutoSourcarrLive.create({window:context,document,setTimeout:clock.setTimeout,clearTimeout:clock.clearTimeout,now:clock.now,
     EventSource:eventSource?FakeEventSource:null,fetch:fetchImpl,ReadableStream:fetchImpl?function(){}:null,
     TextDecoder,AbortController,getToken:()=>token,options});
   return {live,clock,sources,document,last:()=>sources[sources.length-1]};
@@ -71,6 +72,19 @@ test('coalescing: events during a running refresh lead to exactly one follow-up 
   for(let id=2;id<6;id++)h.last().send('tasks',id,{});await h.clock.advance(500);
   assert.equal(calls.length,1,'No overlapping refresh');
   release();await tick();await h.clock.advance(150);assert.equal(calls.length,2);assert.equal(calls[1].events.length,4);
+});
+
+test('delayMs as a function: progress waits long, an outcome moves the waiting refresh forward (0.6.3)',async()=>{
+  const h=harness();h.live.start();h.last().open();const view=recorder();
+  h.live.subscribe({name:'tasks',topics:['jobs'],refresh:view.refresh,delayMs:e=>e.data?.change==='progress'?5000:200});
+  for(let id=1;id<=3;id++){h.last().send('jobs',id,{change:'progress'});await h.clock.advance(1000);}
+  assert.equal(view.calls.length,0,'Progress alone waits for the long delay');
+  await h.clock.advance(2001);assert.equal(view.calls.length,1,'One refresh for the whole run of progress events');assert.equal(view.calls[0].events.length,3);
+  h.last().send('jobs',4,{change:'progress'});await h.clock.advance(100);
+  h.last().send('jobs',5,{change:'completed'});await h.clock.advance(199);assert.equal(view.calls.length,1);
+  await h.clock.advance(2);assert.equal(view.calls.length,2,'An outcome is shown after the short delay');assert.equal(view.calls[1].events.length,2);
+  h.last().send('jobs',6,{change:'completed'});await h.clock.advance(50);
+  h.last().send('jobs',7,{change:'progress'});await h.clock.advance(151);assert.equal(view.calls.length,3,'A later long wait never pushes a short one back');
 });
 
 test('filter: a view can ignore events it does not need',async()=>{

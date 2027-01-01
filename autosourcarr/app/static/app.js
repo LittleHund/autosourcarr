@@ -1657,8 +1657,11 @@ function startTaskUpdates(){
   refreshTasksLive().catch(()=>{});
 }
 function subscribeTaskUpdates(){
-  liveSubscribe({name:'tasks',topics:['tasks','jobs'],delayMs:200,refresh:()=>refreshTasksLive()});
-  liveSubscribe({name:'attention',topics:['tasks','errors','source-health','repairs'],delayMs:3000,refresh:()=>loadAttention(true)});
+  // 0.6.3: a running job reports progress every second or two, and each report used to fetch the whole task list
+  // (about 17 KB) on every page. Progress now waits 5 s unless the Tasks page is open; a start, finish or failure
+  // still shows at once.
+  liveSubscribe({name:'tasks',topics:['tasks','jobs'],delayMs:event=>event.topic==='jobs'&&String(event.data?.change||'')==='progress'&&!surfaceIsActive('tasks')?5000:200,refresh:()=>refreshTasksLive()});
+  liveSubscribe({name:'attention',topics:['tasks','errors','source-health','repairs'],delayMs:event=>event.topic==='tasks'?10000:3000,refresh:()=>loadAttention(true)});
   liveSubscribe({name:'errors',topics:['errors'],delayMs:500,when:()=>{const panel=document.getElementById('errorPanel');return !!panel&&!panel.hidden;},refresh:()=>loadErrors()});
 }
 

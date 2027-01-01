@@ -26,6 +26,7 @@
     const doc=env.document||win.document||null;
     const setT=env.setTimeout||((fn,ms)=>win.setTimeout(fn,ms));
     const clearT=env.clearTimeout||(id=>win.clearTimeout(id));
+    const nowMs=env.now||(()=>Date.now());
     const log=env.console||win.console||{debug(){},error(){}};
     const opts={...DEFAULTS,...(env.options||{})};
     let getToken=env.getToken||(()=>{try{return win.localStorage?.getItem('sc_admin_token')||'';}catch(_){return '';}});
@@ -50,13 +51,21 @@
       const pending=sub.pending||(sub.pending={events:[],resync:false,poll:false,visible:false});
       if(event.kind==='event'){if(pending.events.length<200)pending.events.push(event);}
       else pending[event.kind]=true;
-      schedule(sub,event.kind==='event'?sub.delayMs:0);
+      // 0.6.3: delayMs may be a function of the event (a progress tick can wait longer than an outcome). The batch
+      // keeps the shortest wait any of its events asked for.
+      let delay=0;
+      if(event.kind==='event'){delay=sub.delayMs;if(sub.delayFor){try{delay=Math.max(0,Number(sub.delayFor(event))||0);}catch(_){delay=sub.delayMs;}}}
+      pending.delay=Math.min(pending.delay??Infinity,delay);
+      schedule(sub,delay);
     }
     function schedule(sub,delay){
-      if(sub.timer!==null||!sub.active)return;
+      if(!sub.active)return;
       // While the tab is hidden nothing runs; visibility return flushes once.
       if(hidden())return;
-      sub.timer=setT(()=>{sub.timer=null;flush(sub);},Math.max(0,delay));
+      const wait=Math.max(0,delay),due=nowMs()+wait;
+      // A waiting refresh is only moved forward, never pushed back.
+      if(sub.timer!==null){if(!(due<sub.due))return;clearT(sub.timer);}
+      sub.due=due;sub.timer=setT(()=>{sub.timer=null;sub.due=0;flush(sub);},wait);
     }
     function visibleNow(sub){try{return sub.when();}catch(_){return false;}}
     function flush(sub){
@@ -73,7 +82,7 @@
       if(sub.running){sub.again=true;return;}
       const batch=sub.pending;sub.pending=null;showHint(sub,false);
       sub.running=Promise.resolve().then(()=>sub.refresh(batch)).catch(error=>log.debug?.('Live refresh failed: '+(sub.name||'view'),error?.message||error))
-        .finally(()=>{sub.running=null;if(sub.again||sub.pending){sub.again=false;if(sub.pending)schedule(sub,sub.delayMs);}});
+        .finally(()=>{sub.running=null;if(sub.again||sub.pending){sub.again=false;if(sub.pending)schedule(sub,sub.pending.delay??sub.delayMs);}});
     }
     function showHint(sub,on){
       if(!sub.hint||sub.hintShown===on)return;
@@ -230,8 +239,9 @@
     function subscribe(config){
       const topics=new Set([].concat(config.topics||[]).map(String));
       const sub={name:String(config.name||''),topics,refresh:config.refresh,when:config.when||(()=>true),filter:config.filter||null,
-        busy:config.busy||null,hint:config.hint||null,delayMs:Math.max(0,Number(config.delayMs??opts.coalesceMs)),
-        pending:null,timer:null,running:null,again:false,active:true,hintShown:false};
+        busy:config.busy||null,hint:config.hint||null,delayFor:typeof config.delayMs==='function'?config.delayMs:null,
+        delayMs:Math.max(0,Number((typeof config.delayMs==='function'?null:config.delayMs)??opts.coalesceMs)),
+        pending:null,timer:null,due:0,running:null,again:false,active:true,hintShown:false};
       if(typeof sub.refresh!=='function')throw new TypeError('subscribe needs a refresh function');
       subs.add(sub);
       for(const topic of topics)if(topic!=='*')listen(topic);
