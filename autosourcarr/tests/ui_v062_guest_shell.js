@@ -120,7 +120,7 @@ const cards=n=>Array.from({length:n},(_,i)=>({id:i+1,preferred_title:i?'Title '+
     assert.equal(grid.children.length,3);
     assert.ok(grid.textContent.includes(HOSTILE),'a title is shown as text');
     assert.equal(grid.children[1].getAttribute('href'),'#/entry/2');
-    assert.equal(grid.find(node=>node.tagName==='IMG').getAttribute('src'),'/api/v1/covers/1');
+    assert.equal(grid.find(node=>node.tagName==='IMG').getAttribute('src'),'/api/v1/covers/1?size=thumb');
     assert.equal(page.$('guestCatalogueNext').disabled,false);assert.equal(page.$('guestCataloguePrevious').disabled,true);
     await page.$('guestCatalogueNext').emit('click');await settle();
     assert.equal(page.calls.at(-1).url,'/api/v1/guest/catalogue/entries?limit=48&cursor=70');

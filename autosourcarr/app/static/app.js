@@ -569,18 +569,27 @@ document.addEventListener('pointerdown',()=>holdStructuralRenders(700),{capture:
 document.addEventListener('focusout',()=>setTimeout(flushDeferredUiRenders,0),true);
 document.addEventListener('selectionchange',()=>{const sel=window.getSelection?.();if(!sel||sel.isCollapsed)setTimeout(flushDeferredUiRenders,0);});
 
-function entryCoverUrl(entryId,nonce=coverRenderNonce){
+// 0.6.3: lists ask for a small copy of a cover ('thumb', 400 px wide) and the details view for 'large' (1000 px);
+// 'original' is the image as the source gave it. The server makes each copy once.
+function coverSizeQuery(size){return size==='large'||size==='thumb'?`&size=${size}`:'';}
+function coverSizeOf(img){const m=/[?&]size=(thumb|large)\b/.exec(img?.getAttribute?.('src')||'');return m?m[1]:'original';}
+function entryCoverUrl(entryId,nonce=coverRenderNonce,size='thumb'){
   const id=Number(entryId),rev=entryCoverRevisions.get(id)||0;
-  return `/api/v1/covers/${id}?v=${Number(nonce)||coverRenderNonce}${rev?`&live=${rev}`:''}`;
+  return `/api/v1/covers/${id}?v=${Number(nonce)||coverRenderNonce}${rev?`&live=${rev}`:''}${coverSizeQuery(size)}`;
 }
-function sourceCoverUrl(sourceMangaId,nonce=coverRenderNonce){
+function sourceCoverUrl(sourceMangaId,nonce=coverRenderNonce,size='thumb'){
   const id=Number(sourceMangaId),rev=sourceCoverRevisions.get(id)||0;
-  return `/api/v1/source-covers/${id}?v=${Number(nonce)||coverRenderNonce}${rev?`&live=${rev}`:''}`;
+  return `/api/v1/source-covers/${id}?v=${Number(nonce)||coverRenderNonce}${rev?`&live=${rev}`:''}${coverSizeQuery(size)}`;
 }
-function refreshEntryCoverImages(entryId,skip=null){
+// A plain cover address from the server (/api/v1/covers/5) as its small copy; any other address is left alone.
+function smallCoverUrl(url){const raw=String(url||'');return /^\/api\/v1\/(source-)?covers\/[0-9]+$/.test(raw)?`${raw}?size=thumb`:raw;}
+function refreshEntryCoverImages(entryId,skip=null,{onlyMissing=false}={}){
   const id=Number(entryId);if(!id)return;
+  const images=[...document.querySelectorAll(`img[data-entry-cover="${id}"]`)].filter(img=>img!==skip&&!(onlyMissing&&img.complete&&img.naturalWidth>0));
+  // 0.6.3: "the cover is ready now" only concerns images that have nothing to show; one that loaded keeps its address.
+  if(onlyMissing&&!images.length)return;
   const rev=Date.now();entryCoverRevisions.set(id,rev);saveCoverRevisions('autosourcarr.entryCoverRevisions',entryCoverRevisions);
-  document.querySelectorAll(`img[data-entry-cover="${id}"]`).forEach(img=>{if(img!==skip)img.src=entryCoverUrl(id,rev);});
+  images.forEach(img=>{img.src=entryCoverUrl(id,rev,coverSizeOf(img));});
 }
 function noteEntryThumbnail(entry){
   if(!entry)return;
@@ -634,7 +643,7 @@ function patchCompactSummary(summary){
   // A cover request can return the lightweight placeholder while its loader keeps
   // running in the backend. As soon as the cache heartbeat says that loader has
   // completed, replace every visible placeholder for this entry immediately.
-  if(coverReady&&wasReady!==true)refreshEntryCoverImages(id);
+  if(coverReady&&wasReady!==true)refreshEntryCoverImages(id,null,{onlyMissing:true});
   patchOpenInspectorSnapshot(summary);
   const browseCard=document.querySelector(`#browseGrid .browseCard[data-entry-id="${id}"]`);
   if(browseCard){
@@ -862,7 +871,7 @@ function importAcceptedMatchHtml(runId,item){
   const title=cleanImportDisplayTitle(c.preferred_title||`Entry ${entryId}`);
   const sources=(c.sources||[]).slice(0,6).join(', ');
   const desc=plainText(c.description);
-  const cover=String(c.cover_url||`/api/v1/covers/${entryId}`);
+  const cover=smallCoverUrl(c.cover_url||`/api/v1/covers/${entryId}`);
   return comparisonCard(item.historical_snapshot_missing?'B · Current match (historical snapshot unavailable)':'B · Imported match',title,entryCoverUrl(entryId),`AutoSourcarr entry ${entryId}`,[['Sources',reviewText(sources,180)],['Summary',reviewText(desc)]],`<div class="reviewCardActions"><button class="dangerAction" onclick="rejectImportMatch('${jsq(runId)}',${Number(item.id)},this)">Reject match</button></div>`);
 }
 function importReasonHtml(item){
@@ -891,7 +900,7 @@ function importItemHtml(run,item){
   const referenceId=Number(item.reference_entry_id||0);
   const referenceTitle=String(item.reference_title||'').trim();
   const referenceDesc=plainText(item.reference_description);
-  const referenceCover=String(item.reference_thumbnail_url||(referenceId?`/api/v1/covers/${referenceId}`:''));
+  const referenceCover=smallCoverUrl(item.reference_thumbnail_url||(referenceId?`/api/v1/covers/${referenceId}`:''));
   const actions=(state==='unresolved'||state==='failed')?`<div class="importResolveActions"><button onclick="retryImportItem('${jsq(run.id)}',${Number(item.id)},this)">Retry unresolved</button><button class="dangerAction" onclick="skipImportItem('${jsq(run.id)}',${Number(item.id)},this)">Skip</button></div><div class="importSearchRow"><input id="importSearch-${Number(item.id)}" placeholder="Search AutoSourcarr catalog by title"><button onclick="searchImportCandidates('${jsq(run.id)}',${Number(item.id)},this)">Search</button></div>`:'';
   const paused=String(item.suggestion_state||'')==='paused';
   const pausedNotice='<div class="muted importNoCandidates">Discovery paused. Partial candidates are kept; use Retry unresolved to resume.</div>';
@@ -1339,7 +1348,7 @@ function manualMemberCard(member, groupId='') {
   const owner=member.entry_id!=null?` · entry ${member.entry_id}`:'';
   const remove=groupId?`<button class="dangerAction compactButton" onclick="removeManualGroupMember('${jsq(groupId)}','${jsq(member.source_id)}',${Number(member.source_manga_id)},this)">Remove from group</button>`:'';
   return `<div class="manualMemberCard">
-    <img src="${esc(member.cover_url||'')}" alt="" loading="lazy" decoding="async">
+    <img src="${esc(smallCoverUrl(member.cover_url))}" alt="" loading="lazy" decoding="async">
     <div class="manualMemberBody"><strong>${esc(title)}</strong><span>${esc(source)} · manga ${esc(member.source_manga_id)}${esc(owner)}</span>${remove}</div>
   </div>`;
 }
@@ -1478,7 +1487,7 @@ window.searchManualGroupCandidates=async(groupId,button)=>{
   try{
     const data=await api(`/api/v1/manual-groups/${encodeURIComponent(groupId)}/candidates`,{method:'POST',body:JSON.stringify({q,limit:60}),noMutationRefresh:true,timeoutMs:20000});
     const items=data.items||[];
-    if(out)out.innerHTML=items.length?items.map(x=>`<div class="manualCandidateCard"><img src="${esc(x.cover_url||'')}" alt="" loading="lazy" decoding="async"><div><strong>${esc(x.source_title||x.preferred_title)}</strong><span>${esc(x.source_name)} · ${esc(x.preferred_title||'')}</span></div><button class="goodAction" onclick="addManualGroupMember('${jsq(groupId)}','${jsq(x.source_id)}',${Number(x.source_manga_id)},this)">Add</button></div>`).join(''):'<span class="muted">No matching source records found.</span>';
+    if(out)out.innerHTML=items.length?items.map(x=>`<div class="manualCandidateCard"><img src="${esc(smallCoverUrl(x.cover_url))}" alt="""" loading="lazy" decoding="async"><div><strong>${esc(x.source_title||x.preferred_title)}</strong><span>${esc(x.source_name)} · ${esc(x.preferred_title||'')}</span></div><button class="goodAction" onclick="addManualGroupMember('${jsq(groupId)}','${jsq(x.source_id)}',${Number(x.source_manga_id)},this)">Add</button></div>`).join(''):'<span class="muted">No matching source records found.</span>';
   }catch(e){if(out)out.innerHTML=`<span class="badText">${esc(e.message)}</span>`;}finally{if(button)button.disabled=false;}
 };
 window.addManualGroupMember=async(groupId,sourceId,mangaId,button)=>{
@@ -2454,7 +2463,7 @@ window.openBrowseEntry=async(id,userEvent=null)=>{
     applyEntrySnapshotEverywhere(e,{render:false});noteEntryThumbnail(e);
     const matches=[...(e.matches||[]),...(e.source_variants||[]).map(m=>({...m,is_variant:true}))];
     const sourcesHtml=`<div class="browseMatchList">${matches.map(m=>`<div class="sourceMatchLine"><img src="${sourceCoverUrl(Number(m.source_manga_id),browseState.renderNonce)}" data-source-cover="${Number(m.source_manga_id)}" class="sourceLineCover"><div class="grow"><strong>${esc(m.source_title||'Untitled')}</strong><div class="muted">${esc(m.source_name||m.source_id)} · ${esc(langLabel(m.source_lang||''))}${m.is_variant?' · additional record':''}</div><div class="muted">${esc(shortText(plainText(m.description)||'No source summary cached.',220))}</div></div><button class="miniButton sourceWebviewButton" onclick="openEntrySourceWebview('${jsq(m.real_url||'')}','${jsq(m.source_id)}')">Open in WebView</button></div>`).join('')||'<span class="muted">No active source records.</span>'}</div>`;
-    body.innerHTML=entryDetailsHtml('browse',id,e,{coverUrl:entryCoverUrl(id,browseState.renderNonce),sourcesHtml,selected:entryHistory.tab('browse',id)});
+    body.innerHTML=entryDetailsHtml('browse',id,e,{coverUrl:entryCoverUrl(id,browseState.renderNonce,'large'),sourcesHtml,selected:entryHistory.tab('browse',id)});
     bindEntryDetailSections(body,'browse',id,controller.signal);
     window.loadEntryTags?.(body.querySelector('[data-entry-tags]'),id,controller.signal,body.querySelector('[data-gallery-metadata]'));
 
@@ -3251,7 +3260,7 @@ async function renderInlineEntry(kind,id,signal=null,options={}){
     return v?`<div class="inspectorSource missingSource"><div class="grow"><strong>${esc(g.name)}</strong><div class="muted">No match · ${esc(langSummary(g))}</div></div><button onclick="openMatchBrowser(${id},'${jsq(v.source_id)}')">Search all names</button></div>`:'';
   }).join('');
   const interaction=options.showLoading===false?captureEntryDetailState(target):null;
-  target.innerHTML=entryDetailsHtml(kind,id,e,{coverUrl:entryCoverUrl(id,coverNonce),sourcesHtml:`<div class="sourceInspectorList">${sourceCards}</div>`,selected:interaction?.tab||entryHistory.tab(kind,id)});
+  target.innerHTML=entryDetailsHtml(kind,id,e,{coverUrl:entryCoverUrl(id,coverNonce,'large'),sourcesHtml:`<div class="sourceInspectorList">${sourceCards}</div>`,selected:interaction?.tab||entryHistory.tab(kind,id)});
   restoreEntryDetailState(target,interaction);
   bindEntryDetailSections(target,kind,id,signal);
   window.loadEntryTags?.(target.querySelector('[data-entry-tags]'),id,signal,target.querySelector('[data-gallery-metadata]'));
@@ -4048,7 +4057,7 @@ function closeUnmatchDuplicates(){ $('#unmatchDuplicatesModal').hidden=true; if(
 function renderUnmatchDuplicates(){
   const q=($('#unmatchDuplicateSearch')?.value||'').trim().toLowerCase();
   const items=(duplicateSplitData||[]).filter(x=>!q||String(x.entry_id)===q||String(x.preferred_title||'').toLowerCase().includes(q)||(x.records||[]).some(r=>String(r.title||'').toLowerCase().includes(q)||String(r.source_name||'').toLowerCase().includes(q)));
-  $('#unmatchDuplicateList').innerHTML=items.length?items.map(x=>`<section class="duplicateSplitEntry" data-split-entry="${x.entry_id}"><div class="duplicateSplitEntryHead"><img src="${esc(x.cover_url)}" class="duplicateCover"><div><span class="entryIdPill">ID ${x.entry_id}</span><h3>${esc(x.preferred_title)}</h3><div class="muted">${x.merge_count} recorded merge${x.merge_count===1?'':'s'} · select the records that belong to the other work</div></div></div><div class="duplicateSplitRecords">${(x.records||[]).map((r,i)=>`<label class="duplicateSplitRecord"><input type="checkbox" data-split-source="${esc(r.source_id)}" data-split-manga="${Number(r.source_manga_id)}"><span><strong>${esc(r.title||`Manga ${r.source_manga_id}`)}</strong><small>${esc(r.source_name||r.source_id)} · ${r.kind==='additional'?'additional record':'primary record'} · source manga ${r.source_manga_id}</small></span></label>`).join('')}</div><div class="duplicateSplitActions"><button class="dangerAction" onclick="splitDuplicateRecords(${x.entry_id})">Split selected into a new entry</button></div></section>`).join(''):'<div class="emptyDuplicateState"><strong>No recorded merged entries found.</strong><span>Only entries with merge history appear here.</span></div>';
+  $('#unmatchDuplicateList').innerHTML=items.length?items.map(x=>`<section class="duplicateSplitEntry" data-split-entry="${x.entry_id}"><div class="duplicateSplitEntryHead"><img src="${esc(smallCoverUrl(x.cover_url))}" class="duplicateCover"><div><span class="entryIdPill">ID ${x.entry_id}</span><h3>${esc(x.preferred_title)}</h3><div class="muted">${x.merge_count} recorded merge${x.merge_count===1?'':'s'} · select the records that belong to the other work</div></div></div><div class="duplicateSplitRecords">${(x.records||[]).map((r,i)=>`<label class="duplicateSplitRecord"><input type="checkbox" data-split-source="${esc(r.source_id)}" data-split-manga="${Number(r.source_manga_id)}"><span><strong>${esc(r.title||`Manga ${r.source_manga_id}`)}</strong><small>${esc(r.source_name||r.source_id)} · ${r.kind==='additional'?'additional record':'primary record'} · source manga ${r.source_manga_id}</small></span></label>`).join('')}</div><div class="duplicateSplitActions"><button class="dangerAction" onclick="splitDuplicateRecords(${x.entry_id})">Split selected into a new entry</button></div></section>`).join(''):'<div class="emptyDuplicateState"><strong>No recorded merged entries found.</strong><span>Only entries with merge history appear here.</span></div>';
 }
 async function loadUnmatchDuplicates(){ $('#unmatchDuplicateList').innerHTML='<div class="muted">Loading merged entries…</div>';const d=await api('/api/v1/maintenance/unmatch-duplicates');duplicateSplitData=d.items||[];renderUnmatchDuplicates(); }
 window.openUnmatchDuplicatesForEntry=async(entryId)=>{

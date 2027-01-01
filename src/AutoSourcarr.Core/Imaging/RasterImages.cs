@@ -26,6 +26,20 @@ public sealed class RasterImage : IDisposable
         _image.Quality = 90;
         return _image.ToByteArray();
     }
+    /// <summary>
+    /// 0.6.3: a smaller JPEG copy for lists, at most <paramref name="width"/> pixels wide (never enlarged). Transparent
+    /// parts become white and metadata is dropped. JPEG is the only format the raster policy may write.
+    /// </summary>
+    public byte[] ToJpegThumbnail(int width, int quality = 82)
+    {
+        if (width < 1) throw new ArgumentOutOfRangeException(nameof(width));
+        if (_image.Width > (uint)width) _image.Resize((uint)width, 0);
+        _image.Strip();
+        if (_image.HasAlpha) { _image.BackgroundColor = MagickColors.White; _image.Alpha(AlphaAction.Remove); }
+        _image.Format = MagickFormat.Jpeg;
+        _image.Quality = (uint)Math.Clamp(quality, 40, 95);
+        return _image.ToByteArray();
+    }
     public void Dispose() => _image.Dispose();
 }
 
@@ -36,7 +50,11 @@ public static class RasterImages
     public const long MaximumPixels = 40_000_000;
     private static readonly Lazy<bool> Initialized = new(Initialize, LazyThreadSafetyMode.ExecutionAndPublication);
 
-    public static RasterImage Open(byte[] bytes, long maximumPixels = MaximumPixels)
+    /// <param name="strict">
+    /// True (analysis, health): a decoder warning is an error. False (0.6.3, smaller cover copies only): a warning such
+    /// as an odd colour profile is tolerated; the size, pixel, memory and coder limits are the same.
+    /// </param>
+    public static RasterImage Open(byte[] bytes, long maximumPixels = MaximumPixels, bool strict = true)
     {
         if (bytes.Length == 0 || bytes.Length > MaximumBytes) throw new ImageAnalysisLimitException("Image is empty or exceeds the 32 MiB analysis limit");
         maximumPixels = Math.Min(MaximumPixels, maximumPixels);
@@ -49,7 +67,7 @@ public static class RasterImages
             image.Ping(bytes, settings);
             CheckDimensions(image, maximumPixels);
             // Native warnings are incomplete/corrupt input, never successful health evidence.
-            image.Warning += (_, error) => throw new InvalidDataException("Raster decoding warning: " + error.Message);
+            if (strict) image.Warning += (_, error) => throw new InvalidDataException("Raster decoding warning: " + error.Message);
             image.Read(bytes, settings);
             CheckDimensions(image, maximumPixels);
             return new(image);

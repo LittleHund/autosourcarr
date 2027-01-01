@@ -27,6 +27,9 @@ public sealed class CoverV1Services
     public Func<long, long?>? Artwork { get; init; }
     /// <summary>CoverHints.ScheduleRecovery after a unified cover miss.</summary>
     public Func<long, bool>? Recover { get; init; }
+    /// <summary>0.6.3: the smaller copies lists ask for with <c>?size=thumb</c> (details: <c>?size=large</c>).</summary>
+    public CoverThumbnails Copies => _copies ??= new(Cache);
+    private CoverThumbnails? _copies;
 }
 
 /// <summary>
@@ -35,6 +38,9 @@ public sealed class CoverV1Services
 /// (no URL from the request or the catalogue is fetched by the app). No cover answers 404; a local timeout, a deferral
 /// or a host that is down answers 503/504 and is not remembered (hard rule 3). Access is the existing policy for these
 /// paths (guest read, reader keys through /api/reader/v1).
+/// 0.6.3: <c>?size=thumb</c> (400 px wide) and <c>?size=large</c> (1000 px wide) answer a smaller JPEG copy made from
+/// the cached cover; without it the original is answered as before (the reader extension keeps getting the original).
+/// Every answer carries an ETag, and a matching If-None-Match is answered 304 without a body.
 /// </summary>
 public static class CoverEndpoints
 {
@@ -50,7 +56,7 @@ public static class CoverEndpoints
 
     private static async Task<IResult> Entry(HttpContext context, CoverV1Services services)
     {
-        var id = Identity(context, "entry_id"); var token = context.RequestAborted;
+        var id = Identity(context, "entry_id"); var token = context.RequestAborted; var size = Size(context);
         long canonical; IReadOnlyList<CoverHint> hints; long? chosen;
         try
         {
@@ -64,7 +70,9 @@ public static class CoverEndpoints
             return record > 0 ? await Source(context, services, record).ConfigureAwait(false)
                 : throw new ApiProblem(404, "Selected artwork is cleared or its source record is unavailable");
         var key = Key("entry", id); var canonicalKey = Key("entry", canonical);
-        if (await services.Cache.ReadAsync(key, token).ConfigureAwait(false) is { } cached) return new ImageResult(cached);
+        if (await services.Copies.ReadAsync(key, size, token).ConfigureAwait(false) is { } copy) return new ImageResult(copy);
+        if (await services.Cache.ReadAsync(key, token).ConfigureAwait(false) is { } cached)
+            return new ImageResult(await services.Copies.MakeAsync(key, size, cached, token).ConfigureAwait(false));
         CoverLoadDeferredException? deferred = null;
         // One site may omit or block its cover while another matched record has it: try every record in order.
         var cover = await services.Cache.GetAsync(canonicalKey, async fill =>
@@ -87,13 +95,15 @@ public static class CoverEndpoints
         }, Wait(services), token).ConfigureAwait(false);
         if (cover is null) throw Missing(context, services, canonicalKey, deferred, () => services.Recover?.Invoke(canonical));
         if (canonical != id) await services.Cache.WriteAsync(key, cover, token).ConfigureAwait(false);
-        return new ImageResult(cover);
+        return new ImageResult(await services.Copies.MakeAsync(key, size, cover, token).ConfigureAwait(false));
     }
 
     private static async Task<IResult> Source(HttpContext context, CoverV1Services services, long mangaId)
     {
-        var token = context.RequestAborted; var key = Key("source", mangaId);
-        if (await services.Cache.ReadAsync(key, token).ConfigureAwait(false) is { } cached) return new ImageResult(cached);
+        var token = context.RequestAborted; var key = Key("source", mangaId); var size = Size(context);
+        if (await services.Copies.ReadAsync(key, size, token).ConfigureAwait(false) is { } copy) return new ImageResult(copy);
+        if (await services.Cache.ReadAsync(key, token).ConfigureAwait(false) is { } cached)
+            return new ImageResult(await services.Copies.MakeAsync(key, size, cached, token).ConfigureAwait(false));
         // Only a record the catalogue stores is asked for: the id never reaches the source host otherwise.
         if (await services.Io.RunAsync(() => services.SourceHint(mangaId), token).ConfigureAwait(false) is null) throw new ApiProblem(404, "Source record not found");
         CoverLoadDeferredException? deferred = null;
@@ -102,7 +112,8 @@ public static class CoverEndpoints
             try { return await LoadAsync(services, mangaId, fill).ConfigureAwait(false); }
             catch (CoverLoadDeferredException error) { deferred = error; throw; }
         }, Wait(services), token).ConfigureAwait(false);
-        return cover is null ? throw Missing(context, services, key, deferred, null) : new ImageResult(cover);
+        return cover is null ? throw Missing(context, services, key, deferred, null)
+            : new ImageResult(await services.Copies.MakeAsync(key, size, cover, token).ConfigureAwait(false));
     }
 
     private static async Task<CoverData> LoadAsync(CoverV1Services services, long mangaId, CancellationToken token)
@@ -138,6 +149,8 @@ public static class CoverEndpoints
     {
         var settings = services.Settings(); return TimeSpan.FromSeconds(Math.Max(0, settings.CoverInlineWait) + Math.Max(1, settings.CoverFetchTimeout));
     }
+    /// <summary>An unknown size is the original: an old page or the reader never gets a different image by accident.</summary>
+    private static CoverSize Size(HttpContext context) => CoverThumbnails.Parse(context.Request.Query["size"].ToString());
     private static string Key(string kind, long id) => kind + "-" + id.ToString(CultureInfo.InvariantCulture);
     private static long Identity(HttpContext context, string name) =>
         long.TryParse(context.Request.RouteValues[name]?.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value > 0
@@ -147,8 +160,11 @@ public static class CoverEndpoints
     {
         public async Task ExecuteAsync(HttpContext context)
         {
+            var tag = CoverThumbnails.ETag(cover);
+            context.Response.Headers.ETag = tag; context.Response.Headers.CacheControl = "private, max-age=21600";
+            if (context.Request.Headers.IfNoneMatch.SelectMany(value => (value ?? "").Split(',')).Any(value => value.Trim() is var sent && (sent == tag || sent == "W/" + tag || sent == "*")))
+            { context.Response.StatusCode = StatusCodes.Status304NotModified; return; }
             context.Response.ContentType = cover.ContentType; context.Response.ContentLength = cover.Content.Length;
-            context.Response.Headers.CacheControl = "private, max-age=21600";
             if (!HttpMethods.IsHead(context.Request.Method)) await context.Response.Body.WriteAsync(cover.Content, context.RequestAborted).ConfigureAwait(false);
         }
     }

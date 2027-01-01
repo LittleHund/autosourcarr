@@ -192,7 +192,7 @@
   function card(item) {
     const id = Number(item.id);
     const cover = el('span', { class: 'guestCover' }, [typeof item.cover_url === 'string' && /^\/api\/v1\/covers\/[0-9]+$/.test(item.cover_url)
-      ? el('img', { src: item.cover_url, alt: '', loading: 'lazy', decoding: 'async' }) : null]);
+      ? el('img', { src: item.cover_url + '?size=thumb', alt: '', loading: 'lazy', decoding: 'async' }) : null]);
     const sources = Array.isArray(item.sources) ? item.sources.filter(name => typeof name === 'string') : [];
     return el('a', { class: 'guestCard', href: '#/entry/' + id, 'data-entry': id }, [cover,
       el('span', { class: 'guestCardBody' }, [el('strong', { text: item.preferred_title || 'Untitled' }),
@@ -286,7 +286,7 @@
     })) : el('p', { class: 'muted', text: 'No source has this title yet.' });
     fill($('guestEntryBody'),
       el('div', { class: 'guestEntryTop' }, [
-        el('span', { class: 'guestCover guestEntryCover' }, [typeof entry.cover_url === 'string' && /^\/api\/v1\/covers\/[0-9]+$/.test(entry.cover_url) ? el('img', { src: entry.cover_url, alt: '' }) : null]),
+        el('span', { class: 'guestCover guestEntryCover' }, [typeof entry.cover_url === 'string' && /^\/api\/v1\/covers\/[0-9]+$/.test(entry.cover_url) ? el('img', { src: entry.cover_url + '?size=large', alt: '' }) : null]),
         el('div', { class: 'guestEntryInfo' }, [
           genre ? el('p', { class: 'muted', text: genre }) : null,
           description ? el('p', { class: 'guestDescription', text: description }) : null,

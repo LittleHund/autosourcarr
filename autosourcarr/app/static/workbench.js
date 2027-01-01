@@ -28,7 +28,7 @@ function applyThumbnailSizes(){
 // 0.6.0: one filter for every cover address taken from an uploaded backup: only http(s) links and paths of this app.
 function importBackupCover(item){
   const raw=String(item.backup_thumbnail_url||item.reference_thumbnail_url||'').trim();
-  return /^https?:\/\//i.test(raw)||/^\/(?!\/)/.test(raw)?raw:((item.entry_id||item.reference_entry_id)?entryCoverUrl(Number(item.entry_id||item.reference_entry_id)):'');
+  return /^https?:\/\//i.test(raw)||/^\/(?!\/)/.test(raw)?smallCoverUrl(raw):((item.entry_id||item.reference_entry_id)?entryCoverUrl(Number(item.entry_id||item.reference_entry_id)):'');
 }
 function importQueueCover(item){
   const cover=importBackupCover(item);

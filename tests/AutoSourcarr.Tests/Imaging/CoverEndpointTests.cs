@@ -25,6 +25,7 @@ public static class CoverEndpointTests
         suite.Add("cover routes: an entry cover is served with its type, cached, and reachable with a reader key only", () => Served().GetAwaiter().GetResult());
         suite.Add("cover routes: no cover and a non-image answer are 404, unknown ids never reach the source host", () => Missing().GetAwaiter().GetResult());
         suite.Add("cover routes: a deferral, a host that is down and a local timeout are retryable and not remembered", () => Deferred().GetAwaiter().GetResult());
+        suite.Add("cover routes: size=thumb and size=large answer a smaller JPEG copy that leaves with its cover; ETag answers 304 (0.6.3)", () => Sizes().GetAwaiter().GetResult());
     }
 
     private static async Task Served()
@@ -99,6 +100,61 @@ public static class CoverEndpointTests
         Check.Equal(0, f.Recovered.Count);
         f.Answers[40] = () => (Png, "image/png");
         using (var response = await client.GetAsync("/api/v1/covers/4")) { Check.Equal(HttpStatusCode.OK, response.StatusCode); Check.True((await response.Content.ReadAsByteArrayAsync()).SequenceEqual(Png)); }
+    }
+
+    /// <summary>A 1200 x 1800 JPEG made from the sample fixture (the raster policy reads PNG and writes JPEG only).</summary>
+    private static byte[] LargeJpeg()
+    {
+        var sample = File.ReadAllBytes(ConfigurationTests.Fixture("Images/sample.png"));
+        RasterImages.Open(sample).Dispose(); // the policy is in place before ImageMagick is used directly
+        using var image = new ImageMagick.MagickImage(sample, ImageMagick.MagickFormat.Png);
+        image.Resize(new ImageMagick.MagickGeometry(1200, 1800) { IgnoreAspectRatio = true });
+        image.Format = ImageMagick.MagickFormat.Jpeg; image.Quality = 95;
+        return image.ToByteArray();
+    }
+
+    private static async Task Sizes()
+    {
+        using var f = new Fixture(); using var client = f.Server.CreateClient();
+        var original = LargeJpeg();
+        f.Entries[5] = (5, [new CoverHint("s", 70, "", "")]); f.Answers[70] = () => (original, "image/jpeg");
+        string thumbTag; byte[] thumb;
+        using (var response = await client.GetAsync("/api/v1/covers/5?size=thumb&v=1"))
+        {
+            Check.Equal(HttpStatusCode.OK, response.StatusCode); Check.Equal("image/jpeg", response.Content.Headers.ContentType!.ToString());
+            thumb = await response.Content.ReadAsByteArrayAsync(); thumbTag = response.Headers.ETag!.Tag;
+            using var decoded = RasterImages.Open(thumb);
+            Check.Equal(CoverThumbnails.ThumbWidth, decoded.Width); Check.Equal(600, decoded.Height); Check.True(thumb.Length < original.Length);
+            Check.Equal("max-age=21600, private", response.Headers.CacheControl!.ToString());
+        }
+        // The copy is stored: the second request reads it, and a matching validator gets no body.
+        Check.True(f.Cache.Read("entry-5-thumb") is not null);
+        using (var response = await client.GetAsync("/api/v1/covers/5?size=thumb&v=2")) Check.True((await response.Content.ReadAsByteArrayAsync()).SequenceEqual(thumb));
+        using (var conditional = new HttpRequestMessage(HttpMethod.Get, "/api/v1/covers/5?size=thumb"))
+        {
+            conditional.Headers.TryAddWithoutValidation("If-None-Match", thumbTag);
+            using var response = await client.SendAsync(conditional);
+            Check.Equal(HttpStatusCode.NotModified, response.StatusCode); Check.Equal(0, (await response.Content.ReadAsByteArrayAsync()).Length); Check.Equal(thumbTag, response.Headers.ETag!.Tag);
+        }
+        using (var response = await client.GetAsync("/api/v1/covers/5?size=large"))
+        { using var decoded = RasterImages.Open(await response.Content.ReadAsByteArrayAsync()); Check.Equal(CoverThumbnails.LargeWidth, decoded.Width); }
+        using (var response = await client.GetAsync("/api/v1/source-covers/70?size=thumb"))
+        { using var decoded = RasterImages.Open(await response.Content.ReadAsByteArrayAsync()); Check.Equal(CoverThumbnails.ThumbWidth, decoded.Width); }
+        // No size and an unknown size are the original, with their own validator.
+        foreach (var path in new[] { "/api/v1/covers/5", "/api/v1/covers/5?size=huge" })
+            using (var response = await client.GetAsync(path))
+            { Check.True((await response.Content.ReadAsByteArrayAsync()).SequenceEqual(original)); Check.True(response.Headers.ETag!.Tag != thumbTag); }
+        Check.Equal(1, f.Calls);
+        // The copies leave with their cover: on a clear and when the cover is written again.
+        Check.True(f.Cache.Read("entry-5-large") is not null && f.Cache.Read("source-70-thumb") is not null);
+        f.Cache.ClearKeys(["entry-5"]);
+        Check.True(f.Cache.Read("entry-5-thumb") is null && f.Cache.Read("entry-5-large") is null && f.Cache.Read("source-70-thumb") is not null);
+        f.Cache.Write("source-70", new CoverData(original, "image/jpeg"));
+        Check.True(f.Cache.Read("source-70-thumb") is null && f.Cache.Read("source-70") is not null);
+        // An image the decoder refuses is still the cover: it is served unchanged.
+        f.Entries[6] = (6, [new CoverHint("s", 60, "", "")]); f.Answers[60] = () => (Png, "image/png");
+        using (var response = await client.GetAsync("/api/v1/covers/6?size=thumb"))
+        { Check.Equal(HttpStatusCode.OK, response.StatusCode); Check.Equal("image/png", response.Content.Headers.ContentType!.ToString()); Check.True((await response.Content.ReadAsByteArrayAsync()).SequenceEqual(Png)); }
     }
 
     private sealed class Fixture : IDisposable

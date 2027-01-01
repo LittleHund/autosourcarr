@@ -81,6 +81,9 @@ public sealed class CoverCache : IAsyncDisposable
     private void WriteCore(string key, CoverData value)
     {
         if (!_files.Write(key, value)) return;
+        // A new cover makes its smaller copies stale (CoverThumbnails): they are made again from these bytes.
+        var derived = CoverThumbnails.DerivedKeys(key);
+        if (derived.Length != 0) { _files.Clear(derived); lock (_gate) foreach (var copy in derived) _presence.Remove(copy); }
         lock (_gate) { _epoch++; var ttl = _settings().CoverCacheTtlSeconds; Remember(key, true, Math.Min(30, ttl), ttl); }
         EnforceLimit(key, value.Content.Length);
     }
@@ -198,6 +201,8 @@ public sealed class CoverCache : IAsyncDisposable
     }
     private int ClearKeysCore(IReadOnlyList<string> keys)
     {
+        // The smaller copies of a cover leave with it.
+        keys = keys.Concat(keys.SelectMany(CoverThumbnails.DerivedKeys)).Distinct(StringComparer.Ordinal).ToArray();
         lock (_write)
         {
             lock (_gate) { foreach (var key in keys) { _generations.Remove(key); _failures.Remove(key); _presence.Remove(key); } _epoch++; }
